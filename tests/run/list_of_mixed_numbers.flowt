@@ -1,0 +1,13 @@
+# Whole numbers written next to decimal ones are decimal too.
+temps = [21, 21.5, -3]
+print temps[0]
+print temps[2]
+more = [2.5, 3]
+print more[1]
+written: List of Float = [1, 2]
+print written[1]
+grid = [[1, 2.5], [3.5, 4]]
+print grid[1][1]
+written[0] = 7
+add 8 to changing written
+print "{written[0]} {written[2]}"

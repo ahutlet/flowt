@@ -23,7 +23,7 @@ use std::time::Duration;
 use flowt::diagnostic::Code;
 
 /// The milestone the compiler has reached (SPEC.md section 14).
-const MILESTONE: u32 = 2;
+const MILESTONE: u32 = 3;
 
 /// How long one program may take before it counts as stuck.
 const TIME_LIMIT: Duration = Duration::from_secs(60);
@@ -293,8 +293,8 @@ fn every_error_code_is_tested() {
         .flat_map(|program| program.errors.clone())
         .map(|error| error[..5].to_string())
         .collect();
-    // These need a full disk or a memory limit; tests/commands.rs has them.
-    let elsewhere = [Code::E0903, Code::E0904];
+    // These need a full disk, or limits on memory; tests/commands.rs has them.
+    let elsewhere = [Code::E0903, Code::E0904, Code::E0909];
     for code in Code::ALL {
         assert!(
             tested.contains(&code.to_string()) || elsewhere.contains(code),

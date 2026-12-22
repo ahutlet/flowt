@@ -1,0 +1,11 @@
+# error: E0129 line 7
+# error: E0129 line 8
+# error: E0129 line 9
+# error: E0129 line 10
+# error: E0129 line 11
+temps = [1, 2]
+[1, 2][0] = 5
+(copy of temps)[0] = 5
+add 1 to changing [1]
+add 1 to changing 5
+add 1 to changing (copy of temps)

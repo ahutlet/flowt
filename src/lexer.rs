@@ -20,6 +20,9 @@ pub fn lex(id: FileId, file: &SourceFile) -> Lexed {
         tokens: Vec::new(),
         errors: Vec::new(),
         level: 0,
+        line_first: 0,
+        line_width: 0,
+        brackets: Vec::new(),
         inserts: 0,
         broken_layout: false,
     };
@@ -60,6 +63,13 @@ struct Reported;
 
 type Result<T> = std::result::Result<T, Reported>;
 
+/// A `(` or `[` that isn't closed yet.
+struct Bracket {
+    span: Span,
+    /// How many spaces its line starts with.
+    width: usize,
+}
+
 struct Lexer<'a> {
     file: FileId,
     source: &'a str,
@@ -67,6 +77,11 @@ struct Lexer<'a> {
     tokens: Vec<Token>,
     errors: Vec<Diagnostic>,
     level: usize,
+    /// The first token of this line, and of the lines it goes on from.
+    line_first: usize,
+    /// How many spaces this line starts with.
+    line_width: usize,
+    brackets: Vec<Bracket>,
     /// How many `{` are open around the current position.
     inserts: usize,
     broken_layout: bool,
@@ -118,11 +133,14 @@ impl<'a> Lexer<'a> {
                 self.broken_layout = true;
                 return;
             }
-            let first = self.tokens.len();
-            if self.statement(first).is_err() {
+            self.line_width = self.at - start;
+            self.line_first = self.tokens.len();
+            self.brackets.clear();
+            if self.statement().is_err() {
                 let error_at = self.at;
                 self.skip_line();
                 self.push(TokenKind::Rejected, error_at);
+                self.skip_brackets();
             }
             self.push(TokenKind::NewLine, self.at);
         }
@@ -134,14 +152,7 @@ impl<'a> Lexer<'a> {
         let space = self.span(start);
         let indentation = &self.source[start..self.at];
         if indentation.contains('\t') {
-            return self.error(
-                Diagnostic::new(
-                    Code::E0102,
-                    space,
-                    "This line is indented with a tab. Flowt indents with spaces.",
-                )
-                .fix("use 4 spaces for each level."),
-            );
+            return self.error(tab_indentation(space));
         }
         let width = indentation.len();
         if !width.is_multiple_of(4) {
@@ -186,14 +197,20 @@ impl<'a> Lexer<'a> {
         }
     }
 
-    /// The rest of a line. `first` is where its tokens start.
-    fn statement(&mut self, first: usize) -> Result<()> {
-        while !self.at_line_end() {
+    /// The rest of a line, and the lines below that belong to it.
+    fn statement(&mut self) -> Result<()> {
+        loop {
+            if self.at_line_end() {
+                match self.goes_on()? {
+                    true => continue,
+                    false => return Ok(()),
+                }
+            }
             match self.peek() {
                 Some(' ') => self.at += 1,
                 Some('#') => self.skip_line(),
                 _ => {
-                    if self.tokens.len() == first && self.rest().starts_with("//") {
+                    if self.tokens.len() == self.line_first && self.rest().starts_with("//") {
                         let start = self.at;
                         self.at += 2;
                         return self.error(
@@ -209,7 +226,117 @@ impl<'a> Lexer<'a> {
                 }
             }
         }
-        Ok(())
+    }
+
+    /// Where the next line that has something on it starts, and where its
+    /// first letter is.
+    fn next_line(&self) -> Option<(usize, usize)> {
+        let mut start = self.at;
+        loop {
+            start += self.source[start..].find('\n')? + 1;
+            let line = self.source[start..].lines().next().unwrap_or("");
+            let text = line.trim_start_matches([' ', '\t']);
+            if !text.is_empty() && !text.starts_with('#') {
+                return Some((start, start + line.len() - text.len()));
+            }
+        }
+    }
+
+    fn closes(&self, at: usize) -> bool {
+        self.source[at..].starts_with([')', ']'])
+    }
+
+    /// At the end of a line: whether an open bracket goes on in the next one.
+    /// Moves there if it does.
+    fn goes_on(&mut self) -> Result<bool> {
+        let Some(bracket) = self.brackets.last() else {
+            return Ok(false);
+        };
+        let (open, width) = (bracket.span, bracket.width);
+        let Some((start, text)) = self.next_line() else {
+            return Ok(false);
+        };
+        let closes = self.closes(text);
+        let last = self.tokens.last().expect("a bracket is open");
+        let can_end_here = matches!(
+            last.kind,
+            TokenKind::Symbol(Symbol::Comma | Symbol::Open | Symbol::OpenList)
+        );
+        if !can_end_here && !closes {
+            if text - start <= width {
+                // The parser explains that the bracket is never closed.
+                return Ok(false);
+            }
+            let error = Diagnostic::new(
+                Code::E0111,
+                last.span,
+                "Between brackets, a line can only end after a comma or an opening bracket.",
+            );
+            return self
+                .error(error.fix("end the line after a comma, or join it with the next one."));
+        }
+
+        let deeper = if closes { 0 } else { 4 };
+        if text - start < width + deeper.min(1) {
+            self.broken_layout = true;
+            let bracket = &self.source[open.range()];
+            let close = if bracket == "(" { ")" } else { "]" };
+            let error = Diagnostic::new(
+                Code::E0111,
+                open,
+                format!("This {bracket} is never closed."),
+            );
+            return self.error(error.fix(format!(
+                "add {close} where it should end. Lines that belong inside are indented by 4 more spaces."
+            )));
+        }
+        let space = Span {
+            start: start as u32,
+            end: text as u32,
+            ..open
+        };
+        if self.source[start..text].contains('\t') {
+            self.broken_layout = true;
+            return self.error(tab_indentation(space));
+        }
+        if text - start != width + deeper {
+            self.broken_layout = true;
+            let rule = match closes {
+                true => "A closing bracket at the start of a line lines up with",
+                false => "A line inside brackets is indented 4 spaces deeper than",
+            };
+            let error = Diagnostic::new(
+                Code::E0103,
+                space,
+                format!("{rule} the line that opened the bracket."),
+            );
+            return self.error(match width + deeper {
+                0 => error.fix("remove the spaces before it."),
+                spaces => error.fix(format!("use {spaces} spaces.")),
+            });
+        }
+        self.at = text;
+        self.line_width = text - start;
+        Ok(true)
+    }
+
+    /// Skips the lines below a mistake that are still inside its brackets.
+    fn skip_brackets(&mut self) {
+        let Some(outermost) = self.brackets.first() else {
+            return;
+        };
+        let width = outermost.width;
+        while let Some((start, text)) = self.next_line() {
+            let ends = text - start == width && self.closes(text);
+            if text - start <= width && !ends {
+                break;
+            }
+            self.at = text;
+            self.skip_line();
+            if ends {
+                break;
+            }
+        }
     }
 
     fn token(&mut self) -> Result<()> {
@@ -262,6 +389,16 @@ impl<'a> Lexer<'a> {
             if let Some(symbol) = self.rest().get(..length).and_then(Symbol::parse) {
                 self.at += length;
                 self.push(TokenKind::Symbol(symbol), start);
+                match symbol {
+                    Symbol::Open | Symbol::OpenList => self.brackets.push(Bracket {
+                        span: self.span(start),
+                        width: self.line_width,
+                    }),
+                    Symbol::Close | Symbol::CloseList => {
+                        self.brackets.pop();
+                    }
+                    _ => {}
+                }
                 return Ok(());
             }
         }
@@ -287,12 +424,26 @@ impl<'a> Lexer<'a> {
             "++" => "1",
             _ => line.split('#').next().unwrap_or("").trim(),
         };
-        let name = match self.tokens.last().map(|token| &token.kind) {
-            Some(TokenKind::Name(name)) if !amount.is_empty() => name,
-            _ => return self.error(error),
+        let Some(name) = self.stored_into(start).filter(|_| !amount.is_empty()) else {
+            return self.error(error);
         };
         let fix = format!("write \"{name} = {name} {} {amount}\".", &symbol[..1]);
         self.error(error.fix(fix))
+    }
+
+    /// What this line would store into, if `=` came at `end`.
+    fn stored_into(&self, end: usize) -> Option<&'a str> {
+        let first = self.tokens.get(self.line_first)?;
+        let last = self.tokens.last()?;
+        let looks_right = self.inserts == 0
+            && matches!(first.kind, TokenKind::Name(_))
+            && matches!(
+                last.kind,
+                TokenKind::Name(_) | TokenKind::Symbol(Symbol::CloseList)
+            );
+        let written = self.source[first.span.range().start..end].trim_end();
+        let one_value = !written.contains(' ') || written.ends_with(']');
+        (looks_right && one_value).then_some(written)
     }
 
     fn name(&mut self) -> Result<()> {
@@ -458,9 +609,11 @@ impl<'a> Lexer<'a> {
     /// The tokens of an insert, starting after its `{`.
     fn insert(&mut self, open: usize) -> Result<Vec<Token>> {
         let outer = std::mem::take(&mut self.tokens);
+        let brackets = std::mem::take(&mut self.brackets);
         self.inserts += 1;
         let result = self.insert_tokens(open);
         self.inserts -= 1;
+        self.brackets = brackets;
         let tokens = std::mem::replace(&mut self.tokens, outer);
         result.map(|()| tokens)
     }
@@ -511,6 +664,15 @@ impl<'a> Lexer<'a> {
             }
         }
     }
+}
+
+fn tab_indentation(space: Span) -> Diagnostic {
+    Diagnostic::new(
+        Code::E0102,
+        space,
+        "This line is indented with a tab. Flowt indents with spaces.",
+    )
+    .fix("use 4 spaces for each level.")
 }
 
 /// `12`, `2.5`, `1.5e9` or `1.5e-9`.

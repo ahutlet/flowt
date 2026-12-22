@@ -1,0 +1,4 @@
+# error: E0907 line 4
+large = 1.0e39
+print Float32 of (1.0 / 0)
+print Float32 of large

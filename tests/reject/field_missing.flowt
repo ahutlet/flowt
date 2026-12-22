@@ -1,0 +1,8 @@
+# error: E0234 line 7
+# error: E0234 line 8
+thing Reading
+    temp: Float
+    time: Int
+    place: Text
+a = Reading(temp: 21.5, time: 0)
+b = Reading()

@@ -1,0 +1,10 @@
+# error: E0233 line 8
+# error: E0233 line 9
+# error: E0233 line 10
+thing Reading
+    temp: Float
+    time: Int
+reading = Reading(temp: 21.5, time: 0)
+print reading.tmep
+reading.tiem = 3
+other = Reading(temp: 1.0, time: 0, place: "x")

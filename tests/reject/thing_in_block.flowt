@@ -1,0 +1,8 @@
+# error: E0126 line 4
+# error: E0126 line 7
+if true
+    thing Reading
+        temp: Float
+to f
+    thing Point
+        x: Int

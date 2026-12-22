@@ -1,0 +1,5 @@
+# error: E0906 line 5
+grid = [[1], [2, 3]]
+grid[1][1] = 30
+print grid[1][1]
+grid[0][1] = 5

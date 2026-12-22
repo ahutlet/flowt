@@ -1,0 +1,26 @@
+E0242 tests/reject/convert_other_kinds.flowt line 8
+    print Int of "5"
+                 ^^^
+Only numbers can be converted, but this is Text.
+E0242 tests/reject/convert_other_kinds.flowt line 9
+    print Text of 5
+          ^^^^
+Only numbers can be converted, and only to other numbers. Text isn't a number type.
+Fix: put the value in a text: "{5}", with its quotes.
+E0242 tests/reject/convert_other_kinds.flowt line 10
+    print Bool of 1
+          ^^^^
+Only numbers can be converted, and only to other numbers. Bool isn't a number type.
+Fix: compare the value with something: "1 is not 0".
+E0242 tests/reject/convert_other_kinds.flowt line 11
+    print Int of true
+                 ^^^^
+Only numbers can be converted, but this is a Bool (true or false).
+E0242 tests/reject/convert_other_kinds.flowt line 12
+    print Float of temps
+                   ^^^^^
+Only numbers can be converted, but this is a List of Int.
+E0242 tests/reject/convert_other_kinds.flowt line 13
+    print List of 5
+          ^^^^
+Only numbers can be converted, and only to other numbers. List isn't a number type.

@@ -6,4 +6,4 @@ E0223 tests/reject/argument_type.flowt line 7
     print area of side by 2.0
                   ^^^^
 area needs a Float (a decimal number) for width, but this is an Int (a whole number).
-Fix: multiply it by 1.0 to make it a decimal number.
+Fix: write "Float of side".

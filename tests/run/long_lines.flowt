@@ -1,0 +1,31 @@
+# Lists, things and calls can go over several lines.
+thing Crop
+    name: Text
+    rows: List of Int
+
+to area of width by height
+    return width * height
+
+crops = [
+    Crop(name: "corn", rows: [1, 2, 3]),    # a comment
+
+    # and a line with only one
+    Crop(
+        name: "beans",
+        rows: [
+            4,
+            5
+        ]
+    ),
+]
+for crop in crops
+    print "{crop.name} {sum of crop.rows}"
+if count of crops is 2
+    table = [1, 2,
+        3, 4]
+    print area of (
+        table[3]
+    ) by 2
+print [
+    1
+][0]

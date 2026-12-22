@@ -1,0 +1,1045 @@
+//! Checks values: what type each one has, and whether they work together.
+
+use super::*;
+use crate::headers::DEEPEST_TYPE;
+use crate::types::Type;
+
+impl<'a> Checker<'a> {
+    pub(super) fn expression(&mut self, value: &ast::Expression) -> Expression {
+        self.expression_for(value, None)
+    }
+
+    /// Checks a value that will be used as `wanted`. Only numbers written in
+    /// the code, and lists of them, adapt to it (SPEC.md section 6).
+    pub(super) fn expression_for(
+        &mut self,
+        value: &ast::Expression,
+        wanted: Option<TypeId>,
+    ) -> Expression {
+        use ast::ExpressionKind as Ast;
+        let span = value.span;
+        let (kind, ty) = match &value.kind {
+            Ast::Whole(n) => return self.whole(*n, span, wanted),
+            Ast::Decimal(n) => return self.decimal(*n, span, wanted),
+            Ast::Bool(value) => (ExpressionKind::Bool(*value), Types::BOOL),
+            Ast::Text(_) => (ExpressionKind::Text(self.pieces_of(value)), Types::TEXT),
+            Ast::Name(name) => match self.binding(name) {
+                Some(binding) => {
+                    let (local, ty) = (binding.local, binding.ty);
+                    self.frame.used.insert(name.clone());
+                    (ExpressionKind::Local(local), ty)
+                }
+                None => {
+                    let error = self.missing_name(name, span);
+                    self.error(error);
+                    return self.unknown(span);
+                }
+            },
+            Ast::Negate(inner) => return self.negate(span, inner),
+            Ast::Not(inner) => {
+                let inner = self.true_or_false(inner, "not");
+                (ExpressionKind::Not(Box::new(inner)), Types::BOOL)
+            }
+            Ast::Binary {
+                operator,
+                left,
+                right,
+            } => match operator {
+                Operator::And => {
+                    let left = self.true_or_false(left, "and");
+                    let right = self.true_or_false(right, "and");
+                    let kind = ExpressionKind::And(Box::new(left), Box::new(right));
+                    (kind, Types::BOOL)
+                }
+                Operator::Or => {
+                    let left = self.true_or_false(left, "or");
+                    let right = self.true_or_false(right, "or");
+                    let kind = ExpressionKind::Or(Box::new(left), Box::new(right));
+                    (kind, Types::BOOL)
+                }
+                Operator::Compare(compare) => {
+                    let (left, right) = self.pair(left, right);
+                    return self.compare(span, *compare, left, right);
+                }
+                Operator::Math(Math::Add) => return self.sum(value),
+                Operator::Math(math) => {
+                    let (left, right) = self.pair(left, right);
+                    return self.math(*math, left, right);
+                }
+            },
+            Ast::Call {
+                function,
+                arguments,
+            } => match function {
+                Function::Copy => {
+                    let inner = self.expression_for(&arguments[0], wanted);
+                    let ty = inner.ty;
+                    (ExpressionKind::Copy(Box::new(inner)), ty)
+                }
+                Function::BuiltIn(function) => {
+                    return self.built_in(span, *function, &arguments[0], wanted);
+                }
+                Function::Add => {
+                    self.error(
+                        Diagnostic::new(
+                            Code::E0224,
+                            span,
+                            "add changes a list and doesn't return anything, so there is no value here.",
+                        )
+                        .fix("put it on its own line, and use the list after it."),
+                    );
+                    return self.unknown(span);
+                }
+                Function::Defined(id) => return self.call(span, *id, arguments, true),
+                Function::Broken => unreachable!("the parser rejects these calls"),
+            },
+            Ast::Convert { to, value } => return self.convert(span, to, value),
+            Ast::List(items) => return self.list(span, items, wanted),
+            Ast::Thing { name, fields } => return self.thing(span, name, fields),
+            Ast::Field(inner, name) => return self.field(span, inner, name),
+            Ast::Item(list, position) => return self.item(span, list, position),
+        };
+        Expression { kind, ty, span }
+    }
+
+    // Written values
+
+    fn whole(&mut self, n: i128, span: Span, wanted: Option<TypeId>) -> Expression {
+        let ty = match wanted {
+            Some(wanted) if self.types.is_number(wanted) => wanted,
+            _ => Types::INT,
+        };
+        if !self.types.fits(n, ty) {
+            let (low, high) = self
+                .types
+                .range(ty)
+                .expect("only whole numbers have limits");
+            let name = self.types.with_article(ty);
+            self.error(Diagnostic::new(
+                Code::E0204,
+                span,
+                format!("This number doesn't fit in {name}, which goes from {low} to {high}."),
+            ));
+        }
+        let kind = match self.types.get(ty) {
+            Type::Decimal { bits: 32 } => ExpressionKind::Decimal(f64::from(n as f32)),
+            Type::Decimal { .. } => ExpressionKind::Decimal(n as f64),
+            _ => ExpressionKind::Whole(n),
+        };
+        Expression { kind, ty, span }
+    }
+
+    fn decimal(&mut self, n: f64, span: Span, wanted: Option<TypeId>) -> Expression {
+        let ty = match wanted {
+            Some(wanted) if self.types.is_decimal(wanted) => wanted,
+            _ => Types::FLOAT,
+        };
+        let mut n = n;
+        let mut limit = "1.8e308";
+        if self.types.get(ty) == (Type::Decimal { bits: 32 }) {
+            // Read it again, because rounding twice can give another number.
+            let written = self.sources.text(span);
+            let written = written.replace([' ', '(', ')'], "");
+            n = f64::from(written.parse().unwrap_or(n as f32));
+            limit = "3.4e38";
+        }
+        if n.is_infinite() {
+            let name = self.types.with_article(ty);
+            self.error(Diagnostic::new(
+                Code::E0204,
+                span,
+                format!("This number is too large for {name}, which goes up to about {limit}."),
+            ));
+        }
+        Expression {
+            kind: ExpressionKind::Decimal(n),
+            ty,
+            span,
+        }
+    }
+
+    /// The type a value has by itself, if it can still take another one:
+    /// numbers written in the code, and lists of them.
+    pub(super) fn natural(&mut self, value: &ast::Expression) -> Option<TypeId> {
+        match &value.kind {
+            ast::ExpressionKind::Whole(_) => Some(Types::INT),
+            ast::ExpressionKind::Decimal(_) => Some(Types::FLOAT),
+            ast::ExpressionKind::Call {
+                function: Function::Copy,
+                arguments,
+            } => self.natural(&arguments[0]),
+            ast::ExpressionKind::List(items) => {
+                let mut item = Types::UNKNOWN;
+                for value in items {
+                    let ty = self.natural(value)?;
+                    item = self.common(item, ty)?;
+                }
+                Some(self.types.list_of(item))
+            }
+            _ => None,
+        }
+    }
+
+    /// The type that fits two written values.
+    fn common(&mut self, a: TypeId, b: TypeId) -> Option<TypeId> {
+        match (self.types.get(a), self.types.get(b)) {
+            _ if a == b => Some(a),
+            (Type::Unknown, _) => Some(b),
+            (_, Type::Unknown) => Some(a),
+            (Type::List(a), Type::List(b)) => {
+                let item = self.common(a, b)?;
+                Some(self.types.list_of(item))
+            }
+            _ if self.types.is_number(a) && self.types.is_number(b) => Some(Types::FLOAT),
+            _ => None,
+        }
+    }
+
+    /// Whether a written value of type `natural` can become a `wanted`.
+    fn adapts(&self, natural: TypeId, wanted: TypeId) -> bool {
+        match (self.types.get(natural), self.types.get(wanted)) {
+            (Type::Unknown, _) | (_, Type::Unknown) => true,
+            (Type::List(natural), Type::List(wanted)) => self.adapts(natural, wanted),
+            (Type::Whole { .. }, _) => self.types.is_number(wanted),
+            (Type::Decimal { .. }, _) => self.types.is_decimal(wanted),
+            _ => false,
+        }
+    }
+
+    /// Checks a value next to one of type `other`, which it adapts to if it can.
+    pub(super) fn next_to(&mut self, value: &ast::Expression, other: TypeId) -> Expression {
+        let natural = self.natural(value);
+        let adapts = natural.is_none_or(|natural| self.adapts(natural, other));
+        self.expression_for(value, adapts.then_some(other))
+    }
+
+    /// Checks both sides of an operator. A written side adapts to the other.
+    pub(super) fn pair(
+        &mut self,
+        left: &ast::Expression,
+        right: &ast::Expression,
+    ) -> (Expression, Expression) {
+        if self.natural(left).is_some() && self.natural(right).is_none() {
+            let right = self.expression(right);
+            return (self.next_to(left, right.ty), right);
+        }
+        let left = self.expression(left);
+        let right = self.next_to(right, left.ty);
+        (left, right)
+    }
+
+    // Lists
+
+    fn list(
+        &mut self,
+        span: Span,
+        items: &[ast::Expression],
+        wanted: Option<TypeId>,
+    ) -> Expression {
+        let mut checked: Vec<Option<Expression>> = items.iter().map(|_| None).collect();
+        let wanted = wanted.and_then(|wanted| self.types.item(wanted));
+        let mut item = match wanted {
+            Some(wanted) => wanted,
+            None => match self.deciding_item(items) {
+                // The first item that can't adapt decides for all of them.
+                Some(at) => {
+                    let first = self.expression(&items[at]);
+                    let ty = first.ty;
+                    checked[at] = Some(first);
+                    ty
+                }
+                None => self.item_of_written(span, items),
+            },
+        };
+        for (value, checked) in items.iter().zip(&mut checked) {
+            if checked.is_none() {
+                let value = self.next_to(value, item);
+                if self.types.is_unknown(item) && self.types.accepts(item, value.ty) {
+                    item = value.ty;
+                }
+                *checked = Some(value);
+            }
+        }
+        let items: Vec<Expression> = checked.into_iter().flatten().collect();
+        if let Some(first) = items.first()
+            && !self.types.accepts(item, first.ty)
+        {
+            // When nothing fits what is wanted, this is another kind of list,
+            // and whoever wanted the other one says so.
+            let none_fit = !items.iter().any(|value| self.types.accepts(item, value.ty));
+            if wanted.is_none() || none_fit {
+                item = first.ty;
+            }
+        }
+        for value in &items {
+            if self.types.accepts(item, value.ty) {
+                continue;
+            }
+            let error = Diagnostic::new(
+                Code::E0238,
+                value.span,
+                format!(
+                    "All items of a list have the same type. This list holds {}, but this is {}.",
+                    self.types.described(item),
+                    self.types.described(value.ty)
+                ),
+            );
+            self.error_with_conversion(error, item, value);
+        }
+        if self.types.depth(item) >= DEEPEST_TYPE {
+            self.error(
+                Diagnostic::new(
+                    Code::E0118,
+                    span,
+                    "This list has too many lists inside each other to follow.",
+                )
+                .fix("put the inner lists in a thing."),
+            );
+            return self.unknown(span);
+        }
+        Expression {
+            kind: ExpressionKind::List(items),
+            ty: self.types.list_of(item),
+            span,
+        }
+    }
+
+    /// The first item whose type can't change.
+    fn deciding_item(&mut self, items: &[ast::Expression]) -> Option<usize> {
+        items.iter().position(|item| self.natural(item).is_none())
+    }
+
+    /// The type of the items when all of them are written numbers, or lists of
+    /// them. One decimal number makes all of them decimal.
+    fn item_of_written(&mut self, span: Span, items: &[ast::Expression]) -> TypeId {
+        let mut item = Types::UNKNOWN;
+        for value in items {
+            let ty = self.natural(value).expect("no item decides the type");
+            match self.common(item, ty) {
+                Some(common) => item = common,
+                // The items that differ get an error of their own.
+                None => return item,
+            }
+        }
+        if self.types.is_unknown(item) {
+            let error = Diagnostic::new(
+                Code::E0239,
+                span,
+                "This list is empty, so Flowt can't tell what it will hold.",
+            );
+            let name = self.frame.storing.as_deref().unwrap_or("names");
+            let written = match items {
+                [] => "List of Text = []",
+                _ => "List of List of Text = [[]]",
+            };
+            let fix = format!("write its type where it is first stored: \"{name}: {written}\".");
+            self.error(error.fix(fix));
+        }
+        item
+    }
+
+    fn item(
+        &mut self,
+        span: Span,
+        list: &ast::Expression,
+        position: &ast::Expression,
+    ) -> Expression {
+        let list = self.expression(list);
+        let position = self.expression(position);
+        let source = self.sources.text(list.span);
+        let item = match self.types.get(list.ty) {
+            Type::List(item) => item,
+            Type::Unknown => Types::UNKNOWN,
+            _ => {
+                let described = self.types.described(list.ty);
+                self.error(Diagnostic::new(
+                    Code::E0236,
+                    list.span,
+                    format!("Only a list has numbered items, but this is {described}."),
+                ));
+                return self.unknown(span);
+            }
+        };
+        if !self.types.is_whole(position.ty) && position.ty != Types::UNKNOWN {
+            self.error(Diagnostic::new(
+                Code::E0237,
+                position.span,
+                format!(
+                    "A position in a list is a whole number, but this is {}.",
+                    self.types.described(position.ty)
+                ),
+            ));
+            return self.unknown(span);
+        }
+        if let ExpressionKind::Whole(n) = position.kind
+            && n < 0
+        {
+            let error = Diagnostic::new(
+                Code::E0237,
+                position.span,
+                format!("Items are counted from 0 up, so there is no item {n}."),
+            );
+            self.error(error.fix(format!(
+                "count back from the end with \"{source}[count of {source} - {}]\".",
+                -n
+            )));
+        }
+        Expression {
+            kind: ExpressionKind::Item(Box::new(list), Box::new(position)),
+            ty: item,
+            span,
+        }
+    }
+
+    // Things
+
+    fn thing(
+        &mut self,
+        span: Span,
+        name: &ast::Name,
+        written: &[(ast::Name, ast::Expression)],
+    ) -> Expression {
+        let ty = self.find_type(&name.text, name.span);
+        if self.types.get(ty) != Type::Thing {
+            for (_, value) in written {
+                self.expression(value);
+            }
+            if ty != Types::UNKNOWN {
+                self.error(Diagnostic::new(
+                    Code::E0121,
+                    name.span,
+                    format!(
+                        "{} isn't a thing, so it can't be made from fields.",
+                        name.text
+                    ),
+                ));
+            }
+            return self.unknown(span);
+        }
+
+        let mut values: Vec<(u32, Expression)> = Vec::new();
+        for (field, value) in written {
+            let known = self.types.fields(ty).iter();
+            let Some(at) = known.clone().position(|known| known.name == field.text) else {
+                let error = self.no_such_field(ty, field);
+                self.error(error);
+                self.expression(value);
+                continue;
+            };
+            let holds = self.types.fields(ty)[at].ty;
+            let value = self.next_to(value, holds);
+            if values.iter().any(|(other, _)| *other == at as u32) {
+                self.error(
+                    Diagnostic::new(
+                        Code::E0232,
+                        field.span,
+                        format!("This gives {} a value twice.", field.text),
+                    )
+                    .fix("leave one of them out."),
+                );
+            }
+            self.check_field(&field.text, holds, &value);
+            values.push((at as u32, value));
+        }
+
+        let missing: Vec<&str> = (0..)
+            .zip(self.types.fields(ty))
+            .filter(|(at, _)| !values.iter().any(|(given, _)| given == at))
+            .map(|(_, field)| field.name.as_str())
+            .collect();
+        let unknown_field = values.len() < written.len();
+        if !missing.is_empty() && !unknown_field {
+            let error = Diagnostic::new(
+                Code::E0234,
+                span,
+                format!(
+                    "{} needs a value for every field, and this leaves out {}.",
+                    self.types.with_article(ty),
+                    joined(&missing)
+                ),
+            );
+            let fields: Vec<String> = missing.iter().map(|name| format!("{name}: ...")).collect();
+            let error = error.fix(format!("add \"{}\".", fields.join(", ")));
+            self.error(capitalized(error));
+        }
+        Expression {
+            kind: ExpressionKind::Thing(values),
+            ty,
+            span,
+        }
+    }
+
+    pub(super) fn check_field(&mut self, name: &str, holds: TypeId, value: &Expression) {
+        if !self.types.accepts(holds, value.ty) {
+            let error = Diagnostic::new(
+                Code::E0203,
+                value.span,
+                format!(
+                    "{name} holds {}, but this is {}.",
+                    self.types.described(holds),
+                    self.types.described(value.ty)
+                ),
+            );
+            self.error_with_conversion(error, holds, value);
+        }
+    }
+
+    fn no_such_field(&self, ty: TypeId, field: &ast::Name) -> Diagnostic {
+        let names: Vec<&str> = self
+            .types
+            .fields(ty)
+            .iter()
+            .map(|field| field.name.as_str())
+            .collect();
+        let error = Diagnostic::new(
+            Code::E0233,
+            field.span,
+            format!(
+                "{} has no field called {}.",
+                self.types.with_article(ty),
+                field.text
+            ),
+        );
+        capitalized(match similar(&field.text, names.iter().copied()) {
+            Some(similar) => error.fix(format!("did you mean {similar}?")),
+            None if names.is_empty() => error,
+            None => error.fix(format!("use one it has: {}.", joined(&names))),
+        })
+    }
+
+    fn field(&mut self, span: Span, inner: &ast::Expression, name: &ast::Name) -> Expression {
+        let inner = self.expression(inner);
+        match self.types.get(inner.ty) {
+            Type::Thing => {}
+            Type::Unknown => return self.unknown(span),
+            _ => {
+                let error = Diagnostic::new(
+                    Code::E0235,
+                    name.span,
+                    format!(
+                        "Only a thing has fields, but {} is {}.",
+                        self.sources.text(inner.span),
+                        self.types.described(inner.ty)
+                    ),
+                );
+                let counts = matches!(&name.text[..], "count" | "len" | "length" | "size");
+                let is_list = self.types.item(inner.ty).is_some();
+                self.error(match counts && is_list {
+                    true => error.fix(format!(
+                        "write \"count of {}\".",
+                        self.as_argument(inner.span)
+                    )),
+                    false => error,
+                });
+                return self.unknown(span);
+            }
+        }
+        let fields = self.types.fields(inner.ty);
+        let Some(at) = fields.iter().position(|field| field.name == name.text) else {
+            let error = self.no_such_field(inner.ty, name);
+            self.error(error);
+            return self.unknown(span);
+        };
+        Expression {
+            ty: fields[at].ty,
+            kind: ExpressionKind::Field(Box::new(inner), at as u32),
+            span,
+        }
+    }
+
+    // Built-in functions and conversions
+
+    fn built_in(
+        &mut self,
+        span: Span,
+        function: BuiltIn,
+        argument: &ast::Expression,
+        wanted: Option<TypeId>,
+    ) -> Expression {
+        let name = function.name();
+        if function == BuiltIn::Root {
+            let wanted = wanted.filter(|wanted| self.types.is_decimal(*wanted));
+            let number = self.expression_for(argument, wanted);
+            if !self.types.is_number(number.ty) {
+                self.wrong_built_in(name, "a number", &number);
+                return self.unknown(span);
+            }
+            let number = self.to_decimal(number);
+            return Expression {
+                ty: number.ty,
+                kind: ExpressionKind::BuiltIn(function, Box::new(number)),
+                span,
+            };
+        }
+
+        let list = self.expression(argument);
+        let item = match self.types.get(list.ty) {
+            Type::List(item) => item,
+            Type::Unknown => Types::UNKNOWN,
+            _ => {
+                self.wrong_built_in(name, "a list", &list);
+                return self.unknown(span);
+            }
+        };
+        let numbers = self.types.is_number(item) || item == Types::UNKNOWN;
+        if function != BuiltIn::Count && !numbers {
+            self.wrong_built_in(name, "a list of numbers", &list);
+            return self.unknown(span);
+        }
+        let ty = match function {
+            BuiltIn::Count => Types::INT,
+            BuiltIn::Average if self.types.is_whole(item) => Types::FLOAT,
+            _ => item,
+        };
+        Expression {
+            kind: ExpressionKind::BuiltIn(function, Box::new(list)),
+            ty,
+            span,
+        }
+    }
+
+    fn wrong_built_in(&mut self, name: &str, needs: &str, value: &Expression) {
+        if value.ty != Types::UNKNOWN {
+            let described = self.types.described(value.ty);
+            self.error(Diagnostic::new(
+                Code::E0223,
+                value.span,
+                format!("\"{name} of\" needs {needs}, but this is {described}."),
+            ));
+        }
+    }
+
+    /// `Float of n`
+    fn convert(&mut self, span: Span, to: &ast::Name, value: &ast::Expression) -> Expression {
+        let ty = match &to.text[..] {
+            "List" => None,
+            name => Some(self.find_type(name, to.span)),
+        };
+        let source = self.sources.text(value.span);
+        let ty = match ty {
+            Some(ty) if self.types.is_number(ty) => ty,
+            Some(Types::UNKNOWN) => {
+                self.expression(value);
+                return self.unknown(span);
+            }
+            _ => {
+                self.expression(value);
+                let error = Diagnostic::new(
+                    Code::E0242,
+                    to.span,
+                    format!(
+                        "Only numbers can be converted, and only to other numbers. {} isn't a number type.",
+                        to.text
+                    ),
+                );
+                self.error(match ty {
+                    Some(Types::TEXT) if !source.contains('"') => error.fix(format!(
+                        "put the value in a text: \"{{{source}}}\", with its quotes."
+                    )),
+                    Some(Types::BOOL) => error.fix(format!(
+                        "compare the value with something: \"{source} is not 0\"."
+                    )),
+                    _ => error,
+                });
+                return self.unknown(span);
+            }
+        };
+        let value = self.expression_for(value, Some(ty));
+        if !self.types.is_number(value.ty) {
+            if value.ty != Types::UNKNOWN {
+                let described = self.types.described(value.ty);
+                self.error(Diagnostic::new(
+                    Code::E0242,
+                    value.span,
+                    format!("Only numbers can be converted, but this is {described}."),
+                ));
+            }
+            return Expression {
+                ty,
+                ..self.unknown(span)
+            };
+        }
+        Expression {
+            kind: match value.ty == ty {
+                true => value.kind,
+                false => ExpressionKind::Convert(Box::new(value)),
+            },
+            ty,
+            span,
+        }
+    }
+
+    // Text
+
+    /// The parts of a text, or of any value on its way into one.
+    pub(super) fn pieces_of(&mut self, value: &ast::Expression) -> Vec<Piece> {
+        let ast::ExpressionKind::Text(written) = &value.kind else {
+            let value = self.expression(value);
+            self.check_shown(&value);
+            return vec![Piece::Value(value)];
+        };
+        let mut pieces = Vec::new();
+        for piece in written {
+            match piece {
+                ast::TextPiece::Rounded(value, decimals) => {
+                    let value = self.expression(value);
+                    if self.expect_number(&value, "\"with decimals\"") {
+                        pieces.push(Piece::Rounded(value, *decimals));
+                    }
+                }
+                ast::TextPiece::Letters(letters) => pieces.push(Piece::Letters(letters.clone())),
+                ast::TextPiece::Insert(value) => pieces.extend(self.pieces_of(value)),
+            }
+        }
+        pieces
+    }
+
+    fn check_shown(&mut self, value: &Expression) {
+        let source = self.sources.text(value.span);
+        let fix = match self.types.get(value.ty) {
+            Type::List(_) => {
+                format!("go through it with \"for item in {source}\", and print each item.")
+            }
+            Type::Thing => {
+                let first = &self.types.fields(value.ty)[0].name;
+                format!("show its fields one by one, such as {source}.{first}.")
+            }
+            _ => return,
+        };
+        let what = self.types.with_article(value.ty);
+        let error = Diagnostic::new(
+            Code::E0243,
+            value.span,
+            format!("This is {what}, and Flowt can't show all of it at once yet."),
+        );
+        self.error(error.fix(fix));
+    }
+
+    // Operators
+
+    fn true_or_false(&mut self, value: &ast::Expression, word: &str) -> Expression {
+        let value = self.expression(value);
+        if value.ty != Types::BOOL && value.ty != Types::UNKNOWN {
+            let described = self.types.described(value.ty);
+            let error = Diagnostic::new(
+                Code::E0210,
+                value.span,
+                format!("\"{word}\" works on true and false, but this is {described}."),
+            );
+            let error = self.suggest_comparison(error, &value);
+            self.error(error);
+        }
+        value
+    }
+
+    /// Whether `value` can be used in math. Reports an error if it can't.
+    fn expect_number(&mut self, value: &Expression, symbol: &str) -> bool {
+        if self.types.is_number(value.ty) {
+            return true;
+        }
+        if value.ty != Types::UNKNOWN {
+            let described = self.types.described(value.ty);
+            self.error(Diagnostic::new(
+                Code::E0206,
+                value.span,
+                format!("{symbol} works on numbers, but this is {described}."),
+            ));
+        }
+        false
+    }
+
+    fn negate(&mut self, span: Span, inner: &ast::Expression) -> Expression {
+        let inner = self.expression(inner);
+        if !self.expect_number(&inner, "-") {
+            return self.unknown(span);
+        }
+        let ty = inner.ty;
+        if self.types.is_whole(ty) && !self.types.is_signed(ty) {
+            let error = Diagnostic::new(
+                Code::E0244,
+                span,
+                format!(
+                    "This is {}, which has no negative numbers.",
+                    self.types.with_article(ty)
+                ),
+            );
+            self.error(error.fix(format!(
+                "convert it first: \"-(Int of {})\".",
+                self.as_argument(inner.span)
+            )));
+        }
+        Expression {
+            kind: ExpressionKind::Negate(Box::new(inner)),
+            ty,
+            span,
+        }
+    }
+
+    /// Everything joined by `+`, checked together so that a mistake with text
+    /// gets one error and one fix for the whole line.
+    fn sum(&mut self, value: &ast::Expression) -> Expression {
+        let mut operands = Vec::new();
+        let mut rest = value;
+        while let ast::ExpressionKind::Binary {
+            operator: Operator::Math(Math::Add),
+            left,
+            right,
+        } = &rest.kind
+        {
+            operands.push(right.as_ref());
+            rest = left;
+        }
+        operands.push(rest);
+        operands.reverse();
+
+        let (first, second) = self.pair(operands[0], operands[1]);
+        let mut so_far = self.mixed(first.ty, second.ty);
+        let mut checked = vec![first, second];
+        for operand in &operands[2..] {
+            let next = self.next_to(operand, so_far);
+            so_far = self.mixed(so_far, next.ty);
+            checked.push(next);
+        }
+        if let Some(first_text) = checked.iter().position(|value| value.ty == Types::TEXT) {
+            let joined = self.joined_text(&checked, first_text);
+            self.error(
+                Diagnostic::new(Code::E0205, value.span, "Text can't be joined with +.")
+                    .fix(format!("put the values inside one text: \"{joined}\".")),
+            );
+            return self.unknown(value.span);
+        }
+        checked
+            .into_iter()
+            .reduce(|left, right| self.math(Math::Add, left, right))
+            .expect("a sum has values")
+    }
+
+    /// The type of two numbers added up.
+    fn mixed(&self, left: TypeId, right: TypeId) -> TypeId {
+        match self.types.is_whole(left) && self.types.is_decimal(right) {
+            true => right,
+            false => left,
+        }
+    }
+
+    /// What `a + "b" + c` means as one text. Numbers before the first text
+    /// were being added up, so they stay together.
+    fn joined_text(&self, values: &[Expression], first_text: usize) -> String {
+        let mut joined = String::new();
+        if let [first, .., last] | [first @ last] = &values[..first_text] {
+            joined += &format!("{{{}}}", self.sources.text(first.span.to(last.span)));
+        }
+        for value in &values[first_text..] {
+            let source = self.sources.text(value.span);
+            match source
+                .strip_prefix('"')
+                .and_then(|rest| rest.strip_suffix('"'))
+            {
+                Some(letters) if matches!(value.kind, ExpressionKind::Text(_)) => joined += letters,
+                _ => joined += &format!("{{{source}}}"),
+            }
+        }
+        joined
+    }
+
+    fn math(&mut self, math: Math, left: Expression, right: Expression) -> Expression {
+        let span = left.span.to(right.span);
+        let symbol = math.symbol();
+        if !self.expect_number(&left, symbol) || !self.expect_number(&right, symbol) {
+            return self.unknown(span);
+        }
+        let decimal = [&left, &right]
+            .into_iter()
+            .find(|value| self.types.is_decimal(value.ty));
+        if let Some(decimal) = decimal
+            && matches!(math, Math::WholeDivide | Math::Remainder)
+        {
+            let name = self.types.with_article(decimal.ty);
+            let error = Diagnostic::new(
+                Code::E0216,
+                decimal.span,
+                format!("{symbol} works on whole numbers only, but this is {name}."),
+            );
+            self.error(match math {
+                Math::WholeDivide => error.fix("use / to divide decimal numbers."),
+                _ => error,
+            });
+            return self.unknown(span);
+        }
+        if !self.check_sizes(span, &left, &right) {
+            return self.unknown(span);
+        }
+        let (left, right) = match decimal.is_some() || math == Math::Divide {
+            true => (self.to_decimal(left), self.to_decimal(right)),
+            false => (left, right),
+        };
+        Expression {
+            ty: left.ty,
+            kind: ExpressionKind::Math(math, Box::new(left), Box::new(right)),
+            span,
+        }
+    }
+
+    /// Whether two numbers can be used together. The only types that mix are a
+    /// whole number and a `Float`. Reports an error if these don't.
+    pub(super) fn check_sizes(
+        &mut self,
+        span: Span,
+        left: &Expression,
+        right: &Expression,
+    ) -> bool {
+        let mixes = |a: TypeId, b: TypeId| self.types.is_whole(a) && b == Types::FLOAT;
+        if left.ty == right.ty || mixes(left.ty, right.ty) || mixes(right.ty, left.ty) {
+            return true;
+        }
+        // Convert the one that surely fits in the other.
+        let fits = |a: TypeId, b: TypeId| match (self.types.range(a), self.types.range(b)) {
+            (Some((low, high)), Some(b)) => b.0 <= low && high <= b.1,
+            (Some(_), None) => true,
+            (None, None) => b == Types::FLOAT,
+            (None, Some(_)) => false,
+        };
+        let (small, large) = match fits(right.ty, left.ty) {
+            true => (right, left),
+            false => (left, right),
+        };
+        let error = Diagnostic::new(
+            Code::E0230,
+            span,
+            format!(
+                "This mixes {} with {}, and Flowt doesn't choose which one the answer should be.",
+                self.types.with_article(left.ty),
+                self.types.with_article(right.ty)
+            ),
+        );
+        self.error(error.fix(format!(
+            "convert one of them: \"{} of {}\".",
+            self.types.name(large.ty),
+            self.as_argument(small.span)
+        )));
+        false
+    }
+
+    fn to_decimal(&self, value: Expression) -> Expression {
+        if self.types.is_decimal(value.ty) {
+            return value;
+        }
+        Expression {
+            ty: Types::FLOAT,
+            span: value.span,
+            kind: ExpressionKind::Convert(Box::new(value)),
+        }
+    }
+
+    fn compare(
+        &mut self,
+        span: Span,
+        compare: Compare,
+        left: Expression,
+        right: Expression,
+    ) -> Expression {
+        let known = left.ty != Types::UNKNOWN && right.ty != Types::UNKNOWN;
+        let numbers = self.types.is_number(left.ty) && self.types.is_number(right.ty);
+        if known && !numbers {
+            let equality = matches!(compare, Compare::Is | Compare::IsNot);
+            if equality && !self.types.accepts(left.ty, right.ty) {
+                self.error(Diagnostic::new(
+                    Code::E0207,
+                    span,
+                    format!(
+                        "This compares {} with {}, which can never be equal.",
+                        self.types.described(left.ty),
+                        self.types.described(right.ty)
+                    ),
+                ));
+            } else if !equality {
+                let wrong = match self.types.is_number(left.ty) {
+                    true => &right,
+                    false => &left,
+                };
+                self.error(Diagnostic::new(
+                    Code::E0208,
+                    wrong.span,
+                    format!(
+                        "{} compares numbers, but this is {}.",
+                        compare.symbol(),
+                        self.types.described(wrong.ty)
+                    ),
+                ));
+            }
+        }
+        let mixed = numbers && left.ty != right.ty && self.check_sizes(span, &left, &right);
+        let (left, right) = match mixed {
+            true => (self.to_decimal(left), self.to_decimal(right)),
+            false => (left, right),
+        };
+        Expression {
+            kind: ExpressionKind::Compare(compare, Box::new(left), Box::new(right)),
+            ty: Types::BOOL,
+            span,
+        }
+    }
+
+    // Fixes
+
+    /// Adds the fix that converts `value` to the type that is expected, unless
+    /// that would lose the part after the point.
+    pub(super) fn error_with_conversion(
+        &mut self,
+        error: Diagnostic,
+        holds: TypeId,
+        value: &Expression,
+    ) {
+        let fix = self.conversion(holds, value);
+        self.error(match fix {
+            Some(fix) => error.fix(fix),
+            None => error,
+        });
+    }
+
+    pub(super) fn conversion(&self, holds: TypeId, value: &Expression) -> Option<String> {
+        let numbers = self.types.is_number(holds) && self.types.is_number(value.ty);
+        let loses = self.types.is_whole(holds) && self.types.is_decimal(value.ty);
+        (numbers && !loses).then(|| {
+            format!(
+                "write \"{} of {}\".",
+                self.types.name(holds),
+                self.as_argument(value.span)
+            )
+        })
+    }
+
+    /// The source of a value, in parentheses if a call needs them around it.
+    pub(super) fn as_argument(&self, span: Span) -> String {
+        let source = self.sources.text(span);
+        let mut depth = 0;
+        let single = source.char_indices().all(|(at, c)| {
+            match c {
+                '(' | '[' => depth += 1,
+                ')' | ']' => depth -= 1,
+                _ => {}
+            }
+            let inside = depth > 0 || matches!(c, ')' | ']' | '.' | '_');
+            inside || c.is_ascii_alphanumeric() || (at == 0 && c == '-')
+        });
+        match single {
+            true => source.to_string(),
+            false => format!("({source})"),
+        }
+    }
+}
+
+/// `a`, `a and b`, or `a, b and c`.
+fn joined(names: &[&str]) -> String {
+    match names {
+        [] => String::new(),
+        [name] => name.to_string(),
+        [first @ .., last] => format!("{} and {last}", first.join(", ")),
+    }
+}
+
+/// The message with a capital letter at its start.
+fn capitalized(mut error: Diagnostic) -> Diagnostic {
+    error.message = error.message[..1].to_uppercase() + &error.message[1..];
+    error
+}

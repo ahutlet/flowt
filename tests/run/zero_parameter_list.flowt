@@ -1,0 +1,6 @@
+to primes
+    return [2, 3, 5]
+
+print primes[1]
+for prime in primes
+    print prime

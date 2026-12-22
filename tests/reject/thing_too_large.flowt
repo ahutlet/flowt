@@ -1,0 +1,36 @@
+# error: E0245 line 29
+thing A
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+thing B
+    a: A
+    b: A
+    c: A
+    d: A
+    e: A
+    f: A
+    g: A
+    h: A
+thing C
+    a: B
+    b: B
+    c: B
+    d: B
+    e: B
+    f: B
+    g: B
+    h: B
+thing D
+    a: C
+    b: C
+    c: C
+    d: C
+    e: C
+thing Fine
+    many: List of C

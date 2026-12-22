@@ -1,0 +1,18 @@
+# error: E0223 line 11
+# error: E0223 line 12
+# error: E0223 line 13
+# error: E0223 line 14
+# error: E0223 line 15
+# error: E0223 line 16
+# error: E0223 line 17
+# error: E0223 line 18
+n = 5
+names = ["a"]
+print count of n
+print count of "abc"
+print sum of names
+print average of 5
+print largest of names
+print root of "a"
+add 1 to changing n
+add 5 to changing names

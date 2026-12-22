@@ -1,0 +1,9 @@
+# error: E0111 line 7
+# error: E0110 line 8
+# error: E0109 line 9
+thing Reading
+    temp: Float
+reading = Reading(temp: 1.0)
+print reading.
+print reading.Temp
+print reading.if

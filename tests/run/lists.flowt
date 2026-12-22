@@ -1,0 +1,42 @@
+temps = [21.5, 26.0, 19.25]
+print temps[0]
+print temps[count of temps - 1]
+temps[1] = 20.0
+add 30.5 to changing temps
+print count of temps
+for temp in temps
+    print temp
+
+names: List of Text = []
+print count of names
+for name in names
+    print "never"
+for n in 1 to 5
+    add "hen {n}" to changing names
+print "{names[0]} to {names[4]}, {count of names} in all"
+
+grid = [[1, 2, 3], [4, 5, 6]]
+grid[1][2] = 60
+total = 0
+for row in grid
+    for cell in row
+        total = total + cell
+print total
+add [7] to changing grid
+add 8 to changing grid[2]
+print "{count of grid} {count of grid[2]} {grid[2][1]}"
+
+flags = [true, false]
+flags[1] = not flags[1]
+print "{flags[0]} {flags[1]}"
+print [10, 20, 30][1]
+i = 2
+print temps[i - 1] + temps[i]
+
+big: List of Int = []
+for n in 1 to 100000
+    add (n * n) to changing big
+print big[99999]
+for n in 0 to count of big - 1
+    if big[n] % 2 is 0, big[n] = 0
+print sum of big

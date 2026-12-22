@@ -1,0 +1,28 @@
+# error: E0305 line 14
+# error: E0305 line 15
+# error: E0305 line 16
+# error: E0305 line 19
+# error: E0305 line 20
+# error: E0305 line 22
+# error: E0305 line 28
+thing Farm
+    temps: List of Float
+    total: Float
+farm = Farm(temps: [1.0, 2.0], total: 0.0)
+for temp in farm.temps
+    farm.total = farm.total + temp
+    farm.temps[0] = 5.0
+    farm = Farm(temps: [], total: 0.0)
+    add temp to changing farm.temps
+names = ["a", "b"]
+for name in names
+    names = ["c"]
+    if name is "a", names[1] = "x"
+    while true
+        add "d" to changing names
+        break
+names[0] = "fine"
+grid = [[1], [2]]
+for row in grid
+    for cell in row
+        add cell to changing grid[0]

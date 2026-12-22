@@ -1,0 +1,50 @@
+E0230 tests/reject/number_sizes_mixed.flowt line 15
+    print small + big
+          ^^^^^^^^^^^
+This mixes an Int8 with an Int, and Flowt doesn't choose which one the answer should be.
+Fix: convert one of them: "Int of small".
+E0230 tests/reject/number_sizes_mixed.flowt line 16
+    print big / small
+          ^^^^^^^^^^^
+This mixes an Int with an Int8, and Flowt doesn't choose which one the answer should be.
+Fix: convert one of them: "Int of small".
+E0230 tests/reject/number_sizes_mixed.flowt line 17
+    print half * whole
+          ^^^^^^^^^^^^
+This mixes a Float32 with a Float, and Flowt doesn't choose which one the answer should be.
+Fix: convert one of them: "Float of half".
+E0230 tests/reject/number_sizes_mixed.flowt line 18
+    print half * big
+          ^^^^^^^^^^
+This mixes a Float32 with an Int, and Flowt doesn't choose which one the answer should be.
+Fix: convert one of them: "Float32 of big".
+E0230 tests/reject/number_sizes_mixed.flowt line 19
+    if small < big, print "yes"
+       ^^^^^^^^^^^
+This mixes an Int8 with an Int, and Flowt doesn't choose which one the answer should be.
+Fix: convert one of them: "Int of small".
+E0230 tests/reject/number_sizes_mixed.flowt line 20
+    print half is whole
+          ^^^^^^^^^^^^^
+This mixes a Float32 with a Float, and Flowt doesn't choose which one the answer should be.
+Fix: convert one of them: "Float of half".
+E0230 tests/reject/number_sizes_mixed.flowt line 22
+    for n in small to big
+             ^^^^^^^^^^^^
+This mixes an Int8 with an Int, and Flowt doesn't choose which one the answer should be.
+Fix: convert one of them: "Int of small".
+E0203 tests/reject/number_sizes_mixed.flowt line 24
+    small = big
+            ^^^
+small has held an Int8 (a whole number from -128 to 127) since line 11, so it can't hold an Int (a whole number).
+Fix: write "Int8 of big".
+E0203 tests/reject/number_sizes_mixed.flowt line 25
+    half = whole
+           ^^^^^
+half has held a Float32 (a small decimal number) since line 13, so it can't hold a Float (a decimal number).
+Fix: write "Float32 of whole".
+E0203 tests/reject/number_sizes_mixed.flowt line 26
+    big = small
+          ^^^^^
+big has held an Int (a whole number) since line 12, so it can't hold an Int8 (a whole number from -128 to 127).
+Fix: write "Int of small".

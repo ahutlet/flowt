@@ -1,0 +1,35 @@
+E0305 tests/reject/changed_while_looping.flowt line 14
+        farm.temps[0] = 5.0
+        ^^^^^^^^^^^^^
+The loop on line 12 is still going through farm.temps, so it can't change here.
+Fix: make the changes in another list, or go through the positions: "for i in 0 to count of farm.temps - 1".
+E0305 tests/reject/changed_while_looping.flowt line 15
+        farm = Farm(temps: [], total: 0.0)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+The loop on line 12 is still going through farm.temps, so it can't change here.
+Fix: make the changes in another list, or go through the positions: "for i in 0 to count of farm.temps - 1".
+E0305 tests/reject/changed_while_looping.flowt line 16
+        add temp to changing farm.temps
+                             ^^^^^^^^^^
+The loop on line 12 is still going through farm.temps, so it can't change here.
+Fix: make the changes in another list, or go through the positions: "for i in 0 to count of farm.temps - 1".
+E0305 tests/reject/changed_while_looping.flowt line 19
+        names = ["c"]
+        ^^^^^^^^^^^^^
+The loop on line 18 is still going through names, so it can't change here.
+Fix: make the changes in another list, or go through the positions: "for i in 0 to count of names - 1".
+E0305 tests/reject/changed_while_looping.flowt line 20
+        if name is "a", names[1] = "x"
+                        ^^^^^^^^
+The loop on line 18 is still going through names, so it can't change here.
+Fix: make the changes in another list, or go through the positions: "for i in 0 to count of names - 1".
+E0305 tests/reject/changed_while_looping.flowt line 22
+            add "d" to changing names
+                                ^^^^^
+The loop on line 18 is still going through names, so it can't change here.
+Fix: make the changes in another list, or go through the positions: "for i in 0 to count of names - 1".
+E0305 tests/reject/changed_while_looping.flowt line 28
+            add cell to changing grid[0]
+                                 ^^^^^^^
+The loop on line 26 is still going through grid, so it can't change here.
+Fix: make the changes in another list, or go through the positions: "for i in 0 to count of grid - 1".

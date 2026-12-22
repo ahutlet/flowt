@@ -1,0 +1,9 @@
+# error: E0121 line 6
+# error: E0121 line 7
+# error: E0109 line 8
+# error: E0217 line 9
+temps = [1.5]
+add 2.5 to temps
+add 2.5 changing temps
+add to changing temps
+add = 5

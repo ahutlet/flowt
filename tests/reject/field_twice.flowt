@@ -1,0 +1,5 @@
+# error: E0232 line 5
+thing Reading
+    temp: Float
+    time: Int
+    temp: Int

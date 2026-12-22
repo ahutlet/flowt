@@ -1,0 +1,5 @@
+# error: E0901 line 5
+level: UInt8 = 3
+level = level - 3
+print level
+level = level - 1

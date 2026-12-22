@@ -1,0 +1,19 @@
+# error: E0111 line 9
+# error: E0111 line 10
+# error: E0111 line 11
+# error: E0111 line 12
+# error: E0111 line 13
+# error: E0122 line 14
+# error: E0122 line 16
+# error: E0122 line 18
+a: List = [1]
+b: List Int = [1]
+c: List of 5 = [1]
+d: List of = [1]
+e: [Int] = [1]
+to f of x: List
+    print x
+to g of x: List of
+    print x
+to h returns List
+    return [1]

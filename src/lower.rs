@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use crate::ast::{Compare, Math};
+use crate::ast::{BuiltIn, Compare, Math};
 use crate::ir::*;
 use crate::ownership::Frees;
 use crate::source::Span;
@@ -33,7 +33,7 @@ fn function(body: &Body, frees: &Frees, types: &Types, shared: &mut Shared) -> F
         .zip(&body.locals)
         .map(|(number, local)| SlotInfo {
             ty: local.ty,
-            is_callers: !types.copies_freely(local.ty) && body.parameters.contains(&Local(number)),
+            is_view: !types.is_single(local.ty) && body.parameters.contains(&Local(number)),
         })
         .collect();
     let mut lowering = Lowering {
@@ -41,16 +41,16 @@ fn function(body: &Body, frees: &Frees, types: &Types, shared: &mut Shared) -> F
         frees,
         shared,
         slots,
+        places: (0..body.locals.len() as u32).map(Slot).collect(),
+        spare: Vec::new(),
         result_slot: None,
         values: 0,
         blocks: vec![Open::default()],
         current: BlockId(0),
         loops: Vec::new(),
     };
-    if !types.copies_freely(body.result) {
-        let slot = lowering.new_slot(body.result);
-        lowering.slots[slot.0 as usize].is_callers = true;
-        lowering.result_slot = Some(slot);
+    if body.result != Types::NOTHING && !types.is_single(body.result) {
+        lowering.result_slot = Some(lowering.view(body.result));
     }
     lowering.block(&body.block);
     // The type checker made sure that a function with a result never gets here.
@@ -60,11 +60,7 @@ fn function(body: &Body, frees: &Frees, types: &Types, shared: &mut Shared) -> F
     });
     Function {
         name: body.name_text.clone(),
-        parameters: body
-            .parameters
-            .iter()
-            .map(|local| slot_of(*local))
-            .collect(),
+        parameters: body.parameters.iter().map(|local| Slot(local.0)).collect(),
         result: body.result,
         result_slot: lowering.result_slot,
         slots: lowering.slots,
@@ -155,11 +151,14 @@ struct Loop {
     after: BlockId,
 }
 
-/// A text that is being used once.
-struct TextUse {
-    slot: Slot,
-    /// Nothing else owns it, so it is freed after the use.
-    fresh: bool,
+/// A step into a value whose position, if it has one, is worked out.
+enum Step {
+    Field(u32),
+    Item {
+        position: Operand,
+        position_ty: TypeId,
+        span: Span,
+    },
 }
 
 struct Lowering<'a> {
@@ -167,15 +166,16 @@ struct Lowering<'a> {
     frees: &'a Frees,
     shared: &'a mut Shared,
     slots: Vec<SlotInfo>,
+    /// The slot of each local. A loop over a list points its variable at the
+    /// items.
+    places: Vec<Slot>,
+    /// Temporary slots that are free to use again.
+    spare: Vec<Slot>,
     result_slot: Option<Slot>,
     values: u32,
     blocks: Vec<Open>,
     current: BlockId,
     loops: Vec<Loop>,
-}
-
-fn slot_of(local: Local) -> Slot {
-    Slot(local.0)
 }
 
 impl Lowering<'_> {
@@ -201,12 +201,41 @@ impl Lowering<'_> {
         Value(self.values - 1)
     }
 
-    fn new_slot(&mut self, ty: TypeId) -> Slot {
-        self.slots.push(SlotInfo {
-            ty,
-            is_callers: false,
-        });
+    fn slot_of(&self, local: Local) -> Slot {
+        self.places[local.0 as usize]
+    }
+
+    fn slot(&mut self, ty: TypeId, is_view: bool) -> Slot {
+        self.slots.push(SlotInfo { ty, is_view });
         Slot(self.slots.len() as u32 - 1)
+    }
+
+    /// A slot for a place that the next instruction finds.
+    fn view(&mut self, ty: TypeId) -> Slot {
+        self.slot(ty, true)
+    }
+
+    /// A slot for a value that is needed for a moment. Give it back with
+    /// `done` or `moved_out`.
+    fn temporary(&mut self, ty: TypeId) -> Slot {
+        let fits = |slot: &Slot| self.slots[slot.0 as usize].ty == ty;
+        match self.spare.iter().rposition(fits) {
+            Some(at) => self.spare.swap_remove(at),
+            None => self.slot(ty, false),
+        }
+    }
+
+    /// Frees temporary values after their use.
+    fn done(&mut self, temporaries: Vec<Slot>) {
+        for slot in temporaries {
+            self.free(slot);
+            self.moved_out(slot);
+        }
+    }
+
+    /// The value in this temporary slot has a new place, or was only a number.
+    fn moved_out(&mut self, slot: Slot) {
+        self.spare.push(slot);
     }
 
     fn letters(&mut self, letters: &str) -> Letters {
@@ -231,14 +260,18 @@ impl Lowering<'_> {
         for statement in &block.statements {
             self.statement(&statement.kind);
         }
-        self.free(&self.frees.at_end[&block.id]);
+        self.free_locals(&self.frees.at_end[&block.id]);
     }
 
-    fn free(&mut self, locals: &[Local]) {
+    fn free(&mut self, slot: Slot) {
+        if !self.types.copies_freely(self.slots[slot.0 as usize].ty) {
+            self.push(Instruction::Free { slot });
+        }
+    }
+
+    fn free_locals(&mut self, locals: &[Local]) {
         for local in locals {
-            self.push(Instruction::Free {
-                slot: slot_of(*local),
-            });
+            self.free(self.slot_of(*local));
         }
     }
 
@@ -246,13 +279,23 @@ impl Lowering<'_> {
         match statement {
             StatementKind::Store {
                 local,
-                creates,
+                creates: true,
                 value,
-            } => self.store(slot_of(*local), *creates, value),
+            } => self.build(self.slot_of(*local), value),
+            StatementKind::Store { local, value, .. } => {
+                let slot = self.slot_of(*local);
+                self.replace(value, |_| slot);
+            }
+            StatementKind::StoreInto { place, value } => {
+                let (slot, steps) = self.steps(place);
+                self.replace(value, |lowering| lowering.reach(slot, steps));
+            }
+            StatementKind::Add { list, value } => self.add(list, value),
             StatementKind::Print(pieces) => {
-                let (pieces, fresh) = self.pieces(pieces);
+                let mut temporaries = Vec::new();
+                let pieces = self.pieces(pieces, &mut temporaries);
                 self.push(Instruction::Print { pieces });
-                self.free_fresh(fresh);
+                self.done(temporaries);
             }
             StatementKind::If {
                 branches,
@@ -280,7 +323,21 @@ impl Lowering<'_> {
                 from,
                 to,
                 body,
-            } => self.for_loop(slot_of(*local), from, to, body),
+            } => self.for_loop(self.slot_of(*local), from, to, body),
+            StatementKind::ForEach {
+                local,
+                holder,
+                list,
+                body,
+            } => {
+                if let Some((holder, value)) = holder {
+                    self.build(self.slot_of(*holder), value);
+                }
+                self.for_each(*local, list, body);
+                if let Some((holder, _)) = holder {
+                    self.free(self.slot_of(*holder));
+                }
+            }
             StatementKind::While { condition, body } => {
                 let check = self.new_block();
                 let inside = self.new_block();
@@ -303,7 +360,7 @@ impl Lowering<'_> {
             }
             StatementKind::Return(id, value) => {
                 let result = value.as_ref().and_then(|value| self.returned(value));
-                self.free(&self.frees.on_leave[id]);
+                self.free_locals(&self.frees.on_leave[id]);
                 self.end(End::Return(result));
                 self.current = self.new_block();
             }
@@ -318,19 +375,18 @@ impl Lowering<'_> {
         let Some(to) = self.result_slot else {
             return Some(self.expression(value));
         };
-        if let ExpressionKind::Local(local) = value.kind {
-            self.push(Instruction::Move {
-                to,
-                from: slot_of(local),
-            });
-        } else {
-            self.text_into(to, value);
+        match value.kind {
+            ExpressionKind::Local(local) if !self.types.copies_freely(value.ty) => {
+                let from = self.slot_of(local);
+                self.push(Instruction::Move { to, from });
+            }
+            _ => self.build(to, value),
         }
         None
     }
 
     fn leave(&mut self, id: typed::LeaveId, target: BlockId) {
-        self.free(&self.frees.on_leave[&id]);
+        self.free_locals(&self.frees.on_leave[&id]);
         self.end(End::Jump(target));
         // Anything after this can't run, but it still needs somewhere to go.
         self.current = self.new_block();
@@ -384,31 +440,223 @@ impl Lowering<'_> {
         });
 
         self.current = count;
-        let to = self.value();
-        self.push(Instruction::CountUp { to, ty, from: now });
-        self.push(Instruction::Store {
-            to: counter,
-            value: Operand::Value(to),
-        });
+        self.count_up(counter, ty, now);
         self.end(End::Jump(inside));
         self.current = after;
     }
 
-    fn store(&mut self, slot: Slot, creates: bool, value: &typed::Expression) {
-        if self.types.copies_freely(value.ty) {
+    fn count_up(&mut self, counter: Slot, ty: TypeId, from: Operand) {
+        let to = self.value();
+        self.push(Instruction::CountUp { to, ty, from });
+        self.push(Instruction::Store {
+            to: counter,
+            value: Operand::Value(to),
+        });
+    }
+
+    /// `for temp in temps`
+    fn for_each(&mut self, local: Local, list: &typed::Expression, body: &typed::Block) {
+        let mut temporaries = Vec::new();
+        let list = self.borrow(list, &mut temporaries);
+        let next = self.new_block();
+        let after = self.new_block();
+        self.each_item(list, 0, next, after, |lowering, item| {
+            if lowering.types.is_single(lowering.slots[item.0 as usize].ty) {
+                let value = lowering.load(item);
+                let to = lowering.slot_of(local);
+                lowering.push(Instruction::Store { to, value });
+            } else {
+                // The list can't change during the loop, so its items stay
+                // where they are.
+                lowering.places[local.0 as usize] = item;
+            }
+            lowering.loop_body(body, next, after);
+        });
+        self.done(temporaries);
+    }
+
+    /// Runs `inner` with each item of a list from position `first` on. It can
+    /// jump to `next` or `after`.
+    fn each_item(
+        &mut self,
+        list: Slot,
+        first: i128,
+        next: BlockId,
+        after: BlockId,
+        inner: impl FnOnce(&mut Self, Slot),
+    ) {
+        let count = self.count(list);
+        let counter = self.temporary(Types::INT);
+        self.push(Instruction::Store {
+            to: counter,
+            value: Operand::Whole(first),
+        });
+        let check = self.new_block();
+        let inside = self.new_block();
+        self.end(End::Jump(check));
+
+        self.current = check;
+        let position = self.load(counter);
+        let condition = self.compare(Compare::Less, Types::INT, position, count);
+        self.end(End::Branch {
+            condition,
+            yes: inside,
+            no: after,
+        });
+
+        self.current = inside;
+        let item = self.item(list, position, Types::INT, None);
+        inner(self, item);
+        self.end(End::Jump(next));
+
+        self.current = next;
+        let position = self.load(counter);
+        self.count_up(counter, Types::INT, position);
+        self.end(End::Jump(check));
+        self.current = after;
+        self.moved_out(counter);
+    }
+
+    /// Puts a new value in a place that has one. The new value may use the old
+    /// one, so it is complete before the old one goes.
+    fn replace(&mut self, value: &typed::Expression, place: impl FnOnce(&mut Self) -> Slot) {
+        if self.types.is_single(value.ty) {
             let value = self.expression(value);
-            self.push(Instruction::Store { to: slot, value });
-        } else if creates {
-            self.text_into(slot, value);
-        } else {
-            // The new value may use the old one, so build it before freeing.
-            let fresh = self.new_slot(value.ty);
-            self.text_into(fresh, value);
-            self.push(Instruction::Free { slot });
-            self.push(Instruction::Move {
-                to: slot,
-                from: fresh,
-            });
+            let to = place(self);
+            self.push(Instruction::Store { to, value });
+            return;
+        }
+        let from = self.temporary(value.ty);
+        self.build(from, value);
+        let to = place(self);
+        self.free(to);
+        self.push(Instruction::Move { to, from });
+        self.moved_out(from);
+    }
+
+    fn add(&mut self, list: &typed::Expression, value: &typed::Expression) {
+        let single = self.types.is_single(value.ty);
+        let item = match single {
+            true => Ok(self.expression(value)),
+            false => {
+                // Growing can move the items, and the value may use one.
+                let slot = self.temporary(value.ty);
+                self.build(slot, value);
+                Err(slot)
+            }
+        };
+        let (slot, steps) = self.steps(list);
+        let list = self.reach(slot, steps);
+        let to = self.view(value.ty);
+        self.push(Instruction::ListAdd { to, list });
+        match item {
+            Ok(value) => self.push(Instruction::Store { to, value }),
+            Err(from) => {
+                self.push(Instruction::Move { to, from });
+                self.moved_out(from);
+            }
+        }
+    }
+
+    // Places
+
+    fn field(&mut self, thing: Slot, field: u32) -> Slot {
+        let ty = self.types.fields(self.slots[thing.0 as usize].ty)[field as usize].ty;
+        let to = self.view(ty);
+        self.push(Instruction::Field { to, thing, field });
+        to
+    }
+
+    fn item(
+        &mut self,
+        list: Slot,
+        position: Operand,
+        position_ty: TypeId,
+        outside: Option<StopId>,
+    ) -> Slot {
+        let ty = self.types.item(self.slots[list.0 as usize].ty);
+        let to = self.view(ty.expect("only lists have items"));
+        self.push(Instruction::Item {
+            to,
+            list,
+            position,
+            position_ty,
+            outside,
+        });
+        to
+    }
+
+    fn checked_item(
+        &mut self,
+        list: Slot,
+        position: Operand,
+        position_ty: TypeId,
+        span: Span,
+    ) -> Slot {
+        let outside = self.stop(StopReason::NotInList, span);
+        self.item(list, position, position_ty, Some(outside))
+    }
+
+    fn count(&mut self, list: Slot) -> Operand {
+        let to = self.value();
+        self.push(Instruction::ListCount { to, list });
+        Operand::Value(to)
+    }
+
+    /// Works out the positions in a place that will change. Finding the place
+    /// waits until the new value is ready.
+    fn steps(&mut self, place: &typed::Expression) -> (Slot, Vec<Step>) {
+        match &place.kind {
+            ExpressionKind::Local(local) => (self.slot_of(*local), Vec::new()),
+            ExpressionKind::Field(inner, field) => {
+                let (slot, mut steps) = self.steps(inner);
+                steps.push(Step::Field(*field));
+                (slot, steps)
+            }
+            ExpressionKind::Item(inner, position) => {
+                let (slot, mut steps) = self.steps(inner);
+                steps.push(Step::Item {
+                    position: self.expression(position),
+                    position_ty: position.ty,
+                    span: place.span,
+                });
+                (slot, steps)
+            }
+            _ => unreachable!("the type checker allows only names and parts of them"),
+        }
+    }
+
+    fn reach(&mut self, slot: Slot, steps: Vec<Step>) -> Slot {
+        steps.into_iter().fold(slot, |slot, step| match step {
+            Step::Field(field) => self.field(slot, field),
+            Step::Item {
+                position,
+                position_ty,
+                span,
+            } => self.checked_item(slot, position, position_ty, span),
+        })
+    }
+
+    /// Where a value is, to look at it. A new value goes in one of the
+    /// `temporaries`, which are freed after the use.
+    fn borrow(&mut self, value: &typed::Expression, temporaries: &mut Vec<Slot>) -> Slot {
+        match &value.kind {
+            ExpressionKind::Local(local) => self.slot_of(*local),
+            ExpressionKind::Field(thing, field) => {
+                let thing = self.borrow(thing, temporaries);
+                self.field(thing, *field)
+            }
+            ExpressionKind::Item(list, position) => {
+                let list = self.borrow(list, temporaries);
+                let at = self.expression(position);
+                self.checked_item(list, at, position.ty, value.span)
+            }
+            _ => {
+                let slot = self.temporary(value.ty);
+                self.build(slot, value);
+                temporaries.push(slot);
+                slot
+            }
         }
     }
 
@@ -437,6 +685,18 @@ impl Lowering<'_> {
         Operand::Value(to)
     }
 
+    fn decimal_math(&mut self, math: Math, ty: TypeId, left: Operand, right: Operand) -> Operand {
+        let to = self.value();
+        self.push(Instruction::DecimalMath {
+            to,
+            math,
+            ty,
+            left,
+            right,
+        });
+        Operand::Value(to)
+    }
+
     /// A number or a `Bool`.
     fn expression(&mut self, expression: &typed::Expression) -> Operand {
         let ty = expression.ty;
@@ -444,18 +704,17 @@ impl Lowering<'_> {
             ExpressionKind::Whole(n) => Operand::Whole(*n),
             ExpressionKind::Decimal(n) => Operand::Decimal(*n),
             ExpressionKind::Bool(value) => Operand::Bool(*value),
-            ExpressionKind::Local(local) => self.load(slot_of(*local)),
+            ExpressionKind::Local(_) | ExpressionKind::Field(..) | ExpressionKind::Item(..) => {
+                let mut temporaries = Vec::new();
+                let slot = self.borrow(expression, &mut temporaries);
+                let value = self.load(slot);
+                self.done(temporaries);
+                value
+            }
             ExpressionKind::Copy(value) => self.expression(value),
-            ExpressionKind::ToDecimal(value) => {
+            ExpressionKind::Convert(value) => {
                 let from = self.expression(value);
-                let to = self.value();
-                self.push(Instruction::ToDecimal {
-                    to,
-                    ty,
-                    from,
-                    from_ty: value.ty,
-                });
-                Operand::Value(to)
+                self.convert(from, value.ty, ty, expression.span)
             }
             ExpressionKind::Negate(value) => {
                 let from = self.expression(value);
@@ -474,61 +733,88 @@ impl Lowering<'_> {
             }
             ExpressionKind::Not(value) => {
                 let from = self.expression(value);
-                let to = self.value();
-                self.push(Instruction::Not { to, from });
-                Operand::Value(to)
+                self.not(from)
             }
             ExpressionKind::Math(math, left, right) => {
                 let left = self.expression(left);
                 let right = self.expression(right);
-                if self.types.is_whole(ty) {
-                    return self.whole_math(*math, ty, left, right, expression.span);
+                match self.types.is_whole(ty) {
+                    true => self.whole_math(*math, ty, left, right, expression.span),
+                    false => self.decimal_math(*math, ty, left, right),
                 }
-                let to = self.value();
-                self.push(Instruction::DecimalMath {
-                    to,
-                    math: *math,
-                    ty,
-                    left,
-                    right,
-                });
-                Operand::Value(to)
             }
             ExpressionKind::Compare(compare, left, right) => {
-                if self.types.copies_freely(left.ty) {
+                if self.types.is_single(left.ty) {
                     let ty = left.ty;
                     let left = self.expression(left);
                     let right = self.expression(right);
                     return self.compare(*compare, ty, left, right);
                 }
-                self.compare_text(*compare, left, right)
+                self.compare_parts(*compare, left, right)
             }
             ExpressionKind::And(left, right) => self.either_side(left, right, false),
             ExpressionKind::Or(left, right) => self.either_side(left, right, true),
+            ExpressionKind::BuiltIn(BuiltIn::Root, value) => {
+                let from = self.expression(value);
+                let to = self.value();
+                self.push(Instruction::Root { to, ty, from });
+                Operand::Value(to)
+            }
+            ExpressionKind::BuiltIn(function, list) => {
+                let mut temporaries = Vec::new();
+                let slot = self.borrow(list, &mut temporaries);
+                let result = self.over_list(*function, slot, ty, expression.span);
+                self.done(temporaries);
+                result
+            }
             ExpressionKind::Call(..) => self
                 .call(expression, None)
                 .expect("the type checker made sure there is a result"),
-            ExpressionKind::Text(_) | ExpressionKind::Unknown => {
-                unreachable!("text and errors never reach here")
+            ExpressionKind::Text(_)
+            | ExpressionKind::List(_)
+            | ExpressionKind::Thing(_)
+            | ExpressionKind::Unknown => {
+                unreachable!("values made of parts and errors never reach here")
             }
         }
     }
 
-    /// Calls a function. A text result goes `into` a slot.
+    fn not(&mut self, from: Operand) -> Operand {
+        let to = self.value();
+        self.push(Instruction::Not { to, from });
+        Operand::Value(to)
+    }
+
+    fn convert(&mut self, from: Operand, from_ty: TypeId, ty: TypeId, span: Span) -> Operand {
+        let always_fits = match (self.types.range(from_ty), self.types.range(ty)) {
+            (Some(from), Some(to)) => to.0 <= from.0 && from.1 <= to.1,
+            (None, Some(_)) => false,
+            (Some(_), None) => true,
+            (None, None) => ty == Types::FLOAT,
+        };
+        let too_large = (!always_fits).then(|| self.stop(StopReason::DoesNotFit(ty), span));
+        let to = self.value();
+        self.push(Instruction::Convert {
+            to,
+            ty,
+            from,
+            from_ty,
+            too_large,
+        });
+        Operand::Value(to)
+    }
+
+    /// Calls a function. A result that isn't a single value goes `into` a slot.
     fn call(&mut self, call: &typed::Expression, into: Option<Slot>) -> Option<Operand> {
         let ExpressionKind::Call(instance, arguments) = &call.kind else {
             unreachable!("only calls are passed here");
         };
         let mut lowered = Vec::new();
-        let mut fresh = Vec::new();
+        let mut temporaries = Vec::new();
         for argument in arguments {
-            lowered.push(if self.types.copies_freely(argument.ty) {
-                Argument::Value(self.expression(argument), argument.ty)
-            } else {
-                let text = self.text_use(argument);
-                let slot = text.slot;
-                fresh.push(text);
-                Argument::Borrow(slot)
+            lowered.push(match self.types.is_single(argument.ty) {
+                true => Argument::Value(self.expression(argument), argument.ty),
+                false => Argument::Borrow(self.borrow(argument, &mut temporaries)),
             });
         }
         let has_value = into.is_none() && call.ty != Types::NOTHING;
@@ -540,7 +826,7 @@ impl Lowering<'_> {
             function: FunctionId(instance.0 + 1),
             arguments: lowered,
         });
-        self.free_fresh(fresh);
+        self.done(temporaries);
         to.map(Operand::Value)
     }
 
@@ -576,10 +862,10 @@ impl Lowering<'_> {
         right: &typed::Expression,
         answer: bool,
     ) -> Operand {
-        let result = self.new_slot(Types::BOOL);
         let more = self.new_block();
         let after = self.new_block();
         let left = self.expression(left);
+        let result = self.temporary(Types::BOOL);
         self.push(Instruction::Store {
             to: result,
             value: left,
@@ -601,100 +887,182 @@ impl Lowering<'_> {
         });
         self.end(End::Jump(after));
         self.current = after;
-        self.load(result)
+        let value = self.load(result);
+        self.moved_out(result);
+        value
     }
 
-    // Text
+    // Built-in functions on lists
 
-    fn compare_text(
+    fn over_list(&mut self, function: BuiltIn, list: Slot, ty: TypeId, span: Span) -> Operand {
+        let count = self.count(list);
+        if function == BuiltIn::Count {
+            return count;
+        }
+        if function != BuiltIn::Sum {
+            let condition = self.compare(Compare::Is, Types::INT, count, Operand::Whole(0));
+            let stop = self.stop(StopReason::EmptyList(function), span);
+            self.push(Instruction::StopIf { condition, stop });
+        }
+        let result = self.temporary(ty);
+        let adds = matches!(function, BuiltIn::Sum | BuiltIn::Average);
+        let start = match adds {
+            true if self.types.is_whole(ty) => Operand::Whole(0),
+            true => Operand::Decimal(0.0),
+            // The first item is the best one so far.
+            false => {
+                let first = self.item(list, Operand::Whole(0), Types::INT, None);
+                self.load(first)
+            }
+        };
+        self.push(Instruction::Store {
+            to: result,
+            value: start,
+        });
+        let next = self.new_block();
+        let after = self.new_block();
+        self.each_item(list, i128::from(!adds), next, after, |lowering, item| {
+            let item_ty = lowering.slots[item.0 as usize].ty;
+            let mut value = lowering.load(item);
+            let so_far = lowering.load(result);
+            if adds {
+                if item_ty != ty {
+                    value = lowering.convert(value, item_ty, ty, span);
+                }
+                value = match lowering.types.is_whole(ty) {
+                    true => lowering.whole_math(Math::Add, ty, so_far, value, span),
+                    false => lowering.decimal_math(Math::Add, ty, so_far, value),
+                };
+            } else {
+                lowering.keep_better(function, ty, so_far, value, next);
+            }
+            lowering.push(Instruction::Store { to: result, value });
+        });
+        let mut value = self.load(result);
+        self.moved_out(result);
+        if function == BuiltIn::Average {
+            let count = self.convert(count, Types::INT, ty, span);
+            value = self.decimal_math(Math::Divide, ty, value, count);
+        }
+        value
+    }
+
+    /// Goes on only if `value` takes the place of `so_far`, and to `next` if
+    /// not. A `nan` always does, and nothing takes its place, because no
+    /// comparison with it is true.
+    fn keep_better(
+        &mut self,
+        function: BuiltIn,
+        ty: TypeId,
+        so_far: Operand,
+        value: Operand,
+        next: BlockId,
+    ) {
+        let take = self.new_block();
+        if self.types.is_decimal(ty) {
+            let number = self.new_block();
+            let condition = self.compare(Compare::Is, ty, value, value);
+            self.end(End::Branch {
+                condition,
+                yes: number,
+                no: take,
+            });
+            self.current = number;
+        }
+        let compare = match function {
+            BuiltIn::Smallest => Compare::Less,
+            _ => Compare::Greater,
+        };
+        let condition = self.compare(compare, ty, value, so_far);
+        self.end(End::Branch {
+            condition,
+            yes: take,
+            no: next,
+        });
+        self.current = take;
+    }
+
+    // Values made of parts: text, lists and things
+
+    fn compare_parts(
         &mut self,
         compare: Compare,
         left: &typed::Expression,
         right: &typed::Expression,
     ) -> Operand {
-        let left = self.text_use(left);
-        let right = self.text_use(right);
-        let equal = self.value();
-        self.push(Instruction::TextEqual {
-            to: equal,
-            left: left.slot,
-            right: right.slot,
-        });
-        self.free_fresh([left, right]);
-        if compare == Compare::Is {
-            return Operand::Value(equal);
-        }
+        let mut temporaries = Vec::new();
+        let left = self.borrow(left, &mut temporaries);
+        let right = self.borrow(right, &mut temporaries);
         let to = self.value();
-        self.push(Instruction::Not {
-            to,
-            from: Operand::Value(equal),
-        });
-        Operand::Value(to)
-    }
-
-    fn text_use(&mut self, value: &typed::Expression) -> TextUse {
-        if let ExpressionKind::Local(local) = value.kind {
-            return TextUse {
-                slot: slot_of(local),
-                fresh: false,
-            };
-        }
-        let slot = self.new_slot(value.ty);
-        self.text_into(slot, value);
-        TextUse { slot, fresh: true }
-    }
-
-    fn free_fresh(&mut self, texts: impl IntoIterator<Item = TextUse>) {
-        for text in texts {
-            if text.fresh {
-                self.push(Instruction::Free { slot: text.slot });
-            }
+        self.push(Instruction::Equal { to, left, right });
+        self.done(temporaries);
+        match compare {
+            Compare::Is => Operand::Value(to),
+            _ => self.not(Operand::Value(to)),
         }
     }
 
-    /// Makes a new text in an empty slot.
-    fn text_into(&mut self, to: Slot, value: &typed::Expression) {
+    /// Makes a value in a slot that has none yet.
+    fn build(&mut self, to: Slot, value: &typed::Expression) {
+        if self.types.is_single(value.ty) {
+            let value = self.expression(value);
+            self.push(Instruction::Store { to, value });
+            return;
+        }
         match &value.kind {
-            ExpressionKind::Text(pieces) => {
-                let letters: Option<String> = pieces
-                    .iter()
-                    .map(|piece| match piece {
-                        typed::Piece::Letters(letters) => Some(letters.as_str()),
-                        typed::Piece::Value(_) | typed::Piece::Rounded(..) => None,
-                    })
-                    .collect();
-                if let Some(letters) = letters {
-                    let letters = self.letters(&letters);
-                    self.push(Instruction::TextLetters { to, letters });
-                    return;
-                }
-                let (pieces, fresh) = self.pieces(pieces);
-                self.push(Instruction::TextBuild { to, pieces });
-                self.free_fresh(fresh);
-            }
-            ExpressionKind::Copy(value) => {
-                if let ExpressionKind::Local(local) = value.kind {
-                    self.push(Instruction::TextCopy {
-                        to,
-                        from: slot_of(local),
-                    });
-                } else {
-                    // A new value needs no copy.
-                    self.text_into(to, value);
-                }
+            ExpressionKind::Text(pieces) => self.text(to, pieces),
+            // A new value needs no copy.
+            ExpressionKind::Copy(value) => self.build(to, value),
+            ExpressionKind::Local(_) | ExpressionKind::Field(..) | ExpressionKind::Item(..) => {
+                let mut temporaries = Vec::new();
+                let from = self.borrow(value, &mut temporaries);
+                self.push(Instruction::Copy { to, from });
+                self.done(temporaries);
             }
             ExpressionKind::Call(..) => {
                 self.call(value, Some(to));
             }
-            _ => unreachable!("the ownership checker allows only new values here"),
+            ExpressionKind::List(items) => {
+                let count = items.len();
+                self.push(Instruction::ListMake { to, count });
+                for (position, item) in (0..).zip(items) {
+                    let slot = self.item(to, Operand::Whole(position), Types::INT, None);
+                    self.build(slot, item);
+                }
+            }
+            ExpressionKind::Thing(fields) => {
+                for (field, value) in fields {
+                    let slot = self.field(to, *field);
+                    self.build(slot, value);
+                }
+            }
+            _ => unreachable!("everything else is a single value"),
         }
+    }
+
+    fn text(&mut self, to: Slot, pieces: &[typed::Piece]) {
+        let letters: Option<String> = pieces
+            .iter()
+            .map(|piece| match piece {
+                typed::Piece::Letters(letters) => Some(letters.as_str()),
+                typed::Piece::Value(_) | typed::Piece::Rounded(..) => None,
+            })
+            .collect();
+        if let Some(letters) = letters {
+            let letters = self.letters(&letters);
+            self.push(Instruction::TextLetters { to, letters });
+            return;
+        }
+        let mut temporaries = Vec::new();
+        let pieces = self.pieces(pieces, &mut temporaries);
+        self.push(Instruction::TextBuild { to, pieces });
+        self.done(temporaries);
     }
 
     /// Works out every piece before any of them is written, so a line that
     /// stops the program prints nothing.
-    fn pieces(&mut self, pieces: &[typed::Piece]) -> (Vec<Piece>, Vec<TextUse>) {
+    fn pieces(&mut self, pieces: &[typed::Piece], temporaries: &mut Vec<Slot>) -> Vec<Piece> {
         let mut lowered = Vec::new();
-        let mut fresh = Vec::new();
         for piece in pieces {
             let last = match piece {
                 typed::Piece::Letters(letters) => Piece::Letters(self.letters(letters)),
@@ -705,20 +1073,15 @@ impl Lowering<'_> {
                     Piece::Letters(self.letters(&format!("{point}{zeros}")))
                 }
                 typed::Piece::Rounded(value, decimals) => {
-                    Piece::Rounded(self.expression(value), *decimals)
+                    Piece::Rounded(self.expression(value), value.ty, *decimals)
                 }
-                typed::Piece::Value(value) if self.types.copies_freely(value.ty) => {
+                typed::Piece::Value(value) if self.types.is_single(value.ty) => {
                     Piece::Value(self.expression(value), value.ty)
                 }
-                typed::Piece::Value(value) => {
-                    let text = self.text_use(value);
-                    let slot = text.slot;
-                    fresh.push(text);
-                    Piece::Text(slot)
-                }
+                typed::Piece::Value(value) => Piece::Text(self.borrow(value, temporaries)),
             };
             lowered.push(last);
         }
-        (lowered, fresh)
+        lowered
     }
 }

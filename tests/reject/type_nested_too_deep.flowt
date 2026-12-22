@@ -1,0 +1,4 @@
+# error: E0118 line 3
+to wrap of x returns Int
+    return wrap of [x]
+print wrap of 1

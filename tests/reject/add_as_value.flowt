@@ -1,0 +1,5 @@
+# error: E0224 line 4
+# error: E0224 line 5
+temps = [1.5]
+more = add 2.5 to changing temps
+print add 2.5 to changing temps

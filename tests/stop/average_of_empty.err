@@ -1,0 +1,5 @@
+E0908 tests/stop/average_of_empty.flowt line 4
+    print average of temps
+          ^^^^^^^^^^^^^^^^
+This list is empty, so it has no average, and the program stopped.
+Fix: check that the "count of" the list is not 0 first.

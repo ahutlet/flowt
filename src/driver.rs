@@ -81,13 +81,14 @@ impl Compiler {
     /// The stages after parsing. Each one only runs if the one before it found
     /// no mistakes.
     fn check_meaning(
-        &self,
+        &mut self,
         file: FileId,
         program: &ast::Program,
         headers: &Headers,
     ) -> Result<ir::Program, Vec<Diagnostic>> {
+        self.types = Types::built_in();
         let (program, mistakes) =
-            checker::check(file, program, headers, &self.types, &self.sources);
+            checker::check(file, program, headers, &mut self.types, &self.sources);
         if !mistakes.is_empty() {
             return Err(mistakes);
         }

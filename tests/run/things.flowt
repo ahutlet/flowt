@@ -1,0 +1,47 @@
+thing Point
+    x: Float
+    y: Float
+
+thing Barn
+    name: Text
+    corner: Point
+    temps: List of Float
+    is_open: Bool
+
+to moved of point by distance
+    return Point(x: point.x + distance, y: point.y)
+
+to describe of barn
+    if barn.is_open, return "{barn.name} is open"
+    return copy of barn.name
+
+to warmest in barn: Barn returns Float
+    return largest of barn.temps
+
+point = Point(y: 2.0, x: 1)
+print "{point.x} {point.y}"
+other = point
+other.x = 9.0
+print "{point.x} {other.x}"
+point = Point(x: point.y, y: point.x)
+print "{point.x} {point.y}"
+print (moved of point by 0.5).x
+
+barn = Barn(name: "North", corner: point, temps: [20.5], is_open: false)
+barn.corner.y = 7.0
+barn.corner = moved of barn.corner by 1.0
+add 25.0 to changing barn.temps
+barn.temps[0] = barn.temps[1] + 1
+print "{barn.corner.x} {barn.corner.y} {count of barn.temps} {warmest in barn}"
+print describe of barn
+barn.name = "{barn.name} barn"
+barn.is_open = true
+print describe of barn
+second = copy of barn
+second.name = "South"
+second.temps = []
+print "{barn.name}, {second.name}, {count of barn.temps}, {count of second.temps}"
+for n in 1 to 3
+    local = Barn(name: "barn {n}", corner: Point(x: n * 1.0, y: 0), temps: [1, 2, 3], is_open: n is 2)
+    if n is 1, continue
+    print "{describe of local} {local.corner.x} {sum of local.temps}"

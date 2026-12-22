@@ -1,0 +1,12 @@
+# error: E0111 line 5
+# error: E0111 line 9
+# error: E0111 line 10
+temps = [
+    1
+    2
+]
+print count of temps
+print 1 +
+total = (1 +
+    2)
+print total

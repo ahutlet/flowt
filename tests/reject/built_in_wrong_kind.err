@@ -1,0 +1,32 @@
+E0223 tests/reject/built_in_wrong_kind.flowt line 11
+    print count of n
+                   ^
+"count of" needs a list, but this is an Int (a whole number).
+E0223 tests/reject/built_in_wrong_kind.flowt line 12
+    print count of "abc"
+                   ^^^^^
+"count of" needs a list, but this is Text.
+E0223 tests/reject/built_in_wrong_kind.flowt line 13
+    print sum of names
+                 ^^^^^
+"sum of" needs a list of numbers, but this is a List of Text.
+E0223 tests/reject/built_in_wrong_kind.flowt line 14
+    print average of 5
+                     ^
+"average of" needs a list, but this is an Int (a whole number).
+E0223 tests/reject/built_in_wrong_kind.flowt line 15
+    print largest of names
+                     ^^^^^
+"largest of" needs a list of numbers, but this is a List of Text.
+E0223 tests/reject/built_in_wrong_kind.flowt line 16
+    print root of "a"
+                  ^^^
+"root of" needs a number, but this is Text.
+E0223 tests/reject/built_in_wrong_kind.flowt line 17
+    add 1 to changing n
+                      ^
+"add" puts a value at the end of a list, but this is an Int (a whole number).
+E0223 tests/reject/built_in_wrong_kind.flowt line 18
+    add 5 to changing names
+        ^
+names holds Text, but this is an Int (a whole number).

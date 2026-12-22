@@ -1,0 +1,10 @@
+# error: E0240 line 4
+# error: E0240 line 8
+thing Animal
+    mother: Animal
+thing Barn
+    farm: Farm
+thing Farm
+    barn: Barn
+thing Fine
+    others: List of Fine

@@ -1,0 +1,13 @@
+# error: E0242 line 8
+# error: E0242 line 9
+# error: E0242 line 10
+# error: E0242 line 11
+# error: E0242 line 12
+# error: E0242 line 13
+temps = [1, 2]
+print Int of "5"
+print Text of 5
+print Bool of 1
+print Int of true
+print Float of temps
+print List of 5

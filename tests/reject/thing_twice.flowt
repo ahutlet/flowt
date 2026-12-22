@@ -1,0 +1,11 @@
+# error: E0231 line 6
+# error: E0231 line 8
+# error: E0231 line 10
+thing Barn
+    name: Text
+thing Barn
+    size: Int
+thing Int
+    size: Int
+thing List
+    size: Int

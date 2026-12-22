@@ -1,0 +1,180 @@
+//! Checks types and the things a program defines.
+
+use super::*;
+use crate::ast::{TypeName, TypeNameKind};
+use crate::types::{Field, Type};
+
+/// The most bytes a thing can hold directly, counting 8 for a number and 24
+/// for a list or text. Values this size sit on the stack.
+const LARGEST_THING: u64 = 16 << 10;
+
+/// How far looking inside a thing has come.
+#[derive(Clone, Copy, PartialEq)]
+enum Look {
+    New,
+    Open,
+    Done { size: u64 },
+}
+
+impl<'a> Checker<'a> {
+    pub(super) fn read_things(&mut self) {
+        let things = &self.headers.things;
+        let ids: Vec<TypeId> = things
+            .iter()
+            .map(|thing| self.types.add_thing(&thing.name.text))
+            .collect();
+        let mut fields: Vec<Vec<TypeId>> = things
+            .iter()
+            .map(|thing| {
+                let written = thing.fields.iter();
+                written.map(|(_, ty)| self.written_type(ty)).collect()
+            })
+            .collect();
+
+        let numbers: HashMap<TypeId, usize> = ids.iter().copied().zip(0..).collect();
+        let mut looks = vec![Look::New; things.len()];
+        for start in 0..things.len() {
+            if looks[start] != Look::New {
+                continue;
+            }
+            // Finish the things inside a thing before the thing itself. Each
+            // entry is a thing and the field to look at next.
+            looks[start] = Look::Open;
+            let mut path = vec![(start, 0)];
+            while let Some((thing, field)) = path.last_mut() {
+                let (at, next) = (*thing, *field);
+                *field += 1;
+                let Some(&ty) = fields[at].get(next) else {
+                    path.pop();
+                    let size = self.finish_thing(at, ids[at], &fields[at], &looks, &numbers);
+                    looks[at] = Look::Done { size };
+                    continue;
+                };
+                let Some(&inner) = numbers.get(&ty) else {
+                    continue;
+                };
+                match looks[inner] {
+                    Look::New => {
+                        looks[inner] = Look::Open;
+                        path.push((inner, 0));
+                    }
+                    Look::Open => {
+                        let inside: Vec<usize> = path.iter().map(|(thing, _)| *thing).collect();
+                        self.contains_itself(&inside, inner, next);
+                        fields[at][next] = Types::UNKNOWN;
+                    }
+                    Look::Done { .. } => {}
+                }
+            }
+        }
+    }
+
+    /// Gives a thing its fields, and returns its size.
+    fn finish_thing(
+        &mut self,
+        at: usize,
+        id: TypeId,
+        fields: &[TypeId],
+        looks: &[Look],
+        numbers: &HashMap<TypeId, usize>,
+    ) -> u64 {
+        let thing = &self.headers.things[at];
+        let size = fields
+            .iter()
+            .map(|ty| match self.types.get(*ty) {
+                Type::List(_) | Type::Text => 24,
+                Type::Thing => match looks[numbers[ty]] {
+                    Look::Done { size } => size,
+                    _ => 0,
+                },
+                _ => 8,
+            })
+            .sum();
+        let names = thing.fields.iter().map(|(name, _)| name.text.clone());
+        let fields = names
+            .zip(fields)
+            .map(|(name, ty)| Field { name, ty: *ty })
+            .collect();
+        self.types.set_fields(id, fields);
+        if size <= LARGEST_THING {
+            return size;
+        }
+        let error = Diagnostic::new(
+            Code::E0245,
+            thing.name.span,
+            format!(
+                "{} holds {} KB directly, and a thing can hold up to {} KB.",
+                thing.name.text,
+                size.div_ceil(1024),
+                LARGEST_THING >> 10
+            ),
+        );
+        self.error(error.fix("put some of it in a list, which doesn't count towards this."));
+        // Things that contain this one don't need the same error.
+        0
+    }
+
+    /// `path` leads to the thing whose `field` is `inner` again.
+    fn contains_itself(&mut self, path: &[usize], inner: usize, field: usize) {
+        let things = &self.headers.things;
+        let start = path.iter().position(|thing| *thing == inner);
+        let between: Vec<&str> = path[start.expect("it is open") + 1..]
+            .iter()
+            .map(|thing| things[*thing].name.text.as_str())
+            .collect();
+        let outer = &things[*path.last().expect("it has a field")];
+        let (field_name, written) = &outer.fields[field];
+        let name = &things[inner].name.text;
+        let through = match between.is_empty() {
+            true => String::new(),
+            false => format!(" through {}", between.join(" and ")),
+        };
+        let error = Diagnostic::new(
+            Code::E0240,
+            written.span,
+            format!("This puts {name} inside itself{through}, which would never end."),
+        );
+        self.error(error.fix(format!(
+            "use a list, which can be empty: \"{}: List of {name}\".",
+            field_name.text
+        )));
+    }
+
+    pub(super) fn written_type(&mut self, written: &TypeName) -> TypeId {
+        match &written.kind {
+            TypeNameKind::Named(name) => self.find_type(name, written.span),
+            TypeNameKind::List(item) => {
+                let item = self.written_type(item);
+                self.types.list_of(item)
+            }
+        }
+    }
+
+    /// The type called `name`. Reports an error if there is none.
+    pub(super) fn find_type(&mut self, name: &str, span: Span) -> TypeId {
+        if let Some(ty) = self.types.find(name) {
+            return ty;
+        }
+        let meant = match name.to_lowercase().as_str() {
+            "integer" | "long" | "number" | "int64" => Some("Int"),
+            "double" | "real" | "decimal" | "float64" => Some("Float"),
+            "boolean" => Some("Bool"),
+            "string" | "str" | "char" => Some("Text"),
+            "array" | "vector" | "vec" => Some("a type such as List of Int"),
+            _ => similar(name, self.types.names()),
+        };
+        let fix = match meant {
+            Some(meant) => format!("write {meant}."),
+            None => format!(
+                "use a type such as Int, Float, Bool or Text, or define this one with \"thing {name}\"."
+            ),
+        };
+        let error = Diagnostic::new(
+            Code::E0214,
+            span,
+            format!("There is no type called {name}."),
+        );
+        self.error(error.fix(fix));
+        Types::UNKNOWN
+    }
+}

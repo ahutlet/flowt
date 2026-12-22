@@ -1,0 +1,4 @@
+# error: E0901 line 4
+small: Int8 = -128
+print small // 2
+print small // -1

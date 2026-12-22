@@ -1,0 +1,15 @@
+E0233 tests/reject/field_unknown.flowt line 8
+    print reading.tmep
+                  ^^^^
+A Reading has no field called tmep.
+Fix: did you mean temp?
+E0233 tests/reject/field_unknown.flowt line 9
+    reading.tiem = 3
+            ^^^^
+A Reading has no field called tiem.
+Fix: did you mean time?
+E0233 tests/reject/field_unknown.flowt line 10
+    other = Reading(temp: 1.0, time: 0, place: "x")
+                                        ^^^^^
+A Reading has no field called place.
+Fix: use one it has: temp and time.

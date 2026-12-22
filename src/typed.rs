@@ -1,7 +1,7 @@
 //! The typed tree: names are resolved, every value has a type, and mixed math
 //! has its conversions written out.
 
-use crate::ast::{Compare, Math};
+use crate::ast::{BuiltIn, Compare, Math};
 use crate::source::Span;
 use crate::types::TypeId;
 
@@ -63,6 +63,16 @@ pub enum StatementKind {
         creates: bool,
         value: Expression,
     },
+    /// Stores into a field, or an item of a list.
+    StoreInto {
+        place: Expression,
+        value: Expression,
+    },
+    /// Puts a value at the end of a list.
+    Add {
+        list: Expression,
+        value: Expression,
+    },
     Print(Vec<Piece>),
     If {
         branches: Vec<(Expression, Block)>,
@@ -74,6 +84,16 @@ pub enum StatementKind {
         local: Local,
         from: Expression,
         to: Expression,
+        body: Block,
+    },
+    ForEach {
+        /// Each item in turn. It borrows from the list.
+        local: Local,
+        /// A place for a new value that only the loop uses, such as the
+        /// result of a call.
+        holder: Option<(Local, Expression)>,
+        /// A name, or part of one.
+        list: Expression,
         body: Block,
     },
     While {
@@ -99,7 +119,8 @@ pub enum ExpressionKind {
     Bool(bool),
     Text(Vec<Piece>),
     Local(Local),
-    ToDecimal(Box<Expression>),
+    /// Any number as another type of number.
+    Convert(Box<Expression>),
     Negate(Box<Expression>),
     Not(Box<Expression>),
     /// Both sides have the type of the result.
@@ -109,7 +130,14 @@ pub enum ExpressionKind {
     And(Box<Expression>, Box<Expression>),
     Or(Box<Expression>, Box<Expression>),
     Copy(Box<Expression>),
+    BuiltIn(BuiltIn, Box<Expression>),
     Call(Instance, Vec<Expression>),
+    List(Vec<Expression>),
+    /// The number of each field with its value, in the order they are written.
+    Thing(Vec<(u32, Expression)>),
+    Field(Box<Expression>, u32),
+    /// A list, and a position in it.
+    Item(Box<Expression>, Box<Expression>),
     /// A value with an error in it. Later stages never see one.
     Unknown,
 }
@@ -120,6 +148,16 @@ pub enum Piece {
     Value(Expression),
     /// A number shown with this many decimals.
     Rounded(Expression, u8),
+}
+
+impl Expression {
+    /// Whether it is an existing value, or part of one, and not a new one.
+    pub fn is_place(&self) -> bool {
+        matches!(
+            self.kind,
+            ExpressionKind::Local(_) | ExpressionKind::Field(..) | ExpressionKind::Item(..)
+        )
+    }
 }
 
 impl Body {

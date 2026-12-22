@@ -1,0 +1,17 @@
+n = 200
+print UInt8 of n
+print Int32 of -5
+print Int16 of (UInt8 of n)
+print Int of 2.99
+print Int of -2.99
+print Int of 1.0e18
+print UInt64 of 1.8e19
+print Int8 of 127.9
+print Int8 of -128.9
+print UInt8 of -0.9
+print Float of 9007199254740993
+print Int of (Int of 5)
+print Float of 3 / 2
+x: Int32 = Int32 of n * 2
+print x
+print Int of (Float32 of 16777217)

@@ -1,0 +1,23 @@
+level: UInt8 = 250
+level = level + 5
+print level
+print level // 2
+print 1 + level // 100
+print level > 254
+print 255 is level
+small: Int8 = -128
+print small + 1
+print -(small + 1)
+huge: UInt64 = 18446744073709551615
+print huge
+print huge - 1
+print "{huge % 10} {huge / 5}"
+print level / 2
+print level * 0.5
+bytes: List of UInt8 = [1, 2, 200]
+add 9 to changing bytes
+bytes[0] = bytes[2] + 55
+total = 0
+for byte in bytes
+    total = total + Int of byte
+print total

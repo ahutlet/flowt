@@ -1,0 +1,35 @@
+thing Animal
+    name: Text
+    legs: Int
+
+thing Farm
+    animals: List of Animal
+
+to legs of farm
+    total = 0
+    for animal in farm.animals
+        total = total + animal.legs
+    return total
+
+to oldest in farm
+    return copy of farm.animals[0]
+
+farm = Farm(animals: [
+    Animal(name: "hen", legs: 2),
+    Animal(name: "cow", legs: 4),
+])
+add Animal(name: "pig {1}", legs: 4) to changing farm.animals
+farm.animals[0].name = "rooster"
+farm.animals[1].legs = farm.animals[1].legs - 1
+farm.animals[2] = Animal(name: "{farm.animals[2].name}!", legs: 5)
+print legs of farm
+for animal in farm.animals
+    print "{animal.name} has {animal.legs} legs"
+print (oldest in farm).name
+one = oldest in farm
+farm.animals = []
+print "{one.name} {count of farm.animals}"
+spots = [[Animal(name: "a", legs: 1)], []]
+add (copy of spots[0][0]) to changing spots[1]
+spots[1][0].name = "b"
+print "{spots[0][0].name}{spots[1][0].name}"

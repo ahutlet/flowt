@@ -1,0 +1,4 @@
+# error: E0907 line 4
+huge: UInt64 = 9223372036854775808
+print Int of (huge - 1)
+print Int of huge

@@ -1,8 +1,8 @@
-/* The Flowt runtime: output, text, and stopping.
+/* The Flowt runtime: output, text, lists, and stopping.
  *
  * The compiler builds this file into every program, with the same clang. The
  * functions here are called from src/llvm.rs, which must agree with them on
- * names, arguments and the layout of Text.
+ * names, arguments and the layout of Text and List.
  *
  * Only the parts under "The system" need an operating system. Everything that
  * stops a program goes through flowt_stop.
@@ -24,12 +24,25 @@ typedef struct {
     int64_t room; /* 0 when the letters are part of the program and never freed */
 } Text;
 
+typedef struct {
+    void *items;
+    int64_t count;
+    int64_t room; /* 0 when there is no memory to free */
+} List;
+
+/* What the compiler writes for items that are more than plain numbers. */
+typedef void CopyItem(void *to, const void *from);
+typedef void FreeItem(void *item);
+typedef bool EqualItems(const void *a, const void *b);
+
 /* Written by the compiler. */
 void flowt_main(void);
 extern const char flowt_memory_message[];
 extern const int64_t flowt_memory_message_length;
 extern const char flowt_output_message[];
 extern const int64_t flowt_output_message_length;
+extern const char flowt_nested_message[];
+extern const int64_t flowt_nested_message_length;
 
 /* The system */
 
@@ -105,15 +118,17 @@ int main(int count, char **arguments) {
 
 enum { WHOLE_ROOM = 20 };
 
-/* Writes the digits at the end of `room` and returns where they start. */
-static char *whole_digits(int64_t value, char room[WHOLE_ROOM]) {
-    uint64_t rest = value < 0 ? 0 - (uint64_t)value : (uint64_t)value;
+/* Writes the digits at the end of `room` and returns where they start. A value
+ * without a sign can be too large for int64_t. */
+static char *whole_digits(int64_t value, bool has_sign, char room[WHOLE_ROOM]) {
+    bool negative = has_sign && value < 0;
+    uint64_t rest = negative ? 0 - (uint64_t)value : (uint64_t)value;
     char *at = room + WHOLE_ROOM;
     do {
         *--at = (char)('0' + rest % 10);
         rest /= 10;
     } while (rest != 0);
-    if (value < 0) {
+    if (negative) {
         *--at = '-';
     }
     return at;
@@ -216,14 +231,13 @@ static int big_compare_sum(const Big *a, const Big *b, const Big *c) {
 }
 
 /* The digits d1 d2 d3... and `point` such that value = 0.d1d2d3... * 10^point.
- * Returns how many digits there are. */
-static int exact_digits(uint64_t fraction, int exponent, char *digits, int *point) {
+ * The value is fraction * 2^exponent. `uneven` is for powers of two, where the
+ * numbers below are half as far apart. Returns how many digits there are. */
+static int exact_digits(uint64_t fraction, int exponent, int uneven, char *digits, int *point) {
     /* value = rest / scale. Anything closer to it than `below` or `above`
      * reads back as the same number. */
     Big rest, scale, below, above;
     bool even = (fraction & 1) == 0;
-    /* At a power of two the numbers below are half as far apart. */
-    int uneven = fraction == (uint64_t)1 << 52 && exponent > -1074;
 
     big_set(&rest, fraction);
     big_set(&scale, 1);
@@ -299,7 +313,7 @@ static int quick_digits(double value, char *digits, int *point) {
         int64_t whole = (int64_t)(scaled + 0.5);
         if (whole != 0 && (double)whole / power == value) {
             char room[WHOLE_ROOM];
-            char *start = whole_digits(whole, room);
+            char *start = whole_digits(whole, true, room);
             int count = (int)(room + WHOLE_ROOM - start);
             memcpy(digits, start, (size_t)count);
             *point = count - places;
@@ -312,22 +326,36 @@ static int quick_digits(double value, char *digits, int *point) {
     return 0;
 }
 
-/* The shortest digits of a number above zero, as in exact_digits. */
-static int shortest_digits(double value, char *digits, int *point) {
-    int count = quick_digits(value, digits, point);
+/* The shortest digits of a number above zero, as in exact_digits. A small one
+ * is a Float32, which needs fewer digits to read back as itself. */
+static int shortest_digits(double value, bool small, char *digits, int *point) {
+    int count = small ? 0 : quick_digits(value, digits, point);
     if (count != 0) {
         return count;
     }
     uint64_t bits;
-    memcpy(&bits, &value, sizeof bits);
-    uint64_t fraction = bits & (((uint64_t)1 << 52) - 1);
-    int exponent = (int)(bits >> 52 & 0x7ff);
-    if (exponent != 0) {
-        fraction |= (uint64_t)1 << 52;
+    int fraction_bits;
+    int exponent;
+    if (small) {
+        float exact = (float)value;
+        uint32_t small_bits;
+        memcpy(&small_bits, &exact, sizeof small_bits);
+        bits = small_bits;
+        fraction_bits = 23;
+        exponent = (int)(bits >> 23);
     } else {
-        exponent = 1;
+        memcpy(&bits, &value, sizeof bits);
+        fraction_bits = 52;
+        exponent = (int)(bits >> 52);
     }
-    return exact_digits(fraction, exponent - 1075, digits, point);
+    int lowest = small ? -149 : -1074;
+    uint64_t one = (uint64_t)1 << fraction_bits;
+    uint64_t fraction = bits & (one - 1);
+    if (exponent == 0) {
+        return exact_digits(fraction, lowest, 0, digits, point);
+    }
+    int uneven = fraction == 0 && exponent > 1;
+    return exact_digits(fraction | one, exponent - 1 + lowest, uneven, digits, point);
 }
 
 /* Writes the values that have no digits. Returns 0 for all others. */
@@ -342,7 +370,7 @@ static int write_special(double value, char *out) {
 }
 
 /* Writes `value` the way Flowt prints it and returns the length. */
-static int write_decimal(double value, char out[DECIMAL_ROOM]) {
+static int write_decimal(double value, bool small, char out[DECIMAL_ROOM]) {
     int special = write_special(value, out);
     if (special != 0) {
         return special;
@@ -359,7 +387,7 @@ static int write_decimal(double value, char out[DECIMAL_ROOM]) {
 
     char digits[MOST_DIGITS + 1];
     int point;
-    int count = shortest_digits(value, digits, &point);
+    int count = shortest_digits(value, small, digits, &point);
 
     int power = 0;
     if (point < -4 || point > 16) {
@@ -386,7 +414,7 @@ static int write_decimal(double value, char out[DECIMAL_ROOM]) {
     if (power != 0) {
         *at++ = 'e';
         char room[WHOLE_ROOM];
-        char *start = whole_digits(power, room);
+        char *start = whole_digits(power, true, room);
         size_t length = (size_t)(room + WHOLE_ROOM - start);
         memcpy(at, start, length);
         at += length;
@@ -397,7 +425,7 @@ static int write_decimal(double value, char out[DECIMAL_ROOM]) {
 /* Writes `value` with exactly `places` digits after the point. It rounds the
  * digits Flowt would print, so what people see is what gets rounded: 1.005
  * becomes 1.01, although the stored number is a little less than 1.005. */
-static int write_rounded(double value, int places, char out[ROUNDED_ROOM]) {
+static int write_rounded(double value, bool small, int places, char out[ROUNDED_ROOM]) {
     int special = write_special(value, out);
     if (special != 0) {
         return special;
@@ -407,7 +435,7 @@ static int write_rounded(double value, int places, char out[ROUNDED_ROOM]) {
     int count = 0;
     bool negative = value < 0;
     if (value != 0) {
-        count = shortest_digits(negative ? -value : value, digits, &point);
+        count = shortest_digits(negative ? -value : value, small, digits, &point);
     }
 
     int keep = point + places;
@@ -457,20 +485,20 @@ void flowt_print_text(const Text *text) {
     write_out(text->letters, text->length);
 }
 
-void flowt_print_whole(int64_t value) {
+void flowt_print_whole(int64_t value, bool has_sign) {
     char room[WHOLE_ROOM];
-    char *start = whole_digits(value, room);
+    char *start = whole_digits(value, has_sign, room);
     write_out(start, room + WHOLE_ROOM - start);
 }
 
-void flowt_print_decimal(double value) {
+void flowt_print_decimal(double value, bool small) {
     char out[DECIMAL_ROOM];
-    write_out(out, write_decimal(value, out));
+    write_out(out, write_decimal(value, small, out));
 }
 
-void flowt_print_rounded(double value, int64_t places) {
+void flowt_print_rounded(double value, bool small, int64_t places) {
     char out[ROUNDED_ROOM];
-    write_out(out, write_rounded(value, (int)places, out));
+    write_out(out, write_rounded(value, small, (int)places, out));
 }
 
 void flowt_print_bool(bool value) {
@@ -510,20 +538,20 @@ void flowt_text_add_text(Text *text, const Text *added) {
     flowt_text_add_letters(text, added->letters, added->length);
 }
 
-void flowt_text_add_whole(Text *text, int64_t value) {
+void flowt_text_add_whole(Text *text, int64_t value, bool has_sign) {
     char room[WHOLE_ROOM];
-    char *start = whole_digits(value, room);
+    char *start = whole_digits(value, has_sign, room);
     flowt_text_add_letters(text, start, room + WHOLE_ROOM - start);
 }
 
-void flowt_text_add_decimal(Text *text, double value) {
+void flowt_text_add_decimal(Text *text, double value, bool small) {
     char out[DECIMAL_ROOM];
-    flowt_text_add_letters(text, out, write_decimal(value, out));
+    flowt_text_add_letters(text, out, write_decimal(value, small, out));
 }
 
-void flowt_text_add_rounded(Text *text, double value, int64_t places) {
+void flowt_text_add_rounded(Text *text, double value, bool small, int64_t places) {
     char out[ROUNDED_ROOM];
-    flowt_text_add_letters(text, out, write_rounded(value, (int)places, out));
+    flowt_text_add_letters(text, out, write_rounded(value, small, (int)places, out));
 }
 
 void flowt_text_add_bool(Text *text, bool value) {
@@ -548,4 +576,98 @@ void flowt_text_free(Text *text) {
 bool flowt_text_equal(const Text *a, const Text *b) {
     return a->length == b->length &&
            memcmp(a->letters, b->letters, (size_t)a->length) == 0;
+}
+
+/* Lists
+ *
+ * `size` is how many bytes one item takes. The functions for items are missing
+ * when an item is plain memory.
+ */
+
+static void *list_memory(void *items, int64_t room, int64_t size) {
+    if (room > INT64_MAX / size) {
+        flowt_stop(flowt_memory_message, flowt_memory_message_length);
+    }
+    return resize(items, room * size);
+}
+
+/* The items are lists or things too, which can go on inside each other. Stop
+ * before that fills the stack. */
+static void check_depth(void) {
+    if ((char *)__builtin_frame_address(0) < flowt_stack_limit) {
+        flowt_stop(flowt_nested_message, flowt_nested_message_length);
+    }
+}
+
+/* Makes a list with room for `count` items, which the caller fills in. */
+void flowt_list_make(List *list, int64_t count, int64_t size) {
+    *list = (List){NULL, count, count};
+    if (count != 0) {
+        list->items = list_memory(NULL, count, size);
+    }
+}
+
+/* Makes room for at least one more item. */
+void flowt_list_grow(List *list, int64_t size) {
+    if (list->room > INT64_MAX / 2) {
+        flowt_stop(flowt_memory_message, flowt_memory_message_length);
+    }
+    int64_t room = list->room < 4 ? 4 : list->room * 2;
+    list->items = list_memory(list->items, room, size);
+    list->room = room;
+}
+
+void flowt_list_copy(List *to, const List *from, int64_t size, CopyItem *copy_item) {
+    flowt_list_make(to, from->count, size);
+    if (from->count == 0) {
+        return;
+    }
+    if (copy_item == NULL) {
+        memcpy(to->items, from->items, (size_t)(from->count * size));
+        return;
+    }
+    check_depth();
+    for (int64_t at = 0; at < from->count; at++) {
+        copy_item((char *)to->items + at * size, (const char *)from->items + at * size);
+    }
+}
+
+void flowt_list_free(List *list, int64_t size, FreeItem *free_item) {
+    if (list->room == 0) {
+        return;
+    }
+    if (free_item != NULL) {
+        check_depth();
+        for (int64_t at = 0; at < list->count; at++) {
+            free_item((char *)list->items + at * size);
+        }
+    }
+    free(list->items);
+}
+
+bool flowt_list_equal(const List *a, const List *b, int64_t size, EqualItems *equal_items) {
+    if (a->count != b->count) {
+        return false;
+    }
+    check_depth();
+    for (int64_t at = 0; at < a->count; at++) {
+        if (!equal_items((const char *)a->items + at * size, (const char *)b->items + at * size)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/* Stops because a list has no item at `position`. The message has places for
+ * the position and the count, which are only known now. */
+_Noreturn void flowt_stop_item(const char *message, int64_t length, int64_t position_at,
+                               int64_t count_at, int64_t position, bool has_sign, int64_t count) {
+    Text text;
+    flowt_text_start(&text);
+    flowt_text_add_letters(&text, message, position_at);
+    flowt_text_add_whole(&text, position, has_sign);
+    flowt_text_add_letters(&text, message + position_at, count_at - position_at);
+    flowt_text_add_whole(&text, count, true);
+    flowt_text_add_letters(&text, message + count_at, length - count_at);
+    flowt_stop(text.letters, text.length);
 }

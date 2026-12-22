@@ -1,0 +1,5 @@
+eggs = 30
+print Float of eggs        # 30.0
+print Int of 2.7           # 2
+small = Int8 of (eggs * 4)
+print small

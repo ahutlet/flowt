@@ -1,14 +1,15 @@
 //! The ownership checker (SPEC.md section 11).
 //!
-//! It rejects programs that store an existing text a second time, and works
-//! out where each owned value is freed. Milestone 4 adds borrowing and giving.
+//! It rejects programs that store an existing value a second time, or change a
+//! list while a loop goes through it, and works out where each owned value is
+//! freed. Milestone 4 adds `changing` and `give`.
 
 use std::collections::HashMap;
 
 use crate::diagnostic::{Code, Diagnostic};
-use crate::source::Sources;
+use crate::source::{Sources, Span};
 use crate::typed::*;
-use crate::types::Types;
+use crate::types::{Type, TypeId, Types};
 
 /// Which values to free in one body, newest first.
 #[derive(Default)]
@@ -28,6 +29,7 @@ pub fn check(body: &Body, types: &Types, sources: &Sources) -> (Frees, Vec<Diagn
         frees: Frees::default(),
         errors: Vec::new(),
         open: Vec::new(),
+        loops: Vec::new(),
     };
     checker.block(&body.block, false, &[]);
     (checker.frees, checker.errors)
@@ -38,6 +40,61 @@ struct OpenBlock {
     owned: Vec<Local>,
 }
 
+/// A loop over a list that is going on.
+struct ListLoop {
+    /// Its variable, which borrows from the list.
+    variable: Local,
+    list: Place,
+    span: Span,
+}
+
+/// A name, or a part of what it holds.
+struct Place {
+    local: Local,
+    steps: Vec<Step>,
+}
+
+/// One step into a value. Which item it is can't be known here, so every item
+/// of a list counts as the same one.
+#[derive(Clone, Copy, PartialEq)]
+enum Step {
+    Field(u32),
+    Item,
+}
+
+impl Place {
+    /// Nothing if the value isn't in a name.
+    fn of(value: &Expression) -> Option<Place> {
+        let mut steps = Vec::new();
+        let mut value = value;
+        loop {
+            value = match &value.kind {
+                ExpressionKind::Local(local) => {
+                    steps.reverse();
+                    return Some(Place {
+                        local: *local,
+                        steps,
+                    });
+                }
+                ExpressionKind::Field(inner, field) => {
+                    steps.push(Step::Field(*field));
+                    inner
+                }
+                ExpressionKind::Item(inner, _) => {
+                    steps.push(Step::Item);
+                    inner
+                }
+                _ => return None,
+            };
+        }
+    }
+
+    /// Whether one of them is inside the other, or they are the same.
+    fn overlaps(&self, other: &Place) -> bool {
+        self.local == other.local && self.steps.iter().zip(&other.steps).all(|(a, b)| a == b)
+    }
+}
+
 struct Checker<'a> {
     body: &'a Body,
     types: &'a Types,
@@ -45,6 +102,7 @@ struct Checker<'a> {
     frees: Frees,
     errors: Vec<Diagnostic>,
     open: Vec<OpenBlock>,
+    loops: Vec<ListLoop>,
 }
 
 impl Checker<'_> {
@@ -91,17 +149,37 @@ impl Checker<'_> {
                 value,
             } => {
                 self.check_store(*local, value);
-                if *creates {
-                    self.own(*local);
+                self.look(value);
+                match creates {
+                    true => self.own(*local),
+                    false => {
+                        let place = Place {
+                            local: *local,
+                            steps: Vec::new(),
+                        };
+                        self.check_change(&place, statement.span);
+                    }
                 }
             }
-            StatementKind::Print(_) | StatementKind::Call(_) => {}
+            StatementKind::StoreInto { place, value } => {
+                self.look(place);
+                self.keep(value, false);
+                self.check_change_of(place);
+            }
+            StatementKind::Add { list, value } => {
+                self.keep(value, true);
+                self.look(list);
+                self.check_change_of(list);
+            }
+            StatementKind::Print(pieces) => self.look_at_pieces(pieces),
+            StatementKind::Call(call) => self.look(call),
             StatementKind::If {
                 branches,
                 otherwise,
                 keeps,
             } => {
-                for (_, body) in branches {
+                for (condition, body) in branches {
+                    self.look(condition);
                     self.block(body, false, keeps);
                 }
                 if let Some(body) = otherwise {
@@ -111,7 +189,40 @@ impl Checker<'_> {
                     self.own(*local);
                 }
             }
-            StatementKind::For { body, .. } | StatementKind::While { body, .. } => {
+            StatementKind::For { from, to, body, .. } => {
+                self.look(from);
+                self.look(to);
+                self.block(body, true, &[]);
+            }
+            StatementKind::ForEach {
+                local,
+                holder,
+                list,
+                body,
+            } => {
+                // The holder belongs to the loop, but `continue` keeps it.
+                self.open.push(OpenBlock {
+                    is_loop: false,
+                    owned: Vec::new(),
+                });
+                if let Some((holder, value)) = holder {
+                    self.look(value);
+                    self.own(*holder);
+                }
+                self.look(list);
+                if let Some(place) = Place::of(list) {
+                    self.loops.push(ListLoop {
+                        variable: *local,
+                        list: place,
+                        span: list.span,
+                    });
+                    self.block(body, true, &[]);
+                    self.loops.pop();
+                }
+                self.open.pop();
+            }
+            StatementKind::While { condition, body } => {
+                self.look(condition);
                 self.block(body, true, &[]);
             }
             StatementKind::Break(id) | StatementKind::Continue(id) => {
@@ -119,50 +230,104 @@ impl Checker<'_> {
             }
             StatementKind::Return(id, value) => {
                 let mut owned = self.owned(false);
-                if let Some(value) = value
-                    && let ExpressionKind::Local(local) = value.kind
-                {
-                    // A returned value moves to the caller.
-                    owned.retain(|other| *other != local);
-                    self.check_return(local, value);
+                if let Some(value) = value {
+                    self.look(value);
+                    self.check_return(value);
+                    if let ExpressionKind::Local(local) = value.kind {
+                        // A returned value moves to the caller.
+                        owned.retain(|other| *other != local);
+                    }
                 }
                 self.frees.on_leave.insert(*id, owned);
             }
         }
     }
 
-    /// Arguments are borrowed, so they stay with the caller.
-    fn check_return(&mut self, local: Local, value: &Expression) {
-        if self.types.copies_freely(value.ty) || !self.body.parameters.contains(&local) {
+    // Values
+
+    /// Checks a value that is only looked at.
+    fn look(&mut self, value: &Expression) {
+        match &value.kind {
+            ExpressionKind::Whole(_)
+            | ExpressionKind::Decimal(_)
+            | ExpressionKind::Bool(_)
+            | ExpressionKind::Local(_)
+            | ExpressionKind::Unknown => {}
+            ExpressionKind::Text(pieces) => self.look_at_pieces(pieces),
+            ExpressionKind::Convert(inner)
+            | ExpressionKind::Negate(inner)
+            | ExpressionKind::Not(inner)
+            | ExpressionKind::Copy(inner)
+            | ExpressionKind::BuiltIn(_, inner)
+            | ExpressionKind::Field(inner, _) => self.look(inner),
+            ExpressionKind::Math(_, left, right)
+            | ExpressionKind::Compare(_, left, right)
+            | ExpressionKind::And(left, right)
+            | ExpressionKind::Or(left, right)
+            | ExpressionKind::Item(left, right) => {
+                self.look(left);
+                self.look(right);
+            }
+            ExpressionKind::Call(_, arguments) => {
+                for argument in arguments {
+                    self.look(argument);
+                }
+            }
+            ExpressionKind::List(items) => {
+                for item in items {
+                    self.keep(item, false);
+                }
+            }
+            ExpressionKind::Thing(fields) => {
+                for (_, value) in fields {
+                    self.keep(value, false);
+                }
+            }
+        }
+    }
+
+    fn look_at_pieces(&mut self, pieces: &[Piece]) {
+        for piece in pieces {
+            match piece {
+                Piece::Letters(_) => {}
+                Piece::Value(value) | Piece::Rounded(value, _) => self.look(value),
+            }
+        }
+    }
+
+    /// Checks a value that is put in a list or thing, which then owns it.
+    fn keep(&mut self, value: &Expression, in_call: bool) {
+        self.look(value);
+        if !value.is_place() || self.types.copies_freely(value.ty) {
             return;
         }
-        let name = &self.body.local(local).name;
-        let function = self.body.name.map_or("", |name| self.sources.text(name));
+        let source = self.sources.text(value.span);
+        let copy = match in_call {
+            true => format!("(copy of {source})"),
+            false => format!("copy of {source}"),
+        };
         let error = Diagnostic::new(
-            Code::E0303,
+            Code::E0302,
             value.span,
             format!(
-                "{name} belongs to whoever called {function}, so {function} can't give it away."
+                "Flowt doesn't copy {} unless you ask for it, so {source} can't go in here.",
+                self.kind_of(value.ty)
             ),
         );
-        self.errors
-            .push(error.fix(format!("write \"return copy of {name}\".")));
+        self.errors.push(error.fix(format!("write \"{copy}\".")));
     }
 
     fn check_store(&mut self, into: Local, value: &Expression) {
-        let ExpressionKind::Local(from) = value.kind else {
-            return;
-        };
-        if self.types.copies_freely(value.ty) {
+        if !value.is_place() || self.types.copies_freely(value.ty) {
             return;
         }
-        let into_name = &self.body.local(into).name;
-        let from_name = &self.body.local(from).name;
-        let error = if into == from {
+        let name = &self.body.local(into).name;
+        let source = self.sources.text(value.span);
+        let error = if matches!(value.kind, ExpressionKind::Local(from) if from == into) {
             Diagnostic::new(
                 Code::E0302,
                 value.span,
-                format!("This stores {into_name} in itself, which does nothing."),
+                format!("This stores {name} in itself, which does nothing."),
             )
             .fix("remove this line.")
         } else {
@@ -170,15 +335,89 @@ impl Checker<'_> {
                 Code::E0302,
                 value.span,
                 format!(
-                    "Flowt doesn't copy {} unless you ask for it, so this can't store {from_name} in {into_name}.",
-                    self.types.name(value.ty).to_lowercase()
+                    "Flowt doesn't copy {} unless you ask for it, so this can't store {source} in {name}.",
+                    self.kind_of(value.ty)
                 ),
             )
-            .fix(format!(
-                "write \"{into_name} = copy of {}\".",
-                self.sources.text(value.span)
-            ))
+            .fix(format!("write \"{name} = copy of {source}\"."))
         };
         self.errors.push(error);
+    }
+
+    /// What a value is called in a sentence about all values like it.
+    fn kind_of(&self, ty: TypeId) -> &'static str {
+        match self.types.get(ty) {
+            Type::List(_) => "lists",
+            Type::Thing => "things that hold text or lists",
+            _ => "text",
+        }
+    }
+
+    /// A function can only give away what is completely its own.
+    fn check_return(&mut self, value: &Expression) {
+        if !value.is_place() || self.types.copies_freely(value.ty) {
+            return;
+        }
+        let source = self.sources.text(value.span);
+        let place = Place::of(value);
+        let local = place.as_ref().map(|place| place.local);
+        let name = local.map_or("", |local| &self.body.local(local).name);
+        let is_whole = place.is_some_and(|place| place.steps.is_empty());
+        let error = if local.is_some_and(|local| self.body.parameters.contains(&local)) {
+            let function = self.body.name.map_or("", |name| self.sources.text(name));
+            Diagnostic::new(
+                Code::E0303,
+                value.span,
+                format!(
+                    "{name} belongs to whoever called {function}, so {function} can't give {} away.",
+                    if is_whole { "it" } else { "part of it" }
+                ),
+            )
+        } else if self.loops.iter().any(|list| Some(list.variable) == local) {
+            Diagnostic::new(
+                Code::E0304,
+                value.span,
+                format!("{name} is part of a list, and part of a list can't be given away."),
+            )
+        } else if is_whole {
+            return;
+        } else {
+            Diagnostic::new(
+                Code::E0304,
+                value.span,
+                format!(
+                    "{source} is part of something larger, and only a whole value can be given away."
+                ),
+            )
+        };
+        self.errors
+            .push(error.fix(format!("write \"return copy of {source}\".")));
+    }
+
+    // Changes
+
+    fn check_change_of(&mut self, place: &Expression) {
+        if let Some(changed) = Place::of(place) {
+            self.check_change(&changed, place.span);
+        }
+    }
+
+    /// A list has to stay as it is while a loop goes through it.
+    fn check_change(&mut self, place: &Place, span: Span) {
+        let Some(list) = self.loops.iter().find(|open| open.list.overlaps(place)) else {
+            return;
+        };
+        let source = self.sources.text(list.span);
+        let error = Diagnostic::new(
+            Code::E0305,
+            span,
+            format!(
+                "The loop on line {} is still going through {source}, so it can't change here.",
+                self.sources.line(list.span)
+            ),
+        );
+        self.errors.push(error.fix(format!(
+            "make the changes in another list, or go through the positions: \"for i in 0 to count of {source} - 1\"."
+        )));
     }
 }

@@ -1,0 +1,46 @@
+to total of numbers
+    sum = 0
+    for number in numbers
+        sum = sum + number
+    return sum
+
+to doubled of numbers: List of Float returns List of Float
+    result: List of Float = []
+    for number in numbers
+        add (number * 2) to changing result
+    return result
+
+to longest of words
+    best = ""
+    for i in 0 to count of words - 1
+        if i is 0, best = copy of words[i]
+    return best
+
+to first_two of items
+    return [copy of items[0], copy of items[1]]
+
+to split of n
+    if n is 0, return [0]
+    parts = split of (n - 1)
+    add n to changing parts
+    return parts
+
+to show of row
+    print "{count of row}: {row[0]}"
+
+print total of [1, 2, 3]
+print count of (doubled of [1, 2])
+print (doubled of [1.5, 2.5])[1]
+words = ["corn {1}", "hay"]
+print longest of words
+pair = first_two of words
+print "{pair[1]} {pair[0]}"
+numbers = first_two of [7, 8, 9]
+print numbers[0] + numbers[1]
+print sum of (split of 10)
+show of words
+show of [2.5]
+show of (first_two of [true, false])
+show of [[1], [2]][1]
+empty = doubled of []
+print count of empty

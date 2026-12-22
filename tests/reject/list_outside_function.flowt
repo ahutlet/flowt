@@ -1,0 +1,10 @@
+# error: E0219 line 5
+# error: E0229 line 7
+names = ["a"]
+to grow
+    add "b" to changing names
+to replace
+    names: List of Text = []
+    add "b" to changing names
+grow
+replace

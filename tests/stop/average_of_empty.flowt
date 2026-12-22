@@ -1,0 +1,4 @@
+# error: E0908 line 4
+temps: List of Float = []
+print sum of temps
+print average of temps

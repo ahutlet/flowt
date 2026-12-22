@@ -5,35 +5,66 @@ use std::fs;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
+/// A number, and how Rust writes it.
+struct Number {
+    value: f64,
+    is_small: bool,
+    /// The shortest digits, never with a power of ten.
+    plain: String,
+    /// The same digits as in 2.5e3.
+    short: String,
+}
+
+impl From<f64> for Number {
+    fn from(value: f64) -> Number {
+        Number {
+            value,
+            is_small: false,
+            plain: value.to_string(),
+            short: format!("{value:e}"),
+        }
+    }
+}
+
+impl From<f32> for Number {
+    fn from(value: f32) -> Number {
+        Number {
+            value: value.into(),
+            is_small: true,
+            plain: value.to_string(),
+            short: format!("{value:e}"),
+        }
+    }
+}
+
 /// What Flowt should print (SPEC.md section 6).
-fn expected(value: f64) -> String {
-    let size = value.abs();
+fn expected(number: &Number) -> String {
+    let value = number.value;
     if value.is_nan() {
-        "nan".into()
-    } else if value.is_infinite() {
-        if value > 0.0 { "infinity" } else { "-infinity" }.into()
-    } else if (1e-5..1e-4).contains(&size) {
-        // Rust's other form already switches to powers of ten here.
-        format!("{value}")
-    } else if size == 0.0 || (1e-4..1e16).contains(&size) {
-        format!("{value:?}")
-    } else {
-        let short = format!("{value:e}");
-        let (digits, power) = short.split_once('e').unwrap();
-        let point = if digits.contains('.') { "" } else { ".0" };
-        format!("{digits}{point}e{power}")
+        return "nan".into();
+    }
+    if value.is_infinite() {
+        return if value > 0.0 { "infinity" } else { "-infinity" }.into();
+    }
+    let with_point = |digits: &str| match digits.contains('.') {
+        true => digits.to_string(),
+        false => format!("{digits}.0"),
+    };
+    let (digits, power) = number.short.split_once('e').unwrap();
+    match power.parse().unwrap() {
+        -5..16 => with_point(&number.plain),
+        power => format!("{}e{power}", with_point(digits)),
     }
 }
 
 /// What `{value with _ decimals}` should print: the digits of the shortest form,
 /// with a half rounded away from zero.
-fn expected_rounded(value: f64, places: usize) -> String {
-    if !value.is_finite() {
-        return expected(value);
+fn expected_rounded(number: &Number, places: usize) -> String {
+    if !number.value.is_finite() {
+        return expected(number);
     }
-    // Rust's plain form has the shortest digits and never a power of ten.
-    let plain = value.abs().to_string();
-    let (whole, fraction) = plain.split_once('.').unwrap_or((&plain, ""));
+    let plain = number.plain.trim_start_matches('-');
+    let (whole, fraction) = plain.split_once('.').unwrap_or((plain, ""));
     let kept: String = fraction
         .chars()
         .chain(std::iter::repeat('0'))
@@ -55,12 +86,22 @@ fn expected_rounded(value: f64, places: usize) -> String {
         "" => "0",
         whole => whole,
     };
-    let sign = match value < 0.0 && digits.contains(|digit| digit != '0') {
+    let sign = match number.value < 0.0 && digits.contains(|digit| digit != '0') {
         true => "-",
         false => "",
     };
     let point = if places == 0 { "" } else { "." };
     format!("{sign}{whole}{point}{fraction}")
+}
+
+fn random() -> impl FnMut() -> u64 {
+    let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+    move || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state
+    }
 }
 
 fn values() -> Vec<f64> {
@@ -73,13 +114,7 @@ fn values() -> Vec<f64> {
         let bits = value.to_bits();
         values.extend([bits.saturating_sub(1), bits, bits + 1].map(f64::from_bits));
     }
-    let mut state = 0x9e37_79b9_7f4a_7c15_u64;
-    let mut random = || {
-        state ^= state << 13;
-        state ^= state >> 7;
-        state ^= state << 17;
-        state
-    };
+    let mut random = random();
     for _ in 0..200_000 {
         // Any bits at all, numbers of ordinary size, and short decimals.
         values.push(f64::from_bits(random()));
@@ -87,6 +122,24 @@ fn values() -> Vec<f64> {
         values.push((random() % 1_000_000) as f64 / 10f64.powi((random() % 9) as i32));
         // Exactly halfway between two hundredths, on both sides of zero.
         values.push(((random() % 200_000) as f64 - 100_000.0) / 100.0 + 0.005);
+    }
+    values
+}
+
+fn small_values() -> Vec<f32> {
+    let mut values = vec![0.0, -0.0, f32::MAX, f32::MIN_POSITIVE, f32::NAN];
+    values.extend([f32::INFINITY, f32::NEG_INFINITY]);
+    let powers_of_two = (-149..128).map(|power| 2f32.powi(power));
+    let powers_of_ten = (-45..39).map(|power| format!("1e{power}").parse().unwrap());
+    for value in powers_of_two.chain(powers_of_ten) {
+        let bits = value.to_bits();
+        values.extend([bits.saturating_sub(1), bits, bits + 1].map(f32::from_bits));
+    }
+    let mut random = random();
+    for _ in 0..100_000 {
+        values.push(f32::from_bits(random() as u32));
+        values.push((random() % 1_000_000) as f32 / 10f32.powi((random() % 9) as i32));
+        values.push(((random() % 200_000) as f32 - 100_000.0) / 100.0 + 0.005);
     }
     values
 }
@@ -108,11 +161,20 @@ fn decimals_print_and_round_correctly() {
         .unwrap();
     assert!(built.success());
 
-    let values = values();
+    let small = small_values().into_iter().map(Number::from);
+    let values: Vec<Number> = values()
+        .into_iter()
+        .map(Number::from)
+        .chain(small)
+        .collect();
     let input = folder.join("input");
     let bytes: Vec<u8> = values
         .iter()
-        .flat_map(|value| value.to_ne_bytes())
+        .flat_map(|number| {
+            let is_small = f64::from(u8::from(number.is_small));
+            [number.value, is_small].map(f64::to_ne_bytes)
+        })
+        .flatten()
         .collect();
     fs::write(&input, bytes).unwrap();
     let output = Command::new(&program)
@@ -125,8 +187,8 @@ fn decimals_print_and_round_correctly() {
     assert_eq!(lines.len(), 4 * values.len());
     let mut wrong = Vec::new();
     for (value, lines) in values.iter().zip(lines.chunks(4)) {
-        let rounded = [0, 2, 20].map(|places| expected_rounded(*value, places));
-        for (line, right) in lines.iter().zip([expected(*value)].iter().chain(&rounded)) {
+        let rounded = [0, 2, 20].map(|places| expected_rounded(value, places));
+        for (line, right) in lines.iter().zip([expected(value)].iter().chain(&rounded)) {
             if line != right {
                 wrong.push(format!("{line} should be {right}"));
             }

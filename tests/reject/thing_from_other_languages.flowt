@@ -1,0 +1,6 @@
+# error: E0127 line 3
+# error: E0127 line 5
+class Reading
+    temp: Float
+struct Point
+    x: Int

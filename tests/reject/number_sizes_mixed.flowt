@@ -1,0 +1,26 @@
+# error: E0230 line 15
+# error: E0230 line 16
+# error: E0230 line 17
+# error: E0230 line 18
+# error: E0230 line 19
+# error: E0230 line 20
+# error: E0230 line 22
+# error: E0203 line 24
+# error: E0203 line 25
+# error: E0203 line 26
+small: Int8 = 5
+big = 1000
+half: Float32 = 0.5
+whole = 2.5
+print small + big
+print big / small
+print half * whole
+print half * big
+if small < big, print "yes"
+print half is whole
+print small * whole
+for n in small to big
+    print n
+small = big
+half = whole
+big = small

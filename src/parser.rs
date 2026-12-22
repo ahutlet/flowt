@@ -8,6 +8,7 @@ use crate::diagnostic::{Code, Diagnostic};
 use crate::headers::{self, Function, FunctionId, Header, Headers};
 use crate::source::{Sources, Span};
 use crate::token::{Piece, Symbol, Token, TokenKind, Word};
+use crate::types;
 
 /// How deep blocks, parentheses and inserts can nest.
 const DEEPEST: usize = 200;
@@ -269,7 +270,18 @@ impl<'a> Parser<'a> {
                 return Ok(None);
             }
             TokenKind::Word(Word::Thing) if !self.next_is_store() => {
-                let result = self.not_built(start, "Things are", 3);
+                // The header pass has read it, and explained any mistakes.
+                let result = match self.headers.is_thing_at(self.at) {
+                    true => Ok(None),
+                    false => self.error(
+                        Diagnostic::new(
+                            Code::E0126,
+                            start,
+                            "Things can't be defined inside another block.",
+                        )
+                        .fix("move it out to the start of a line, above or below this block."),
+                    ),
+                };
                 self.skip_definition();
                 return result;
             }
@@ -431,18 +443,44 @@ impl<'a> Parser<'a> {
             self.skip_definition();
             return result;
         }
+        if matches!(name, "class" | "struct" | "record" | "type" | "interface")
+            && let TokenKind::Name(what) | TokenKind::TypeName(what) = self.next_kind()
+        {
+            let result = self.error(
+                Diagnostic::new(
+                    Code::E0127,
+                    start,
+                    format!("Flowt has no \"{name}\". A group of values is a \"thing\"."),
+                )
+                .fix(format!(
+                    "write \"thing {what}\", with fields such as \"temp: Float\" under it."
+                )),
+            );
+            self.skip_definition();
+            return result;
+        }
         self.unused_value()
     }
 
-    /// A value on its own line, which only makes sense if it is a call.
+    /// A value at the start of a line. It is a call, or a place to store into.
     fn unused_value(&mut self) -> Result<StatementKind> {
         let errors = self.errors.len();
         let is_name = matches!(self.kind(), TokenKind::Name(_));
         let value = self.expression()?;
+        let is_place = matches!(
+            value.kind,
+            ExpressionKind::Field(..) | ExpressionKind::Item(..)
+        );
+        if is_place && self.eat_symbol(Symbol::Equal) {
+            return Ok(StatementKind::StoreInto {
+                place: value,
+                value: self.expression()?,
+            });
+        }
         let is_call = matches!(
             value.kind,
             ExpressionKind::Call {
-                function: Function::Defined(_),
+                function: Function::Defined(_) | Function::Add,
                 ..
             }
         );
@@ -549,13 +587,14 @@ impl<'a> Parser<'a> {
         }
         let from = self.expression()?;
         if !self.eat_word(Word::To) {
-            if matches!(
-                self.kind(),
-                TokenKind::NewLine | TokenKind::Symbol(Symbol::Comma)
-            ) {
-                return self.not_built(from.span, "Loops over a list are", 3);
-            }
-            self.end_of_line()?;
+            self.loops += 1;
+            let body = self.block(start);
+            self.loops -= 1;
+            return Ok(StatementKind::ForEach {
+                name,
+                list: from,
+                body: body?,
+            });
         }
         let to = self.expression()?;
         self.loops += 1;
@@ -762,21 +801,8 @@ impl<'a> Parser<'a> {
     }
 
     fn type_name(&mut self) -> Result<TypeName> {
-        let span = self.span();
-        match self.kind() {
-            TokenKind::TypeName(name) if name == "List" => self.not_built(span, "Lists are", 3),
-            TokenKind::TypeName(name) => {
-                self.advance();
-                Ok(TypeName {
-                    text: name.clone(),
-                    span,
-                })
-            }
-            _ => self.error(
-                Diagnostic::new(Code::E0111, span, "A type is missing after the colon.")
-                    .fix("write one of Int, Float, Bool or Text."),
-            ),
-        }
+        headers::read_type(self.tokens, &mut self.at, Code::E0111, "the colon")
+            .or_else(|error| self.error(error))
     }
 
     // Expressions, loosest operator first
@@ -949,10 +975,35 @@ impl<'a> Parser<'a> {
     }
 
     fn value(&mut self) -> Result<Expression> {
+        if self.is_conversion() {
+            return self.conversion();
+        }
         match self.call_header() {
             Some(header) => self.call(header),
             None => self.single_value(),
         }
+    }
+
+    /// Whether this is `Float of`.
+    fn is_conversion(&self) -> bool {
+        matches!(self.kind(), TokenKind::TypeName(_))
+            && *self.next_kind() == TokenKind::Word(Word::Of)
+    }
+
+    fn conversion(&mut self) -> Result<Expression> {
+        let start = self.advance();
+        self.advance();
+        let value = self.argument()?;
+        Ok(Expression {
+            span: start.to(value.span),
+            kind: ExpressionKind::Convert {
+                to: Name {
+                    text: self.sources.text(start).to_string(),
+                    span: start,
+                },
+                value: Box::new(value),
+            },
+        })
     }
 
     /// The function that is called here, if the next tokens start a call.
@@ -970,14 +1021,8 @@ impl<'a> Parser<'a> {
 
     fn call(&mut self, header: &'a Header) -> Result<Expression> {
         let start = self.span();
-        match header.function {
-            Function::Broken => return Err(Reported),
-            Function::NotBuilt(milestone) => {
-                let connector = header.first_connector().map_or("", Word::text);
-                let what = format!("{} {connector}", header.name);
-                return self.not_built(start, &format!("\"{}\" is", what.trim_end()), milestone);
-            }
-            Function::Copy | Function::Defined(_) => {}
+        if header.function == Function::Broken {
+            return Err(Reported);
         }
         self.advance();
         let mut arguments = Vec::new();
@@ -986,7 +1031,7 @@ impl<'a> Parser<'a> {
                 self.kind(),
                 TokenKind::NewLine
                     | TokenKind::End
-                    | TokenKind::Symbol(Symbol::Close | Symbol::Comma)
+                    | TokenKind::Symbol(Symbol::Close | Symbol::CloseList | Symbol::Comma)
             );
             if ended {
                 return self.error(header.unfinished(parameter, self.before()));
@@ -996,15 +1041,35 @@ impl<'a> Parser<'a> {
             {
                 return self.error(self.wrong_connector(header, Some(connector)));
             }
+            if parameter.changing && !self.eat_word(Word::Changing) {
+                let span = self.span();
+                let error = Diagnostic::new(
+                    Code::E0121,
+                    span,
+                    format!(
+                        "{} changes what comes here, and Flowt always says so with the word \"changing\".",
+                        header.name
+                    ),
+                );
+                return self.error(error.fix(format!(
+                    "write \"changing\" before {}.",
+                    self.sources.text(span)
+                )));
+            }
             arguments.push(self.argument()?);
         }
-        Ok(Expression {
+        let call = Expression {
             span: start.to(self.before()),
             kind: ExpressionKind::Call {
                 function: header.function,
                 arguments,
             },
-        })
+        };
+        match header.parameters.is_empty() {
+            true => self.after_value(call),
+            // The last argument already took what comes after it.
+            false => Ok(call),
+        }
     }
 
     /// What a function can be given without parentheses.
@@ -1012,21 +1077,22 @@ impl<'a> Parser<'a> {
         if let Some(number) = self.negative_number() {
             return Ok(number);
         }
-        match self.call_header() {
-            Some(header) if !header.parameters.is_empty() => {
-                let span = self.span();
-                self.error(
-                    Diagnostic::new(
-                        Code::E0124,
-                        span,
-                        "A call inside another call needs parentheses, so that it is clear what belongs together.",
-                    )
-                    .fix(format!(
-                        "put ( ) around the inner call, from \"{}\" to its last value.",
-                        header.name
-                    )),
+        let header = self.call_header();
+        if self.is_conversion() || header.is_some_and(|header| !header.parameters.is_empty()) {
+            let span = self.span();
+            return self.error(
+                Diagnostic::new(
+                    Code::E0124,
+                    span,
+                    "A call inside another call needs parentheses, so that it is clear what belongs together.",
                 )
-            }
+                .fix(format!(
+                    "put ( ) around the inner call, from \"{}\" to its last value.",
+                    self.sources.text(span)
+                )),
+            );
+        }
+        match header {
             Some(header) => self.call(header),
             None => self.single_value(),
         }
@@ -1067,26 +1133,256 @@ impl<'a> Parser<'a> {
                     span: start.to(end),
                 });
             }
+            TokenKind::Symbol(Symbol::OpenList) => return self.list(),
+            TokenKind::TypeName(_) if *self.next_kind() == TokenKind::Symbol(Symbol::Open) => {
+                return self.thing();
+            }
             _ => return self.missing_value(),
         };
         self.advance();
         self.after_value(Expression { kind, span: start })
     }
 
-    /// Checks for `.field` and `[index]`.
-    fn after_value(&mut self, value: Expression) -> Result<Expression> {
-        let span = self.span();
-        match self.kind() {
-            TokenKind::Symbol(Symbol::Dot) => self.not_built(span, "Things and fields are", 3),
-            TokenKind::Symbol(Symbol::OpenList) => self.not_built(span, "Lists are", 3),
-            _ => Ok(value),
+    /// `[1, 2, 3]`
+    fn list(&mut self) -> Result<Expression> {
+        let open = self.advance();
+        let mut items = Vec::new();
+        let mut more = !self.is_symbol(Symbol::CloseList);
+        while more {
+            items.push(self.expression()?);
+            more = self.another(open, Symbol::CloseList)?;
         }
+        let end = self.advance();
+        self.after_value(Expression {
+            kind: ExpressionKind::List(items),
+            span: open.to(end),
+        })
+    }
+
+    /// `Reading(temp: 21.5, time: 0)`
+    fn thing(&mut self) -> Result<Expression> {
+        let start = self.advance();
+        let name = Name {
+            text: self.sources.text(start).to_string(),
+            span: start,
+        };
+        let open = self.advance();
+        let mut fields = Vec::new();
+        let mut more = !self.is_symbol(Symbol::Close);
+        while more {
+            let field = self.field_name(&name)?;
+            fields.push((field, self.expression()?));
+            more = self.another(open, Symbol::Close)?;
+        }
+        let end = self.advance();
+        self.after_value(Expression {
+            kind: ExpressionKind::Thing { name, fields },
+            span: start.to(end),
+        })
+    }
+
+    /// `temp:`, inside the brackets of a thing.
+    fn field_name(&mut self, thing: &Name) -> Result<Name> {
+        let span = self.span();
+        if *self.next_kind() == TokenKind::Symbol(Symbol::Colon) {
+            let text = match self.kind() {
+                TokenKind::Name(name) => Some(name.clone()),
+                TokenKind::Word(word) => {
+                    return self.error(headers::reserved(*word, span, "a field"));
+                }
+                TokenKind::TypeName(name) => {
+                    return self.error(headers::capital_letter(name, span));
+                }
+                _ => None,
+            };
+            if let Some(text) = text {
+                self.advance();
+                self.advance();
+                return Ok(Name { text, span });
+            }
+        }
+        if types::is_built_in(&thing.text) {
+            let error = Diagnostic::new(
+                Code::E0121,
+                thing.span,
+                format!(
+                    "Turning something into a {} needs no parentheses.",
+                    thing.text
+                ),
+            );
+            return self.error(error.fix(format!("write \"{} of\" before the value.", thing.text)));
+        }
+        let uses_equal = matches!(self.kind(), TokenKind::Name(_))
+            && *self.next_kind() == TokenKind::Symbol(Symbol::Equal);
+        let error = match uses_equal {
+            true => Diagnostic::new(
+                Code::E0128,
+                self.tokens[self.at + 1].span,
+                "A field and its value have a colon between them, not =.",
+            ),
+            false => Diagnostic::new(
+                Code::E0128,
+                span,
+                format!(
+                    "Each value needs the name of its field when making {}.",
+                    thing.text
+                ),
+            ),
+        };
+        let written = match self.headers.thing(&thing.text) {
+            Some(known) if !known.fields.is_empty() => {
+                let fields: Vec<String> = known
+                    .fields
+                    .iter()
+                    .map(|(name, _)| format!("{}: ...", name.text))
+                    .collect();
+                format!("{}({})", thing.text, fields.join(", "))
+            }
+            _ => "Reading(temp: 21.5, time: 0)".to_string(),
+        };
+        self.error(error.fix(format!("write it like \"{written}\".")))
+    }
+
+    /// After a value between brackets: whether another one follows.
+    fn another(&mut self, open: Span, close: Symbol) -> Result<bool> {
+        if self.is_symbol(close) {
+            return Ok(false);
+        }
+        let span = self.span();
+        if !self.eat_symbol(Symbol::Comma) {
+            let error = match self.kind() {
+                TokenKind::NewLine | TokenKind::End => self.never_closed(open, close),
+                _ => Diagnostic::new(
+                    Code::E0111,
+                    span,
+                    format!(
+                        "A comma or {} should come here, not {}.",
+                        close.text(),
+                        self.sources.text(span)
+                    ),
+                ),
+            };
+            return self.error(error);
+        }
+        let ended = self.is_symbol(close);
+        if ended && self.sources.line(span) == self.sources.line(self.span()) {
+            return self.error(
+                Diagnostic::new(Code::E0111, span, "Nothing follows this comma.")
+                    .fix("leave it out."),
+            );
+        }
+        if matches!(self.kind(), TokenKind::NewLine | TokenKind::End) {
+            return self.error(self.never_closed(open, close));
+        }
+        Ok(!ended)
+    }
+
+    fn never_closed(&self, open: Span, close: Symbol) -> Diagnostic {
+        let bracket = self.sources.text(open);
+        Diagnostic::new(
+            Code::E0111,
+            open,
+            format!("This {bracket} is never closed."),
+        )
+        .fix(format!("add {} where it should end.", close.text()))
+    }
+
+    /// Reads any `.field` and `[position]` after a value.
+    fn after_value(&mut self, mut value: Expression) -> Result<Expression> {
+        for _ in 0..DEEPEST {
+            let start = value.span;
+            if self.eat_symbol(Symbol::Dot) {
+                let name = self.field_after_dot(&value)?;
+                value = Expression {
+                    span: start.to(name.span),
+                    kind: ExpressionKind::Field(Box::new(value), name),
+                };
+            } else if self.is_symbol(Symbol::OpenList) {
+                let position = self.position()?;
+                value = Expression {
+                    span: start.to(self.before()),
+                    kind: ExpressionKind::Item(Box::new(value), Box::new(position)),
+                };
+            } else {
+                return Ok(value);
+            }
+        }
+        self.error(
+            Diagnostic::new(Code::E0118, value.span, "This goes too deep to follow.")
+                .fix("store the first part in a name."),
+        )
+    }
+
+    fn field_after_dot(&mut self, value: &Expression) -> Result<Name> {
+        let span = self.span();
+        let text = match self.kind() {
+            TokenKind::Name(name) => name.clone(),
+            TokenKind::Word(word) => {
+                return self.error(headers::reserved(*word, span, "a field"));
+            }
+            TokenKind::TypeName(name) => return self.error(headers::capital_letter(name, span)),
+            _ => {
+                let span = self.before();
+                return self.error(Diagnostic::new(
+                    Code::E0111,
+                    span,
+                    "The name of a field should follow this dot.",
+                ));
+            }
+        };
+        self.advance();
+        if self.is_symbol(Symbol::Open) {
+            let error = Diagnostic::new(
+                Code::E0121,
+                span,
+                "Functions aren't called with a dot. A dot only reads a field.",
+            );
+            let source = self.sources.text(value.span);
+            return self.error(match &text[..] {
+                "append" | "push" | "add" | "insert" => {
+                    error.fix(format!("write \"add _ to changing {source}\"."))
+                }
+                "count" | "len" | "length" | "size" => {
+                    error.fix(format!("write \"count of {source}\"."))
+                }
+                _ => error.fix("start with the function's name, like \"count of temps\"."),
+            });
+        }
+        Ok(Name { text, span })
+    }
+
+    /// `[0]`, after a list.
+    fn position(&mut self) -> Result<Expression> {
+        let open = self.advance();
+        let position = self.expression()?;
+        if self.eat_symbol(Symbol::CloseList) {
+            return Ok(position);
+        }
+        let span = self.span();
+        let error = match self.kind() {
+            TokenKind::NewLine | TokenKind::End => self.never_closed(open, Symbol::CloseList),
+            TokenKind::Symbol(Symbol::Comma) => {
+                Diagnostic::new(Code::E0111, span, "Only one position goes between [ and ].")
+                    .fix("give each position its own brackets: \"grid[0][1]\".")
+            }
+            TokenKind::Symbol(Symbol::Colon) => Diagnostic::new(
+                Code::E0111,
+                span,
+                "Flowt can't take several items at once with a colon.",
+            )
+            .fix("go through the positions with \"for\"."),
+            _ => Diagnostic::new(
+                Code::E0111,
+                span,
+                format!("] should come here, not {}.", self.sources.text(span)),
+            ),
+        };
+        self.error(error)
     }
 
     fn missing_value<T>(&mut self) -> Result<T> {
         let span = self.span();
         match self.kind() {
-            TokenKind::Symbol(Symbol::OpenList) => self.not_built(span, "Lists are", 3),
             TokenKind::Word(word @ (Word::Give | Word::Changing)) => {
                 self.not_built(span, &format!("\"{}\" is", word.text()), 4)
             }
@@ -1123,13 +1419,7 @@ impl<'a> Parser<'a> {
                         .fix(format!("write {known}.")),
                     );
                 }
-                match self.next_kind() {
-                    TokenKind::Word(Word::Of) => {
-                        self.not_built(span, "Conversions between types are", 3)
-                    }
-                    TokenKind::Symbol(Symbol::Open) => self.not_built(span, "Things are", 3),
-                    _ => self.name("a value").and(Err(Reported)),
-                }
+                self.name("a value").and(Err(Reported))
             }
             TokenKind::NewLine | TokenKind::End => {
                 let before = self.before();
@@ -1141,7 +1431,10 @@ impl<'a> Parser<'a> {
                 ))
             }
             _ => {
-                let text = self.sources.text(span);
+                let text = match self.sources.text(span) {
+                    "," => "a comma",
+                    text => text,
+                };
                 self.error(Diagnostic::new(
                     Code::E0111,
                     span,

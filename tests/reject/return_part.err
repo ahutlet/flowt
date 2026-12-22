@@ -1,0 +1,25 @@
+E0303 tests/reject/return_part.flowt line 9
+        return cow.name
+               ^^^^^^^^
+cow belongs to whoever called name_of, so name_of can't give part of it away.
+Fix: write "return copy of cow.name".
+E0303 tests/reject/return_part.flowt line 11
+        return names[0]
+               ^^^^^^^^
+names belongs to whoever called first, so first can't give part of it away.
+Fix: write "return copy of names[0]".
+E0304 tests/reject/return_part.flowt line 14
+        return cow.name
+               ^^^^^^^^
+cow.name is part of something larger, and only a whole value can be given away.
+Fix: write "return copy of cow.name".
+E0304 tests/reject/return_part.flowt line 17
+            return name
+                   ^^^^
+name is part of a list, and part of a list can't be given away.
+Fix: write "return copy of name".
+E0304 tests/reject/return_part.flowt line 20
+        return (made_cow).name
+               ^^^^^^^^^^^^^^^
+(made_cow).name is part of something larger, and only a whole value can be given away.
+Fix: write "return copy of (made_cow).name".

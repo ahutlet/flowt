@@ -1,0 +1,23 @@
+# Nothing calls these, so their argument types are unknown. That is fine.
+thing Point
+    x: Int
+
+to unused of items
+    total = 0
+    for item in items
+        total = total + item
+    items2 = [items[0]]
+    if items[0].x > 2, print count of items
+    mixed = [1, items[1]]
+    if total > 3
+        both = [1]
+    else
+        both = [items[0]]
+    add items[0] to changing both
+    print sum of items + largest of items2 + mixed[0] + both[0]
+    return Point(x: items[3])
+
+to unused_too of point
+    return Int of point.x + (root of point.y)
+
+print "done"

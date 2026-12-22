@@ -1,0 +1,11 @@
+# error: E0214 line 7
+# error: E0214 line 8
+# error: E0214 line 9
+# error: E0214 line 10
+# error: E0214 line 11
+thing Reading
+    place: Txet
+    others: List of Raeding
+reading: Reeding = 5
+other = Reeding(place: "a")
+size: Int64 = 5

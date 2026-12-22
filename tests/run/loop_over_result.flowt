@@ -1,0 +1,32 @@
+# The list made for a loop is freed however the loop ends.
+to names with n
+    result: List of Text = []
+    for i in 1 to n
+        add "name {i}" to changing result
+    return result
+
+to find in n
+    for name in names with n
+        for other in names with 2
+            if name is "name 3", return "{name} {other}"
+    return "none"
+
+to find_copy in n
+    for name in names with n
+        if name is "name 2", return copy of name
+    return "none"
+
+for name in names with 4
+    if name is "name 2", continue
+    if name is "name 4", break
+    print name
+print find in 5
+print find in 1
+print find_copy in 3
+while count of (names with 2) > 5
+    print "never"
+if (names with 2)[0] is "name 1" and (names with 3)[2] is "name 3", print "yes"
+for n in count of (names with 1) to count of (names with 3)
+    print n
+for letter in ["a", "b{1}"]
+    print letter

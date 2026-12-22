@@ -1,0 +1,23 @@
+# error: E0204 line 12
+# error: E0204 line 13
+# error: E0204 line 14
+# error: E0204 line 15
+# error: E0204 line 17
+# error: E0204 line 18
+# error: E0204 line 19
+# error: E0204 line 20
+# error: E0204 line 21
+# error: E0204 line 22
+# error: E0204 line 23
+level: UInt8 = 256
+other: UInt8 = -1
+small: Int8 = -129
+bytes: List of UInt8 = [1, 300]
+good: UInt8 = 5
+if good > 256, print "never"
+add 256 to changing bytes
+print good + 1000
+print Int8 of 300
+print UInt8 of -1
+half: Float32 = 1.0e39
+huge: UInt64 = 18446744073709551616

@@ -1,0 +1,15 @@
+# error: E0203 line 9
+# error: E0203 line 10
+# error: E0203 line 11
+# error: E0203 line 13
+# error: E0203 line 15
+thing Reading
+    temp: Float
+    time: Int
+reading = Reading(temp: "hot", time: 0)
+reading.temp = "hot"
+reading.time = 2.5
+n = 3
+reading.temp = n
+temps = [1, 2]
+temps[0] = "x"

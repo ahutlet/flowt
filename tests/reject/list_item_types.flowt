@@ -1,0 +1,10 @@
+# error: E0238 line 5
+# error: E0238 line 7
+# error: E0238 line 8
+# error: E0238 line 9
+names = ["hen", 5]
+n = 3
+mixed = [n, 2.5]
+numbers: List of Int = [1, "two"]
+deep = [[1], ["a"]]
+print names[0]

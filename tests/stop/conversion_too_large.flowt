@@ -1,0 +1,4 @@
+# error: E0907 line 4
+eggs = 127
+print Int8 of eggs
+print Int8 of (eggs + 1)

@@ -1,0 +1,13 @@
+# error: E0236 line 10
+# error: E0236 line 11
+# error: E0236 line 12
+# error: E0236 line 13
+thing Point
+    x: Int
+n = 5
+name = "Daisy"
+point = Point(x: 1)
+print n[0]
+print name[0]
+print point[0]
+name[0] = "M"

@@ -1,0 +1,10 @@
+E0240 tests/reject/thing_contains_itself.flowt line 4
+        mother: Animal
+                ^^^^^^
+This puts Animal inside itself, which would never end.
+Fix: use a list, which can be empty: "mother: List of Animal".
+E0240 tests/reject/thing_contains_itself.flowt line 8
+        barn: Barn
+              ^^^^
+This puts Barn inside itself through Farm, which would never end.
+Fix: use a list, which can be empty: "barn: List of Barn".

@@ -3,10 +3,11 @@
 //! This is the only stage that knows how values look on the machine. The
 //! functions it calls are in `runtime/flowt.c`.
 
+use std::cmp::Ordering;
 use std::collections::BTreeSet;
 use std::fmt::Write;
 
-use crate::ast::{Compare, Math};
+use crate::ast::{BuiltIn, Compare, Math};
 use crate::diagnostic::{Code, Diagnostic, Format};
 use crate::ir::*;
 use crate::source::Sources;
@@ -21,28 +22,41 @@ pub struct Options {
 
 const RUNTIME: &str = "\
 %Text = type { ptr, i64, i64 }
+%List = type { ptr, i64, i64 }
 
 @flowt_stack_limit = external global ptr
 
 declare void @flowt_stop(ptr, i64) cold noreturn nounwind
+declare void @flowt_stop_item(ptr, i64, i64, i64, i64, i1 zeroext, i64) cold noreturn nounwind
 declare void @flowt_print_letters(ptr, i64) nounwind
 declare void @flowt_print_text(ptr) nounwind
-declare void @flowt_print_whole(i64) nounwind
-declare void @flowt_print_decimal(double) nounwind
-declare void @flowt_print_rounded(double, i64) nounwind
+declare void @flowt_print_whole(i64, i1 zeroext) nounwind
+declare void @flowt_print_decimal(double, i1 zeroext) nounwind
+declare void @flowt_print_rounded(double, i1 zeroext, i64) nounwind
 declare void @flowt_print_bool(i1 zeroext) nounwind
 declare void @flowt_print_end() nounwind
 declare void @flowt_text_start(ptr) nounwind
 declare void @flowt_text_add_letters(ptr, ptr, i64) nounwind
 declare void @flowt_text_add_text(ptr, ptr) nounwind
-declare void @flowt_text_add_whole(ptr, i64) nounwind
-declare void @flowt_text_add_decimal(ptr, double) nounwind
-declare void @flowt_text_add_rounded(ptr, double, i64) nounwind
+declare void @flowt_text_add_whole(ptr, i64, i1 zeroext) nounwind
+declare void @flowt_text_add_decimal(ptr, double, i1 zeroext) nounwind
+declare void @flowt_text_add_rounded(ptr, double, i1 zeroext, i64) nounwind
 declare void @flowt_text_add_bool(ptr, i1 zeroext) nounwind
 declare void @flowt_text_copy(ptr, ptr) nounwind
 declare void @flowt_text_free(ptr) nounwind
 declare zeroext i1 @flowt_text_equal(ptr, ptr) nounwind
+declare void @flowt_list_make(ptr, i64, i64) nounwind
+declare void @flowt_list_grow(ptr, i64) nounwind
+declare void @flowt_list_copy(ptr, ptr, i64, ptr) nounwind
+declare void @flowt_list_free(ptr, i64, ptr) nounwind
+declare zeroext i1 @flowt_list_equal(ptr, ptr, i64, ptr) nounwind
+declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1 immarg)
 ";
+
+/// Where the runtime puts the position and the count in an error about an
+/// item that isn't there. No program has these letters in its own text there.
+const POSITION: char = '\u{e000}';
+const COUNT: char = '\u{e001}';
 
 pub fn write(
     program: &Program,
@@ -65,6 +79,11 @@ pub fn write(
             "output",
             "The program's output couldn't be written, so it stopped.",
         ),
+        (
+            Code::E0909,
+            "nested",
+            "Lists are inside each other too deeply to follow, so the program stopped.",
+        ),
     ] {
         let message = options.format.render_without_line(code, path, message);
         let _ = writeln!(
@@ -73,6 +92,15 @@ pub fn write(
             bytes(&message),
             message.len()
         );
+    }
+    for at in types.things() {
+        let fields: Vec<String> = types
+            .fields(at)
+            .iter()
+            .map(|field| type_name(types, field.ty))
+            .collect();
+        let name = type_name(types, at);
+        let _ = writeln!(out, "{name} = type {{ {} }}", fields.join(", "));
     }
     for (at, letters) in program.letters.iter().enumerate() {
         let _ = writeln!(
@@ -84,6 +112,7 @@ pub fn write(
 
     let mut intrinsics = BTreeSet::new();
     let mut functions = String::new();
+    let mut helpers = BTreeSet::new();
     for (at, function) in program.functions.iter().enumerate() {
         Writer {
             program,
@@ -95,11 +124,13 @@ pub fn write(
             out: &mut functions,
             globals: &mut out,
             intrinsics: &mut intrinsics,
+            helpers: &mut helpers,
             stops: Vec::new(),
-            moves: 0,
+            extra: 0,
         }
         .function();
     }
+    write_helpers(helpers, types, options, &mut functions);
     for intrinsic in intrinsics {
         let _ = writeln!(out, "declare {intrinsic}");
     }
@@ -110,15 +141,46 @@ pub fn write(
 fn explain(stop: Stop, types: &Types, sources: &Sources) -> Diagnostic {
     match stop.reason {
         StopReason::Overflow(ty) => {
-            let name = types.name(ty);
-            let (low, high) = types.range(ty).expect("only whole numbers overflow");
+            let name = types.with_article(ty);
             Diagnostic::new(
                 Code::E0901,
                 stop.span,
                 format!(
-                    "The answer doesn't fit in an {name}, so the program stopped. An {name} goes from {low} to {high}."
+                    "The answer doesn't fit in {name}, so the program stopped. {}",
+                    limits(types, ty)
                 ),
             )
+        }
+        StopReason::DoesNotFit(ty) => {
+            let name = types.with_article(ty);
+            Diagnostic::new(
+                Code::E0907,
+                stop.span,
+                format!(
+                    "This number doesn't fit in {name}, so the program stopped. {}",
+                    limits(types, ty)
+                ),
+            )
+        }
+        StopReason::NotInList => Diagnostic::new(
+            Code::E0906,
+            stop.span,
+            format!(
+                "This asks for item {POSITION} of a list that holds {COUNT}, so the program stopped. The first item is number 0."
+            ),
+        ),
+        StopReason::EmptyList(function) => {
+            let what = match function {
+                BuiltIn::Average => "average",
+                BuiltIn::Smallest => "smallest number",
+                _ => "largest number",
+            };
+            Diagnostic::new(
+                Code::E0908,
+                stop.span,
+                format!("This list is empty, so it has no {what}, and the program stopped."),
+            )
+            .fix("check that the \"count of\" the list is not 0 first.")
         }
         StopReason::DivideByZero(math) => Diagnostic::new(
             Code::E0902,
@@ -138,6 +200,222 @@ fn explain(stop: Stop, types: &Types, sources: &Sources) -> Diagnostic {
             ),
         )
         .fix("make sure there is always a point where it stops calling itself, or use a loop."),
+    }
+}
+
+/// How far a type of number goes, as a sentence.
+fn limits(types: &Types, ty: TypeId) -> String {
+    let name = types.with_article(ty);
+    let name = name[..1].to_uppercase() + &name[1..];
+    match types.range(ty) {
+        Some((low, high)) => format!("{name} goes from {low} to {high}."),
+        None => format!("{name} goes up to about 3.4e38."),
+    }
+}
+
+fn type_name(types: &Types, ty: TypeId) -> String {
+    match types.get(ty) {
+        Type::Whole { bits, .. } => format!("i{bits}"),
+        Type::Decimal { bits: 32 } => "float".into(),
+        Type::Decimal { .. } => "double".into(),
+        Type::Bool => "i1".into(),
+        Type::Text => "%Text".into(),
+        Type::List(_) => "%List".into(),
+        Type::Thing => format!("%thing.{}", types.name(ty)),
+        Type::Nothing => "void".into(),
+        Type::Unknown => unreachable!("programs with errors aren't built"),
+    }
+}
+
+/// How many bytes one item of this type takes in a list, for LLVM to work out.
+fn size(types: &Types, ty: TypeId) -> String {
+    let ty = type_name(types, ty);
+    format!("i64 ptrtoint (ptr getelementptr ({ty}, ptr null, i64 1) to i64)")
+}
+
+/// What can be done with a value made of parts.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Action {
+    Copy,
+    Free,
+    Equal,
+}
+
+impl Action {
+    fn name(self) -> &'static str {
+        match self {
+            Action::Copy => "copy",
+            Action::Free => "free",
+            Action::Equal => "equal",
+        }
+    }
+}
+
+type Helpers = BTreeSet<(Action, TypeId)>;
+
+/// The function that does this to one value of a type, given pointers to it.
+fn helper(action: Action, ty: TypeId, helpers: &mut Helpers) -> String {
+    helpers.insert((action, ty));
+    format!("@{}.{}", action.name(), ty.number())
+}
+
+/// The call that does this to one value. `values` are pointers, such as
+/// `ptr %a, ptr %b`.
+fn action(
+    action: Action,
+    ty: TypeId,
+    values: &str,
+    types: &Types,
+    helpers: &mut Helpers,
+) -> String {
+    let result = match action {
+        Action::Equal => "zeroext i1",
+        _ => "void",
+    };
+    let name = action.name();
+    match types.get(ty) {
+        Type::Text => format!("call {result} @flowt_text_{name}({values})"),
+        Type::List(item) => {
+            // Without a function for its items, a list is one piece of memory.
+            let for_items = match action != Action::Equal && types.copies_freely(item) {
+                true => "null".to_string(),
+                false => helper(action, item, helpers),
+            };
+            let size = size(types, item);
+            format!("call {result} @flowt_list_{name}({values}, {size}, ptr {for_items})")
+        }
+        _ if action == Action::Copy && types.copies_freely(ty) => {
+            let size = size(types, ty);
+            format!("call void @llvm.memcpy.p0.p0.i64({values}, {size}, i1 false)")
+        }
+        _ => {
+            let helper = helper(action, ty, helpers);
+            format!("call {result} {helper}({values})")
+        }
+    }
+}
+
+/// Writes the functions that copy, free and compare things, and the ones that
+/// lists use for their items.
+fn write_helpers(mut waiting: Helpers, types: &Types, options: &Options, out: &mut String) {
+    let mut written = Helpers::new();
+    while let Some((what, ty)) = waiting.pop_first() {
+        if !written.insert((what, ty)) {
+            continue;
+        }
+        let sanitize = sanitize(options);
+        let (result, parameters, pointers) = match what {
+            Action::Free => ("void", "ptr %a", "ptr %a"),
+            Action::Copy => ("void", "ptr %a, ptr %b", "ptr %a, ptr %b"),
+            Action::Equal => ("zeroext i1", "ptr %a, ptr %b", "ptr %a, ptr %b"),
+        };
+        let _ = writeln!(
+            out,
+            "\ndefine internal {result} @{}.{}({parameters}) nounwind{sanitize} {{",
+            what.name(),
+            ty.number()
+        );
+        let name = type_name(types, ty);
+        if types.is_single(ty) {
+            let _ = writeln!(out, "  %left = load {name}, ptr %a");
+            let _ = writeln!(out, "  %right = load {name}, ptr %b");
+            let compare = comparison(types, Compare::Is, ty);
+            let _ = writeln!(out, "  %equal = {compare} {name} %left, %right");
+            let _ = writeln!(out, "  ret i1 %equal\n}}");
+            continue;
+        }
+        if types.get(ty) != Type::Thing {
+            let call = action(what, ty, pointers, types, &mut waiting);
+            let _ = match what {
+                Action::Equal => writeln!(out, "  %equal = {call}\n  ret i1 %equal\n}}"),
+                _ => writeln!(out, "  {call}\n  ret void\n}}"),
+            };
+            continue;
+        }
+        for (at, field) in types.fields(ty).iter().enumerate() {
+            if what == Action::Free && types.copies_freely(field.ty) {
+                continue;
+            }
+            for side in ["a", "b"] {
+                if side == "b" && what == Action::Free {
+                    continue;
+                }
+                let _ = writeln!(
+                    out,
+                    "  %{side}{at} = getelementptr inbounds {name}, ptr %{side}, i32 0, i32 {at}"
+                );
+            }
+            let field_name = type_name(types, field.ty);
+            match what {
+                Action::Equal if types.is_single(field.ty) => {
+                    let compare = comparison(types, Compare::Is, field.ty);
+                    let _ = writeln!(out, "  %left{at} = load {field_name}, ptr %a{at}");
+                    let _ = writeln!(out, "  %right{at} = load {field_name}, ptr %b{at}");
+                    let _ = writeln!(
+                        out,
+                        "  %equal{at} = {compare} {field_name} %left{at}, %right{at}"
+                    );
+                }
+                Action::Copy if types.is_single(field.ty) => {
+                    let _ = writeln!(out, "  %value{at} = load {field_name}, ptr %b{at}");
+                    let _ = writeln!(out, "  store {field_name} %value{at}, ptr %a{at}");
+                }
+                _ => {
+                    let values = match what {
+                        Action::Free => format!("ptr %a{at}"),
+                        _ => format!("ptr %a{at}, ptr %b{at}"),
+                    };
+                    let call = action(what, field.ty, &values, types, &mut waiting);
+                    let _ = match what {
+                        Action::Equal => writeln!(out, "  %equal{at} = {call}"),
+                        _ => writeln!(out, "  {call}"),
+                    };
+                }
+            }
+            if what == Action::Equal {
+                let _ = writeln!(
+                    out,
+                    "  br i1 %equal{at}, label %same{at}, label %different\nsame{at}:"
+                );
+            }
+        }
+        let _ = match what {
+            Action::Equal => {
+                writeln!(out, "  ret i1 true\ndifferent:\n  ret i1 false\n}}")
+            }
+            _ => writeln!(out, "  ret void\n}}"),
+        };
+    }
+}
+
+fn sanitize(options: &Options) -> &'static str {
+    match options.sanitize {
+        true => " sanitize_address",
+        false => "",
+    }
+}
+
+/// The LLVM operation that compares two numbers or `Bool`s.
+fn comparison(types: &Types, compare: Compare, ty: TypeId) -> String {
+    if types.is_decimal(ty) {
+        let test = match compare {
+            Compare::Is => "oeq",
+            Compare::IsNot => "une",
+            Compare::Less => "olt",
+            Compare::LessEqual => "ole",
+            Compare::Greater => "ogt",
+            Compare::GreaterEqual => "oge",
+        };
+        return format!("fcmp {test}");
+    }
+    let sign = if types.is_signed(ty) { 's' } else { 'u' };
+    match compare {
+        Compare::Is => "icmp eq".into(),
+        Compare::IsNot => "icmp ne".into(),
+        Compare::Less => format!("icmp {sign}lt"),
+        Compare::LessEqual => format!("icmp {sign}le"),
+        Compare::Greater => format!("icmp {sign}gt"),
+        Compare::GreaterEqual => format!("icmp {sign}ge"),
     }
 }
 
@@ -167,10 +445,19 @@ struct Writer<'a> {
     globals: &'a mut String,
     /// Declarations of the LLVM operations in use.
     intrinsics: &'a mut BTreeSet<String>,
+    /// Functions for values made of parts that have to be written.
+    helpers: &'a mut Helpers,
     /// The stops this function needs a block for.
-    stops: Vec<StopId>,
-    /// How many moves this function has so far, to name each one.
-    moves: u32,
+    stops: Vec<NeededStop>,
+    /// How many extra names this function has so far, to make each one new.
+    extra: u32,
+}
+
+struct NeededStop {
+    id: StopId,
+    /// For an item that isn't in its list: the position, whether it can be
+    /// negative, and how many items there are.
+    item: Option<(String, bool, String)>,
 }
 
 macro_rules! line {
@@ -182,17 +469,13 @@ macro_rules! line {
 impl Writer<'_> {
     fn function(&mut self) {
         let function = self.function;
-        let sanitize = if self.options.sanitize {
-            " sanitize_address"
-        } else {
-            ""
-        };
+        let sanitize = sanitize(self.options);
         let (scope, name) = self.name(self.at);
         let parameters: Vec<String> = function
             .result_slot
             .iter()
             .chain(&function.parameters)
-            .map(|slot| match function.slots[slot.0 as usize].is_callers {
+            .map(|slot| match function.slots[slot.0 as usize].is_view {
                 true => format!("ptr %s{}", slot.0),
                 false => format!("{} %p{}", self.ty(self.slot_type(*slot)), slot.0),
             })
@@ -204,12 +487,12 @@ impl Writer<'_> {
             parameters.join(", ")
         );
         for (at, slot) in function.slots.iter().enumerate() {
-            if !slot.is_callers {
+            if !slot.is_view {
                 line!(self, "  %s{at} = alloca {}", self.ty(slot.ty));
             }
         }
         for slot in &function.parameters {
-            if !function.slots[slot.0 as usize].is_callers {
+            if !function.slots[slot.0 as usize].is_view {
                 let ty = self.ty(self.slot_type(*slot));
                 line!(self, "  store {ty} %p{}, ptr %s{}", slot.0, slot.0);
             }
@@ -247,13 +530,31 @@ impl Writer<'_> {
                 End::Unreachable => line!(self, "  unreachable"),
             }
         }
-        for StopId(id) in std::mem::take(&mut self.stops) {
+        for NeededStop { id, item } in std::mem::take(&mut self.stops) {
+            let id = id.0;
             let stop = self.program.stops[id as usize];
             let message = explain(stop, self.types, self.sources);
-            let message = self.options.format.render(&message, self.sources);
-            let length = message.len();
+            let mut message = self.options.format.render(&message, self.sources);
             line!(self, "stop{id}:");
-            line!(self, "  call void @flowt_stop(ptr @stop{id}, i64 {length})");
+            if let Some((position, has_sign, count)) = item {
+                // Both come after the source line, which could have them too.
+                let mut cut = |mark: char| {
+                    let at = message.rfind(mark).expect("it is in the message");
+                    message.remove(at);
+                    at
+                };
+                let count_at = cut(COUNT);
+                let position_at = cut(POSITION);
+                let count_at = count_at - POSITION.len_utf8();
+                let length = message.len();
+                line!(
+                    self,
+                    "  call void @flowt_stop_item(ptr @stop{id}, i64 {length}, i64 {position_at}, i64 {count_at}, i64 {position}, i1 zeroext {has_sign}, i64 {count})"
+                );
+            } else {
+                let length = message.len();
+                line!(self, "  call void @flowt_stop(ptr @stop{id}, i64 {length})");
+            }
             line!(self, "  unreachable");
             let _ = writeln!(
                 self.globals,
@@ -282,21 +583,53 @@ impl Writer<'_> {
     }
 
     fn ty(&self, ty: TypeId) -> String {
-        match self.types.get(ty) {
-            Type::Whole { bits, .. } => format!("i{bits}"),
-            Type::Decimal { bits: 32 } => "float".into(),
-            Type::Decimal { .. } => "double".into(),
-            Type::Bool => "i1".into(),
-            Type::Text => "%Text".into(),
-            Type::Nothing => "void".into(),
-            Type::Unknown => unreachable!("programs with errors aren't built"),
+        type_name(self.types, ty)
+    }
+
+    fn is_float32(&self, ty: TypeId) -> bool {
+        self.types.get(ty) == Type::Decimal { bits: 32 }
+    }
+
+    /// A name that nothing else in this function has.
+    fn extra(&mut self) -> String {
+        self.extra += 1;
+        format!("%x{}", self.extra)
+    }
+
+    /// A whole number of any size as 64 bits.
+    fn widened(&mut self, value: &Operand, ty: TypeId) -> String {
+        let written = self.operand(value, ty);
+        match (value, self.types.get(ty)) {
+            (Operand::Whole(_), _) | (_, Type::Whole { bits: 64, .. }) => written,
+            _ => {
+                let to = self.extra();
+                let extend = if self.is_signed(ty) { "sext" } else { "zext" };
+                line!(self, "  {to} = {extend} {} {written} to i64", self.ty(ty));
+                to
+            }
         }
+    }
+
+    /// A decimal number of any size as 64 bits.
+    fn widened_decimal(&mut self, value: &Operand, ty: TypeId) -> String {
+        let written = self.operand(value, ty);
+        // LLVM writes a constant of either size the same way.
+        if !self.is_float32(ty) || matches!(value, Operand::Decimal(_)) {
+            return written;
+        }
+        let to = self.extra();
+        line!(self, "  {to} = fpext float {written} to double");
+        to
     }
 
     fn operand(&self, operand: &Operand, ty: TypeId) -> String {
         match operand {
             Operand::Value(value) => format!("%v{}", value.0),
-            Operand::Whole(n) => n.to_string(),
+            // LLVM reads whole numbers as signed.
+            Operand::Whole(n) => match self.types.get(ty) {
+                Type::Whole { bits, .. } if *n >= 1 << (bits - 1) => (n - (1 << bits)).to_string(),
+                _ => n.to_string(),
+            },
             // LLVM writes both sizes as the bits of a double.
             Operand::Decimal(n) => match self.types.get(ty) {
                 Type::Decimal { bits: 32 } => format!("0x{:016X}", f64::from(*n as f32).to_bits()),
@@ -307,12 +640,19 @@ impl Writer<'_> {
     }
 
     fn is_signed(&self, ty: TypeId) -> bool {
-        matches!(self.types.get(ty), Type::Whole { signed: true, .. })
+        self.types.is_signed(ty)
     }
 
     /// Goes to the block for `stop` when `condition` holds.
     fn stop_if(&mut self, condition: &str, stop: StopId, go_on: &str) {
-        self.stops.push(stop);
+        self.stops.push(NeededStop {
+            id: stop,
+            item: None,
+        });
+        self.branch_to_stop(condition, stop, go_on);
+    }
+
+    fn branch_to_stop(&mut self, condition: &str, stop: StopId, go_on: &str) {
         line!(
             self,
             "  br i1 {condition}, label %stop{}, label %{go_on}",
@@ -396,24 +736,24 @@ impl Writer<'_> {
                 to.0,
                 self.operand(from, Types::BOOL)
             ),
-            Instruction::ToDecimal {
+            Instruction::Convert {
                 to,
                 ty,
                 from,
                 from_ty,
-            } => {
-                let operation = match self.is_signed(*from_ty) {
-                    true => "sitofp",
-                    false => "uitofp",
-                };
-                line!(
-                    self,
-                    "  %v{} = {operation} {} {} to {}",
-                    to.0,
-                    self.ty(*from_ty),
-                    self.operand(from, *from_ty),
-                    self.ty(*ty)
-                );
+                too_large,
+            } => self.convert(*to, *ty, from, *from_ty, *too_large),
+            Instruction::Root { to, ty, from } => {
+                let ty_name = self.ty(*ty);
+                let bits = if self.is_float32(*ty) { 32 } else { 64 };
+                let intrinsic = format!("{ty_name} @llvm.sqrt.f{bits}");
+                self.intrinsics.insert(format!("{intrinsic}({ty_name})"));
+                let from = self.operand(from, *ty);
+                line!(self, "  %v{} = call {intrinsic}({ty_name} {from})", to.0);
+            }
+            Instruction::StopIf { condition, stop } => {
+                let condition = self.operand(condition, Types::BOOL);
+                self.stop_if(&condition, *stop, &format!("after{}", stop.0));
             }
             Instruction::Compare {
                 to,
@@ -425,18 +765,16 @@ impl Writer<'_> {
                 self,
                 "  %v{} = {} {} {}, {}",
                 to.0,
-                self.comparison(*compare, *ty),
+                comparison(self.types, *compare, *ty),
                 self.ty(*ty),
                 self.operand(left, *ty),
                 self.operand(right, *ty)
             ),
-            Instruction::TextEqual { to, left, right } => line!(
-                self,
-                "  %v{} = call zeroext i1 @flowt_text_equal(ptr %s{}, ptr %s{})",
-                to.0,
-                left.0,
-                right.0
-            ),
+            Instruction::Equal { to, left, right } => {
+                let values = format!("ptr %s{}, ptr %s{}", left.0, right.0);
+                let call = self.action(Action::Equal, *left, &values);
+                line!(self, "  %v{} = {call}", to.0);
+            }
             Instruction::Call {
                 to,
                 into,
@@ -456,21 +794,48 @@ impl Writer<'_> {
                 line!(self, "  call void @flowt_text_start(ptr %s{})", to.0);
                 self.pieces(pieces, "text_add", &format!("ptr %s{}, ", to.0));
             }
-            Instruction::TextCopy { to, from } => line!(
+            Instruction::Field { to, thing, field } => line!(
                 self,
-                "  call void @flowt_text_copy(ptr %s{}, ptr %s{})",
+                "  %s{} = getelementptr inbounds {}, ptr %s{}, i32 0, i32 {field}",
                 to.0,
-                from.0
+                self.ty(self.slot_type(*thing)),
+                thing.0
             ),
-            Instruction::Move { to, from } => {
-                let ty = self.ty(self.slot_type(*to));
-                let name = format!("%move{}", self.moves);
-                self.moves += 1;
-                line!(self, "  {name} = load {ty}, ptr %s{}", from.0);
-                line!(self, "  store {ty} {name}, ptr %s{}", to.0);
+            Instruction::Item {
+                to,
+                list,
+                position,
+                position_ty,
+                outside,
+            } => self.item(*to, *list, position, *position_ty, *outside),
+            Instruction::ListMake { to, count } => {
+                let size = self.item_size(*to);
+                line!(
+                    self,
+                    "  call void @flowt_list_make(ptr %s{}, i64 {count}, {size})",
+                    to.0
+                );
             }
+            Instruction::ListCount { to, list } => {
+                let place = self.count_place(*list);
+                line!(self, "  %v{} = load i64, ptr {place}", to.0);
+            }
+            Instruction::ListAdd { to, list } => self.list_add(*to, *list),
+            Instruction::Copy { to, from } => {
+                let values = format!("ptr %s{}, ptr %s{}", to.0, from.0);
+                let call = self.action(Action::Copy, *to, &values);
+                line!(self, "  {call}");
+            }
+            Instruction::Move { to, from } => line!(
+                self,
+                "  call void @llvm.memcpy.p0.p0.i64(ptr %s{}, ptr %s{}, {}, i1 false)",
+                to.0,
+                from.0,
+                size(self.types, self.slot_type(*to))
+            ),
             Instruction::Free { slot } => {
-                line!(self, "  call void @flowt_text_free(ptr %s{})", slot.0);
+                let call = self.action(Action::Free, *slot, &format!("ptr %s{}", slot.0));
+                line!(self, "  {call}");
             }
             Instruction::Print { pieces } => {
                 self.pieces(pieces, "print", "");
@@ -481,6 +846,266 @@ impl Writer<'_> {
 
     fn slot_type(&self, slot: Slot) -> TypeId {
         self.function.slots[slot.0 as usize].ty
+    }
+
+    fn action(&mut self, what: Action, slot: Slot, values: &str) -> String {
+        action(what, self.slot_type(slot), values, self.types, self.helpers)
+    }
+
+    // Lists
+
+    fn item_type(&self, list: Slot) -> TypeId {
+        let item = self.types.item(self.slot_type(list));
+        item.expect("only lists have items")
+    }
+
+    fn item_size(&self, list: Slot) -> String {
+        size(self.types, self.item_type(list))
+    }
+
+    /// Where a list keeps how many items it has.
+    fn count_place(&mut self, list: Slot) -> String {
+        let place = self.extra();
+        line!(
+            self,
+            "  {place} = getelementptr inbounds %List, ptr %s{}, i32 0, i32 1",
+            list.0
+        );
+        place
+    }
+
+    fn item(
+        &mut self,
+        to: Slot,
+        list: Slot,
+        position: &Operand,
+        position_ty: TypeId,
+        outside: Option<StopId>,
+    ) {
+        let position = self.widened(position, position_ty);
+        if let Some(stop) = outside {
+            let place = self.count_place(list);
+            let count = self.extra();
+            line!(self, "  {count} = load i64, ptr {place}");
+            // Seen as unsigned, a negative position is a very large one.
+            let is_outside = self.extra();
+            line!(self, "  {is_outside} = icmp uge i64 {position}, {count}");
+            self.branch_to_stop(&is_outside, stop, &format!("inside{}", stop.0));
+            let has_sign = self.is_signed(position_ty);
+            self.stops.push(NeededStop {
+                id: stop,
+                item: Some((position.clone(), has_sign, count)),
+            });
+        }
+        let items = self.extra();
+        line!(self, "  {items} = load ptr, ptr %s{}", list.0);
+        line!(
+            self,
+            "  %s{} = getelementptr inbounds {}, ptr {items}, i64 {position}",
+            to.0,
+            self.ty(self.item_type(list))
+        );
+    }
+
+    fn list_add(&mut self, to: Slot, list: Slot) {
+        let (to, item) = (to.0, self.ty(self.item_type(list)));
+        let count_place = self.count_place(list);
+        let count = self.extra();
+        line!(self, "  {count} = load i64, ptr {count_place}");
+        let room_place = self.extra();
+        line!(
+            self,
+            "  {room_place} = getelementptr inbounds %List, ptr %s{}, i32 0, i32 2",
+            list.0
+        );
+        let (room, full) = (self.extra(), self.extra());
+        line!(self, "  {room} = load i64, ptr {room_place}");
+        line!(self, "  {full} = icmp eq i64 {count}, {room}");
+        line!(self, "  br i1 {full}, label %grow{to}, label %ready{to}");
+        line!(self, "grow{to}:");
+        let size = self.item_size(list);
+        line!(
+            self,
+            "  call void @flowt_list_grow(ptr %s{}, {size})",
+            list.0
+        );
+        line!(self, "  br label %ready{to}");
+        line!(self, "ready{to}:");
+        let (items, more) = (self.extra(), self.extra());
+        line!(self, "  {items} = load ptr, ptr %s{}", list.0);
+        line!(self, "  {more} = add nuw nsw i64 {count}, 1");
+        line!(self, "  store i64 {more}, ptr {count_place}");
+        line!(
+            self,
+            "  %s{to} = getelementptr inbounds {item}, ptr {items}, i64 {count}"
+        );
+    }
+
+    // Conversions
+
+    fn convert(
+        &mut self,
+        Value(to): Value,
+        ty: TypeId,
+        from: &Operand,
+        from_ty: TypeId,
+        too_large: Option<StopId>,
+    ) {
+        let (whole, from_whole) = (self.types.range(ty), self.types.range(from_ty));
+        let (Some((low, high)), Some((from_low, from_high))) = (whole, from_whole) else {
+            match (whole, from_whole) {
+                (None, Some(_)) => self.whole_to_decimal(to, ty, from, from_ty),
+                (Some(range), None) => {
+                    self.decimal_to_whole(to, ty, from, from_ty, range, too_large)
+                }
+                _ => self.resize_decimal(to, ty, from, from_ty, too_large),
+            }
+            return;
+        };
+
+        // Compare in the type it comes from, where both limits exist.
+        let from_name = self.ty(from_ty);
+        let value = self.operand(from, from_ty);
+        if let Some(stop) = too_large {
+            let mut outside = Vec::new();
+            for (limit, is_past, compare) in [
+                (low, from_low < low, Compare::Less),
+                (high, from_high > high, Compare::Greater),
+            ] {
+                if is_past {
+                    let past = self.extra();
+                    let compare = comparison(self.types, compare, from_ty);
+                    let limit = self.operand(&Operand::Whole(limit), from_ty);
+                    line!(self, "  {past} = {compare} {from_name} {value}, {limit}");
+                    outside.push(past);
+                }
+            }
+            let condition = self.either(&outside);
+            self.stop_if(&condition, stop, &format!("v{to}.fits"));
+        }
+        let name = self.ty(ty);
+        let bits = |ty| match self.types.get(ty) {
+            Type::Whole { bits, .. } => bits,
+            _ => unreachable!("both are whole numbers"),
+        };
+        let operation = match bits(ty).cmp(&bits(from_ty)) {
+            Ordering::Less => "trunc",
+            Ordering::Greater if self.is_signed(from_ty) => "sext",
+            Ordering::Greater => "zext",
+            // The same bits mean the same number, because it fits.
+            Ordering::Equal => "bitcast",
+        };
+        line!(self, "  %v{to} = {operation} {from_name} {value} to {name}");
+    }
+
+    fn whole_to_decimal(&mut self, to: u32, ty: TypeId, from: &Operand, from_ty: TypeId) {
+        let operation = match self.is_signed(from_ty) {
+            true => "sitofp",
+            false => "uitofp",
+        };
+        line!(
+            self,
+            "  %v{to} = {operation} {} {} to {}",
+            self.ty(from_ty),
+            self.operand(from, from_ty),
+            self.ty(ty)
+        );
+    }
+
+    /// Drops the part after the point.
+    fn decimal_to_whole(
+        &mut self,
+        to: u32,
+        ty: TypeId,
+        from: &Operand,
+        from_ty: TypeId,
+        (low, high): (i128, i128),
+        too_large: Option<StopId>,
+    ) {
+        let value = self.widened_decimal(from, from_ty);
+        let stop = too_large.expect("not every decimal number fits");
+        // Everything between these fits once the part after the point is gone.
+        // One less than the lowest 64-bit number isn't a decimal of its own,
+        // so that one is the limit itself. A nan is never between them.
+        let below = (low - 1) as f64;
+        let test = match below as i128 == low - 1 {
+            true => "ogt",
+            false => "oge",
+        };
+        let above = (high + 1) as f64;
+        let (over_low, under_high, fits, outside) =
+            (self.extra(), self.extra(), self.extra(), self.extra());
+        line!(
+            self,
+            "  {over_low} = fcmp {test} double {value}, 0x{:016X}",
+            below.to_bits()
+        );
+        line!(
+            self,
+            "  {under_high} = fcmp olt double {value}, 0x{:016X}",
+            above.to_bits()
+        );
+        line!(self, "  {fits} = and i1 {over_low}, {under_high}");
+        line!(self, "  {outside} = xor i1 {fits}, true");
+        self.stop_if(&outside, stop, &format!("v{to}.fits"));
+        let operation = match self.is_signed(ty) {
+            true => "fptosi",
+            false => "fptoui",
+        };
+        line!(
+            self,
+            "  %v{to} = {operation} double {value} to {}",
+            self.ty(ty)
+        );
+    }
+
+    /// Between the two sizes of decimal numbers.
+    fn resize_decimal(
+        &mut self,
+        to: u32,
+        ty: TypeId,
+        from: &Operand,
+        from_ty: TypeId,
+        too_large: Option<StopId>,
+    ) {
+        let value = self.operand(from, from_ty);
+        let (name, from_name) = (self.ty(ty), self.ty(from_ty));
+        let Some(stop) = too_large else {
+            line!(self, "  %v{to} = fpext {from_name} {value} to {name}");
+            return;
+        };
+        line!(self, "  %v{to} = fptrunc {from_name} {value} to {name}");
+        // It became infinity, and wasn't already.
+        let infinity = f64::INFINITY.to_bits();
+        let mut sizes = Vec::new();
+        for (value, name) in [(value, from_name), (format!("%v{to}"), name)] {
+            let bits = if name == "float" { 32 } else { 64 };
+            let intrinsic = format!("{name} @llvm.fabs.f{bits}");
+            self.intrinsics.insert(format!("{intrinsic}({name})"));
+            let (size, infinite) = (self.extra(), self.extra());
+            line!(self, "  {size} = call {intrinsic}({name} {value})");
+            line!(
+                self,
+                "  {infinite} = fcmp oeq {name} {size}, 0x{infinity:016X}"
+            );
+            sizes.push(infinite);
+        }
+        let became = self.extra();
+        line!(self, "  {became} = xor i1 {}, {}", sizes[0], sizes[1]);
+        self.stop_if(&became, stop, &format!("v{to}.fits"));
+    }
+
+    /// Whether one of these conditions holds.
+    fn either(&mut self, conditions: &[String]) -> String {
+        match conditions {
+            [one] => one.clone(),
+            [one, other] => {
+                let to = self.extra();
+                line!(self, "  {to} = or i1 {one}, {other}");
+                to
+            }
+            _ => unreachable!("a number is too low or too high"),
+        }
     }
 
     fn call(&mut self, to: Option<Value>, into: Option<Slot>, at: usize, arguments: &[Argument]) {
@@ -522,46 +1147,27 @@ impl Writer<'_> {
                     )
                 }
                 Piece::Text(slot) => ("text", format!("ptr %s{}", slot.0)),
-                Piece::Rounded(value, decimals) => {
-                    let value = self.operand(value, Types::FLOAT);
-                    ("rounded", format!("double {value}, i64 {decimals}"))
+                Piece::Rounded(value, ty, decimals) => {
+                    let value = self.widened_decimal(value, *ty);
+                    let small = self.is_float32(*ty);
+                    let value = format!("double {value}, i1 zeroext {small}, i64 {decimals}");
+                    ("rounded", value)
+                }
+                Piece::Value(value, ty) if self.types.is_whole(*ty) => {
+                    let value = self.widened(value, *ty);
+                    let has_sign = self.is_signed(*ty);
+                    ("whole", format!("i64 {value}, i1 zeroext {has_sign}"))
+                }
+                Piece::Value(value, ty) if self.types.is_decimal(*ty) => {
+                    let value = self.widened_decimal(value, *ty);
+                    let small = self.is_float32(*ty);
+                    ("decimal", format!("double {value}, i1 zeroext {small}"))
                 }
                 Piece::Value(value, ty) => {
-                    let value = self.operand(value, *ty);
-                    match self.types.get(*ty) {
-                        Type::Whole { .. } => ("whole", format!("i64 {value}")),
-                        Type::Decimal { .. } => ("decimal", format!("double {value}")),
-                        Type::Bool => ("bool", format!("i1 zeroext {value}")),
-                        Type::Text | Type::Nothing | Type::Unknown => {
-                            unreachable!("not a plain value")
-                        }
-                    }
+                    ("bool", format!("i1 zeroext {}", self.operand(value, *ty)))
                 }
             };
             line!(self, "  call void @flowt_{action}_{kind}({first}{value})");
-        }
-    }
-
-    fn comparison(&self, compare: Compare, ty: TypeId) -> String {
-        if self.types.is_decimal(ty) {
-            let test = match compare {
-                Compare::Is => "oeq",
-                Compare::IsNot => "une",
-                Compare::Less => "olt",
-                Compare::LessEqual => "ole",
-                Compare::Greater => "ogt",
-                Compare::GreaterEqual => "oge",
-            };
-            return format!("fcmp {test}");
-        }
-        let sign = if self.is_signed(ty) { 's' } else { 'u' };
-        match compare {
-            Compare::Is => "icmp eq".into(),
-            Compare::IsNot => "icmp ne".into(),
-            Compare::Less => format!("icmp {sign}lt"),
-            Compare::LessEqual => format!("icmp {sign}le"),
-            Compare::Greater => format!("icmp {sign}gt"),
-            Compare::GreaterEqual => format!("icmp {sign}ge"),
         }
     }
 

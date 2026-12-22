@@ -1,0 +1,2 @@
+# error: E0907 line 2
+print Int32 of (-1 / 0)

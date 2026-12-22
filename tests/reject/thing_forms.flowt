@@ -1,0 +1,36 @@
+# error: E0127 line 14
+# error: E0127 line 16
+# error: E0127 line 17
+# error: E0127 line 19
+# error: E0127 line 20
+# error: E0127 line 21
+# error: E0127 line 22
+# error: E0127 line 23
+# error: E0127 line 26
+# error: E0110 line 28
+# error: E0109 line 31
+# error: E0110 line 32
+# error: E0127 line 35
+thing Reading:
+    temp: Float
+thing Empty
+thing Point x: Int
+thing NoTypes
+    temp
+    Float time
+    size = 5
+    place: Text = "barn"
+    to area
+        return 5
+    good: Int
+thing
+    x: Int
+thing reading
+    x: Int
+thing Words
+    if: Int
+    Size: Int
+thing Deep
+    x: Int
+        y: Int
+print 5

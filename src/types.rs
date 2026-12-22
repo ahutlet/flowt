@@ -2,8 +2,17 @@
 //! never list the built-in types themselves, so generic and choice types can
 //! be added here.
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+use std::collections::HashMap;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct TypeId(u32);
+
+impl TypeId {
+    /// A different number for each type of a program.
+    pub fn number(self) -> u32 {
+        self.0
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Type {
@@ -16,6 +25,10 @@ pub enum Type {
     },
     Bool,
     Text,
+    /// A list of this type.
+    List(TypeId),
+    /// Defined by the program. [`Types::fields`] has what is in it.
+    Thing,
     /// What a function without a result returns.
     Nothing,
     /// The type of something that already has an error. It fits everywhere, so
@@ -23,34 +36,54 @@ pub enum Type {
     Unknown,
 }
 
+pub struct Field {
+    pub name: String,
+    pub ty: TypeId,
+}
+
 struct Entry {
     kind: Type,
-    name: &'static str,
-    /// The name with a few words for someone who doesn't know it.
-    described: &'static str,
-    ready: bool,
+    name: String,
+    fields: Vec<Field>,
+    /// Whether it holds memory that has to be freed.
+    owns: bool,
+    /// How many lists are inside each other.
+    depth: u32,
 }
 
 pub struct Types {
     entries: Vec<Entry>,
+    /// The types a program can name with one word.
+    by_name: HashMap<String, TypeId>,
+    /// By the type of their items.
+    lists: HashMap<TypeId, TypeId>,
 }
 
-const fn whole(name: &'static str, described: &'static str, bits: u32, signed: bool) -> Entry {
-    Entry {
-        kind: Type::Whole { bits, signed },
-        name,
-        described,
-        ready: false,
-    }
+/// In the order of the constants below.
+const BUILT_IN: &[(&str, Type)] = &[
+    ("Int", whole(64, true)),
+    ("Float", Type::Decimal { bits: 64 }),
+    ("Bool", Type::Bool),
+    ("Text", Type::Text),
+    ("?", Type::Unknown),
+    ("nothing", Type::Nothing),
+    ("Int8", whole(8, true)),
+    ("Int16", whole(16, true)),
+    ("Int32", whole(32, true)),
+    ("UInt8", whole(8, false)),
+    ("UInt16", whole(16, false)),
+    ("UInt32", whole(32, false)),
+    ("UInt64", whole(64, false)),
+    ("Float32", Type::Decimal { bits: 32 }),
+];
+
+const fn whole(bits: u32, signed: bool) -> Type {
+    Type::Whole { bits, signed }
 }
 
-const fn ready(name: &'static str, described: &'static str, kind: Type) -> Entry {
-    Entry {
-        kind,
-        name,
-        described,
-        ready: true,
-    }
+/// Whether this name can't be given to a thing.
+pub fn is_built_in(name: &str) -> bool {
+    name == "List" || BUILT_IN.iter().any(|(built_in, _)| *built_in == name)
 }
 
 impl Types {
@@ -62,38 +95,61 @@ impl Types {
     pub const NOTHING: TypeId = TypeId(5);
 
     pub fn built_in() -> Types {
-        let int = Type::Whole {
-            bits: 64,
-            signed: true,
+        let mut types = Types {
+            entries: Vec::new(),
+            by_name: HashMap::new(),
+            lists: HashMap::new(),
         };
-        Types {
-            entries: vec![
-                ready("Int", "an Int (a whole number)", int),
-                ready(
-                    "Float",
-                    "a Float (a decimal number)",
-                    Type::Decimal { bits: 64 },
-                ),
-                ready("Bool", "a Bool (true or false)", Type::Bool),
-                ready("Text", "Text", Type::Text),
-                ready("?", "something with an error in it", Type::Unknown),
-                ready("nothing", "nothing", Type::Nothing),
-                whole("Int8", "an Int8", 8, true),
-                whole("Int16", "an Int16", 16, true),
-                whole("Int32", "an Int32", 32, true),
-                whole("Int64", "an Int64", 64, true),
-                whole("UInt8", "a UInt8", 8, false),
-                whole("UInt16", "a UInt16", 16, false),
-                whole("UInt32", "a UInt32", 32, false),
-                whole("UInt64", "a UInt64", 64, false),
-                Entry {
-                    kind: Type::Decimal { bits: 32 },
-                    name: "Float32",
-                    described: "a Float32",
-                    ready: false,
-                },
-            ],
+        for (name, kind) in BUILT_IN {
+            types.add_named(name, *kind);
         }
+        types
+    }
+
+    fn add(&mut self, entry: Entry) -> TypeId {
+        self.entries.push(entry);
+        TypeId(self.entries.len() as u32 - 1)
+    }
+
+    fn add_named(&mut self, name: &str, kind: Type) -> TypeId {
+        let id = self.add(Entry {
+            kind,
+            name: name.to_string(),
+            fields: Vec::new(),
+            owns: kind == Type::Text,
+            depth: 0,
+        });
+        self.by_name.insert(name.to_string(), id);
+        id
+    }
+
+    /// Adds a thing whose fields aren't known yet.
+    pub fn add_thing(&mut self, name: &str) -> TypeId {
+        self.add_named(name, Type::Thing)
+    }
+
+    /// The things inside this one must have their fields already.
+    pub fn set_fields(&mut self, thing: TypeId, fields: Vec<Field>) {
+        let owns = fields.iter().any(|field| !self.copies_freely(field.ty));
+        let entry = &mut self.entries[thing.0 as usize];
+        entry.owns = owns;
+        entry.fields = fields;
+    }
+
+    /// The type of a list of these items.
+    pub fn list_of(&mut self, item: TypeId) -> TypeId {
+        if let Some(known) = self.lists.get(&item) {
+            return *known;
+        }
+        let list = self.add(Entry {
+            kind: Type::List(item),
+            name: format!("List of {}", self.name(item)),
+            fields: Vec::new(),
+            owns: true,
+            depth: self.entry(item).depth + 1,
+        });
+        self.lists.insert(item, list);
+        list
     }
 
     fn entry(&self, id: TypeId) -> &Entry {
@@ -104,19 +160,48 @@ impl Types {
         self.entry(id).kind
     }
 
-    pub fn name(&self, id: TypeId) -> &'static str {
-        self.entry(id).name
+    pub fn name(&self, id: TypeId) -> &str {
+        &self.entry(id).name
     }
 
-    pub fn described(&self, id: TypeId) -> &'static str {
-        self.entry(id).described
+    /// The name with "a" or "an" before it.
+    pub fn with_article(&self, id: TypeId) -> String {
+        let name = self.name(id);
+        match self.get(id) {
+            Type::Text | Type::Nothing => name.to_string(),
+            Type::Unknown => "something with an error in it".to_string(),
+            // "a UInt8", because it is said "you int".
+            _ if name.starts_with(['A', 'E', 'I', 'O']) => format!("an {name}"),
+            _ => format!("a {name}"),
+        }
     }
 
-    /// The type with this name, and whether this version can build it. Types
-    /// that can't be written have a name without a capital letter.
-    pub fn find(&self, name: &str) -> Option<(TypeId, bool)> {
-        let at = self.entries.iter().position(|entry| entry.name == name)?;
-        Some((TypeId(at as u32), self.entries[at].ready))
+    /// The name with a few words for someone who doesn't know it.
+    pub fn described(&self, id: TypeId) -> String {
+        let name = self.with_article(id);
+        match (id, self.get(id)) {
+            (Types::INT, _) => format!("{name} (a whole number)"),
+            (Types::FLOAT, _) => format!("{name} (a decimal number)"),
+            (_, Type::Whole { .. }) => {
+                let (low, high) = self.range(id).expect("it is a whole number");
+                format!("{name} (a whole number from {low} to {high})")
+            }
+            (_, Type::Decimal { .. }) => format!("{name} (a small decimal number)"),
+            (_, Type::Bool) => format!("{name} (true or false)"),
+            _ => name,
+        }
+    }
+
+    /// The type a program calls by this name. `List` isn't one, because it
+    /// needs to say what it holds.
+    pub fn find(&self, name: &str) -> Option<TypeId> {
+        self.by_name.get(name).copied()
+    }
+
+    /// Every name a program can write. The others have no capital letter.
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        let names = self.by_name.keys().map(String::as_str);
+        names.filter(|name| name.starts_with(|c: char| c.is_ascii_uppercase()))
     }
 
     pub fn is_whole(&self, id: TypeId) -> bool {
@@ -131,10 +216,60 @@ impl Types {
         self.is_whole(id) || self.is_decimal(id)
     }
 
+    pub fn is_signed(&self, id: TypeId) -> bool {
+        matches!(self.get(id), Type::Whole { signed: true, .. })
+    }
+
+    /// Whether it is one number or a `Bool`. Everything else is made of parts.
+    pub fn is_single(&self, id: TypeId) -> bool {
+        self.is_number(id) || self.get(id) == Type::Bool
+    }
+
+    /// What a list holds.
+    pub fn item(&self, id: TypeId) -> Option<TypeId> {
+        match self.get(id) {
+            Type::List(item) => Some(item),
+            _ => None,
+        }
+    }
+
+    /// Nothing for types that aren't things.
+    pub fn fields(&self, id: TypeId) -> &[Field] {
+        &self.entry(id).fields
+    }
+
+    pub fn things(&self) -> impl Iterator<Item = TypeId> {
+        let ids = (0..self.entries.len() as u32).map(TypeId);
+        ids.filter(|id| self.get(*id) == Type::Thing)
+    }
+
+    /// How many lists are inside each other.
+    pub fn depth(&self, id: TypeId) -> u32 {
+        self.entry(id).depth
+    }
+
     /// Whether storing a value again just copies it. Everything else has one
     /// owner that frees it (SPEC.md section 11).
     pub fn copies_freely(&self, id: TypeId) -> bool {
-        !matches!(self.get(id), Type::Text)
+        !self.entry(id).owns
+    }
+
+    /// Whether a value of one type can go where the other is expected. An
+    /// unknown type can turn out to be anything.
+    pub fn accepts(&self, holds: TypeId, value: TypeId) -> bool {
+        match (self.get(holds), self.get(value)) {
+            (Type::Unknown, _) | (_, Type::Unknown) => true,
+            (Type::List(holds), Type::List(value)) => self.accepts(holds, value),
+            _ => holds == value,
+        }
+    }
+
+    /// Whether part of the type is unknown.
+    pub fn is_unknown(&self, id: TypeId) -> bool {
+        match self.get(id) {
+            Type::List(item) => self.is_unknown(item),
+            kind => kind == Type::Unknown,
+        }
     }
 
     /// The smallest and largest value of a whole-number type.

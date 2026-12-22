@@ -24,6 +24,11 @@ pub enum StatementKind {
         written_type: Option<TypeName>,
         value: Expression,
     },
+    /// `reading.temp = 22.0` or `temps[0] = 22.0`
+    StoreInto {
+        place: Expression,
+        value: Expression,
+    },
     Print(Expression),
     If {
         branches: Vec<Branch>,
@@ -33,6 +38,12 @@ pub enum StatementKind {
         name: Name,
         from: Expression,
         to: Expression,
+        body: Block,
+    },
+    /// `for temp in temps`
+    ForEach {
+        name: Name,
+        list: Expression,
         body: Block,
     },
     While {
@@ -64,8 +75,14 @@ pub struct Name {
 }
 
 pub struct TypeName {
-    pub text: String,
+    pub kind: TypeNameKind,
     pub span: Span,
+}
+
+pub enum TypeNameKind {
+    Named(String),
+    /// `List of _`
+    List(Box<TypeName>),
 }
 
 pub struct Expression {
@@ -92,6 +109,55 @@ pub enum ExpressionKind {
         function: Function,
         arguments: Vec<Expression>,
     },
+    /// `Float of n`
+    Convert {
+        to: Name,
+        value: Box<Expression>,
+    },
+    /// `[1, 2, 3]`
+    List(Vec<Expression>),
+    /// `Reading(temp: 21.5, time: 0)`
+    Thing {
+        name: Name,
+        fields: Vec<(Name, Expression)>,
+    },
+    /// `reading.temp`
+    Field(Box<Expression>, Name),
+    /// `temps[0]`
+    Item(Box<Expression>, Box<Expression>),
+}
+
+/// Built-in functions that give a number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BuiltIn {
+    Count,
+    Sum,
+    Average,
+    Smallest,
+    Largest,
+    Root,
+}
+
+impl BuiltIn {
+    pub const ALL: [BuiltIn; 6] = [
+        BuiltIn::Count,
+        BuiltIn::Sum,
+        BuiltIn::Average,
+        BuiltIn::Smallest,
+        BuiltIn::Largest,
+        BuiltIn::Root,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            BuiltIn::Count => "count",
+            BuiltIn::Sum => "sum",
+            BuiltIn::Average => "average",
+            BuiltIn::Smallest => "smallest",
+            BuiltIn::Largest => "largest",
+            BuiltIn::Root => "root",
+        }
+    }
 }
 
 pub enum TextPiece {

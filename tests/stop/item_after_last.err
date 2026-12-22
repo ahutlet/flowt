@@ -1,0 +1,4 @@
+E0906 tests/stop/item_after_last.flowt line 5
+    print temps[i + 1]
+          ^^^^^^^^^^^^
+This asks for item 2 of a list that holds 2, so the program stopped. The first item is number 0.

@@ -1,0 +1,26 @@
+# A thing can hold a list of itself.
+thing Branch
+    label: Text
+    smaller: List of Branch
+
+to grow with depth returns Branch
+    branch = Branch(label: "b{depth}", smaller: [])
+    if depth > 0
+        for n in 1 to 2
+            add (grow with (depth - 1)) to changing branch.smaller
+    return branch
+
+to size of branch returns Int
+    total = 1
+    for part in branch.smaller
+        total = total + size of part
+    return total
+
+tree = grow with 9
+print size of tree
+other = copy of tree
+print other is tree
+other.smaller[0].smaller[1].label = "changed"
+print other is tree
+print tree.smaller[0].smaller[1].label
+print size of other

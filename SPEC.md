@@ -1,4 +1,4 @@
-# Flowt language spec, v0.5
+# Flowt language spec, v0.6
 
 Files end in `.flowt`.
 
@@ -48,7 +48,15 @@ When a rule could be strict or loose, start strict. Loosening a rule later break
 - One statement per line. No semicolons.
 - Blocks are indented by exactly 4 spaces. Tabs are an error, except inside text and comments.
 - `#` starts a comment, except inside text.
-- Inside `[ ]` or `( )`, a long list or thing may continue on the next lines (milestone 3).
+- Inside `[ ]` or `( )`, a line may end after a comma or an opening bracket and go on below. Those lines are indented 4 spaces deeper than the line with the opening bracket, and a closing bracket at the start of a line lines up with it:
+
+```flowt
+prices = [
+    1.25,
+    3.5,
+]
+```
+
 - Statements at the top level run in order. Functions and things can be defined anywhere at the top level of the file.
 - Only the main file may have top-level statements. A file brought in with `use` holds definitions only, so `use` never runs code.
 
@@ -95,7 +103,7 @@ same = a is b
 
 `==` and `!=` are errors with an automatic fix, and `flowt fmt` rewrites them.
 
-- `is` on text compares the letters, not where they are stored.
+- `is` on text compares the letters, not where they are stored. On lists and things it compares everything inside them.
 - Comparing an `Int` with a `Float` works the same way as math on them: the `Int` becomes a `Float` first.
 - Comparing two different kinds of value, such as a number and text, is an error.
 - `<` and its relatives work on numbers only. Text order needs a language to sort by, so it comes later as a library function.
@@ -110,17 +118,31 @@ same = a is b
 | `Text` | UTF-8, can't be modified in place |
 | `List of T` | growable list, counted from 0 |
 
-Sized types: `Int8` to `Int64`, `UInt8` to `UInt64`, `Float32`.
+Sized types: `Int8`, `Int16`, `Int32`, `UInt8`, `UInt16`, `UInt32`, `UInt64` and `Float32`, for when memory matters or a file or device needs them. There is no `Int64` or `Float64`, because `Int` and `Float` are those already.
 
 - Types are inferred. They can be written with a colon where a name is first stored: `names: List of Text = []`. An empty list needs its type written.
-- Mixing `Int` and `Float` in math gives `Float`. Mixing different whole-number types is an error.
+- Mixing a whole number and a `Float` in math gives a `Float`. Mixing two different whole-number types is an error, and so is mixing a `Float32` with anything but another `Float32`. Convert one of them first.
+- `-` can't make a `UInt` type negative, so `-x` on one is an error.
 - `/` always gives a `Float`. `//` is whole-number division, truncating like C. `%` matches `//`. Both work on whole numbers only.
 - Whole-number overflow stops the program with an error. The compiler should remove checks it can prove unnecessary.
 - `//` and `%` by zero stop the program. `/` follows the usual rules for decimals, so `1 / 0` is `infinity`.
 - List access is bounds-checked, with the same rule about removing checks.
 - No fast-math by default.
 
-**Storing across types.** A whole number written in the code fits where a `Float` is expected, so `x: Float = 3` works. An `Int` that was calculated doesn't turn into a `Float` by being stored. Conversions are written with the type's name: `Float of n`, `Int8 of n`. A conversion whose result doesn't fit stops the program.
+**Storing across types.** A number written in the code takes the type that is expected, if it fits: `x: Float = 3` works, and so does `level + 1` when `level` is a `UInt8`. In a list, `[21, 21.5]` holds two `Float`s. A number that was calculated keeps its type, so an `Int` doesn't turn into a `Float` by being stored.
+
+**Conversions** are written with the type's name:
+
+```flowt
+eggs = 30
+print Float of eggs        # 30.0
+print Int of 2.7           # 2
+small = Int8 of (eggs * 4)
+```
+
+A decimal number that becomes a whole one loses the part after its point, the same way `//` does. A conversion whose result doesn't fit stops the program. Only numbers can be converted.
+
+**Lists.** `temps[0]` is the first item, and `temps[count of temps - 1]` the last. A position that isn't in the list stops the program. It can have any whole-number type. All items have the same type.
 
 **Writing numbers.** `12`, `2.5`, `1.5e9`, `1.5e-9`. A `Float` always has a digit on both sides of the point, so `.5` and `5.` are errors with a fix.
 
@@ -136,6 +158,8 @@ print "That is ${cost with 2 decimals}."       # That is $1.40.
 ```
 
 It rounds the number as Flowt would print it, and a half goes away from zero, so 0.125 becomes 0.13. The count is written in the code, from 0 to 20. This works only inside `{}`, because it changes how a number looks and not the number itself.
+
+A list or thing can't be printed or inserted whole yet. Print its items or fields.
 
 ## 7. Operators
 
@@ -174,6 +198,7 @@ for temp in temps
 while running
 ```
 
+- `for temp in temps` goes through the items in order. To change the items, go through the positions instead: `for i in 0 to count of temps - 1`.
 - `break` and `continue` work as usual.
 - Conditions must be `Bool`. A number or text is never "true enough".
 - `1 to 10` only counts up. If the end is below the start, the loop runs zero times. Both ends are worked out once, before the loop starts. Ranges exist only in `for`.
@@ -237,7 +262,10 @@ Recursion that never ends stops the program with an error.
 
 Built in for v0.1: `print`, `count of`, `sum of`, `average of`, `smallest of`, `largest of`, `root of` (square root), `add _ to changing _`, `copy of`. This set is always available and won't grow. Later library functions come in with `use`, so a new one never breaks an existing program.
 
-`average`, `smallest` and `largest` of an empty list stop the program with a clear error.
+- `count of` counts the items of a list. The four after it work on lists of numbers. `sum`, `smallest` and `largest` give the type of the items, and `average` always gives a decimal number.
+- `average`, `smallest` and `largest` of an empty list stop the program with a clear error. The `sum of` one is 0.
+- If one of the numbers in a list is `nan`, all four give `nan`.
+- `root of` a negative number is `nan`.
 
 ## 10. Things
 
@@ -250,9 +278,11 @@ reading = Reading(temp: 21.5, time: 0)
 reading.temp = 22.0
 ```
 
-- All fields are named when creating a thing.
+- A field can have any type, including a list or another thing. Its type is always written.
+- All fields are named when creating a thing, in any order. None can be left out.
 - A thing can't directly contain itself. A list of itself is fine.
-- `list[i] = value` stores into a list the same way `reading.temp = 22.0` stores into a thing.
+- `list[i] = value` stores into a list the same way `reading.temp = 22.0` stores into a thing. They combine: `farm.barns[2].name = "North"`.
+- A thing can hold up to 16 KB directly. What its lists and texts hold doesn't count.
 - How a thing is laid out in memory is not promised.
 
 ## 11. Memory
@@ -294,7 +324,7 @@ Rules:
 - New values, such as call results, move automatically. So does returning a local value.
 - A borrowed value can't be returned, or stored in a thing, list or name.
 - While a value is being changed, nothing else can use it. One call can't receive the same value as `changing` and in any other way. Changing one field counts as changing the whole thing.
-- A list can't be changed while a `for` loop is going through it.
+- A list can't be changed while a `for` loop is going through it. This applies from milestone 3, because it keeps memory safe.
 - If a value is given away in one branch, it counts as given away afterwards. Giving away an outer value inside a loop is an error.
 - Storing a new value in a name you gave away makes it usable again.
 - Part of a list or thing can't be given away. Use `copy of`.

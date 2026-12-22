@@ -1,0 +1,20 @@
+# error: E0111 line 9
+# error: E0101 line 12
+# error: E0111 line 15
+# error: E0111 line 16
+# error: E0111 line 17
+# error: E0111 line 18
+# error: E0111 line 19
+# error: E0111 line 20
+print 6 is
+more = [
+    1,
+    'a',
+    3,
+]
+print (5
+print )
+print [1, 2)
+print [1 2]
+print [1, ]
+print [,]

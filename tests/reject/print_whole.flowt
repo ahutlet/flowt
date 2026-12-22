@@ -1,0 +1,12 @@
+# error: E0243 line 9
+# error: E0243 line 10
+# error: E0243 line 11
+# error: E0206 line 12
+thing Reading
+    temp: Float
+temps = [1, 2]
+reading = Reading(temp: 1.0)
+print temps
+print "{reading}"
+label = "all: {temps}"
+print "{temps with 2 decimals}"

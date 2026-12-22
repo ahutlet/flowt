@@ -1,0 +1,26 @@
+# error: E0222 line 12
+# error: E0222 line 13
+# error: E0222 line 14
+# error: E0211 line 17
+# error: E0211 line 18
+# error: E0211 line 20
+# error: E0202 line 23
+# error: E0212 line 24
+thing Cow
+    name: Text
+to change cow by names
+    cow.name = "x"
+    names[0] = "x"
+    add "x" to changing names
+grid = [[1]]
+for row in grid
+    row[0] = 5
+    add 5 to changing row
+for n in [1, 2]
+    n = 5
+for n in [1, 2]
+    print n
+print n
+for grid in [1, 2]
+    print 5
+change Cow(name: "a") by ["b"]

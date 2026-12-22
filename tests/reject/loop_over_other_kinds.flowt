@@ -1,0 +1,12 @@
+# error: E0241 line 7
+# error: E0241 line 9
+# error: E0241 line 11
+thing Reading
+    temp: Float
+reading = Reading(temp: 1.0)
+for n in 10
+    print n
+for letter in "abc"
+    print letter
+for r in reading
+    print r

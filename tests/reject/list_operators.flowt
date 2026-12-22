@@ -1,0 +1,18 @@
+# error: E0206 line 11
+# error: E0208 line 12
+# error: E0207 line 13
+# error: E0207 line 14
+# error: E0209 line 15
+# error: E0210 line 16
+# error: E0206 line 17
+# error: E0210 line 18
+a = [1]
+b = [2]
+print a + b
+print a < b
+print a is 5
+print a is ["a"]
+if a, print "yes"
+if a and true, print "yes"
+print -a
+print not a

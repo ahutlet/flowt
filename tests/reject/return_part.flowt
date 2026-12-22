@@ -1,0 +1,27 @@
+# error: E0303 line 9
+# error: E0303 line 11
+# error: E0304 line 14
+# error: E0304 line 17
+# error: E0304 line 20
+thing Cow
+    name: Text
+to name_of cow
+    return cow.name
+to first of names
+    return names[0]
+to made
+    cow = Cow(name: "Daisy")
+    return cow.name
+to found in names
+    for name in names
+        return name
+    return "none"
+to from_new
+    return (made_cow).name
+to made_cow
+    return Cow(name: "Bess")
+print name_of made_cow
+print first of ["a"]
+print made
+print found in ["a"]
+print from_new

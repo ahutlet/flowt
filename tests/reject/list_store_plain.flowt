@@ -1,0 +1,32 @@
+# error: E0302 line 18
+# error: E0302 line 19
+# error: E0302 line 20
+# error: E0302 line 21
+# error: E0302 line 22
+# error: E0302 line 23
+# error: E0302 line 24
+# error: E0302 line 25
+# error: E0302 line 26
+# error: E0302 line 27
+# error: E0302 line 28
+# error: E0302 line 29
+# error: E0302 line 32
+thing Cow
+    name: Text
+    calves: List of Text
+name = "Daisy"
+names = [name]
+cow = Cow(name: name, calves: ["a"])
+names[0] = name
+add name to changing names
+cow.name = names[0]
+first = names[0]
+calves = cow.calves
+other = cow
+all = names
+print count of [[names]]
+deep = [[copy of names], [names]]
+show with [name]
+to show with list
+    print list[0]
+names = names

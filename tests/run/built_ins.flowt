@@ -1,0 +1,26 @@
+temps = [21.5, 26.0, 19.5]
+print count of temps
+print sum of temps
+print average of temps
+print smallest of temps
+print largest of temps
+eggs = [4, 9, 2]
+print sum of eggs
+print average of eggs
+print smallest of eggs
+print largest of eggs
+print root of 16
+print root of 2.0
+print root of -1
+none: List of Int = []
+print sum of none
+no_temps: List of Float = []
+print sum of no_temps
+nan = 0.0 / 0
+print "{largest of [1.0, nan, 3.0]} {smallest of [nan, 2.0]}"
+print count of temps + 1
+print average of temps - average of eggs
+count = count of temps
+sum = sum of temps
+print "{count} {sum}"
+print largest of [-5, -2, -9]

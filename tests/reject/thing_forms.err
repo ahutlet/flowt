@@ -1,0 +1,65 @@
+E0127 tests/reject/thing_forms.flowt line 14
+    thing Reading:
+                 ^
+This colon doesn't belong here.
+Fix: leave it out. Indentation alone marks a block.
+E0127 tests/reject/thing_forms.flowt line 16
+    thing Empty
+          ^^^^^
+Empty has no fields: nothing is indented under it.
+Fix: write each field on its own line under it, like "temp: Float".
+E0127 tests/reject/thing_forms.flowt line 17
+    thing Point x: Int
+                ^
+Only the thing's name goes on this line.
+Fix: write each field on its own line under it, like "temp: Float".
+E0127 tests/reject/thing_forms.flowt line 19
+        temp
+        ^^^^
+temp needs a colon and then its type.
+Fix: write it like "temp: Float".
+E0127 tests/reject/thing_forms.flowt line 20
+        Float time
+        ^^^^^
+A field's name comes before its type.
+Fix: write "time: Float".
+E0127 tests/reject/thing_forms.flowt line 21
+        size = 5
+             ^
+A field only has a type here. It gets its value when the thing is made.
+Fix: write it like "temp: Float".
+E0127 tests/reject/thing_forms.flowt line 22
+        place: Text = "barn"
+                    ^
+A field only has a type here. It gets its value when the thing is made.
+Fix: write it like "temp: Float".
+E0127 tests/reject/thing_forms.flowt line 23
+        to area
+        ^^
+A thing only holds fields, so a function can't be inside it.
+Fix: move the function out, and give it the thing: "to area of room".
+E0127 tests/reject/thing_forms.flowt line 26
+    thing
+    ^^^^^
+The thing's name should follow "thing".
+Fix: write it like "thing Reading", with its fields under it.
+E0110 tests/reject/thing_forms.flowt line 28
+    thing reading
+          ^^^^^^^
+Things start with a capital letter, and reading doesn't.
+Fix: write Reading.
+E0109 tests/reject/thing_forms.flowt line 31
+        if: Int
+        ^^
+"if" is a word Flowt keeps for itself, so a field can't have that name.
+Fix: pick another name.
+E0110 tests/reject/thing_forms.flowt line 32
+        Size: Int
+        ^^^^
+Size starts with a capital letter, which is for types.
+Fix: write size.
+E0127 tests/reject/thing_forms.flowt line 35
+            y: Int
+            ^
+This line is indented deeper than the field above it.
+Fix: line it up with the other fields.

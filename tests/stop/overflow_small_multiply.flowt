@@ -1,0 +1,4 @@
+# error: E0901 line 4
+small: Int16 = 200
+print small * 163
+print small * 164

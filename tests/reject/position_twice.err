@@ -1,0 +1,19 @@
+E0111 tests/reject/position_twice.flowt line 6
+    print grid[1, 1]
+                ^
+Only one position goes between [ and ].
+Fix: give each position its own brackets: "grid[0][1]".
+E0111 tests/reject/position_twice.flowt line 7
+    print grid[]
+               ^
+A value should come here, not ].
+E0111 tests/reject/position_twice.flowt line 8
+    print grid[0:1]
+                ^
+Flowt can't take several items at once with a colon.
+Fix: go through the positions with "for".
+E0111 tests/reject/position_twice.flowt line 9
+    print grid[1
+              ^
+This [ is never closed.
+Fix: add ] where it should end.

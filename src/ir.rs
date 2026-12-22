@@ -1,7 +1,7 @@
 //! The optimizer IR: small steps in basic blocks, with every check and every
 //! free written out. It knows nothing about the target machine.
 
-use crate::ast::{Compare, Math};
+use crate::ast::{BuiltIn, Compare, Math};
 use crate::source::Span;
 use crate::types::TypeId;
 
@@ -34,6 +34,12 @@ pub enum StopReason {
     DivideByZero(Math),
     /// Functions kept calling each other until the stack was nearly full.
     NoRoom,
+    /// The list has no item at this position.
+    NotInList,
+    /// The number doesn't fit in this type.
+    DoesNotFit(TypeId),
+    /// The list is empty, and this needs an item.
+    EmptyList(BuiltIn),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -58,8 +64,10 @@ pub struct Function {
 #[derive(Clone, Copy)]
 pub struct SlotInfo {
     pub ty: TypeId,
-    /// The slot is a place that belongs to the caller.
-    pub is_callers: bool,
+    /// The slot is a place inside something else: the caller's value, or part
+    /// of a list or thing. A view is set once, by the instruction that finds
+    /// the place.
+    pub is_view: bool,
 }
 
 /// A place in memory that holds one value.
@@ -142,11 +150,19 @@ pub enum Instruction {
         to: Value,
         from: Operand,
     },
-    ToDecimal {
+    /// Any number as another type of number.
+    Convert {
         to: Value,
         ty: TypeId,
         from: Operand,
         from_ty: TypeId,
+        /// Missing when every number fits.
+        too_large: Option<StopId>,
+    },
+    Root {
+        to: Value,
+        ty: TypeId,
+        from: Operand,
     },
     Compare {
         to: Value,
@@ -155,8 +171,12 @@ pub enum Instruction {
         left: Operand,
         right: Operand,
     },
-    /// Whether two texts have the same letters.
-    TextEqual {
+    StopIf {
+        condition: Operand,
+        stop: StopId,
+    },
+    /// Whether two values that are made of parts have the same parts.
+    Equal {
         to: Value,
         left: Slot,
         right: Slot,
@@ -178,7 +198,37 @@ pub enum Instruction {
         to: Slot,
         pieces: Vec<Piece>,
     },
-    TextCopy {
+    /// Finds a field of a thing.
+    Field {
+        to: Slot,
+        thing: Slot,
+        field: u32,
+    },
+    /// Finds an item of a list.
+    Item {
+        to: Slot,
+        list: Slot,
+        position: Operand,
+        position_ty: TypeId,
+        /// Missing when the position is known to be in the list.
+        outside: Option<StopId>,
+    },
+    /// Makes a list with this many items, which are then built in their places.
+    ListMake {
+        to: Slot,
+        count: usize,
+    },
+    ListCount {
+        to: Value,
+        list: Slot,
+    },
+    /// Makes a list one item longer, and finds the place of the new item.
+    ListAdd {
+        to: Slot,
+        list: Slot,
+    },
+    /// Copies a value and everything in it.
+    Copy {
         to: Slot,
         from: Slot,
     },
@@ -187,6 +237,7 @@ pub enum Instruction {
         to: Slot,
         from: Slot,
     },
+    /// Frees everything a value holds.
     Free {
         slot: Slot,
     },
@@ -208,6 +259,6 @@ pub enum Piece {
     Letters(Letters),
     Value(Operand, TypeId),
     /// A decimal number shown with this many decimals.
-    Rounded(Operand, u8),
+    Rounded(Operand, TypeId, u8),
     Text(Slot),
 }

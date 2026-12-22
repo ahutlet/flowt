@@ -1,0 +1,5 @@
+# error: E0101 line 4
+# error: E0218 line 5
+temps = [1, 2]
+temps[0] += 1
+print len(temps)

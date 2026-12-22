@@ -1,0 +1,36 @@
+# A week of egg counts, and which coops need a look.
+
+thing Coop
+    name: Text
+    hens: Int
+    eggs: List of Int
+
+to rate of coop: Coop
+    return average of coop.eggs / coop.hens * 100
+
+to best_day of eggs: List of Int
+    days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+    for i in 0 to count of eggs - 1
+        if eggs[i] is largest of eggs, return copy of days[i]
+    return "no day"
+
+coops = [
+    Coop(name: "North", hens: 12, eggs: [9, 10, 8, 11, 9, 10, 10]),
+    Coop(name: "Creek", hens: 8, eggs: [6, 5, 5, 3, 2, 2, 1]),
+    Coop(name: "Barn", hens: 15, eggs: [12, 13, 12, 14, 13, 13, 12]),
+]
+
+total = 0
+check: List of Text = []
+for coop in coops
+    total = total + sum of coop.eggs
+    print "{coop.name}: {rate of coop with 0 decimals}% laying, best on {best_day of coop.eggs}"
+
+    last = coop.eggs[count of coop.eggs - 1]
+    if last < coop.eggs[0] / 2, add (copy of coop.name) to changing check
+
+print "{total} eggs this week."
+if count of check is 0
+    print "Every coop is doing fine."
+for name in check
+    print "Look at {name}: it ended the week with less than half the eggs of Monday."

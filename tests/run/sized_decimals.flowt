@@ -1,0 +1,21 @@
+tenth: Float32 = 0.1
+print tenth
+print "{tenth} {tenth with 3 decimals}"
+print tenth + 0.2
+print tenth * 3
+print Float of tenth
+print Float32 of 0.1
+print Float32 of (1.0 / 3)
+large: Float32 = 16777216
+print large + 1
+print Float32 of 3.4028235e38
+parts: List of Float32 = [0.1, 0.2, 0.25]
+print sum of parts
+print average of parts
+print largest of parts
+print root of parts[2]
+print tenth is 0.1
+half: Float32 = 0.5
+print half
+tiny: Float32 = 1.0e-45
+print tiny

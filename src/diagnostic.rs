@@ -81,6 +81,14 @@ codes! {
     E0124,
     /// `with 2 decimals` used wrongly.
     E0125,
+    /// A thing defined inside a block.
+    E0126,
+    /// A thing's definition written wrongly.
+    E0127,
+    /// Making a thing without naming each field.
+    E0128,
+    /// Changing something that isn't a name, or part of one.
+    E0129,
     /// Part of Flowt, but not built yet.
     E0199,
 
@@ -143,12 +151,48 @@ codes! {
     E0228,
     /// A function that seems to change a name outside it.
     E0229,
+    /// Sizes of numbers that don't mix.
+    E0230,
+    /// Two things with one name.
+    E0231,
+    /// A field that is there twice.
+    E0232,
+    /// A field the thing doesn't have.
+    E0233,
+    /// A field left out when making a thing.
+    E0234,
+    /// `.field` on something that isn't a thing.
+    E0235,
+    /// `[0]` on something that isn't a list.
+    E0236,
+    /// A position that no list can have.
+    E0237,
+    /// Different types in one list.
+    E0238,
+    /// An empty list that doesn't say what it will hold.
+    E0239,
+    /// A thing that contains itself.
+    E0240,
+    /// A `for` over something that isn't a list.
+    E0241,
+    /// A conversion that isn't from a number to a number.
+    E0242,
+    /// Showing a whole list or thing.
+    E0243,
+    /// `-` on a type without negative numbers.
+    E0244,
+    /// A thing that holds too much directly.
+    E0245,
 
     // Ownership.
-    /// Storing existing text without choosing to copy or give it.
+    /// Storing an existing value without choosing to copy or give it.
     E0302,
     /// Returning a value that belongs to the caller.
     E0303,
+    /// Returning part of a list or thing.
+    E0304,
+    /// Changing a list while a `for` goes through it.
+    E0305,
 
     // Errors that stop a running program.
     /// A whole number grew too large or too small.
@@ -161,6 +205,14 @@ codes! {
     E0904,
     /// Functions kept calling each other until there was no room left.
     E0905,
+    /// A position that isn't in the list.
+    E0906,
+    /// A conversion whose result doesn't fit.
+    E0907,
+    /// The average, smallest or largest of nothing.
+    E0908,
+    /// Lists inside each other, too deep to follow.
+    E0909,
 }
 
 #[derive(Clone, Debug)]

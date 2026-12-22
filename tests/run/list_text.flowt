@@ -1,0 +1,28 @@
+# Every item has one owner, whatever happens to the list.
+name = "Daisy {1}"
+cows = [copy of name, "Bess", "Clover {2}"]
+cows[1] = "Bella {cows[1]}"
+cows[0] = copy of cows[2]
+add (copy of name) to changing cows
+print "{cows[0]}, {cows[1]}, {cows[2]}, {cows[3]}"
+first = copy of cows[0]
+cows = ["one {count of cows}"]
+print "{first} {cows[0]} {name}"
+others = copy of cows
+add "two" to changing others
+print "{count of cows} {count of others}"
+herds = [copy of cows, copy of others, []]
+herds[0] = copy of herds[1]
+add "three" to changing herds[2]
+for herd in herds
+    line = ""
+    for cow in herd
+        line = "{line}{cow};"
+    print line
+herds[1] = []
+print count of herds[1]
+for n in 1 to 3
+    inner = ["{n}"]
+    if n is 2, continue
+    print inner[0]
+    if n is 3, break

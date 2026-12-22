@@ -1,0 +1,16 @@
+E0238 tests/reject/list_item_types.flowt line 5
+    names = ["hen", 5]
+                    ^
+All items of a list have the same type. This list holds Text, but this is an Int (a whole number).
+E0238 tests/reject/list_item_types.flowt line 7
+    mixed = [n, 2.5]
+                ^^^
+All items of a list have the same type. This list holds an Int (a whole number), but this is a Float (a decimal number).
+E0238 tests/reject/list_item_types.flowt line 8
+    numbers: List of Int = [1, "two"]
+                               ^^^^^
+All items of a list have the same type. This list holds an Int (a whole number), but this is Text.
+E0238 tests/reject/list_item_types.flowt line 9
+    deep = [[1], ["a"]]
+                 ^^^^^
+All items of a list have the same type. This list holds a List of Int, but this is a List of Text.

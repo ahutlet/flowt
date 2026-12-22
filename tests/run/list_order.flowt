@@ -1,0 +1,17 @@
+# Everything is worked out from left to right.
+thing Pair
+    a: Int
+    b: Int
+
+to say of n
+    print "say {n}"
+    return n
+
+list = [say of 1, say of 0]
+list[say of 1] = say of 5
+print list[1]
+pair = Pair(b: say of 7, a: say of 8)
+print "{pair.a} {pair.b}"
+grid = [[0], [0]]
+grid[say of 1][say of 0] = say of 3
+print grid[1][0]

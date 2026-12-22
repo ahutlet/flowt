@@ -1,0 +1,20 @@
+E0239 tests/reject/list_empty_without_type.flowt line 5
+    names = []
+            ^^
+This list is empty, so Flowt can't tell what it will hold.
+Fix: write its type where it is first stored: "names: List of Text = []".
+E0239 tests/reject/list_empty_without_type.flowt line 6
+    print count of []
+                   ^^
+This list is empty, so Flowt can't tell what it will hold.
+Fix: write its type where it is first stored: "names: List of Text = []".
+E0239 tests/reject/list_empty_without_type.flowt line 7
+    grid = [[], []]
+           ^^^^^^^^
+This list is empty, so Flowt can't tell what it will hold.
+Fix: write its type where it is first stored: "grid: List of List of Text = [[]]".
+E0239 tests/reject/list_empty_without_type.flowt line 9
+        return []
+               ^^
+This list is empty, so Flowt can't tell what it will hold.
+Fix: write its type where it is first stored: "names: List of Text = []".

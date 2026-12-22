@@ -1,0 +1,4 @@
+E0907 tests/stop/conversion_negative.flowt line 3
+    print UInt64 of n
+          ^^^^^^^^^^^
+This number doesn't fit in a UInt64, so the program stopped. A UInt64 goes from 0 to 18446744073709551615.

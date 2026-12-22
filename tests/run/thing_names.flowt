@@ -1,0 +1,17 @@
+# Fields have their own names, and things can share a name with nothing else.
+thing Reading
+    count: Int
+    add: Int
+    reading: Int
+
+to add_up of reading
+    return reading.count + reading.add
+
+reading = Reading(count: 1, add: 2, reading: 3)
+count = reading.count
+reading.add = reading.add + count
+print "{add_up of reading} {reading.reading}"
+if reading.count > 0, reading.count = 10
+rows = [1]
+if reading.count > 5, add reading.count to changing rows
+print count of rows

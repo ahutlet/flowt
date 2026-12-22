@@ -1,0 +1,5 @@
+# error: E0121 line 4
+# error: E0121 line 5
+names = ["hen"]
+names.append("cow")
+print names.size()

@@ -1,0 +1,6 @@
+# error: E0906 line 3
+to first of names
+    return copy of names[0]
+names: List of Text = []
+print first of ["a"]
+print first of names

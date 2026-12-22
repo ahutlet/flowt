@@ -1,0 +1,4 @@
+E0906 tests/stop/item_negative.flowt line 3
+    print temps[count of temps - 3]
+          ^^^^^^^^^^^^^^^^^^^^^^^^^
+This asks for item -1 of a list that holds 2, so the program stopped. The first item is number 0.

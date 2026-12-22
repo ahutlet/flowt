@@ -1,0 +1,10 @@
+E0234 tests/reject/field_missing.flowt line 7
+    a = Reading(temp: 21.5, time: 0)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+A Reading needs a value for every field, and this leaves out place.
+Fix: add "place: ...".
+E0234 tests/reject/field_missing.flowt line 8
+    b = Reading()
+        ^^^^^^^^^
+A Reading needs a value for every field, and this leaves out temp, time and place.
+Fix: add "temp: ..., time: ..., place: ...".

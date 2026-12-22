@@ -1,13 +1,17 @@
-//! The header pass: every function's pattern, known before bodies are parsed
-//! (SPEC.md section 9).
+//! The header pass: every function's pattern and every thing's fields, known
+//! before bodies are parsed (SPEC.md section 9).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use crate::ast::TypeName;
+use crate::ast::{BuiltIn, Name, TypeName, TypeNameKind};
 use crate::diagnostic::{Code, Diagnostic};
 use crate::similar::similar;
 use crate::source::{Sources, Span};
 use crate::token::{Symbol, Token, TokenKind, Word};
+use crate::types;
+
+/// How many lists can be inside each other.
+pub const DEEPEST_TYPE: u32 = 50;
 
 /// Counts the functions a program defines.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -17,8 +21,10 @@ pub struct FunctionId(pub u32);
 pub enum Function {
     /// `copy of _`
     Copy,
-    /// Built in, but arrives with this milestone.
-    NotBuilt(u32),
+    /// `count of _` and the like.
+    BuiltIn(BuiltIn),
+    /// `add _ to changing _`
+    Add,
     /// Defined by the program.
     Defined(FunctionId),
     /// Defined by a header with an error in it, which is already reported.
@@ -38,6 +44,8 @@ pub struct Header {
 pub struct Parameter {
     /// Only the first parameter can go without one.
     pub connector: Option<Word>,
+    /// Calls have the word `changing` before the value.
+    pub changing: bool,
     pub name: String,
     pub span: Option<Span>,
     pub written_type: Option<TypeName>,
@@ -49,6 +57,7 @@ impl Header {
             .iter()
             .map(|connector| Parameter {
                 connector: *connector,
+                changing: false,
                 name: "value".into(),
                 span: None,
                 written_type: None,
@@ -82,6 +91,9 @@ impl Header {
                 pattern += " ";
                 pattern += connector.text();
             }
+            if parameter.changing {
+                pattern += " changing";
+            }
             pattern += " _";
         }
         pattern
@@ -105,6 +117,12 @@ impl Header {
     }
 }
 
+/// A thing and its fields, as they were written.
+pub struct Thing {
+    pub name: Name,
+    pub fields: Vec<(Name, TypeName)>,
+}
+
 /// A header found in the tokens.
 #[derive(Clone, Copy)]
 pub struct Definition {
@@ -120,9 +138,21 @@ pub struct Headers {
     defined: Vec<usize>,
     /// By the token each definition starts with.
     definitions: HashMap<usize, Definition>,
+    pub things: Vec<Thing>,
+    things_by_name: HashMap<String, usize>,
+    /// The token each thing's definition starts with.
+    thing_starts: HashSet<usize>,
 }
 
 impl Headers {
+    pub fn thing(&self, name: &str) -> Option<&Thing> {
+        self.things_by_name.get(name).map(|&at| &self.things[at])
+    }
+
+    pub fn is_thing_at(&self, token: usize) -> bool {
+        self.thing_starts.contains(&token)
+    }
+
     pub fn get(&self, name: &str) -> Option<&Header> {
         self.by_name.get(name).map(|&at| &self.headers[at])
     }
@@ -146,10 +176,22 @@ impl Headers {
             span,
             format!("There is no function called {name}."),
         );
-        match similar(name, self.by_name.keys().map(String::as_str)) {
-            Some(similar) => error.fix(format!("did you mean {similar}?")),
-            None => error,
-        }
+        // What other languages call the built-in functions.
+        let own = match name {
+            "len" | "length" | "size" => "count of _",
+            "avg" | "mean" => "average of _",
+            "min" | "minimum" => "smallest of _",
+            "max" | "maximum" => "largest of _",
+            "sqrt" => "root of _",
+            "append" | "push" | "insert" => "add _ to changing _",
+            _ => {
+                return match similar(name, self.by_name.keys().map(String::as_str)) {
+                    Some(similar) => error.fix(format!("did you mean {similar}?")),
+                    None => error,
+                };
+            }
+        };
+        error.fix(format!("write \"{own}\"."))
     }
 
     fn add(&mut self, header: Header) {
@@ -164,20 +206,21 @@ pub fn collect(tokens: &[Token], sources: &Sources) -> (Headers, Vec<Diagnostic>
         by_name: HashMap::new(),
         defined: Vec::new(),
         definitions: HashMap::new(),
+        things: Vec::new(),
+        things_by_name: HashMap::new(),
+        thing_starts: HashSet::new(),
     };
     headers.add(Header::built_in("copy", &[Some(Word::Of)], Function::Copy));
-    for name in ["count", "sum", "average", "smallest", "largest", "root"] {
+    for function in BuiltIn::ALL {
         headers.add(Header::built_in(
-            name,
+            function.name(),
             &[Some(Word::Of)],
-            Function::NotBuilt(3),
+            Function::BuiltIn(function),
         ));
     }
-    headers.add(Header::built_in(
-        "add",
-        &[None, Some(Word::To)],
-        Function::NotBuilt(3),
-    ));
+    let mut add = Header::built_in("add", &[None, Some(Word::To)], Function::Add);
+    add.parameters[1].changing = true;
+    headers.add(add);
 
     let mut reader = Reader {
         tokens,
@@ -201,6 +244,9 @@ pub fn collect(tokens: &[Token], sources: &Sources) -> (Headers, Vec<Diagnostic>
                 if line_start && depth == 0 && !reader.next_is_store() =>
             {
                 reader.definition(start, &mut headers);
+            }
+            TokenKind::Word(Word::Thing) if line_start && depth == 0 && !reader.next_is_store() => {
+                reader.thing(start, &mut headers);
             }
             _ => {}
         }
@@ -303,9 +349,7 @@ impl<'a> Reader<'a> {
     fn definition(&mut self, start: usize, headers: &mut Headers) {
         let mut name = None;
         let result = self.header(&mut name);
-        while !matches!(self.kind(), TokenKind::NewLine | TokenKind::End) {
-            self.at += 1;
-        }
+        self.skip_to_line_end();
         let end = self.at;
         let mut definition = Definition {
             function: None,
@@ -344,6 +388,210 @@ impl<'a> Reader<'a> {
             }
         }
         headers.definitions.insert(start, definition);
+    }
+
+    fn skip_to_line_end(&mut self) {
+        while !matches!(self.kind(), TokenKind::NewLine | TokenKind::End) {
+            self.at += 1;
+        }
+    }
+
+    /// `thing Reading` and the lines under it.
+    fn thing(&mut self, start: usize, headers: &mut Headers) {
+        headers.thing_starts.insert(start);
+        let name = self.thing_name();
+        self.skip_to_line_end();
+        self.at += usize::from(*self.kind() == TokenKind::NewLine);
+        let mut thing = name.ok().map(|name| Thing {
+            name,
+            fields: Vec::new(),
+        });
+        if *self.kind() == TokenKind::Indent {
+            self.at += 1;
+            let fields = self.fields();
+            if let Some(thing) = &mut thing {
+                thing.fields = fields;
+            }
+        } else if let Some(thing) = &thing {
+            self.errors.push(
+                Diagnostic::new(
+                    Code::E0127,
+                    thing.name.span,
+                    format!(
+                        "{} has no fields: nothing is indented under it.",
+                        thing.name.text
+                    ),
+                )
+                .fix("write each field on its own line under it, like \"temp: Float\"."),
+            );
+        }
+        let Some(thing) = thing else { return };
+        let Name { text, span } = &thing.name;
+        let taken = match headers.thing(text) {
+            Some(first) => Some(format!(
+                "There is already a thing called {text}, on line {}.",
+                self.sources.line(first.name.span)
+            )),
+            None => types::is_built_in(text).then(|| {
+                format!("{text} is a type built into Flowt, so a thing can't have that name.")
+            }),
+        };
+        if let Some(message) = taken {
+            let error = Diagnostic::new(Code::E0231, *span, message);
+            self.errors.push(error.fix("give this one another name."));
+            return;
+        }
+        let at = headers.things.len();
+        headers.things_by_name.insert(text.clone(), at);
+        headers.things.push(thing);
+    }
+
+    fn thing_name(&mut self) -> Result<Name, Reported> {
+        self.at += 1;
+        let span = self.span();
+        let text = match self.kind() {
+            TokenKind::TypeName(name) => name.clone(),
+            TokenKind::Name(name) => {
+                let fixed = name[..1].to_uppercase() + &name[1..];
+                return self.error(
+                    Diagnostic::new(
+                        Code::E0110,
+                        span,
+                        format!("Things start with a capital letter, and {name} doesn't."),
+                    )
+                    .fix(format!("write {fixed}.")),
+                );
+            }
+            TokenKind::Word(word) => return self.error(reserved(*word, span, "a thing")),
+            _ => {
+                return self.thing_error(
+                    "The thing's name should follow \"thing\".",
+                    "write it like \"thing Reading\", with its fields under it.",
+                );
+            }
+        };
+        self.at += 1;
+        match self.kind() {
+            TokenKind::NewLine | TokenKind::End => Ok(Name { text, span }),
+            TokenKind::Symbol(Symbol::Colon) => self.thing_error(
+                "This colon doesn't belong here.",
+                "leave it out. Indentation alone marks a block.",
+            ),
+            _ => self.thing_error(
+                "Only the thing's name goes on this line.",
+                "write each field on its own line under it, like \"temp: Float\".",
+            ),
+        }
+    }
+
+    /// The lines under a thing, up to and including the `Outdent`.
+    fn fields(&mut self) -> Vec<(Name, TypeName)> {
+        let mut fields: Vec<(Name, TypeName)> = Vec::new();
+        let mut depth = 0;
+        let mut explained = false;
+        loop {
+            match self.kind() {
+                TokenKind::End => return fields,
+                TokenKind::Outdent if depth == 0 => {
+                    self.at += 1;
+                    return fields;
+                }
+                TokenKind::Outdent => {
+                    depth -= 1;
+                    self.at += 1;
+                }
+                TokenKind::Indent => {
+                    depth += 1;
+                    self.at += 1;
+                    if !explained {
+                        explained = true;
+                        let _ = self.thing_error::<()>(
+                            "This line is indented deeper than the field above it.",
+                            "line it up with the other fields.",
+                        );
+                    }
+                }
+                _ => {
+                    if depth == 0 {
+                        let field = self.field();
+                        explained = field.is_err();
+                        if let Ok(field) = field {
+                            self.check_twice(&fields, &field.0);
+                            fields.push(field);
+                        }
+                    }
+                    self.skip_to_line_end();
+                    self.at += usize::from(*self.kind() == TokenKind::NewLine);
+                }
+            }
+        }
+    }
+
+    fn check_twice(&mut self, fields: &[(Name, TypeName)], name: &Name) {
+        if let Some((first, _)) = fields.iter().find(|(other, _)| other.text == name.text) {
+            let line = self.sources.line(first.span);
+            self.errors.push(
+                Diagnostic::new(
+                    Code::E0232,
+                    name.span,
+                    format!(
+                        "There is already a field called {} on line {line}.",
+                        name.text
+                    ),
+                )
+                .fix("give each field its own name."),
+            );
+        }
+    }
+
+    /// `temp: Float`
+    fn field(&mut self) -> Result<(Name, TypeName), Reported> {
+        const FORM: &str = "write it like \"temp: Float\".";
+        let span = self.span();
+        let next = &self.tokens[self.at + 1].kind;
+        let text = match self.kind() {
+            TokenKind::Name(name) => name.clone(),
+            TokenKind::TypeName(ty) => match next {
+                TokenKind::Name(name) => {
+                    let fix = format!("write \"{name}: {ty}\".");
+                    return self.thing_error("A field's name comes before its type.", &fix);
+                }
+                _ => return self.error(capital_letter(ty, span)),
+            },
+            TokenKind::Word(Word::To | Word::Public)
+                if *next != TokenKind::Symbol(Symbol::Colon) =>
+            {
+                return self.thing_error(
+                    "A thing only holds fields, so a function can't be inside it.",
+                    "move the function out, and give it the thing: \"to area of room\".",
+                );
+            }
+            TokenKind::Word(word) => return self.error(reserved(*word, span, "a field")),
+            _ => return self.thing_error("Each line in a thing is one field.", FORM),
+        };
+        self.at += 1;
+        const NO_VALUE: &str =
+            "A field only has a type here. It gets its value when the thing is made.";
+        match self.kind() {
+            TokenKind::Symbol(Symbol::Colon) => self.at += 1,
+            TokenKind::Symbol(Symbol::Equal) => return self.thing_error(NO_VALUE, FORM),
+            _ => {
+                let message = format!("{text} needs a colon and then its type.");
+                let fix = format!("write it like \"{text}: Float\".");
+                return self.thing_error(&message, &fix);
+            }
+        }
+        let written_type = self.type_name(Code::E0127, "the colon")?;
+        match self.kind() {
+            TokenKind::NewLine | TokenKind::End => Ok((Name { text, span }, written_type)),
+            TokenKind::Symbol(Symbol::Equal) => self.thing_error(NO_VALUE, FORM),
+            _ => self.thing_error("Each field goes on its own line.", FORM),
+        }
+    }
+
+    fn thing_error<T>(&mut self, message: &str, fix: &str) -> Result<T, Reported> {
+        let span = self.here_or_before();
+        self.error(Diagnostic::new(Code::E0127, span, message).fix(fix))
     }
 
     /// `to area of width: Float by height: Float returns Float`
@@ -401,7 +649,7 @@ impl<'a> Reader<'a> {
             parameters.push(parameter);
         }
         let written_result = match self.eat_word(Word::Returns) {
-            true => Some(self.type_name("\"returns\"")?),
+            true => Some(self.type_name(Code::E0122, "\"returns\"")?),
             false => None,
         };
         self.end(&function_name)?;
@@ -451,36 +699,19 @@ impl<'a> Reader<'a> {
                 );
             }
             self.at += 1;
-            written_type = Some(self.type_name("the colon")?);
+            written_type = Some(self.type_name(Code::E0122, "the colon")?);
         }
         Ok(Parameter {
             connector,
+            changing: false,
             name,
             span: Some(span),
             written_type,
         })
     }
 
-    fn type_name(&mut self, after: &str) -> Result<TypeName, Reported> {
-        let span = self.span();
-        match self.kind() {
-            TokenKind::TypeName(name) if name == "List" => self.error(Diagnostic::new(
-                Code::E0199,
-                span,
-                "Lists are part of Flowt, but not built yet. Planned for milestone 3.",
-            )),
-            TokenKind::TypeName(name) => {
-                self.at += 1;
-                Ok(TypeName {
-                    text: name.clone(),
-                    span,
-                })
-            }
-            _ => self.header_error(
-                &format!("A type should follow {after}."),
-                "write one of Int, Float, Bool or Text.",
-            ),
-        }
+    fn type_name(&mut self, code: Code, after: &str) -> Result<TypeName, Reported> {
+        read_type(self.tokens, &mut self.at, code, after).or_else(|error| self.error(error))
     }
 
     fn end(&mut self, function: &str) -> Result<(), Reported> {
@@ -510,11 +741,75 @@ impl<'a> Reader<'a> {
     }
 
     fn header_error<T>(&mut self, message: &str, fix: &str) -> Result<T, Reported> {
-        let at_end = matches!(self.kind(), TokenKind::NewLine | TokenKind::End);
-        let span = match at_end {
-            true => self.tokens[self.at - 1].span,
-            false => self.span(),
-        };
+        let span = self.here_or_before();
         self.error(Diagnostic::new(Code::E0122, span, message).fix(fix))
+    }
+
+    /// This token, or the last one of the line if there is none.
+    fn here_or_before(&self) -> Span {
+        here_or_before(self.tokens, self.at)
+    }
+}
+
+fn here_or_before(tokens: &[Token], at: usize) -> Span {
+    match tokens[at].kind {
+        TokenKind::NewLine | TokenKind::End => tokens[at - 1].span,
+        _ => tokens[at].span,
+    }
+}
+
+/// Reads a type such as `Int` or `List of Text`, and moves `at` past it.
+pub fn read_type(
+    tokens: &[Token],
+    at: &mut usize,
+    code: Code,
+    after: &str,
+) -> Result<TypeName, Diagnostic> {
+    let mut lists = Vec::new();
+    loop {
+        let span = tokens[*at].span;
+        let TokenKind::TypeName(name) = &tokens[*at].kind else {
+            let span = here_or_before(tokens, *at);
+            let error = match lists.is_empty() {
+                true => Diagnostic::new(code, span, format!("A type should follow {after}.")),
+                false => Diagnostic::new(code, span, "What the list holds should come here."),
+            };
+            return Err(match tokens[*at].kind {
+                TokenKind::Symbol(Symbol::OpenList) => {
+                    error.fix("write a type for lists like \"List of Int\".")
+                }
+                _ => error.fix("write a type such as Int, Float, Bool or Text."),
+            });
+        };
+        *at += 1;
+        if name != "List" {
+            let named = TypeName {
+                kind: TypeNameKind::Named(name.clone()),
+                span,
+            };
+            return Ok(lists
+                .into_iter()
+                .rev()
+                .fold(named, |item, list: Span| TypeName {
+                    span: list.to(item.span),
+                    kind: TypeNameKind::List(Box::new(item)),
+                }));
+        }
+        if tokens[*at].kind != TokenKind::Word(Word::Of) {
+            return Err(
+                Diagnostic::new(code, span, "This list doesn't say what it holds.")
+                    .fix("write what is in it, like \"List of Int\"."),
+            );
+        }
+        *at += 1;
+        lists.push(span);
+        if lists.len() as u32 > DEEPEST_TYPE {
+            return Err(Diagnostic::new(
+                Code::E0118,
+                span,
+                "This type is nested too deeply to follow.",
+            )
+            .fix("put the inner lists in a thing."));
+        }
     }
 }

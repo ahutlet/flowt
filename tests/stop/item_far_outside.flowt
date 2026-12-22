@@ -1,0 +1,4 @@
+# error: E0906 line 4
+i: UInt64 = 18446744073709551615
+names = ["a", "b"]
+print names[i]

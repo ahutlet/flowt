@@ -1,0 +1,13 @@
+# error: E0203 line 6
+# error: E0223 line 9
+# error: E0223 line 11
+# error: E0203 line 12
+# error: E0207 line 13
+names: List of Text = [1, 2]
+to total of numbers: List of Int
+    return sum of numbers
+print total of ["a", "b"]
+grid = [[1], [2]]
+add ["a"] to changing grid
+grid[0] = ["a"]
+print grid is [["a"]]

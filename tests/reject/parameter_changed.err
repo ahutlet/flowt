@@ -1,0 +1,40 @@
+E0222 tests/reject/parameter_changed.flowt line 12
+        cow.name = "x"
+        ^^^
+cow was given to change, so change can look at it but not change it.
+Fix: change a copy of it instead: "new_cow = copy of cow".
+E0222 tests/reject/parameter_changed.flowt line 13
+        names[0] = "x"
+        ^^^^^
+names was given to change, so change can look at it but not change it.
+Fix: change a copy of it instead: "new_names = copy of names".
+E0222 tests/reject/parameter_changed.flowt line 14
+        add "x" to changing names
+                            ^^^^^
+names was given to change, so change can look at it but not change it.
+Fix: change a copy of it instead: "new_names = copy of names".
+E0211 tests/reject/parameter_changed.flowt line 17
+        row[0] = 5
+        ^^^
+row is an item of the list that the loop on line 16 goes through, so it can only be looked at.
+Fix: go through the positions, "for i in 0 to count of grid - 1", and change grid[i].
+E0211 tests/reject/parameter_changed.flowt line 18
+        add 5 to changing row
+                          ^^^
+row is an item of the list that the loop on line 16 goes through, so it can only be looked at.
+Fix: go through the positions, "for i in 0 to count of grid - 1", and change grid[i].
+E0211 tests/reject/parameter_changed.flowt line 20
+        n = 5
+        ^
+n is an item of the list that the loop on line 19 goes through, so it can only be looked at.
+Fix: store the new value in another name.
+E0202 tests/reject/parameter_changed.flowt line 23
+    print n
+          ^
+n belongs to the loop on line 21 and is gone after it.
+Fix: store it in another name inside the loop, and give that name a value before the loop.
+E0212 tests/reject/parameter_changed.flowt line 24
+    for grid in [1, 2]
+        ^^^^
+grid is already in use since line 15.
+Fix: pick another name for the loop to use.

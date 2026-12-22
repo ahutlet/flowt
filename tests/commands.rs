@@ -165,3 +165,35 @@ fn running_out_of_memory_is_an_error() {
     assert_eq!(output.status.code(), Some(2));
     assert!(text(&output.stderr).starts_with("E0903 "));
 }
+
+/// A thing can hold a list of itself, and a long enough chain doesn't fit on
+/// the stack when it is followed to its end.
+#[test]
+fn lists_too_deep_inside_each_other_are_an_error() {
+    let folder = folder("nested");
+    let source = "\
+thing Link
+    next: List of Link
+
+chain = Link(next: [])
+for n in 1 to 4000
+    chain = Link(next: [copy of chain])
+print \"done\"
+";
+    fs::write(folder.join("chain.flowt"), source).unwrap();
+    let built = flowt(&["build", "chain.flowt"], &folder);
+    assert_eq!(built.status.code(), Some(0), "{}", text(&built.stderr));
+    let run = |stack: u32| {
+        Command::new("sh")
+            .arg("-c")
+            .arg(format!("ulimit -s {stack}; exec ./chain"))
+            .current_dir(&folder)
+            .output()
+            .unwrap()
+    };
+    assert_eq!(text(&run(4096).stdout), "done\n");
+    let output = run(256);
+    assert_eq!(output.status.code(), Some(2), "{}", output.status);
+    let error = text(&output.stderr);
+    assert!(error.starts_with("E0909 chain.flowt\n"), "{error}");
+}

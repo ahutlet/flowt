@@ -1,0 +1,5 @@
+# error: E0906 line 5
+temps = [21.5, 26.0]
+i = 1
+print temps[i]
+print temps[i + 1]

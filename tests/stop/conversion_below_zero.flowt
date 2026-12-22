@@ -1,0 +1,4 @@
+# error: E0907 line 4
+print UInt8 of -0.99
+n = -1.0
+print UInt8 of n
