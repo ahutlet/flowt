@@ -1,0 +1,124 @@
+<h1 align="center">Flowt</h1>
+
+<p align="center">A compiled language that reads like instructions</p>
+
+<p align="center">
+  <a href="SPEC.md"><img src="https://img.shields.io/badge/spec-v0.4-blue?style=for-the-badge" alt="Spec version"></a>
+  <a href="SPEC.md#14-milestones"><img src="https://img.shields.io/badge/milestone-1%20of%207-blue?style=for-the-badge" alt="Milestone 1 of 7"></a>
+  <a href="https://github.com/ahutlet/flowt/commits/main"><img src="https://img.shields.io/github/last-commit/ahutlet/flowt?style=for-the-badge" alt="Last commit"></a>
+</p>
+
+Flowt is a general-purpose systems language: native code, no garbage
+collector, memory-safe by default. It is made for programs that agents write
+and people direct. Someone who has never programmed should be able to open a
+Flowt file, follow most of it, and say what to change.
+
+```
+temp = 19.0
+heating = false
+
+for hour in 1 to 12
+    if temp < 15
+        heating = true
+    else if temp > 18
+        heating = false
+
+    if heating
+        temp = temp + 2.5
+        state = "heater on"
+    else
+        temp = temp - 1.5
+        state = "heater off"
+
+    print "{hour}: {temp}°C, {state}"
+```
+
+This is a shorter version of
+[examples/thermostat.flowt](examples/thermostat.flowt). The whole language is
+described in [SPEC.md](SPEC.md).
+
+## Status
+
+Flowt is at an early stage and isn't ready for real work. Milestone 1 is done:
+numbers, text, `print`, `if` and loops, compiled to a native program. Using
+something that comes later gives an error that says so.
+
+| Milestone | Adds | |
+|---|---|---|
+| 1. Hello | numbers, text, `print`, `if`, loops | done |
+| 2. Functions | your own functions | next |
+| 3. Data | lists, things, number sizes | |
+| 4. Memory | borrowing, `changing`, `take` and `give` | |
+| 5. Speed | benchmarks against C | |
+| 6. Agent benchmark | the same tasks in Flowt, Python and C | |
+| 7. Tools | formatter, outline, editor support | |
+
+## Building
+
+Flowt needs [Rust](https://rustup.rs) 1.88 or newer to build, and `clang` to
+make programs. It has only been tested on x86-64 Linux with clang 23.
+
+```sh
+cargo build --release
+./target/release/flowt run examples/thermostat.flowt
+```
+
+| Command | Does |
+|---|---|
+| `flowt run file.flowt` | builds and runs |
+| `flowt build file.flowt` | makes an optimized program in the current folder |
+| `flowt check file.flowt` | looks for mistakes without building |
+
+`--json` writes each error as one JSON object per line, for agents and
+editors.
+
+## Errors
+
+Errors are written for a person, with a fix when there is an obvious one:
+
+```
+E0202 barn.flowt line 4
+    print label
+          ^^^^^
+label only gets a value if the "if" on line 2 is true, so it may be missing here.
+Fix: store a starting value in label before line 2, or add an "else" that stores one.
+```
+
+A program that stops while running, because a number grew too large or
+something was divided by zero, shows the same kind of error.
+
+## The compiler
+
+Written in Rust with no dependencies. Each stage has its own module and its
+own data:
+
+| Stage | Module |
+|---|---|
+| Lexer | `src/lexer.rs` |
+| Header pass | `src/headers.rs` |
+| Parser | `src/parser.rs` |
+| Type checker | `src/checker.rs` |
+| Ownership checker | `src/ownership.rs` |
+| Optimizer IR | `src/lower.rs`, `src/ir.rs` |
+| LLVM IR | `src/llvm.rs` |
+| Runtime library, in C | `runtime/flowt.c` |
+
+## Tests
+
+```sh
+cargo test
+```
+
+Every example in the spec is a test, and so is every rule about what must be
+rejected. Each program in `tests/` that runs is run three ways: as `flowt run`
+does it, optimized, and under AddressSanitizer. Decimal printing is compared
+with Rust's on about 600,000 numbers, and the compiler is fed thousands of
+damaged programs to check that it never crashes.
+
+## How this was built
+
+Flowt is written with Claude Code, and I direct it.
+
+## Licence
+
+Copyright © 2026 Alexander Hutlet. A licence hasn't been chosen yet.

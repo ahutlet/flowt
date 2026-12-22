@@ -2,6 +2,7 @@
 name = "flowt"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.88"
 description = "Compiler for Flowt, a systems language that reads like instructions"
 repository = "https://github.com/ahutlet/flowt"
 publish = false
