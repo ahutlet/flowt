@@ -1,0 +1,18 @@
+# error: E0105 line 10
+# error: E0105 line 11
+# error: E0105 line 12
+# error: E0105 line 13
+# error: E0105 line 14
+# error: E0105 line 15
+# error: E0105 line 16
+# error: E0105 line 17
+# error: E0105 line 18
+print .5
+print 5.
+print 1e5
+print 1.0E5
+print 1.0e+5
+print 007
+print 1_000
+print 2x
+print 0x1F

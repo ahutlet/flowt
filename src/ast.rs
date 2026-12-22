@@ -1,0 +1,148 @@
+//! The syntax tree: what was written, before names and types mean anything.
+
+use crate::headers::Function;
+use crate::source::Span;
+
+pub struct Block {
+    pub statements: Vec<Statement>,
+}
+
+pub struct Statement {
+    pub kind: StatementKind,
+    pub span: Span,
+}
+
+pub enum StatementKind {
+    Store {
+        name: Name,
+        written_type: Option<TypeName>,
+        value: Expression,
+    },
+    Print(Expression),
+    If {
+        branches: Vec<Branch>,
+        otherwise: Option<Otherwise>,
+    },
+    For {
+        name: Name,
+        from: Expression,
+        to: Expression,
+        body: Block,
+    },
+    While {
+        condition: Expression,
+        body: Block,
+    },
+    Break,
+    Continue,
+}
+
+pub struct Branch {
+    /// The `if` or `else`, to point at the branch.
+    pub start: Span,
+    pub condition: Expression,
+    pub body: Block,
+}
+
+pub struct Otherwise {
+    pub start: Span,
+    pub body: Block,
+}
+
+pub struct Name {
+    pub text: String,
+    pub span: Span,
+}
+
+pub struct TypeName {
+    pub text: String,
+    pub span: Span,
+}
+
+pub struct Expression {
+    pub kind: ExpressionKind,
+    /// Includes any parentheses around it.
+    pub span: Span,
+}
+
+pub enum ExpressionKind {
+    /// A minus sign written directly before the digits is part of the number.
+    Whole(i128),
+    Decimal(f64),
+    Bool(bool),
+    Text(Vec<TextPiece>),
+    Name(String),
+    Negate(Box<Expression>),
+    Not(Box<Expression>),
+    Binary {
+        operator: Operator,
+        left: Box<Expression>,
+        right: Box<Expression>,
+    },
+    Call {
+        function: Function,
+        argument: Box<Expression>,
+    },
+}
+
+pub enum TextPiece {
+    Letters(String),
+    Insert(Expression),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Operator {
+    Math(Math),
+    Compare(Compare),
+    And,
+    Or,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Math {
+    Add,
+    Subtract,
+    Multiply,
+    /// `/`, always a `Float`.
+    Divide,
+    /// `//`, whole numbers only.
+    WholeDivide,
+    /// `%`, whole numbers only.
+    Remainder,
+}
+
+impl Math {
+    pub fn symbol(self) -> &'static str {
+        match self {
+            Math::Add => "+",
+            Math::Subtract => "-",
+            Math::Multiply => "*",
+            Math::Divide => "/",
+            Math::WholeDivide => "//",
+            Math::Remainder => "%",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Compare {
+    Is,
+    IsNot,
+    Less,
+    LessEqual,
+    Greater,
+    GreaterEqual,
+}
+
+impl Compare {
+    pub fn symbol(self) -> &'static str {
+        match self {
+            Compare::Is => "is",
+            Compare::IsNot => "is not",
+            Compare::Less => "<",
+            Compare::LessEqual => "<=",
+            Compare::Greater => ">",
+            Compare::GreaterEqual => ">=",
+        }
+    }
+}

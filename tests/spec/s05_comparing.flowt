@@ -1,0 +1,8 @@
+x = 11
+a = 1
+b = 2
+
+if x is 11, print "hello"
+same = a is b
+
+print same

@@ -1,0 +1,16 @@
+print true and false
+print true or false
+print not true
+print not 1 is 2
+print true or false and false
+print (true or false) and false
+print not false and false
+
+# The right side only runs when it is needed, so this never divides by zero.
+n = 0
+print n is not 0 and 10 // n > 1
+print n is 0 or 10 // n > 1
+print n is not 0 and "{10 // n}" is "1"
+n = 4
+print n is not 0 and 10 // n > 1
+print n is not 0 and "{10 // n}" is "2"

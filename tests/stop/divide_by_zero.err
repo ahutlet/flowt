@@ -1,0 +1,5 @@
+E0902 tests/stop/divide_by_zero.flowt line 5
+        print "10 // {n} is {10 // n}"
+                             ^^^^^^^
+This divides by zero, which has no answer, so the program stopped.
+Fix: check that the number after // is not 0 first.

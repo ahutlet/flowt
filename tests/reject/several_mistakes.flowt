@@ -1,0 +1,10 @@
+# error: E0111 line 5
+# error: E0101 line 6
+# error: E0111 line 8
+x = 1
+print x x
+print x;
+if true
+    x = = 2
+    print x
+print x

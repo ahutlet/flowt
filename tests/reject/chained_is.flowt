@@ -1,0 +1,2 @@
+# error: E0112 line 2
+print 1 is 1 is true

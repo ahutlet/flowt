@@ -1,0 +1,184 @@
+//! Runs the stages in order, from a source file to a native program.
+
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use crate::diagnostic::{Code, Diagnostic, Format};
+use crate::headers::Headers;
+use crate::ir;
+use crate::source::{FileId, SourceFile, Sources, Span};
+use crate::types::Types;
+use crate::{checker, lexer, llvm, lower, ownership, parser};
+
+const RUNTIME: &str = include_str!("../runtime/flowt.c");
+
+/// Why there is no program.
+pub enum Failure {
+    /// Mistakes in the program, in the order of its lines.
+    Mistakes(Vec<Diagnostic>),
+    /// Anything else, such as a missing file.
+    Other(String),
+}
+
+pub struct Compiler {
+    pub format: Format,
+    /// Build with AddressSanitizer, to test the compiler itself.
+    pub sanitize: bool,
+    pub sources: Sources,
+    types: Types,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Speed {
+    /// Build quickly, for `flowt run`.
+    Quick,
+    /// Make the fastest program, for `flowt build`.
+    Optimized,
+}
+
+impl Compiler {
+    pub fn new(format: Format) -> Compiler {
+        Compiler {
+            format,
+            sanitize: false,
+            sources: Sources::default(),
+            types: Types::built_in(),
+        }
+    }
+
+    /// Finds every mistake in a program without building it.
+    pub fn check(&mut self, path: &str) -> Result<ir::Program, Failure> {
+        let file = self.read(path)?;
+        let lexed = lexer::lex(file, self.sources.file(file));
+        let mut mistakes = lexed.errors;
+        if !lexed.broken_layout {
+            let headers = Headers::built_in();
+            let (block, errors) = parser::parse(&lexed.tokens, &headers, &self.sources);
+            mistakes.extend(errors);
+            if mistakes.is_empty() {
+                let (body, errors) = checker::check(file, &block, &self.types, &self.sources);
+                if errors.is_empty() {
+                    let (frees, errors) = ownership::check(&body, &self.types, &self.sources);
+                    if errors.is_empty() {
+                        return Ok(lower::lower(&body, &frees, &self.types));
+                    }
+                    mistakes = errors;
+                } else {
+                    mistakes = errors;
+                }
+            }
+        }
+        mistakes.sort_by_key(|mistake| mistake.span.start);
+        Err(Failure::Mistakes(mistakes))
+    }
+
+    pub fn build(&mut self, path: &str, output: &Path, speed: Speed) -> Result<(), Failure> {
+        let program = self.check(path)?;
+        let options = llvm::Options {
+            format: self.format,
+            sanitize: self.sanitize,
+        };
+        let code = llvm::write(&program, &self.types, &self.sources, path, &options);
+        let folder = Scratch::new().map_err(|error| {
+            Failure::Other(format!("Flowt couldn't make a temporary folder: {error}."))
+        })?;
+        let code_path = folder.path.join("program.ll");
+        let runtime_path = folder.path.join("flowt.c");
+        fs::write(&code_path, code)
+            .and_then(|()| fs::write(&runtime_path, RUNTIME))
+            .map_err(|error| {
+                Failure::Other(format!("Flowt couldn't write a temporary file: {error}."))
+            })?;
+
+        let mut clang = Command::new("clang");
+        clang
+            .arg(match speed {
+                Speed::Quick => "-O1",
+                Speed::Optimized => "-O3",
+            })
+            // The IR leaves the target machine to clang.
+            .arg("-Wno-override-module")
+            .args([&code_path, &runtime_path])
+            .arg("-o")
+            .arg(output);
+        if self.sanitize {
+            clang.arg("-fsanitize=address,undefined");
+            clang.arg("-fno-sanitize-recover=all");
+        }
+        match clang.output() {
+            Ok(result) if result.status.success() => Ok(()),
+            Ok(result) => Err(Failure::Other(format!(
+                "clang couldn't build this program. That is a bug in Flowt, not in your code.\n{}",
+                String::from_utf8_lossy(&result.stderr)
+            ))),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Err(Failure::Other(
+                "Flowt needs clang to build programs, and it isn't installed.".into(),
+            )),
+            Err(error) => Err(Failure::Other(format!("clang couldn't start: {error}."))),
+        }
+    }
+
+    fn read(&mut self, path: &str) -> Result<FileId, Failure> {
+        let bytes = fs::read(path).map_err(|error| {
+            Failure::Other(match error.kind() {
+                io::ErrorKind::NotFound => format!("There is no file called {path}."),
+                _ => format!("{path} couldn't be read: {error}."),
+            })
+        })?;
+        if bytes.len() > i32::MAX as usize {
+            return Err(Failure::Other(format!("{path} is too large.")));
+        }
+        match String::from_utf8(bytes) {
+            Ok(text) => Ok(self.sources.add(SourceFile::new(path.into(), text))),
+            Err(error) => {
+                let at = error.utf8_error().valid_up_to();
+                // The part before the mistake is enough to show its line.
+                let text = String::from_utf8_lossy(&error.as_bytes()[..at]).into_owned();
+                let file = self.sources.add(SourceFile::new(path.into(), text));
+                let span = Span {
+                    file,
+                    start: at as u32,
+                    end: at as u32,
+                };
+                let mistake = Diagnostic::new(
+                    Code::E0100,
+                    span,
+                    "This file has something in it that isn't UTF-8 text.",
+                );
+                Err(Failure::Mistakes(vec![
+                    mistake.fix("save the file as UTF-8 in your editor."),
+                ]))
+            }
+        }
+    }
+}
+
+/// A temporary folder that is removed when it goes out of use.
+pub struct Scratch {
+    pub path: PathBuf,
+}
+
+impl Scratch {
+    pub fn new() -> io::Result<Scratch> {
+        let time = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |time| time.as_nanos());
+        let name = format!("flowt-{}-{time}", std::process::id());
+        let path = std::env::temp_dir().join(name);
+        // This fails if the folder exists, so nobody else can prepare it.
+        let mut builder = fs::DirBuilder::new();
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+        builder.create(&path)?;
+        Ok(Scratch { path })
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.path);
+    }
+}

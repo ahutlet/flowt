@@ -1,0 +1,5 @@
+E0202 tests/reject/name_gone_after_loop.flowt line 4
+    print last
+          ^^^^
+last only exists inside the loop on line 2.
+Fix: store a starting value in last before line 2.

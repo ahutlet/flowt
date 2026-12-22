@@ -1,0 +1,5 @@
+# error: E0117 line 4
+if false
+    print 1
+elif true
+    print 2

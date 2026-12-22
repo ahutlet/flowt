@@ -1,0 +1,16 @@
+biggest = 9223372036854775807
+smallest = -9223372036854775808
+print biggest
+print smallest
+print biggest - 1 + 1
+print smallest + 1 - 1
+print biggest + smallest
+print smallest // 1
+print smallest % -1
+print 3037000499 * 3037000499
+
+# A loop that ends on the biggest Int must stop there, not overflow.
+rounds = 0
+for n in biggest - 2 to biggest
+    rounds = rounds + 1
+print rounds

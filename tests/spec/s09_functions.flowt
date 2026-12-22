@@ -1,0 +1,9 @@
+# milestone: 2
+to warn about temp
+    if temp > 25, print "Too hot: {temp}"
+
+to area of width by height
+    return width * height
+
+warn about 26
+print area of 3 by 4       # 12

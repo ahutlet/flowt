@@ -1,0 +1,2 @@
+# error: E0104 line 2
+print "hello {"there}

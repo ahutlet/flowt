@@ -1,0 +1,167 @@
+//! The `flowt` command itself: exit codes, `--json`, where files go, and the
+//! two errors that need special conditions.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+
+fn root() -> &'static Path {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+}
+
+/// An empty folder for one test.
+fn folder(name: &str) -> PathBuf {
+    let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let _ = fs::remove_dir_all(&path);
+    fs::create_dir_all(&path).unwrap();
+    path
+}
+
+fn flowt(arguments: &[&str], folder: &Path) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_flowt"))
+        .args(arguments)
+        .current_dir(folder)
+        .output()
+        .unwrap()
+}
+
+fn text(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
+#[test]
+fn json_has_one_object_per_error() {
+    let output = flowt(&["check", "--json", "tests/reject/text_plus.flowt"], root());
+    assert_eq!(output.status.code(), Some(1));
+    let expected = concat!(
+        r#"{"code":"E0205","file":"tests/reject/text_plus.flowt","line":5,"column":7,"length":12,"#,
+        r#""message":"Text can't be joined with +.","#,
+        r#""fix":"put the values inside one text: \"{first}{last}\"."}"#,
+        "\n",
+        r#"{"code":"E0205","file":"tests/reject/text_plus.flowt","line":6,"column":7,"length":13,"#,
+        r#""message":"Text can't be joined with +.","#,
+        r#""fix":"put the values inside one text: \"total: {5}\"."}"#,
+        "\n",
+    );
+    assert_eq!(text(&output.stderr), expected);
+}
+
+#[test]
+fn json_covers_a_program_that_stops() {
+    let output = flowt(&["run", "--json", "tests/stop/overflow_add.flowt"], root());
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(text(&output.stdout), "9223372036854775807\n");
+    let error = text(&output.stderr);
+    assert!(
+        error.starts_with(
+            r#"{"code":"E0901","file":"tests/stop/overflow_add.flowt","line":5,"column":5,"length":5,"#
+        ),
+        "{error}"
+    );
+    assert!(error.ends_with("\"fix\":null}\n"), "{error}");
+}
+
+#[test]
+fn columns_count_characters() {
+    let folder = folder("columns");
+    fs::write(folder.join("a.flowt"), "print \"é日\" is missing\n").unwrap();
+    let output = flowt(&["check", "--json", "a.flowt"], &folder);
+    let error = text(&output.stderr);
+    assert!(error.contains(r#""column":15,"length":7"#), "{error}");
+}
+
+#[test]
+fn check_is_silent_when_all_is_well() {
+    let output = flowt(&["check", "tests/run/hello.flowt"], root());
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(text(&output.stdout) + &text(&output.stderr), "");
+}
+
+#[test]
+fn build_puts_the_program_in_the_current_folder() {
+    let folder = folder("build");
+    let source = root().join("tests/run/hello.flowt");
+    let output = flowt(&["build", source.to_str().unwrap()], &folder);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let program = Command::new(folder.join("hello")).output().unwrap();
+    assert_eq!(text(&program.stdout), "Hello, world\n");
+
+    // Building again replaces it.
+    let output = flowt(&["build", source.to_str().unwrap()], &folder);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+}
+
+#[test]
+fn build_never_overwrites_a_file_that_is_not_a_program() {
+    let folder = folder("overwrite");
+    fs::write(folder.join("notes"), "my notes").unwrap();
+    fs::write(folder.join("notes.flowt"), "print 1\n").unwrap();
+    let output = flowt(&["build", "notes.flowt"], &folder);
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        fs::read_to_string(folder.join("notes")).unwrap(),
+        "my notes"
+    );
+}
+
+#[test]
+fn wrong_commands_explain_themselves() {
+    let folder = folder("usage");
+    fs::write(folder.join("plain.txt"), "print 1\n").unwrap();
+    for arguments in [
+        &["run"][..],
+        &["run", "missing.flowt"],
+        &["run", "plain.txt"],
+        &["dance", "a.flowt"],
+        &["check", "--fast", "a.flowt"],
+        &["fmt", "a.flowt"],
+    ] {
+        let output = flowt(arguments, &folder);
+        assert_eq!(output.status.code(), Some(1), "{arguments:?}");
+        assert!(!output.stderr.is_empty(), "{arguments:?}");
+    }
+}
+
+#[test]
+fn unusual_file_names_work() {
+    let folder = folder("names");
+    let name = "it's a \"test\" 100%.flowt";
+    fs::write(folder.join(name), "print 1 // 0\n").unwrap();
+    let output = flowt(&["run", name], &folder);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(text(&output.stderr).contains(name));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn failing_to_write_output_is_an_error() {
+    let full = fs::OpenOptions::new()
+        .write(true)
+        .open("/dev/full")
+        .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_flowt"))
+        .args(["run", "tests/run/hello.flowt"])
+        .current_dir(root())
+        .stdout(Stdio::from(full))
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    assert!(text(&output.stderr).starts_with("E0904 "));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn running_out_of_memory_is_an_error() {
+    let folder = folder("memory");
+    let source = "line = \"0123456789\"\nfor n in 1 to 60\n    line = \"{line}{line}\"\n";
+    fs::write(folder.join("grow.flowt"), source).unwrap();
+    let built = flowt(&["build", "grow.flowt"], &folder);
+    assert_eq!(built.status.code(), Some(0), "{}", text(&built.stderr));
+    let output = Command::new("sh")
+        .args(["-c", "ulimit -v 200000; exec ./grow"])
+        .current_dir(&folder)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    assert!(text(&output.stderr).starts_with("E0903 "));
+}

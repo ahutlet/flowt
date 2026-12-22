@@ -1,0 +1,9 @@
+# error: E0101 line 6
+# error: E0101 line 7
+# error: E0101 line 8
+# error: E0101 line 9
+x = 1
+x += 1
+if x > 0 && x < 5, print x
+if x > 0 || x < 5, print x
+if !true, print x

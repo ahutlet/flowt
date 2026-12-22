@@ -1,0 +1,5 @@
+# error: E0115 line 4
+# error: E0115 line 5
+if true
+    break
+continue

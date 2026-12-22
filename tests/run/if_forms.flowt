@@ -1,0 +1,15 @@
+for temp in 1 to 4
+    if temp > 3
+        print "hot"
+    else if temp > 2
+        print "nice"
+    else if temp > 1
+        print "cool"
+    else
+        print "cold"
+
+    if temp is 2, print "two"
+    if temp is not 2
+        if temp > 3, print "over three"
+        print "not two"
+print "done"

@@ -1,0 +1,4 @@
+# error: E0208 line 3
+# error: E0208 line 4
+print "a" < "b"
+print true > false

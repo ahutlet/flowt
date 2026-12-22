@@ -1,0 +1,28 @@
+print 1.0
+print 26.0
+print 0.1 + 0.2
+print 7 / 2
+print 6 / 2
+print 1 / 3
+print 2 / 3
+print 1 + 0.5
+print 2 * 1.5
+print -0.0
+print -2.5
+print 1.5e9
+print 1.5e-9
+print 100000.0 * 100000.0
+print 1.0e15
+print 1234567890123456.0
+print 1.0e16
+print 1.0e300
+print 2.5e-300
+print 0.00001
+print 0.000001
+print 123456.789
+print 5.0e-324
+print 1.7976931348623157e308
+print 9007199254740993 + 0.0
+print 1 / 0
+print -1 / 0
+print 0 / 0

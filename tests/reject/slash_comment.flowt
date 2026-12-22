@@ -1,0 +1,3 @@
+# error: E0101 line 2
+// this is how C writes a comment
+print 1

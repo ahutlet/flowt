@@ -1,0 +1,3 @@
+# error: E0203 line 3
+n = 3
+x: Float = n * 2

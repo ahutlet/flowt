@@ -1,0 +1,5 @@
+E0201 tests/reject/used_before_stored.flowt line 2
+    print total
+          ^^^^^
+total has no value yet. It first gets one on line 3.
+Fix: move line 3 above this line.

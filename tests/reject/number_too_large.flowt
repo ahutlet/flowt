@@ -1,0 +1,8 @@
+# error: E0204 line 5
+# error: E0204 line 6
+# error: E0204 line 7
+# error: E0204 line 8
+print 9223372036854775808
+print -9223372036854775809
+print -(9223372036854775808)
+print 1.0e999

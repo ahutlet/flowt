@@ -1,0 +1,6 @@
+# error: E0205 line 5
+# error: E0205 line 6
+first = "a"
+last = "b"
+print first + last
+print "total: " + 5

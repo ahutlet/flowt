@@ -1,0 +1,9 @@
+# milestone: 3
+thing Reading
+    temp: Float
+    time: Int
+
+reading = Reading(temp: 21.5, time: 0)
+reading.temp = 22.0
+
+print "{reading.temp} {reading.time}"

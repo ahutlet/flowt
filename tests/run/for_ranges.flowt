@@ -1,0 +1,19 @@
+for n in 1 to 3
+    print n
+for n in 2 to 2
+    print "once {n}"
+for n in 3 to 1
+    print "never"
+for n in -2 to 0
+    print n
+
+# The end is worked out once, before the loop starts.
+last = 2
+for n in 1 to last
+    last = 10
+    print "round {n}"
+print last
+
+for row in 1 to 2
+    for column in row to row + 1
+        print "{row} {column}"

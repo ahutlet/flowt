@@ -1,0 +1,2 @@
+# error: E0106 line 2
+print "a\qb"

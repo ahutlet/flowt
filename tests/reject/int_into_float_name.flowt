@@ -1,0 +1,4 @@
+# error: E0203 line 4
+n = 3
+x = 1.0
+x = n

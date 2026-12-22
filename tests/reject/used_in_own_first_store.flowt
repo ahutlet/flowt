@@ -1,0 +1,2 @@
+# error: E0201 line 2
+total = total + 1

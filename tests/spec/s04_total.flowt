@@ -1,0 +1,6 @@
+x = 10 + 1
+
+total = 0
+for n in 1 to 10
+    total = total + n
+print total        # 55

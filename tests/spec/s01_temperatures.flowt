@@ -1,0 +1,6 @@
+# milestone: 3
+temps = [21.5, 26.0]
+print "Average: {average of temps}"
+
+for temp in temps
+    if temp > 25, print "Too hot: {temp}"

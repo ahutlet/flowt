@@ -1,0 +1,4 @@
+# error: E0210 line 3
+# error: E0210 line 4
+print 1 and true
+print true or "x"

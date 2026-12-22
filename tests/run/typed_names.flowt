@@ -1,0 +1,14 @@
+width: Float = 3
+depth: Float = -2
+count: Int = 4
+open: Bool = true
+name: Text = "barn"
+print width
+print depth
+print count
+print open
+print name
+
+# A whole number written in the code also fits a Float name later on.
+width = 5
+print width

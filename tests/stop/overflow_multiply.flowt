@@ -1,0 +1,6 @@
+# error: E0901 line 5
+# 21 factorial is the first one that doesn't fit.
+product = 1
+for n in 1 to 25
+    product = product * n
+    print "{n} {product}"

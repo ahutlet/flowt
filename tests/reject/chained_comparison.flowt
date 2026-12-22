@@ -1,0 +1,3 @@
+# error: E0112 line 3
+x = 5
+if 1 < x < 10, print x

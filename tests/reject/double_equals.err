@@ -1,0 +1,10 @@
+E0108 tests/reject/double_equals.flowt line 4
+    if x == 11, print "hello"
+         ^^
+Flowt compares with a word: = only ever stores a value.
+Fix: write "is" instead of "==".
+E0108 tests/reject/double_equals.flowt line 5
+    if x != 11, print "bye"
+         ^^
+Flowt compares with words: = only ever stores a value.
+Fix: write "is not" instead of "!=".

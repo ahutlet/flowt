@@ -1,0 +1,2 @@
+# error: E0100 line 2
+print "café"

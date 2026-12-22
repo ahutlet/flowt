@@ -1,0 +1,10 @@
+E0205 tests/reject/text_plus.flowt line 5
+    print first + last
+          ^^^^^^^^^^^^
+Text can't be joined with +.
+Fix: put the values inside one text: "{first}{last}".
+E0205 tests/reject/text_plus.flowt line 6
+    print "total: " + 5
+          ^^^^^^^^^^^^^
+Text can't be joined with +.
+Fix: put the values inside one text: "total: {5}".

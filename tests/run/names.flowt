@@ -1,0 +1,19 @@
+# A name may match a function whose first value follows a connector.
+count = 1
+sum = 2
+average = 3
+copy = "x"
+copy_2 = copy of copy
+print "{count} {sum} {average} {copy} {copy_2}"
+
+total_so_far = 5
+x1 = 6
+print total_so_far + x1
+
+# Words that only look like reserved ones are fine.
+order = 1
+android = 2
+iffy = 3
+island = 4
+nothing_left = 5
+print order + android + iffy + island + nothing_left

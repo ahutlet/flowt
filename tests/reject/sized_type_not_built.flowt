@@ -1,0 +1,2 @@
+# error: E0199 line 2
+small: Int8 = 5

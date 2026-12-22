@@ -1,0 +1,4 @@
+# error: E0214 line 3
+# error: E0214 line 4
+x: Integer = 1
+y: String = "a"

@@ -1,0 +1,23 @@
+# Leaving a loop early must still free every text that is alive.
+outer = "kept"
+for n in 1 to 6
+    first = "first {n}"
+    if n is 2, continue
+    if n > 2
+        second = "second {n} {first}"
+        if n is 4
+            third = "third"
+            print "{third} {second}"
+            break
+        print second
+    print first
+    outer = "{outer} {n}"
+print outer
+
+count = 0
+while "{count}" is not "3"
+    count = count + 1
+    word = "word {count}"
+    word = "{word}, again"
+    if count is 2 and "{word}!" is "word 2, again!", print word
+print count

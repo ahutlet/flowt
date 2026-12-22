@@ -1,0 +1,4 @@
+# error: E0901 line 4
+# The answer is never used, but the mistake still has to be reported.
+big = 9223372036854775807
+big = big + 1

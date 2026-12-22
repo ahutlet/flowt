@@ -1,0 +1,97 @@
+//! What the lexer produces and the parser reads.
+
+use crate::source::Span;
+
+macro_rules! spelled {
+    ($(#[$about:meta])* $name:ident { $($variant:ident $text:literal,)* }) => {
+        $(#[$about])*
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum $name { $($variant,)* }
+
+        impl $name {
+            pub fn parse(text: &str) -> Option<$name> {
+                match text {
+                    $($text => Some($name::$variant),)*
+                    _ => None,
+                }
+            }
+
+            pub fn text(self) -> &'static str {
+                match self { $($name::$variant => $text,)* }
+            }
+        }
+    };
+}
+
+spelled! {
+    /// Every reserved word. None of them can be a name.
+    Word {
+        If "if", Else "else", For "for", While "while", Break "break", Continue "continue",
+        Return "return", Print "print",
+        And "and", Or "or", Not "not", Is "is", True "true", False "false",
+        Thing "thing", Public "public", Returns "returns",
+        Changing "changing", Take "take", Give "give",
+        // Connectors. `to` also starts a function, and `in` and `to` are used by `for`.
+        Of "of", About "about", To "to", From "from", With "with", In "in", By "by",
+        Into "into", At "at",
+        // Kept for later (SPEC.md section 15).
+        Use "use", Match "match", Choice "choice", Parallel "parallel", Unsafe "unsafe",
+        Async "async", Wait "wait", Share "share", Nothing "nothing", Try "try", As "as",
+        Fail "fail", Needs "needs", Foreign "foreign",
+    }
+}
+
+impl Word {
+    pub fn is_connector(self) -> bool {
+        use Word::*;
+        matches!(self, Of | About | To | From | With | In | By | Into | At)
+    }
+}
+
+spelled! {
+    /// Listed longest first where one starts with another; the lexer relies on it.
+    Symbol {
+        SlashSlash "//", EqualEqual "==", NotEqual "!=", LessEqual "<=", GreaterEqual ">=",
+        Plus "+", Minus "-", Star "*", Slash "/", Percent "%",
+        Equal "=", Less "<", Greater ">",
+        Open "(", Close ")", OpenList "[", CloseList "]",
+        Comma ",", Colon ":", Dot ".",
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum TokenKind {
+    Word(Word),
+    Symbol(Symbol),
+    /// A lowercase name.
+    Name(String),
+    /// An uppercase name.
+    TypeName(String),
+    /// A whole number, without its sign. Absurdly long ones are capped, and the
+    /// checker rejects them as too large.
+    Whole(i128),
+    Decimal(f64),
+    Text(Vec<Piece>),
+    NewLine,
+    /// The next line is one level deeper.
+    Indent,
+    /// The next line is one level shallower.
+    Outdent,
+    /// The rest of this line was rejected, and the error is already reported.
+    Rejected,
+    End,
+}
+
+/// A part of a text: letters, or a value inserted with `{}`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Piece {
+    Letters(String),
+    /// The tokens between the braces, closed by an `End`.
+    Insert(Vec<Token>),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Token {
+    pub kind: TokenKind,
+    pub span: Span,
+}

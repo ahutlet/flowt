@@ -1,0 +1,10 @@
+temp = 26
+
+if temp > 25
+    print "hot"
+else if temp > 15
+    print "nice"
+else
+    print "cold"
+
+if temp > 25, print "hot"      # one action, no else

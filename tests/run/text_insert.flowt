@@ -1,0 +1,16 @@
+temp = 21.5
+n = 3
+ready = false
+place = "barn"
+print "Temp: {temp}"
+print "{n} and {n + 1}, then {n * 2 - 1}"
+print "{place} is ready: {ready}"
+print "{temp > 20 and not ready}"
+print "{{not a value}}"
+print "{{{n}}}"
+print "nested: {"inner {n} text"}"
+print "# not a comment"      # a comment
+print "say \"hi\"\tthen \\ stop"
+print "one\ntwo"
+print ""
+print "café 25°C 日本 🐄"

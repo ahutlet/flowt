@@ -1,0 +1,5 @@
+E0201 tests/reject/unknown_name_no_match.flowt line 3
+    print weather
+          ^^^^^^^
+There is no value called weather.
+Fix: store something in weather before this line.

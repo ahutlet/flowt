@@ -1,0 +1,5 @@
+# error: E0203 line 4
+total = 0
+for n in 1 to 3
+    total = total + 0.5
+print total

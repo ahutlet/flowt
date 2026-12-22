@@ -1,0 +1,7 @@
+# error: E0202 line 7
+temp = 26
+if temp > 25
+    label = "hot"
+else
+    label = 0
+print label

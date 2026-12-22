@@ -1,0 +1,5 @@
+# milestone: 2
+public to area of width: Float by height: Float returns Float
+    return width * height
+
+print area of 3 by 4

@@ -1,0 +1,5 @@
+E0201 tests/reject/unknown_name.flowt line 3
+    print totl
+          ^^^^
+There is no value called totl.
+Fix: did you mean total?

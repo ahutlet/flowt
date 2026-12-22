@@ -1,0 +1,5 @@
+# error: E0108 line 4
+# error: E0108 line 5
+x = 11
+if x == 11, print "hello"
+if x != 11, print "bye"

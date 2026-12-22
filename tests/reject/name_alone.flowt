@@ -1,0 +1,3 @@
+# error: E0114 line 3
+x = 1
+x

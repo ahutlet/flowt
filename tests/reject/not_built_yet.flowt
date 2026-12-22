@@ -1,0 +1,23 @@
+# error: E0199 line 12
+# error: E0199 line 14
+# error: E0199 line 15
+# error: E0199 line 16
+# error: E0199 line 17
+# error: E0199 line 19
+# error: E0199 line 20
+# error: E0199 line 21
+# error: E0199 line 22
+# error: E0199 line 23
+name = "a"
+to double of x
+    return x * 2
+temps = [1, 2]
+print count of name
+print name.size
+for letter in name
+    print letter
+other = give name
+add 1 to changing name
+print Float of 3
+print name[0]
+print root of 4.0

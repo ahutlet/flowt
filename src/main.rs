@@ -1,0 +1,140 @@
+use std::fs;
+use std::path::Path;
+use std::process::{Command, ExitCode, ExitStatus};
+
+use flowt::diagnostic::Format;
+use flowt::driver::{Compiler, Failure, Scratch, Speed};
+
+const USAGE: &str = "\
+Usage: flowt <command> [--json] <file.flowt>
+
+  run      build a program and run it
+  build    make an optimized program in the current folder
+  check    look for mistakes without building
+
+  --json   write errors as one JSON object per line
+";
+
+/// The compiler follows the structure of a program with recursion, so it gets
+/// more room than a main thread has by default.
+const STACK: usize = 256 << 20;
+
+fn main() -> ExitCode {
+    let worker = std::thread::Builder::new()
+        .stack_size(STACK)
+        .spawn(command)
+        .expect("the system can start a thread");
+    worker.join().unwrap_or(ExitCode::from(101))
+}
+
+fn command() -> ExitCode {
+    let mut words = Vec::new();
+    let mut format = Format::Person;
+    for argument in std::env::args_os().skip(1) {
+        let Ok(argument) = argument.into_string() else {
+            return wrong("File names have to be UTF-8.");
+        };
+        match argument.as_str() {
+            "--json" => format = Format::Json,
+            "--help" | "help" => {
+                print!("{USAGE}");
+                return ExitCode::SUCCESS;
+            }
+            "--version" => {
+                println!("flowt {}", env!("CARGO_PKG_VERSION"));
+                return ExitCode::SUCCESS;
+            }
+            option if option.starts_with("--") => {
+                return wrong(&format!("There is no option {option}.\n\n{USAGE}"));
+            }
+            _ => words.push(argument),
+        }
+    }
+    let [command, path] = &words[..] else {
+        return wrong(USAGE.trim_end());
+    };
+    if matches!(command.as_str(), "fmt" | "outline") {
+        return wrong(&format!(
+            "\"flowt {command}\" isn't built yet. It arrives with milestone 7."
+        ));
+    }
+    if !matches!(command.as_str(), "run" | "build" | "check") {
+        return wrong(&format!("There is no command {command}.\n\n{USAGE}"));
+    }
+    let source = Path::new(path);
+    let Some(name) = source
+        .file_stem()
+        .filter(|_| source.extension().is_some_and(|end| end == "flowt"))
+    else {
+        return wrong(&format!("{path} doesn't end in .flowt."));
+    };
+
+    let mut compiler = Compiler::new(format);
+    compiler.sanitize = std::env::var_os("FLOWT_SANITIZE").is_some();
+    let result = match command.as_str() {
+        "check" => compiler.check(path).map(|_| ExitCode::SUCCESS),
+        "build" => build(&mut compiler, path, Path::new(name)),
+        _ => run(&mut compiler, path, Path::new(name)),
+    };
+    match result {
+        Ok(code) => code,
+        Err(Failure::Other(message)) => wrong(&message),
+        Err(Failure::Mistakes(mistakes)) => {
+            for mistake in &mistakes {
+                eprint!("{}", format.render(mistake, &compiler.sources));
+            }
+            ExitCode::from(1)
+        }
+    }
+}
+
+fn wrong(message: &str) -> ExitCode {
+    eprintln!("{}", message.trim_end());
+    ExitCode::from(1)
+}
+
+fn build(compiler: &mut Compiler, path: &str, output: &Path) -> Result<ExitCode, Failure> {
+    if let Ok(existing) = fs::metadata(output)
+        && !is_program(&existing)
+    {
+        return Err(Failure::Other(format!(
+            "{} already exists and isn't a program, so Flowt won't replace it.",
+            output.display()
+        )));
+    }
+    compiler.build(path, output, Speed::Optimized)?;
+    Ok(ExitCode::SUCCESS)
+}
+
+#[cfg(unix)]
+fn is_program(file: &fs::Metadata) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    file.is_file() && file.permissions().mode() & 0o111 != 0
+}
+
+#[cfg(not(unix))]
+fn is_program(file: &fs::Metadata) -> bool {
+    file.is_file()
+}
+
+fn run(compiler: &mut Compiler, path: &str, name: &Path) -> Result<ExitCode, Failure> {
+    let folder = Scratch::new().map_err(|error| {
+        Failure::Other(format!("Flowt couldn't make a temporary folder: {error}."))
+    })?;
+    let program = folder.path.join(name);
+    compiler.build(path, &program, Speed::Quick)?;
+    let status = Command::new(&program)
+        .status()
+        .map_err(|error| Failure::Other(format!("The program couldn't start: {error}.")))?;
+    Ok(ExitCode::from(status_code(status)))
+}
+
+/// The program's own status, or 128 plus the signal that ended it, as shells
+/// report it.
+fn status_code(status: ExitStatus) -> u8 {
+    #[cfg(unix)]
+    if let Some(signal) = std::os::unix::process::ExitStatusExt::signal(&status) {
+        return 128 + signal as u8;
+    }
+    status.code().unwrap_or(1) as u8
+}

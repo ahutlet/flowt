@@ -1,0 +1,16 @@
+# Comments and empty lines can sit anywhere.
+
+if true
+    print "a"
+
+        # an oddly placed comment
+
+    # another
+    print "b"
+# not indented
+
+    print "c"
+print "d"   # end
+
+    
+print "last line has no line ending"

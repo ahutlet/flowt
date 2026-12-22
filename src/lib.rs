@@ -1,0 +1,29 @@
+//! The Flowt compiler. SPEC.md describes the language.
+//!
+//! Each stage has its own module and its own data:
+//!
+//! | Stage | Module | Produces |
+//! |---|---|---|
+//! | Lexer | [`lexer`] | [`token`] |
+//! | Header pass | [`headers`] | function patterns |
+//! | Parser | [`parser`] | [`ast`] |
+//! | Type checker | [`checker`] | [`typed`] |
+//! | Ownership checker | [`ownership`] | where values are freed |
+//! | Lowering | [`lower`] | [`ir`] |
+//! | LLVM output | [`llvm`] | textual LLVM IR, which `clang` builds |
+
+pub mod ast;
+pub mod checker;
+pub mod diagnostic;
+pub mod driver;
+pub mod headers;
+pub mod ir;
+pub mod lexer;
+pub mod llvm;
+pub mod lower;
+pub mod ownership;
+pub mod parser;
+pub mod source;
+pub mod token;
+pub mod typed;
+pub mod types;

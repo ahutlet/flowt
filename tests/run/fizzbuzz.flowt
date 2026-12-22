@@ -1,0 +1,9 @@
+for n in 1 to 15
+    if n % 15 is 0
+        print "FizzBuzz"
+    else if n % 3 is 0
+        print "Fizz"
+    else if n % 5 is 0
+        print "Buzz"
+    else
+        print n

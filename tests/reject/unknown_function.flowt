@@ -1,0 +1,5 @@
+# error: E0218 line 4
+# error: E0218 line 5
+x = 2
+print double of x
+warn about x

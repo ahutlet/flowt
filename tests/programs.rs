@@ -1,0 +1,265 @@
+//! Runs every `.flowt` program in `tests/`.
+//!
+//! Comments at the top of a program say what to expect:
+//!
+//! ```text
+//! # milestone: 3            needs a later milestone, so it must not compile yet
+//! # error: E0201 line 3     must be rejected, or stopped, with exactly these errors
+//! ```
+//!
+//! A `.out` file next to it holds the expected output, and a `.err` file the
+//! exact error text. Programs that run are run three ways: `flowt run`, an
+//! optimized `flowt build`, and under AddressSanitizer.
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use flowt::diagnostic::Code;
+
+/// The milestone the compiler has reached (SPEC.md section 14).
+const MILESTONE: u32 = 1;
+
+struct Program {
+    /// Relative to the repository, as it appears in error messages.
+    path: PathBuf,
+    milestone: u32,
+    errors: Vec<String>,
+}
+
+fn root() -> &'static Path {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+}
+
+fn programs() -> Vec<Program> {
+    let mut found = Vec::new();
+    for folder in ["run", "reject", "stop", "spec"] {
+        for entry in fs::read_dir(root().join("tests").join(folder)).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_some_and(|e| e == "flowt") {
+                found.push(read_program(&path));
+            }
+        }
+    }
+    found.sort_by(|a, b| a.path.cmp(&b.path));
+    found
+}
+
+fn read_program(path: &Path) -> Program {
+    let bytes = fs::read(path).unwrap();
+    let source = String::from_utf8_lossy(&bytes);
+    let mut program = Program {
+        path: path.strip_prefix(root()).unwrap().to_path_buf(),
+        milestone: 0,
+        errors: Vec::new(),
+    };
+    for line in source.lines() {
+        if let Some(number) = line.strip_prefix("# milestone: ") {
+            program.milestone = number.parse().unwrap();
+        } else if let Some(error) = line.strip_prefix("# error: ") {
+            program.errors.push(error.to_string());
+        } else {
+            break;
+        }
+    }
+    program
+}
+
+fn flowt(arguments: &[&str]) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_flowt"));
+    command.args(arguments).current_dir(root());
+    command
+}
+
+fn text(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
+/// The errors in the output, written the way the tests write them.
+fn reported(stderr: &str) -> Vec<String> {
+    let mut errors = Vec::new();
+    for line in stderr.lines() {
+        let words: Vec<&str> = line.split(' ').collect();
+        if let [code, _, "line", number] = words[..]
+            && code.len() == 5
+            && code.starts_with('E')
+        {
+            errors.push(format!("{code} line {number}"));
+        }
+    }
+    errors
+}
+
+fn same(what: &str, expected: &str, actual: &str) -> Result<(), String> {
+    if expected == actual {
+        return Ok(());
+    }
+    Err(format!(
+        "{what} differs\n--- expected\n{expected}\n--- actual\n{actual}"
+    ))
+}
+
+fn check_run(how: &str, program: &Program, output: &Output) -> Result<(), String> {
+    let stops = !program.errors.is_empty();
+    let stderr = text(&output.stderr);
+    let expected_status = if stops { 2 } else { 0 };
+    if output.status.code() != Some(expected_status) {
+        return Err(format!(
+            "{how}: ended with {}, expected status {expected_status}\n{stderr}",
+            output.status
+        ));
+    }
+    let expected = fs::read_to_string(root().join(program.path.with_extension("out")))
+        .map_err(|_| "there is no .out file".to_string())?;
+    same(&format!("{how}: output"), &expected, &text(&output.stdout))?;
+    if !stops {
+        return same(&format!("{how}: stderr"), "", &stderr);
+    }
+    same(
+        &format!("{how}: errors"),
+        &program.errors.join("\n"),
+        &reported(&stderr).join("\n"),
+    )
+}
+
+fn check_exact_message(program: &Program, output: &Output) -> Result<(), String> {
+    match fs::read_to_string(root().join(program.path.with_extension("err"))) {
+        Ok(expected) => same("message", &expected, &text(&output.stderr)),
+        Err(_) => Ok(()),
+    }
+}
+
+fn test(program: &Program, scratch: &Path) -> Result<(), String> {
+    let path = program.path.to_str().unwrap();
+
+    if program.milestone > MILESTONE {
+        let output = flowt(&["check", path]).output().unwrap();
+        return match output.status.code() {
+            Some(1) => Ok(()),
+            Some(0) => Err("this works now, so remove its milestone line".into()),
+            _ => Err(format!("the compiler crashed\n{}", text(&output.stderr))),
+        };
+    }
+
+    let rejected = program.errors.iter().any(|error| !error.starts_with("E09"));
+    if rejected {
+        let output = flowt(&["check", path]).output().unwrap();
+        let stderr = text(&output.stderr);
+        if output.status.code() != Some(1) {
+            return Err(format!("ended with {}\n{stderr}", output.status));
+        }
+        same(
+            "errors",
+            &program.errors.join("\n"),
+            &reported(&stderr).join("\n"),
+        )
+        .map_err(|problem| format!("{problem}\n--- full output\n{stderr}"))?;
+        return check_exact_message(program, &output);
+    }
+
+    let output = flowt(&["run", path]).output().unwrap();
+    check_run("run", program, &output)?;
+    check_exact_message(program, &output)?;
+
+    let folder = scratch.join(program.path.file_stem().unwrap());
+    fs::create_dir_all(&folder).unwrap();
+    let built = flowt(&["build", root().join(path).to_str().unwrap()])
+        .current_dir(&folder)
+        .output()
+        .unwrap();
+    if !built.status.success() {
+        return Err(format!("build failed\n{}", text(&built.stderr)));
+    }
+    let binary = folder.join(program.path.file_stem().unwrap());
+    let output = Command::new(binary).output().unwrap();
+    check_run("build", program, &output)?;
+
+    let output = flowt(&["run", path])
+        .env("FLOWT_SANITIZE", "1")
+        .output()
+        .unwrap();
+    check_run("sanitizer", program, &output)
+}
+
+#[test]
+fn every_program_behaves() {
+    let filter = std::env::var("FLOWT_TEST").unwrap_or_default();
+    let programs: Vec<Program> = programs()
+        .into_iter()
+        .filter(|program| program.path.to_str().unwrap().contains(&filter))
+        .collect();
+    assert!(!programs.is_empty(), "no program matches {filter:?}");
+
+    let scratch = Path::new(env!("CARGO_TARGET_TMPDIR")).join("programs");
+    let next = AtomicUsize::new(0);
+    let failures = Mutex::new(Vec::new());
+    let workers = std::thread::available_parallelism().map_or(4, |n| n.get());
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            scope.spawn(|| {
+                while let Some(program) = programs.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    if let Err(problem) = test(program, &scratch) {
+                        let failure = format!("{}: {problem}", program.path.display());
+                        failures.lock().unwrap().push(failure);
+                    }
+                }
+            });
+        }
+    });
+
+    let mut failures = failures.into_inner().unwrap();
+    failures.sort();
+    let waiting = programs.iter().filter(|p| p.milestone > MILESTONE).count();
+    println!(
+        "{} programs, {} failed, {waiting} waiting for a later milestone",
+        programs.len(),
+        failures.len()
+    );
+    assert!(failures.is_empty(), "\n\n{}\n", failures.join("\n\n"));
+}
+
+/// SPEC.md section 16: every example in the spec is a test. A test may add
+/// lines around the example, but must keep all of its lines, in order.
+#[test]
+fn every_spec_example_is_a_test() {
+    let spec = fs::read_to_string(root().join("SPEC.md")).unwrap();
+    let tests: Vec<String> = programs()
+        .iter()
+        .filter(|program| program.path.starts_with("tests/spec"))
+        .map(|program| fs::read_to_string(root().join(&program.path)).unwrap())
+        .collect();
+    let examples: Vec<&str> = spec
+        .split("```flowt\n")
+        .skip(1)
+        .map(|rest| rest.split("```").next().unwrap())
+        .collect();
+    assert!(examples.len() >= 10, "found only {}", examples.len());
+    for example in examples {
+        let covered = tests.iter().any(|test| {
+            let mut lines = test.lines();
+            example.lines().all(|line| lines.any(|other| other == line))
+        });
+        assert!(covered, "no test in tests/spec contains:\n{example}");
+    }
+}
+
+#[test]
+fn every_error_code_is_tested() {
+    let tested: BTreeSet<String> = programs()
+        .iter()
+        .filter(|program| program.milestone <= MILESTONE)
+        .flat_map(|program| program.errors.clone())
+        .map(|error| error[..5].to_string())
+        .collect();
+    // These need a full disk or a memory limit; tests/commands.rs has them.
+    let elsewhere = [Code::E0903, Code::E0904];
+    for code in Code::ALL {
+        assert!(
+            tested.contains(&code.to_string()) || elsewhere.contains(code),
+            "{code} has no test"
+        );
+    }
+}

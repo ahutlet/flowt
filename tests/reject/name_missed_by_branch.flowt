@@ -1,0 +1,9 @@
+# error: E0202 line 9
+temp = 26
+if temp > 25
+    label = "hot"
+else if temp > 15
+    print "nice"
+else
+    label = "cold"
+print label

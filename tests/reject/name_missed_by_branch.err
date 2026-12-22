@@ -1,0 +1,5 @@
+E0202 tests/reject/name_missed_by_branch.flowt line 9
+    print label
+          ^^^^^
+label may be missing here, because the branch on line 5 doesn't store it.
+Fix: store label in that branch too.

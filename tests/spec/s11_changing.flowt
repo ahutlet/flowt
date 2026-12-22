@@ -1,0 +1,12 @@
+# milestone: 4
+thing Reading
+    temp: Float
+
+reading = Reading(temp: 21.5)
+
+to reset with changing reading
+    reading.temp = 0.0
+
+reset with changing reading
+
+print reading.temp

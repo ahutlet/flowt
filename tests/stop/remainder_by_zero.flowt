@@ -1,0 +1,4 @@
+# error: E0902 line 4
+n = 0
+if n is 0, print "zero"
+print 7 % n

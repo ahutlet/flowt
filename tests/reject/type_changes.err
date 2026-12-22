@@ -1,0 +1,5 @@
+E0203 tests/reject/type_changes.flowt line 3
+    x = "one"
+        ^^^^^
+x has held an Int (a whole number) since line 2, so it can't hold Text.
+Fix: use a new name for this value.

@@ -1,0 +1,8 @@
+# error: E0209 line 5
+# error: E0209 line 6
+# error: E0210 line 8
+x = 1
+if x, print x
+while "yes"
+    print x
+if not x, print x

@@ -1,0 +1,9 @@
+a = "barn"
+b = "ba{"rn"}"
+print a is b
+print a is not b
+print a is "Barn"
+print "barn" is a
+print "" is ""
+print "bar" is a
+print "{a}{b}" is "barnbarn"

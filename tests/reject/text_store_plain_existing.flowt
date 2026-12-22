@@ -1,0 +1,4 @@
+# error: E0302 line 4
+a = "barn"
+b = "house"
+b = a

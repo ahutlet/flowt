@@ -1,0 +1,5 @@
+E0202 tests/reject/name_gone_after_if.flowt line 5
+    print label
+          ^^^^^
+label only gets a value if the "if" on line 3 is true, so it may be missing here.
+Fix: store a starting value in label before line 3, or add an "else" that stores one.

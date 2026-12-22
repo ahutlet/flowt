@@ -1,0 +1,7 @@
+temp = 26.0
+
+if temp > 25
+    label = "hot"
+else
+    label = "fine"
+print label

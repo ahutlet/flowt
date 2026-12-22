@@ -1,0 +1,15 @@
+# Each block has its own x, so they can hold different kinds of value.
+for n in 1 to 2
+    x = n * 10
+    print x
+for n in 1 to 2
+    x = "text {n}"
+    print x
+if true
+    x = 1.5
+    print x
+else
+    x = false
+    print x
+x = "outside"
+print x

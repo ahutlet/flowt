@@ -1,0 +1,434 @@
+/* The Flowt runtime: output, text, and stopping.
+ *
+ * The compiler builds this file into every program, with the same clang. The
+ * functions here are called from src/llvm.rs, which must agree with them on
+ * names, arguments and the layout of Text.
+ *
+ * Only the parts under "The system" need an operating system. Everything that
+ * stops a program goes through flowt_stop.
+ */
+
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+typedef struct {
+    const char *letters;
+    int64_t length;
+    int64_t room; /* 0 when the letters are part of the program and never freed */
+} Text;
+
+/* Written by the compiler. */
+void flowt_main(void);
+extern const char flowt_memory_message[];
+extern const int64_t flowt_memory_message_length;
+extern const char flowt_output_message[];
+extern const int64_t flowt_output_message_length;
+
+/* The system */
+
+_Noreturn void flowt_stop(const char *message, int64_t length) {
+    fflush(stdout);
+    fwrite(message, 1, (size_t)length, stderr);
+    exit(2);
+}
+
+static void write_out(const char *letters, int64_t length) {
+    if (fwrite(letters, 1, (size_t)length, stdout) != (size_t)length) {
+        flowt_stop(flowt_output_message, flowt_output_message_length);
+    }
+}
+
+static char *resize(char *memory, int64_t size) {
+    char *resized = NULL;
+    if ((uint64_t)size <= SIZE_MAX) {
+        resized = realloc(memory, (size_t)size);
+    }
+    if (resized == NULL) {
+        flowt_stop(flowt_memory_message, flowt_memory_message_length);
+    }
+    return resized;
+}
+
+int main(void) {
+    flowt_main();
+    if (fflush(stdout) != 0) {
+        flowt_stop(flowt_output_message, flowt_output_message_length);
+    }
+    return 0;
+}
+
+/* Whole numbers */
+
+enum { WHOLE_ROOM = 20 };
+
+/* Writes the digits at the end of `room` and returns where they start. */
+static char *whole_digits(int64_t value, char room[WHOLE_ROOM]) {
+    uint64_t rest = value < 0 ? 0 - (uint64_t)value : (uint64_t)value;
+    char *at = room + WHOLE_ROOM;
+    do {
+        *--at = (char)('0' + rest % 10);
+        rest /= 10;
+    } while (rest != 0);
+    if (value < 0) {
+        *--at = '-';
+    }
+    return at;
+}
+
+/* Decimal numbers
+ *
+ * A decimal prints as the shortest digits that read back as the same number.
+ * Short ones take a quick path. The rest use exact arithmetic on large whole
+ * numbers: Steele and White's method, as improved by Burger and Dybvig in
+ * "Printing Floating-Point Numbers Quickly and Accurately" (1996).
+ */
+
+enum {
+    BIG_PARTS = 40, /* 1280 bits; the largest value needed is under 1130 */
+    MOST_DIGITS = 17,
+    DECIMAL_ROOM = 32,
+};
+
+typedef struct {
+    uint32_t parts[BIG_PARTS]; /* smallest first */
+    int count;
+} Big;
+
+static void big_set(Big *big, uint64_t value) {
+    big->count = 0;
+    for (; value != 0; value >>= 32) {
+        big->parts[big->count++] = (uint32_t)value;
+    }
+}
+
+static void big_multiply(Big *big, uint32_t by) {
+    uint64_t carry = 0;
+    for (int i = 0; i < big->count; i++) {
+        carry += (uint64_t)big->parts[i] * by;
+        big->parts[i] = (uint32_t)carry;
+        carry >>= 32;
+    }
+    if (carry != 0) {
+        big->parts[big->count++] = (uint32_t)carry;
+    }
+}
+
+static void big_multiply_power(Big *big, uint32_t base, int power) {
+    for (; power > 0; power--) {
+        big_multiply(big, base);
+    }
+}
+
+static void big_shift(Big *big, int bits) {
+    for (; bits >= 31; bits -= 31) {
+        big_multiply(big, (uint32_t)1 << 31);
+    }
+    big_multiply(big, (uint32_t)1 << bits);
+}
+
+static int big_compare(const Big *a, const Big *b) {
+    if (a->count != b->count) {
+        return a->count < b->count ? -1 : 1;
+    }
+    for (int i = a->count - 1; i >= 0; i--) {
+        if (a->parts[i] != b->parts[i]) {
+            return a->parts[i] < b->parts[i] ? -1 : 1;
+        }
+    }
+    return 0;
+}
+
+static void big_add(Big *a, const Big *b) {
+    uint64_t carry = 0;
+    for (int i = 0; i < b->count || carry != 0; i++) {
+        if (i == a->count) {
+            a->parts[a->count++] = 0;
+        }
+        carry += (uint64_t)a->parts[i] + (i < b->count ? b->parts[i] : 0);
+        a->parts[i] = (uint32_t)carry;
+        carry >>= 32;
+    }
+}
+
+/* Needs a >= b. */
+static void big_subtract(Big *a, const Big *b) {
+    int64_t carry = 0;
+    for (int i = 0; i < a->count; i++) {
+        carry += (int64_t)a->parts[i] - (i < b->count ? b->parts[i] : 0);
+        a->parts[i] = (uint32_t)carry;
+        carry >>= 32;
+    }
+    while (a->count > 0 && a->parts[a->count - 1] == 0) {
+        a->count--;
+    }
+}
+
+/* Compares a + b with c. */
+static int big_compare_sum(const Big *a, const Big *b, const Big *c) {
+    Big sum = *a;
+    big_add(&sum, b);
+    return big_compare(&sum, c);
+}
+
+/* The digits d1 d2 d3... and `point` such that value = 0.d1d2d3... * 10^point.
+ * Returns how many digits there are. */
+static int exact_digits(uint64_t fraction, int exponent, char *digits, int *point) {
+    /* value = rest / scale. Anything closer to it than `below` or `above`
+     * reads back as the same number. */
+    Big rest, scale, below, above;
+    bool even = (fraction & 1) == 0;
+    /* At a power of two the numbers below are half as far apart. */
+    int uneven = fraction == (uint64_t)1 << 52 && exponent > -1074;
+
+    big_set(&rest, fraction);
+    big_set(&scale, 1);
+    big_set(&below, 1);
+    big_set(&above, 1);
+    big_shift(&rest, 1 + uneven + (exponent > 0 ? exponent : 0));
+    big_shift(&scale, 1 + uneven + (exponent < 0 ? -exponent : 0));
+    big_shift(&below, exponent > 0 ? exponent : 0);
+    big_shift(&above, uneven + (exponent > 0 ? exponent : 0));
+
+    /* Estimate the power of ten from the power of two. The estimate is never
+     * too high, and the loop raises it until it is right. */
+    int bits = 64 - __builtin_clzll(fraction) + exponent;
+    int power = (int)(((int64_t)(bits - 1) * 1233) >> 12);
+    if (power >= 0) {
+        big_multiply_power(&scale, 10, power);
+    } else {
+        big_multiply_power(&rest, 10, -power);
+        big_multiply_power(&below, 10, -power);
+        big_multiply_power(&above, 10, -power);
+    }
+    for (;;) {
+        int compared = big_compare_sum(&rest, &above, &scale);
+        if (compared < 0 || (compared == 0 && !even)) {
+            break;
+        }
+        big_multiply(&scale, 10);
+        power++;
+    }
+    *point = power;
+
+    int count = 0;
+    for (;;) {
+        big_multiply(&rest, 10);
+        big_multiply(&below, 10);
+        big_multiply(&above, 10);
+        int digit = 0;
+        while (big_compare(&rest, &scale) >= 0) {
+            big_subtract(&rest, &scale);
+            digit++;
+        }
+        int low = big_compare(&rest, &below);
+        int high = big_compare_sum(&rest, &above, &scale);
+        bool can_end_here = low < 0 || (low == 0 && even);
+        bool can_round_up = high > 0 || (high == 0 && even);
+        if (can_end_here || can_round_up) {
+            if (can_end_here && can_round_up) {
+                /* Both read back, so take the closer one. */
+                can_round_up = big_compare_sum(&rest, &rest, &scale) >= 0;
+            }
+            digits[count++] = (char)('0' + digit + can_round_up);
+            return count;
+        }
+        digits[count++] = (char)('0' + digit);
+    }
+}
+
+/* Finds up to 15 digits by trying 0, 1, 2... places after the point. A whole
+ * number below 2^53 divided by a power of ten up to 10^22 is rounded the same
+ * way reading is, so if the division gives the value back, reading will too.
+ * Different decimals of 15 digits never read as the same number, so the first
+ * one found is the shortest. Returns 0 if there is none. */
+static int quick_digits(double value, char *digits, int *point) {
+    if (value < 1e-5 || value >= 1e15) {
+        return 0;
+    }
+    double power = 1;
+    for (int places = 0; places <= 19; places++, power *= 10) {
+        double scaled = value * power;
+        if (scaled >= 1e15) {
+            return 0;
+        }
+        int64_t whole = (int64_t)(scaled + 0.5);
+        if (whole != 0 && (double)whole / power == value) {
+            char room[WHOLE_ROOM];
+            char *start = whole_digits(whole, room);
+            int count = (int)(room + WHOLE_ROOM - start);
+            memcpy(digits, start, (size_t)count);
+            *point = count - places;
+            while (digits[count - 1] == '0') {
+                count--;
+            }
+            return count;
+        }
+    }
+    return 0;
+}
+
+/* Writes `value` the way Flowt prints it and returns the length. */
+static int write_decimal(double value, char out[DECIMAL_ROOM]) {
+    uint64_t bits;
+    memcpy(&bits, &value, sizeof bits);
+    uint64_t fraction = bits & (((uint64_t)1 << 52) - 1);
+    int exponent = (int)(bits >> 52 & 0x7ff);
+    char *at = out;
+
+    if (exponent == 0x7ff && fraction != 0) {
+        memcpy(at, "nan", 3);
+        return 3;
+    }
+    if (bits >> 63) {
+        *at++ = '-';
+        value = -value;
+    }
+    if (exponent == 0x7ff) {
+        memcpy(at, "infinity", 8);
+        return (int)(at + 8 - out);
+    }
+    if (value == 0) {
+        memcpy(at, "0.0", 3);
+        return (int)(at + 3 - out);
+    }
+
+    char digits[MOST_DIGITS + 1];
+    int point;
+    int count = quick_digits(value, digits, &point);
+    if (count == 0) {
+        if (exponent != 0) {
+            fraction |= (uint64_t)1 << 52;
+        } else {
+            exponent = 1;
+        }
+        count = exact_digits(fraction, exponent - 1075, digits, &point);
+    }
+
+    int power = 0;
+    if (point < -4 || point > 16) {
+        power = point - 1;
+        point = 1;
+    }
+    if (point <= 0) {
+        *at++ = '0';
+        *at++ = '.';
+        for (int i = point; i < 0; i++) {
+            *at++ = '0';
+        }
+    }
+    int places = count > point ? count : point;
+    for (int i = 0; i < places; i++) {
+        *at++ = i < count ? digits[i] : '0';
+        if (i + 1 == point) {
+            *at++ = '.';
+        }
+    }
+    if (point >= count) {
+        *at++ = '0';
+    }
+    if (power != 0) {
+        *at++ = 'e';
+        char room[WHOLE_ROOM];
+        char *start = whole_digits(power, room);
+        size_t length = (size_t)(room + WHOLE_ROOM - start);
+        memcpy(at, start, length);
+        at += length;
+    }
+    return (int)(at - out);
+}
+
+/* Output */
+
+void flowt_print_letters(const char *letters, int64_t length) {
+    write_out(letters, length);
+}
+
+void flowt_print_text(const Text *text) {
+    write_out(text->letters, text->length);
+}
+
+void flowt_print_whole(int64_t value) {
+    char room[WHOLE_ROOM];
+    char *start = whole_digits(value, room);
+    write_out(start, room + WHOLE_ROOM - start);
+}
+
+void flowt_print_decimal(double value) {
+    char out[DECIMAL_ROOM];
+    write_out(out, write_decimal(value, out));
+}
+
+void flowt_print_bool(bool value) {
+    write_out(value ? "true" : "false", value ? 4 : 5);
+}
+
+void flowt_print_end(void) {
+    write_out("\n", 1);
+}
+
+/* Text */
+
+void flowt_text_start(Text *text) {
+    *text = (Text){"", 0, 0};
+}
+
+void flowt_text_add_letters(Text *text, const char *letters, int64_t length) {
+    if (length == 0) {
+        return;
+    }
+    if (length > INT64_MAX / 4 - text->length) {
+        flowt_stop(flowt_memory_message, flowt_memory_message_length);
+    }
+    int64_t needed = text->length + length;
+    char *memory = (char *)text->letters;
+    if (needed > text->room) {
+        int64_t room = text->room * 2 > needed ? text->room * 2 : needed;
+        memory = resize(text->room == 0 ? NULL : memory, room);
+        text->letters = memory;
+        text->room = room;
+    }
+    memcpy(memory + text->length, letters, (size_t)length);
+    text->length = needed;
+}
+
+void flowt_text_add_text(Text *text, const Text *added) {
+    flowt_text_add_letters(text, added->letters, added->length);
+}
+
+void flowt_text_add_whole(Text *text, int64_t value) {
+    char room[WHOLE_ROOM];
+    char *start = whole_digits(value, room);
+    flowt_text_add_letters(text, start, room + WHOLE_ROOM - start);
+}
+
+void flowt_text_add_decimal(Text *text, double value) {
+    char out[DECIMAL_ROOM];
+    flowt_text_add_letters(text, out, write_decimal(value, out));
+}
+
+void flowt_text_add_bool(Text *text, bool value) {
+    flowt_text_add_letters(text, value ? "true" : "false", value ? 4 : 5);
+}
+
+void flowt_text_copy(Text *to, const Text *from) {
+    if (from->room == 0) {
+        *to = *from;
+        return;
+    }
+    flowt_text_start(to);
+    flowt_text_add_text(to, from);
+}
+
+void flowt_text_free(Text *text) {
+    if (text->room != 0) {
+        free((char *)text->letters);
+    }
+}
+
+bool flowt_text_equal(const Text *a, const Text *b) {
+    return a->length == b->length &&
+           memcmp(a->letters, b->letters, (size_t)a->length) == 0;
+}

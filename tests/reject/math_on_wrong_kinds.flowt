@@ -1,0 +1,6 @@
+# error: E0206 line 4
+# error: E0206 line 5
+# error: E0206 line 6
+print true + 1
+print "a" * 3
+print -"a"

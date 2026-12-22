@@ -1,0 +1,4 @@
+E0901 tests/stop/overflow_add.flowt line 5
+    n = n + 1
+        ^^^^^
+The answer doesn't fit in an Int, so the program stopped. An Int goes from -9223372036854775808 to 9223372036854775807.

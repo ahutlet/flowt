@@ -1,0 +1,5 @@
+E0202 tests/reject/name_differs_by_branch.flowt line 7
+    print label
+          ^^^^^
+label is Text on line 4 but Int on line 6, so it can't be used after the "if".
+Fix: store the same kind of value in every branch.

@@ -1,0 +1,10 @@
+# milestone: 4
+# error: E0301 line 10
+to archive take log
+    print "Saved {count of log} readings"
+
+temps = [21.5, 26.0]
+
+# The spec shows this error with other line numbers.
+archive give temps
+print count of temps

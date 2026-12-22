@@ -1,0 +1,5 @@
+E0302 tests/reject/text_store_plain.flowt line 3
+    b = a
+        ^
+Flowt doesn't copy text unless you ask for it, so this can't store a in b.
+Fix: write "b = copy of a".

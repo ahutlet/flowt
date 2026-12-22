@@ -1,0 +1,5 @@
+# error: E0902 line 5
+# The line that stops must not print the part before the mistake.
+for n in -2 to 2
+    if n is 0, print "next"
+    print "10 // {n} is {10 // n}"

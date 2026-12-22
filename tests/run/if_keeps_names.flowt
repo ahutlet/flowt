@@ -1,0 +1,23 @@
+for n in 1 to 4
+    if n > 3
+        label = "big {n}"
+        size = 3
+    else if n > 1
+        size = 2
+        label = "middle {n}"
+    else
+        label = "small"
+        size = 1
+    print "{label}, size {size}"
+
+    # A branch that leaves doesn't have to store the name.
+    if n is 1
+        note = "first"
+    else if n is 3
+        continue
+    else
+        if n is 2
+            note = "second"
+        else
+            note = "last {n}"
+    print note

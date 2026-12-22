@@ -1,0 +1,4 @@
+# error: E0117 line 3
+print 1
+else
+    print 2

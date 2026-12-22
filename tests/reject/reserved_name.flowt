@@ -1,0 +1,9 @@
+# error: E0109 line 5
+# error: E0109 line 6
+# error: E0109 line 7
+# error: E0109 line 8
+share = 1
+from = 2
+match = 3
+for by in 1 to 2
+    print 1

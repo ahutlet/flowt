@@ -1,0 +1,5 @@
+E0201 tests/reject/used_in_own_first_store.flowt line 2
+    total = total + 1
+            ^^^^^
+total has no value yet, so it can't be used to work out its own first value.
+Fix: give total a starting value above this line, such as "total = 0".
