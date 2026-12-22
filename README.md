@@ -1,4 +1,9 @@
-<h1 align="center">Flowt</h1>
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark.png">
+    <img src="docs/logo.png" alt="Flowt" width="360">
+  </picture>
+</h1>
 
 <p align="center">A compiled language that reads like instructions</p>
 
