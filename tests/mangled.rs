@@ -167,7 +167,7 @@ fn damage(text: &mut String, other: &str, random: &mut Random) {
 /// `FLOWT_MANGLED` sets how many programs each thread tries.
 #[test]
 fn damaged_programs_never_crash_the_compiler() {
-    let tries: usize = std::env::var("FLOWT_MANGLED").map_or(4000, |n| n.parse().unwrap());
+    let tries: usize = std::env::var("FLOWT_MANGLED").map_or(12_000, |n| n.parse().unwrap());
     let programs = programs();
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
     std::thread::scope(|scope| {

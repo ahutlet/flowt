@@ -1,0 +1,17 @@
+# error: E0304 line 13
+# error: E0304 line 14
+# error: E0304 line 15
+# error: E0304 line 17
+thing Farm
+    names: List of Text
+    size: Int
+
+to keep take log
+    print "kept"
+
+farm = Farm(names: ["a"], size: 1)
+keep give farm.names
+keep give farm.names[0]
+name = give farm.names[0]
+for one in farm.names
+    keep give one

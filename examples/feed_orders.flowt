@@ -1,0 +1,39 @@
+# Fills feed orders from the shed. An order that is too large waits for the
+# next delivery.
+
+thing Order
+    farm: Text
+    bags: Int
+
+thing Shed
+    bags: Int
+    filled: List of Order
+    waiting: List of Order
+
+to fill take order: Order from changing shed: Shed
+    if order.bags > shed.bags
+        print "{order.farm} waits, {order.bags - shed.bags} bags short."
+        add give order to changing shed.waiting
+    else
+        shed.bags = shed.bags - order.bags
+        print "{order.farm} gets {order.bags} bags."
+        add give order to changing shed.filled
+
+to deliver to changing shed: Shed by bags: Int
+    print "{bags} bags arrive."
+    shed.bags = shed.bags + bags
+
+    # Try the waiting orders again. The ones that still don't fit wait again.
+    orders = copy of shed.waiting
+    shed.waiting = []
+    for order in orders
+        fill (copy of order) from changing shed
+
+shed = Shed(bags: 30, filled: [], waiting: [])
+fill Order(farm: "Hill", bags: 12) from changing shed
+fill Order(farm: "Creek", bags: 25) from changing shed
+fill Order(farm: "Pine", bags: 10) from changing shed
+fill Order(farm: "Mill", bags: 40) from changing shed
+deliver to changing shed by 20
+
+print "{count of shed.filled} orders filled, {count of shed.waiting} waiting, {shed.bags} bags left."

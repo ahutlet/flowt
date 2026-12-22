@@ -1,0 +1,12 @@
+# error: E0306 line 7
+# error: E0306 line 9
+to emptied take names: List of Text
+    return "gone"
+
+names = ["a"]
+print "{names[0]} {emptied give names}"
+name = "b"
+if name is (first give name), print "same"
+
+to first take text: Text
+    return "c"

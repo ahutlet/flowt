@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::ast::{BuiltIn, Name, TypeName, TypeNameKind};
+use crate::ast::{BuiltIn, Mode, Name, TypeName, TypeNameKind};
 use crate::diagnostic::{Code, Diagnostic};
 use crate::similar::similar;
 use crate::source::{Sources, Span};
@@ -44,8 +44,7 @@ pub struct Header {
 pub struct Parameter {
     /// Only the first parameter can go without one.
     pub connector: Option<Word>,
-    /// Calls have the word `changing` before the value.
-    pub changing: bool,
+    pub mode: Mode,
     pub name: String,
     pub span: Option<Span>,
     pub written_type: Option<TypeName>,
@@ -57,7 +56,7 @@ impl Header {
             .iter()
             .map(|connector| Parameter {
                 connector: *connector,
-                changing: false,
+                mode: Mode::Look,
                 name: "value".into(),
                 span: None,
                 written_type: None,
@@ -91,7 +90,7 @@ impl Header {
                 pattern += " ";
                 pattern += connector.text();
             }
-            if parameter.changing {
+            if parameter.mode == Mode::Change {
                 pattern += " changing";
             }
             pattern += " _";
@@ -219,7 +218,8 @@ pub fn collect(tokens: &[Token], sources: &Sources) -> (Headers, Vec<Diagnostic>
         ));
     }
     let mut add = Header::built_in("add", &[None, Some(Word::To)], Function::Add);
-    add.parameters[1].changing = true;
+    add.parameters[0].mode = Mode::Take;
+    add.parameters[1].mode = Mode::Change;
     headers.add(add);
 
     let mut reader = Reader {
@@ -664,17 +664,26 @@ impl<'a> Reader<'a> {
     }
 
     fn parameter(&mut self, connector: Option<Word>) -> Result<Parameter, Reported> {
-        // The rest of the header is still read, so that calls can be checked.
-        if let TokenKind::Word(word @ (Word::Changing | Word::Take)) = self.kind() {
-            self.errors.push(Diagnostic::new(
-                Code::E0199,
-                self.span(),
-                format!(
-                    "\"{}\" is part of Flowt, but not built yet. Planned for milestone 4.",
-                    word.text()
-                ),
-            ));
-            self.at += 1;
+        let before = match self.kind() {
+            TokenKind::Word(word @ (Word::Changing | Word::Take)) => Some(*word),
+            _ => connector,
+        };
+        let mode = if self.eat_word(Word::Changing) {
+            Mode::Change
+        } else if self.eat_word(Word::Take) {
+            Mode::Take
+        } else {
+            Mode::Look
+        };
+        match self.kind() {
+            TokenKind::Word(Word::Changing | Word::Take) => {
+                return self.header_error(
+                    "Only one of \"changing\" and \"take\" can go before a parameter.",
+                    "keep \"take\" if the function keeps the value. It can also change what it takes.",
+                );
+            }
+            TokenKind::Word(Word::Give) => return self.give_in_header(),
+            _ => {}
         }
         let span = self.span();
         let name = match self.kind() {
@@ -682,10 +691,15 @@ impl<'a> Reader<'a> {
             TokenKind::Word(word) => return self.error(reserved(*word, span, "a parameter")),
             TokenKind::TypeName(name) => return self.error(capital_letter(name, span)),
             _ => {
-                let connector = connector.map_or("to", Word::text);
+                let example = match before {
+                    Some(Word::Changing) => "to reset changing reading",
+                    Some(Word::Take) => "to archive take log",
+                    _ => "to area of width by height",
+                };
+                let before = before.map_or("to", Word::text);
                 return self.header_error(
-                    &format!("A parameter's name should follow \"{connector}\"."),
-                    "write it like \"to area of width by height\".",
+                    &format!("A parameter's name should follow \"{before}\"."),
+                    &format!("write it like \"{example}\"."),
                 );
             }
         };
@@ -703,11 +717,18 @@ impl<'a> Reader<'a> {
         }
         Ok(Parameter {
             connector,
-            changing: false,
+            mode,
             name,
             span: Some(span),
             written_type,
         })
+    }
+
+    fn give_in_header<T>(&mut self) -> Result<T, Reported> {
+        self.header_error(
+            "\"give\" goes where a function is called. The function itself says \"take\".",
+            "write \"take\" here.",
+        )
     }
 
     fn type_name(&mut self, code: Code, after: &str) -> Result<TypeName, Reported> {
@@ -725,7 +746,10 @@ impl<'a> Reader<'a> {
                 "This colon doesn't belong here.",
                 "leave it out. Indentation alone marks a block.",
             ),
-            TokenKind::Name(_) | TokenKind::Symbol(Symbol::Comma) | TokenKind::Word(Word::And) => self
+            TokenKind::Word(Word::Give) => self.give_in_header(),
+            TokenKind::Name(_)
+            | TokenKind::Symbol(Symbol::Comma)
+            | TokenKind::Word(Word::And | Word::Changing | Word::Take) => self
                 .header_error(
                     "Each parameter after the first needs one of these words before it: of, about, to, from, with, in, by, into, at.",
                     "write it like \"to area of width by height\".",

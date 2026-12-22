@@ -1,0 +1,34 @@
+# error: E0307 line 19
+# error: E0307 line 23
+# error: E0307 line 24
+# error: E0307 line 25
+# error: E0307 line 26
+# error: E0307 line 27
+# error: E0307 line 28
+# error: E0307 line 29
+# error: E0307 line 30
+# error: E0307 line 31
+to keep take log
+    print count of log
+
+to show of log: List of Text
+    print count of log
+
+to made of n: Int
+    names = ["{n}"]
+    return give names
+
+names = ["a"]
+name = "b"
+print count of give names
+print give name
+print "{give name}"
+if give name is "b", print "yes"
+show of give names
+keep give ["a"]
+other = give (copy of names)
+other = copy of give names
+if (kept of give names), print "no"
+
+to kept of log: List of Text
+    return true

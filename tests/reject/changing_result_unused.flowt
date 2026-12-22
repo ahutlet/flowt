@@ -1,0 +1,7 @@
+# error: E0114 line 7
+to next from changing seed: Int
+    seed = seed + 1
+    return seed
+
+seed = 1
+next from changing seed

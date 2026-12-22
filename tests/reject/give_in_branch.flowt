@@ -1,0 +1,31 @@
+# error: E0301 line 11
+# error: E0301 line 16
+# error: E0301 line 26
+to keep take log
+    print count of log
+
+to test of n: Int
+    a = ["a"]
+    b = ["b"]
+    if n is 1, keep give a
+    print count of a
+    if n is 2
+        keep give b
+    else
+        print count of b
+    print count of b
+    c = ["c"]
+    if n is 3
+        keep give c
+        return
+    print count of c
+    d = ["d"]
+    if (count_of give d) > n
+        print "more"
+    else
+        print count of d
+
+to count_of take log: List of Text
+    return count of log
+
+test of 1

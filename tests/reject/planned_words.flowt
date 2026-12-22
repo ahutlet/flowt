@@ -1,0 +1,8 @@
+# error: E0199 line 5
+# error: E0199 line 6
+# error: E0199 line 7
+# error: E0199 line 8
+use files
+choice Shape
+match 5
+unsafe

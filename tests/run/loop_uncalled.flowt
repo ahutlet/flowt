@@ -1,0 +1,17 @@
+# Nothing calls these yet, so what farm holds isn't known.
+to legs of farm
+    total = 0
+    for animal in farm.animals
+        total = total + animal.legs
+    return total
+
+to names of farm
+    names: List of Text = []
+    for animal in farm.animals
+        add (copy of animal.name) to changing names
+    return names
+
+to names_of_one
+    return ["a"]
+
+print "ready"

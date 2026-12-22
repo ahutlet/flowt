@@ -1,0 +1,30 @@
+E0121 tests/reject/changing_forms.flowt line 17
+    clear names
+          ^^^^^
+clear changes what comes here, and Flowt always says so with the word "changing".
+Fix: write "changing" before names.
+E0121 tests/reject/changing_forms.flowt line 18
+    show of changing names
+            ^^^^^^^^
+show only looks at what comes here and doesn't change it.
+Fix: leave out "changing".
+E0121 tests/reject/changing_forms.flowt line 19
+    keep changing names
+         ^^^^^^^^
+keep takes what comes here for itself, so there is nothing to change after it.
+Fix: write "give" instead of "changing".
+E0121 tests/reject/changing_forms.flowt line 20
+    clear give names
+          ^^^^
+clear changes what comes here, and Flowt always says so with the word "changing".
+Fix: write "changing" instead of "give".
+E0111 tests/reject/changing_forms.flowt line 21
+    changing names
+    ^^^^^^^^
+"changing" only goes inside a call, before the value that the function changes.
+Fix: write it like "add 5 to changing numbers".
+E0111 tests/reject/changing_forms.flowt line 22
+    other = changing names
+            ^^^^^^^^
+"changing" only goes inside a call, before the value that the function changes.
+Fix: write it like "add 5 to changing numbers".

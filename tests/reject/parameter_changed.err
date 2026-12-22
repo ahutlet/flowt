@@ -1,18 +1,18 @@
 E0222 tests/reject/parameter_changed.flowt line 12
         cow.name = "x"
         ^^^
-cow was given to change, so change can look at it but not change it.
-Fix: change a copy of it instead: "new_cow = copy of cow".
+cow belongs to whoever called change, so change can look at it but not change it.
+Fix: write "changing cow" where change is defined and called, or change a copy: "new_cow = copy of cow".
 E0222 tests/reject/parameter_changed.flowt line 13
         names[0] = "x"
         ^^^^^
-names was given to change, so change can look at it but not change it.
-Fix: change a copy of it instead: "new_names = copy of names".
+names belongs to whoever called change, so change can look at it but not change it.
+Fix: write "changing names" where change is defined and called, or change a copy: "new_names = copy of names".
 E0222 tests/reject/parameter_changed.flowt line 14
         add "x" to changing names
                             ^^^^^
-names was given to change, so change can look at it but not change it.
-Fix: change a copy of it instead: "new_names = copy of names".
+names belongs to whoever called change, so change can look at it but not change it.
+Fix: write "changing names" where change is defined and called, or change a copy: "new_names = copy of names".
 E0211 tests/reject/parameter_changed.flowt line 17
         row[0] = 5
         ^^^

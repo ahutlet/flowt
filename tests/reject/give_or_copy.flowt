@@ -1,0 +1,11 @@
+# error: E0302 line 8
+# error: E0302 line 9
+# error: E0302 line 11
+to keep take log
+    print count of log
+
+names = ["a"]
+keep names
+other = names
+to hold of names: List of Text
+    keep names

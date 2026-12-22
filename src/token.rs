@@ -46,6 +46,15 @@ impl Word {
         use Word::*;
         matches!(self, Of | About | To | From | With | In | By | Into | At)
     }
+
+    /// Whether it will start a line in a later version.
+    pub fn is_planned(self) -> bool {
+        use Word::*;
+        matches!(
+            self,
+            Use | Match | Choice | Parallel | Unsafe | Async | Wait
+        ) || matches!(self, Share | Try | Fail | Foreign)
+    }
 }
 
 spelled! {

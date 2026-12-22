@@ -109,6 +109,8 @@ pub enum ExpressionKind {
         function: Function,
         arguments: Vec<Expression>,
     },
+    /// `give temps`
+    Give(Box<Expression>),
     /// `Float of n`
     Convert {
         to: Name,
@@ -125,6 +127,17 @@ pub enum ExpressionKind {
     Field(Box<Expression>, Name),
     /// `temps[0]`
     Item(Box<Expression>, Box<Expression>),
+}
+
+/// What a function does with a value it is called with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    /// It only looks at the value. This is the usual one, and has no word.
+    Look,
+    /// `changing`: it can change the caller's value.
+    Change,
+    /// `take`: the value is its own from now on.
+    Take,
 }
 
 /// Built-in functions that give a number.

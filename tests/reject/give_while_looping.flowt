@@ -1,0 +1,16 @@
+# error: E0309 line 9
+# error: E0305 line 14
+# error: E0309 line 15
+to emptied take names: List of Text returns Bool
+    return false
+
+to test of n: Int
+    names = ["a"]
+    while emptied give names
+        print "again"
+    others = ["b"]
+    for name in others
+        print name
+        others = ["c"]
+    if n > 1 and (emptied give others), print "gone"
+test of 1

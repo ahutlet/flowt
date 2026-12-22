@@ -1,7 +1,7 @@
 //! The optimizer IR: small steps in basic blocks, with every check and every
 //! free written out. It knows nothing about the target machine.
 
-use crate::ast::{BuiltIn, Compare, Math};
+use crate::ast::{BuiltIn, Compare, Math, Mode};
 use crate::source::Span;
 use crate::types::TypeId;
 
@@ -48,7 +48,7 @@ pub struct FunctionId(pub u32);
 pub struct Function {
     pub name: String,
     /// The slots its arguments go into.
-    pub parameters: Vec<Slot>,
+    pub parameters: Vec<(Slot, Mode)>,
     pub result: TypeId,
     /// Where a result that is too large for a value goes.
     pub result_slot: Option<Slot>,
@@ -250,8 +250,9 @@ pub enum Instruction {
 #[derive(Clone, Copy, Debug)]
 pub enum Argument {
     Value(Operand, TypeId),
-    /// The function may look at this slot while it runs.
-    Borrow(Slot),
+    /// Where the value is. What the function does with it is in its
+    /// parameters.
+    Place(Slot),
 }
 
 #[derive(Clone, Copy, Debug)]

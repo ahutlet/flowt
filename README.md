@@ -11,8 +11,8 @@
   <a href="https://github.com/ahutlet/flowt/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/ahutlet/flowt/ci.yml?branch=main&style=for-the-badge&label=CI" alt="CI status"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/ahutlet/flowt?style=for-the-badge" alt="Licence"></a>
   <br>
-  <a href="SPEC.md"><img src="https://img.shields.io/badge/spec-v0.6-blue?style=for-the-badge" alt="Spec version"></a>
-  <a href="SPEC.md#14-milestones"><img src="https://img.shields.io/badge/milestone-3%20of%207-blue?style=for-the-badge" alt="Milestone 3 of 7"></a>
+  <a href="SPEC.md"><img src="https://img.shields.io/badge/spec-v0.7-blue?style=for-the-badge" alt="Spec version"></a>
+  <a href="SPEC.md#14-milestones"><img src="https://img.shields.io/badge/milestone-4%20of%207-blue?style=for-the-badge" alt="Milestone 4 of 7"></a>
   <a href="https://github.com/ahutlet/flowt/commits/main"><img src="https://img.shields.io/github/last-commit/ahutlet/flowt?style=for-the-badge" alt="Last commit"></a>
 </p>
 
@@ -43,18 +43,18 @@ There is more in [examples](examples), and the whole language is described in
 
 ## Status
 
-Flowt is at an early stage and isn't ready for real work. Milestones 1 to 3
-are done: numbers, text, `print`, `if`, loops, your own functions, lists and
-things, compiled to a native program. Using something that comes later gives an
-error that says so.
+Flowt is at an early stage and isn't ready for real work. Milestones 1 to 4
+are done: numbers, text, `print`, `if`, loops, your own functions, lists,
+things, and memory that is checked when the program is built. There is no way
+to read input or files yet.
 
 | Milestone | Adds | |
 |---|---|---|
 | 1. Hello | numbers, text, `print`, `if`, loops | done |
 | 2. Functions | your own functions | done |
 | 3. Data | lists, things, number sizes | done |
-| 4. Memory | borrowing, `changing`, `take` and `give` | next |
-| 5. Speed | benchmarks against C | |
+| 4. Memory | borrowing, `changing`, `take` and `give` | done |
+| 5. Speed | benchmarks against C | next |
 | 6. Agent benchmark | the same tasks in Flowt, Python and C | |
 | 7. Tools | formatter, outline, editor support | |
 

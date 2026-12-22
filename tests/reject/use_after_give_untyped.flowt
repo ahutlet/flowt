@@ -1,0 +1,13 @@
+# error: E0301 line 6
+# error: E0301 line 11
+# A function without written types has to be right for lists too.
+to wrap take x
+    y = give x
+    print x
+    return y
+
+to never take x
+    y = give x
+    return [y, x]
+
+print wrap 5

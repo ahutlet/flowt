@@ -6,7 +6,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::ast::{self, BuiltIn, Compare, Math, Operator};
+use crate::ast::{self, BuiltIn, Compare, Math, Mode, Operator};
 use crate::diagnostic::{Code, Diagnostic};
 use crate::headers::{Function, FunctionId, Header, Headers};
 use crate::parser;
@@ -56,6 +56,7 @@ pub fn check<'a>(
         name: None,
         name_text: "main".into(),
         parameters: Vec::new(),
+        types_written: true,
         result: Types::NOTHING,
         locals: std::mem::take(&mut checker.frame).locals,
         block,
@@ -94,7 +95,13 @@ struct Binding {
 enum Kind {
     Name,
     LoopVariable,
-    Parameter,
+    Parameter(Mode),
+}
+
+impl Kind {
+    fn can_change(self) -> bool {
+        !matches!(self, Kind::LoopVariable | Kind::Parameter(Mode::Look))
+    }
 }
 
 type Scope = HashMap<String, Binding>;
@@ -166,8 +173,9 @@ struct Frame<'a> {
     storing: Option<String>,
     /// For each open loop, whether a `break` leaves it.
     loops: Vec<bool>,
-    /// How many blocks and leaving statements have been numbered.
+    /// How many blocks, stores and leaving statements have been numbered.
     blocks: u32,
+    stores: u32,
     leaves: u32,
 }
 
@@ -499,6 +507,11 @@ impl<'a> Checker<'a> {
     fn leave(&mut self) -> LeaveId {
         self.frame.leaves += 1;
         LeaveId(self.frame.leaves)
+    }
+
+    fn store_id(&mut self) -> StoreId {
+        self.frame.stores += 1;
+        StoreId(self.frame.stores)
     }
 
     fn leave_loop(&mut self, start: Span, scope: Scope) {
@@ -836,6 +849,7 @@ impl<'a> Checker<'a> {
             },
         );
         Some(StatementKind::Store {
+            id: self.store_id(),
             local,
             creates: true,
             value,
@@ -850,7 +864,7 @@ impl<'a> Checker<'a> {
         value: &ast::Expression,
     ) -> Option<StatementKind> {
         let line = self.line(existing.span);
-        if existing.kind != Kind::Name {
+        if !existing.kind.can_change() {
             self.borrowed(&name.text, name.span, existing, true);
             return None;
         }
@@ -893,6 +907,7 @@ impl<'a> Checker<'a> {
             self.error(error.fix(fix));
         }
         Some(StatementKind::Store {
+            id: self.store_id(),
             local: existing.local,
             creates: false,
             value,
@@ -901,20 +916,24 @@ impl<'a> Checker<'a> {
 
     /// The error for changing a value that belongs to something else.
     fn borrowed(&mut self, name: &str, span: Span, binding: &Binding, whole: bool) {
-        if let (Kind::Parameter, Some(function)) = (binding.kind, &self.frame.function) {
+        if let (Kind::Parameter(_), Some(function)) = (binding.kind, &self.frame.function) {
             let function = &function.header.name;
             let cannot = if whole { "store into" } else { "change" };
+            let changing =
+                format!("write \"changing {name}\" where {function} is defined and called");
             let error = Diagnostic::new(
                 Code::E0222,
                 span,
                 format!(
-                    "{name} was given to {function}, so {function} can look at it but not {cannot} it."
+                    "{name} belongs to whoever called {function}, so {function} can look at it but not {cannot} it."
                 ),
             );
             self.error(match whole {
-                true => error.fix("store the new value in another name."),
+                true => error.fix(format!(
+                    "store the new value in another name, or {changing}."
+                )),
                 false => error.fix(format!(
-                    "change a copy of it instead: \"new_{name} = copy of {name}\"."
+                    "{changing}, or change a copy: \"new_{name} = copy of {name}\"."
                 )),
             });
             return;
@@ -968,7 +987,7 @@ impl<'a> Checker<'a> {
             return None;
         };
         let binding = self.binding(name).cloned();
-        if let Some(binding) = binding.filter(|binding| binding.kind != Kind::Name) {
+        if let Some(binding) = binding.filter(|binding| !binding.kind.can_change()) {
             self.borrowed(name, root.span, &binding, false);
             return None;
         }

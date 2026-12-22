@@ -1,0 +1,17 @@
+# error: E0303 line 9
+# error: E0303 line 12
+# error: E0303 line 13
+# error: E0303 line 14
+to keep take log
+    print count of log
+
+to hand of names: List of Text
+    keep give names
+
+to pass with changing names: List of Text
+    keep give names
+    other = give names
+    return names
+
+names = ["a"]
+hand of names

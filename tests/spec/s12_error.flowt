@@ -1,5 +1,4 @@
-# milestone: 4
-# error: E0301 line 10
+# error: E0301 line 9
 to archive take log
     print "Saved {count of log} readings"
 

@@ -1,0 +1,15 @@
+E0308 tests/reject/give_number.flowt line 8
+    keep give n
+         ^^^^^^
+n is an Int (a whole number), which is copied without asking, so there is nothing to give away.
+Fix: leave out "give".
+E0308 tests/reject/give_number.flowt line 9
+    m = give n
+        ^^^^^^
+n is an Int (a whole number), which is copied without asking, so there is nothing to give away.
+Fix: leave out "give".
+E0308 tests/reject/give_number.flowt line 11
+        numbers = [give i]
+                   ^^^^^^
+i is an Int (a whole number), which is copied without asking, so there is nothing to give away.
+Fix: leave out "give".

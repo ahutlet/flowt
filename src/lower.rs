@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use crate::ast::{BuiltIn, Compare, Math};
+use crate::ast::{BuiltIn, Compare, Math, Mode};
 use crate::ir::*;
 use crate::ownership::Frees;
 use crate::source::Span;
@@ -29,13 +29,18 @@ pub fn lower(program: &typed::Program, frees: &[Frees], types: &Types) -> Progra
 
 fn function(body: &Body, frees: &Frees, types: &Types, shared: &mut Shared) -> Function {
     // Every local has its own slot, with the same number.
-    let slots = (0..)
-        .zip(&body.locals)
-        .map(|(number, local)| SlotInfo {
+    let mut slots: Vec<SlotInfo> = body
+        .locals
+        .iter()
+        .map(|local| SlotInfo {
             ty: local.ty,
-            is_view: !types.is_single(local.ty) && body.parameters.contains(&Local(number)),
+            is_view: false,
         })
         .collect();
+    for parameter in &body.parameters {
+        let slot = &mut slots[parameter.local.0 as usize];
+        slot.is_view = parameter.mode == Mode::Change || !types.is_single(slot.ty);
+    }
     let mut lowering = Lowering {
         types,
         frees,
@@ -60,7 +65,11 @@ fn function(body: &Body, frees: &Frees, types: &Types, shared: &mut Shared) -> F
     });
     Function {
         name: body.name_text.clone(),
-        parameters: body.parameters.iter().map(|local| Slot(local.0)).collect(),
+        parameters: body
+            .parameters
+            .iter()
+            .map(|parameter| (Slot(parameter.local.0), parameter.mode))
+            .collect(),
         result: body.result,
         result_slot: lowering.result_slot,
         slots: lowering.slots,
@@ -281,14 +290,18 @@ impl Lowering<'_> {
                 local,
                 creates: true,
                 value,
+                ..
             } => self.build(self.slot_of(*local), value),
-            StatementKind::Store { local, value, .. } => {
+            StatementKind::Store {
+                id, local, value, ..
+            } => {
                 let slot = self.slot_of(*local);
-                self.replace(value, |_| slot);
+                let has_value = !self.frees.into_empty.contains(id);
+                self.replace(value, has_value, |_| slot);
             }
             StatementKind::StoreInto { place, value } => {
                 let (slot, steps) = self.steps(place);
-                self.replace(value, |lowering| lowering.reach(slot, steps));
+                self.replace(value, true, |lowering| lowering.reach(slot, steps));
             }
             StatementKind::Add { list, value } => self.add(list, value),
             StatementKind::Print(pieces) => {
@@ -312,8 +325,9 @@ impl Lowering<'_> {
                     self.end(End::Jump(after));
                     self.current = no;
                 }
-                if let Some(body) = otherwise {
-                    self.block(body);
+                match otherwise {
+                    Some(body) => self.block(body),
+                    None => self.free_locals(&self.frees.at_skip[&branches[0].1.id]),
                 }
                 self.end(End::Jump(after));
                 self.current = after;
@@ -517,9 +531,15 @@ impl Lowering<'_> {
         self.moved_out(counter);
     }
 
-    /// Puts a new value in a place that has one. The new value may use the old
-    /// one, so it is complete before the old one goes.
-    fn replace(&mut self, value: &typed::Expression, place: impl FnOnce(&mut Self) -> Slot) {
+    /// Puts a new value in a place that already `has_value`, or gave it away.
+    /// The new value may use the old one, so it is complete before the old one
+    /// goes.
+    fn replace(
+        &mut self,
+        value: &typed::Expression,
+        has_value: bool,
+        place: impl FnOnce(&mut Self) -> Slot,
+    ) {
         if self.types.is_single(value.ty) {
             let value = self.expression(value);
             let to = place(self);
@@ -529,7 +549,9 @@ impl Lowering<'_> {
         let from = self.temporary(value.ty);
         self.build(from, value);
         let to = place(self);
-        self.free(to);
+        if has_value {
+            self.free(to);
+        }
         self.push(Instruction::Move { to, from });
         self.moved_out(from);
     }
@@ -711,7 +733,7 @@ impl Lowering<'_> {
                 self.done(temporaries);
                 value
             }
-            ExpressionKind::Copy(value) => self.expression(value),
+            ExpressionKind::Copy(value) | ExpressionKind::Give(value) => self.expression(value),
             ExpressionKind::Convert(value) => {
                 let from = self.expression(value);
                 self.convert(from, value.ty, ty, expression.span)
@@ -809,13 +831,43 @@ impl Lowering<'_> {
         let ExpressionKind::Call(instance, arguments) = &call.kind else {
             unreachable!("only calls are passed here");
         };
+        let changed: Vec<Local> = arguments
+            .iter()
+            .filter(|argument| argument.mode == Mode::Change)
+            .filter_map(|argument| root(&argument.value))
+            .collect();
         let mut lowered = Vec::new();
         let mut temporaries = Vec::new();
-        for argument in arguments {
-            lowered.push(match self.types.is_single(argument.ty) {
-                true => Argument::Value(self.expression(argument), argument.ty),
-                false => Argument::Borrow(self.borrow(argument, &mut temporaries)),
-            });
+        let mut taken = Vec::new();
+        for typed::Argument { mode, value } in arguments {
+            if *mode != Mode::Change && self.types.is_single(value.ty) {
+                lowered.push(Argument::Value(self.expression(value), value.ty));
+                continue;
+            }
+            lowered.push(Argument::Place(match (mode, &value.kind) {
+                (Mode::Take, ExpressionKind::Give(given)) => {
+                    self.slot_of(root(given).expect("only a name can be given away"))
+                }
+                (Mode::Take, _) => {
+                    let slot = self.temporary(value.ty);
+                    self.build(slot, value);
+                    taken.push(slot);
+                    slot
+                }
+                // What is copied freely has to stay the same while the
+                // original changes.
+                (Mode::Look, _)
+                    if value.is_place()
+                        && self.types.copies_freely(value.ty)
+                        && root(value).is_some_and(|root| changed.contains(&root)) =>
+                {
+                    let slot = self.temporary(value.ty);
+                    self.build(slot, value);
+                    temporaries.push(slot);
+                    slot
+                }
+                _ => self.borrow(value, &mut temporaries),
+            }));
         }
         let has_value = into.is_none() && call.ty != Types::NOTHING;
         let to = has_value.then(|| self.value());
@@ -827,6 +879,7 @@ impl Lowering<'_> {
             arguments: lowered,
         });
         self.done(temporaries);
+        self.spare.extend(taken);
         to.map(Operand::Value)
     }
 
@@ -1013,6 +1066,10 @@ impl Lowering<'_> {
             ExpressionKind::Text(pieces) => self.text(to, pieces),
             // A new value needs no copy.
             ExpressionKind::Copy(value) => self.build(to, value),
+            ExpressionKind::Give(given) => {
+                let from = self.slot_of(root(given).expect("only a name can be given away"));
+                self.push(Instruction::Move { to, from });
+            }
             ExpressionKind::Local(_) | ExpressionKind::Field(..) | ExpressionKind::Item(..) => {
                 let mut temporaries = Vec::new();
                 let from = self.borrow(value, &mut temporaries);
@@ -1083,5 +1140,14 @@ impl Lowering<'_> {
             lowered.push(last);
         }
         lowered
+    }
+}
+
+/// The name that a place is in, if it is in one.
+fn root(value: &typed::Expression) -> Option<Local> {
+    match &value.kind {
+        ExpressionKind::Local(local) => Some(*local),
+        ExpressionKind::Field(inner, _) | ExpressionKind::Item(inner, _) => root(inner),
+        _ => None,
     }
 }

@@ -1,0 +1,14 @@
+# A loop only protects the list it goes through.
+thing Farm
+    temps: List of Float
+    total: Float
+    notes: List of Text
+
+to raise changing total by amount
+    total = total + amount
+
+farm = Farm(temps: [1.5, 2.5], total: 0.0, notes: [])
+for temp in farm.temps
+    raise changing farm.total by temp
+    add "{temp}" to changing farm.notes
+print "{farm.total} {farm.notes[1]}"

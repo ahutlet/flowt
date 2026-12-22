@@ -1,0 +1,20 @@
+E0304 tests/reject/give_part.flowt line 13
+    keep give farm.names
+         ^^^^^^^^^^^^^^^
+farm.names is part of something larger, and only a whole value can be given away.
+Fix: write "(copy of farm.names)".
+E0304 tests/reject/give_part.flowt line 14
+    keep give farm.names[0]
+         ^^^^^^^^^^^^^^^^^^
+farm.names[0] is part of something larger, and only a whole value can be given away.
+Fix: write "(copy of farm.names[0])".
+E0304 tests/reject/give_part.flowt line 15
+    name = give farm.names[0]
+           ^^^^^^^^^^^^^^^^^^
+farm.names[0] is part of something larger, and only a whole value can be given away.
+Fix: write "copy of farm.names[0]".
+E0304 tests/reject/give_part.flowt line 17
+        keep give one
+             ^^^^^^^^
+one is part of a list, and part of a list can't be given away.
+Fix: write "(copy of one)".

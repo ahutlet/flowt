@@ -1,0 +1,44 @@
+# A value given away in one branch is freed at the end of the others.
+to keep take log: List of Text
+    print "kept {log[0]}"
+
+to used take log: List of Text
+    return count of log
+
+for n in 1 to 4
+    log = ["log {n}"]
+    note = "note {n}"
+    if n is 1
+        keep give log
+    else if n is 2
+        print "looked at {log[0]}"
+        keep [give note]
+    else if n is 3
+        keep [note_of give log]
+        continue
+    print "end of {n}"
+
+to note_of take log: List of Text
+    return "{log[0]}!"
+
+for n in 1 to 3
+    a = ["{n}"]
+    if n is 1
+        print "first {a[0]}"
+    else if (used give a) > n
+        print "never"
+    else
+        print "other"
+
+to pick of n: Int
+    text = "text {n}"
+    extra = "extra {n}"
+    if n is 1, return text
+    if n is 2
+        keep [give text]
+        return extra
+    if n is 3, text = "new"
+    return "{text} and {extra}"
+
+for n in 1 to 4
+    print pick of n

@@ -1,0 +1,10 @@
+# error: E0308 line 5
+# error: E0304 line 7
+to test of list
+    for i in 1 to 3
+        other = give i
+    for one in list
+        other = give one
+        print other
+
+test of [5]

@@ -1,0 +1,20 @@
+E0303 tests/reject/give_borrowed.flowt line 9
+        keep give names
+             ^^^^^^^^^^
+names belongs to whoever called hand, so hand can't give it away.
+Fix: write "(copy of names)", or "take names" in the first line of hand.
+E0303 tests/reject/give_borrowed.flowt line 12
+        keep give names
+             ^^^^^^^^^^
+names belongs to whoever called pass, so pass can't give it away.
+Fix: write "(copy of names)".
+E0303 tests/reject/give_borrowed.flowt line 13
+        other = give names
+                ^^^^^^^^^^
+names belongs to whoever called pass, so pass can't give it away.
+Fix: write "copy of names".
+E0303 tests/reject/give_borrowed.flowt line 14
+        return names
+               ^^^^^
+names belongs to whoever called pass, so pass can't give it away.
+Fix: write "return copy of names".

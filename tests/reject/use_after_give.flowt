@@ -1,0 +1,32 @@
+# error: E0301 line 13
+# error: E0301 line 17
+# error: E0301 line 20
+# error: E0301 line 23
+# error: E0301 line 27
+# error: E0301 line 29
+# error: E0301 line 32
+to keep take log
+    print count of log
+
+temps = [1.5]
+keep give temps
+print count of temps
+temps = [2.5]
+print count of temps
+other = give temps
+add 1.5 to changing temps
+temps = [3.5]
+other = give temps
+temps[0] = 4.5
+temps = [5.5]
+keep give temps
+for temp in temps
+    print temp
+temps = [6.5]
+keep give temps
+keep give temps
+name = "a"
+names = [give name, copy of name]
+name = "b"
+names[0] = give name
+other_name = "{name}"

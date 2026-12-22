@@ -1,0 +1,28 @@
+# A function can change a value and also return one.
+to take_last from changing items: List of Int
+    last = items[count of items - 1]
+    rest: List of Int = []
+    for i in 0 to count of items - 2
+        add items[i] to changing rest
+    items = give rest
+    return last
+
+to next from changing seed: Int
+    seed = (seed * 75 + 74) % 65537
+    return seed
+
+to second from changing seed: Int
+    first = next from changing seed
+    return next from changing seed
+
+queue = [3, 5, 8]
+last = take_last from changing queue
+print "{last} {count of queue}"
+print take_last from changing queue
+print count of queue
+
+seed = 1
+print next from changing seed
+print next from changing seed
+again = second from changing seed
+print again is seed

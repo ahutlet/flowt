@@ -1,0 +1,13 @@
+# error: E0304 line 8
+# error: E0309 line 9
+# error: E0301 line 11
+# These are wrong whatever farm holds.
+to kept of farm
+    names = ["a"]
+    for animal in farm.animals
+        other = give animal
+        more = give names
+    keep = give names
+    return names
+
+print "ready"

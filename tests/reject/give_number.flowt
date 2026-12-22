@@ -1,0 +1,11 @@
+# error: E0308 line 8
+# error: E0308 line 9
+# error: E0308 line 11
+to keep take n
+    print n
+
+n = 5
+keep give n
+m = give n
+for i in 1 to 3
+    numbers = [give i]

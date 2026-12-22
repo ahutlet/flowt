@@ -1,0 +1,11 @@
+# error: E0301 line 6
+# error: E0301 line 11
+to sorted take numbers: List of Int
+    numbers[0] = 1
+    other = give numbers
+    add 5 to changing numbers
+    return other
+
+numbers = [2, 1]
+more = sorted give numbers
+print sum of numbers

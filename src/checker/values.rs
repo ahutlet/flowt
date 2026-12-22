@@ -93,6 +93,11 @@ impl<'a> Checker<'a> {
                 Function::Defined(id) => return self.call(span, *id, arguments, true),
                 Function::Broken => unreachable!("the parser rejects these calls"),
             },
+            Ast::Give(inner) => {
+                let inner = self.expression_for(inner, wanted);
+                let ty = inner.ty;
+                (ExpressionKind::Give(Box::new(inner)), ty)
+            }
             Ast::Convert { to, value } => return self.convert(span, to, value),
             Ast::List(items) => return self.list(span, items, wanted),
             Ast::Thing { name, fields } => return self.thing(span, name, fields),

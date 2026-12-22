@@ -1,0 +1,49 @@
+# "changing" works on numbers, text, lists, things and parts of them.
+thing Point
+    x: Int
+    y: Int
+
+thing Farm
+    name: Text
+    spots: List of Point
+    counts: List of Int
+
+to double changing n
+    n = n * 2
+
+to rename changing name with ending
+    name = "{name} {ending}"
+
+to clear changing items: List of Int
+    items = []
+
+to fill changing items: List of Int by top: Int
+    for i in 1 to top
+        add i to changing items
+
+to move changing point: Point by x: Int
+    point.x = point.x + x
+
+to grow changing farm: Farm
+    double changing farm.counts[0]
+    move changing farm.spots[count of farm.spots - 1] by 10
+    rename changing farm.name with "Farm"
+    fill changing farm.counts by 2
+
+n = 21
+double changing n
+print n
+half = 0.75
+double changing half
+print half
+
+place = Point(x: 1, y: 2)
+move changing place by 5
+double changing place.y
+print "{place.x} {place.y}"
+
+farm = Farm(name: "Hill", spots: [Point(x: 0, y: 0), copy of place], counts: [4])
+grow changing farm
+print "{farm.name}: {farm.spots[0].x} {farm.spots[1].x} {count of farm.counts} {farm.counts[0]}"
+clear changing farm.counts
+print count of farm.counts

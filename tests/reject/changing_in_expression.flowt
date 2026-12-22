@@ -1,0 +1,19 @@
+# error: E0310 line 14
+# error: E0310 line 15
+# error: E0310 line 16
+# error: E0310 line 17
+# error: E0310 line 18
+to next from changing seed: Int
+    seed = seed + 1
+    return seed
+
+to twice of n: Int
+    return n * 2
+
+seed = 1
+total = seed + (next from changing seed)
+print twice of (next from changing seed)
+print "n: {next from changing seed}"
+if (next from changing seed) > 2, print "more"
+numbers = [next from changing seed]
+print next from changing seed

@@ -1,0 +1,25 @@
+E0310 tests/reject/changing_in_expression.flowt line 14
+    total = seed + (next from changing seed)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^
+This call changes something, so it can't be in the middle of a line, where that is easy to miss.
+Fix: store what it returns first, on a line like "result = next from changing seed".
+E0310 tests/reject/changing_in_expression.flowt line 15
+    print twice of (next from changing seed)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^
+This call changes something, so it can't be in the middle of a line, where that is easy to miss.
+Fix: store what it returns first, on a line like "result = next from changing seed".
+E0310 tests/reject/changing_in_expression.flowt line 16
+    print "n: {next from changing seed}"
+               ^^^^^^^^^^^^^^^^^^^^^^^
+This call changes something, so it can't be in the middle of a line, where that is easy to miss.
+Fix: store what it returns first, on a line like "result = next from changing seed".
+E0310 tests/reject/changing_in_expression.flowt line 17
+    if (next from changing seed) > 2, print "more"
+       ^^^^^^^^^^^^^^^^^^^^^^^^^
+This call changes something, so it can't be in the middle of a line, where that is easy to miss.
+Fix: store what it returns first, on a line like "result = next from changing seed".
+E0310 tests/reject/changing_in_expression.flowt line 18
+    numbers = [next from changing seed]
+               ^^^^^^^^^^^^^^^^^^^^^^^
+This call changes something, so it can't be in the middle of a line, where that is easy to miss.
+Fix: store what it returns first, on a line like "result = next from changing seed".

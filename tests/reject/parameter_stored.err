@@ -1,5 +1,5 @@
 E0222 tests/reject/parameter_stored.flowt line 3
         n = n + 1
         ^
-n was given to next, so next can look at it but not store into it.
-Fix: store the new value in another name.
+n belongs to whoever called next, so next can look at it but not store into it.
+Fix: store the new value in another name, or write "changing n" where next is defined and called.

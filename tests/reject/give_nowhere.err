@@ -1,0 +1,50 @@
+E0307 tests/reject/give_nowhere.flowt line 19
+        return give names
+               ^^^^^^^^^^
+"return" already hands the value over.
+Fix: write "return names".
+E0307 tests/reject/give_nowhere.flowt line 23
+    print count of give names
+                   ^^^^^^^^^^
+names is only looked at here, so nothing would take it.
+Fix: leave out "give".
+E0307 tests/reject/give_nowhere.flowt line 24
+    print give name
+          ^^^^^^^^^
+name is only looked at here, so nothing would take it.
+Fix: leave out "give".
+E0307 tests/reject/give_nowhere.flowt line 25
+    print "{give name}"
+            ^^^^^^^^^
+name is only looked at here, so nothing would take it.
+Fix: leave out "give".
+E0307 tests/reject/give_nowhere.flowt line 26
+    if give name is "b", print "yes"
+       ^^^^^^^^^
+name is only looked at here, so nothing would take it.
+Fix: leave out "give".
+E0307 tests/reject/give_nowhere.flowt line 27
+    show of give names
+            ^^^^^^^^^^
+names is only looked at here, so nothing would take it.
+Fix: leave out "give".
+E0307 tests/reject/give_nowhere.flowt line 28
+    keep give ["a"]
+         ^^^^^^^^^^
+This is a new value, which goes to its place without "give".
+Fix: leave out "give".
+E0307 tests/reject/give_nowhere.flowt line 29
+    other = give (copy of names)
+            ^^^^^^^^^^^^^^^^^^^^
+This is a new value, which goes to its place without "give".
+Fix: leave out "give".
+E0307 tests/reject/give_nowhere.flowt line 30
+    other = copy of give names
+                    ^^^^^^^^^^
+names is only looked at here, so nothing would take it.
+Fix: leave out "give".
+E0307 tests/reject/give_nowhere.flowt line 31
+    if (kept of give names), print "no"
+                ^^^^^^^^^^
+names is only looked at here, so nothing would take it.
+Fix: leave out "give".

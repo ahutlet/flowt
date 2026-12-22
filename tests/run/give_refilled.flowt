@@ -1,0 +1,37 @@
+# A name that gave its value away can hold a new one, on any path.
+to keep take log: List of Text
+    print "kept {log[0]}"
+
+row = ["start"]
+keep give row
+for n in 1 to 4
+    if n is 2, continue
+    row = ["row {n}"]
+    print row[0]
+    row = ["again {n}"]
+    if n is 3, break
+    print row[0]
+row = ["after"]
+print row[0]
+
+name = "a"
+other = give name
+if other is "a"
+    name = "b"
+    print name
+name = "c"
+print name
+
+to first of names: List of Text
+    text = "none"
+    last = give text
+    for one in names
+        text = "found {one}"
+        if one is "b", return text
+        if one is "c"
+            return last
+    return "nothing"
+
+print first of ["a", "b"]
+print first of ["a", "c"]
+print first of ["a"]

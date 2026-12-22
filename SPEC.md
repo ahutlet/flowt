@@ -1,4 +1,4 @@
-# Flowt language spec, v0.6
+# Flowt language spec, v0.7
 
 Files end in `.flowt`.
 
@@ -230,7 +230,7 @@ The pattern is strict:
 - `print` and `return` are statements, not functions. They take a whole expression, so `print area of 3 by 4` needs no parentheses.
 - A function can have no parameters. Its name alone calls it.
 - Functions are defined at the top level, not inside other blocks.
-- Parameters can't be stored into.
+- Only a parameter that says `changing` or `take` can be stored into (section 11).
 - A function sees only its parameters and the names it stores itself, not the ones outside. If it stores into a name that also exists outside and never uses it, that is an error, because it looks like it changes the one outside.
 
 **Names shared with variables.** A variable may have the same name as a function whose first parameter follows a connector: `count = count of temps` is fine, because `count of` can only be the function. A function that takes its first value directly, such as `add` or `archive`, keeps its name to itself.
@@ -319,13 +319,16 @@ print count of temps       # error: you gave temps away on the line above
 
 Rules:
 
-- Numbers, `Bool` and things made only of those are copied freely.
+- Numbers, `Bool` and things made only of those are copied freely. In a call they go in as a copy, unless it says `changing`.
 - For lists, text and things containing them, storing an existing value needs an explicit choice: `b = give a` or `b = copy of a`. Plain `b = a` is an error that offers both.
-- New values, such as call results, move automatically. So does returning a local value.
+- New values, such as call results and written lists, move automatically: `archive [21.5, 26.0]`. So does returning a local value.
+- `give` only goes where something takes the value: a `take` parameter, `add`, a name, a field or an item of a list. Anywhere else it is an error.
+- A `take` parameter belongs to the function, so the function can change it, keep it, return it or give it on.
 - A borrowed value can't be returned, or stored in a thing, list or name.
-- While a value is being changed, nothing else can use it. One call can't receive the same value as `changing` and in any other way. Changing one field counts as changing the whole thing.
+- While a value is being changed, nothing else can use it. One call can't receive the same value as `changing` and in any other way, except as a copy. Changing one field counts as changing the whole thing.
+- A call with `changing` is a whole line, or everything after `=`, `print` or `return`. In the middle of a line, a change would be easy to miss.
 - A list can't be changed while a `for` loop is going through it. This applies from milestone 3, because it keeps memory safe.
-- If a value is given away in one branch, it counts as given away afterwards. Giving away an outer value inside a loop is an error.
+- If a value is given away in one branch, it counts as given away afterwards. Giving away an outer value inside a loop is an error, and so is giving one away after `and` or `or`, which may not run.
 - Storing a new value in a name you gave away makes it usable again.
 - Part of a list or thing can't be given away. Use `copy of`.
 - `give` on something that is copied freely is an error, since there is nothing to give up. Inside a function without written types it is allowed, because the same code may also run with lists.

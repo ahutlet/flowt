@@ -2,22 +2,22 @@ E0302 tests/reject/list_store_plain.flowt line 18
     names = [name]
              ^^^^
 Flowt doesn't copy text unless you ask for it, so name can't go in here.
-Fix: write "copy of name".
+Fix: write "give name" to hand it over, or "copy of name" to keep both.
 E0302 tests/reject/list_store_plain.flowt line 19
     cow = Cow(name: name, calves: ["a"])
                     ^^^^
 Flowt doesn't copy text unless you ask for it, so name can't go in here.
-Fix: write "copy of name".
+Fix: write "give name" to hand it over, or "copy of name" to keep both.
 E0302 tests/reject/list_store_plain.flowt line 20
     names[0] = name
                ^^^^
 Flowt doesn't copy text unless you ask for it, so name can't go in here.
-Fix: write "copy of name".
+Fix: write "give name" to hand it over, or "copy of name" to keep both.
 E0302 tests/reject/list_store_plain.flowt line 21
     add name to changing names
         ^^^^
 Flowt doesn't copy text unless you ask for it, so name can't go in here.
-Fix: write "(copy of name)".
+Fix: write "give name" to hand it over, or "(copy of name)" to keep both.
 E0302 tests/reject/list_store_plain.flowt line 22
     cow.name = names[0]
                ^^^^^^^^
@@ -37,27 +37,27 @@ E0302 tests/reject/list_store_plain.flowt line 25
     other = cow
             ^^^
 Flowt doesn't copy things that hold text or lists unless you ask for it, so this can't store cow in other.
-Fix: write "other = copy of cow".
+Fix: write "other = give cow" to hand it over, or "other = copy of cow" to keep both.
 E0302 tests/reject/list_store_plain.flowt line 26
     all = names
           ^^^^^
 Flowt doesn't copy lists unless you ask for it, so this can't store names in all.
-Fix: write "all = copy of names".
+Fix: write "all = give names" to hand it over, or "all = copy of names" to keep both.
 E0302 tests/reject/list_store_plain.flowt line 27
     print count of [[names]]
                      ^^^^^
 Flowt doesn't copy lists unless you ask for it, so names can't go in here.
-Fix: write "copy of names".
+Fix: write "give names" to hand it over, or "copy of names" to keep both.
 E0302 tests/reject/list_store_plain.flowt line 28
     deep = [[copy of names], [names]]
                               ^^^^^
 Flowt doesn't copy lists unless you ask for it, so names can't go in here.
-Fix: write "copy of names".
+Fix: write "give names" to hand it over, or "copy of names" to keep both.
 E0302 tests/reject/list_store_plain.flowt line 29
     show with [name]
                ^^^^
 Flowt doesn't copy text unless you ask for it, so name can't go in here.
-Fix: write "copy of name".
+Fix: write "give name" to hand it over, or "copy of name" to keep both.
 E0302 tests/reject/list_store_plain.flowt line 32
     names = names
             ^^^^^

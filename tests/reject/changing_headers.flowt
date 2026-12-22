@@ -1,0 +1,15 @@
+# error: E0122 line 6
+# error: E0122 line 8
+# error: E0122 line 10
+# error: E0122 line 12
+# error: E0122 line 14
+to a changing
+    print 1
+to b take
+    print 1
+to c changing take x
+    print 1
+to d of changing x changing y
+    print 1
+to e give x
+    print 1

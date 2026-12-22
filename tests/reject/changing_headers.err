@@ -1,0 +1,25 @@
+E0122 tests/reject/changing_headers.flowt line 6
+    to a changing
+         ^^^^^^^^
+A parameter's name should follow "changing".
+Fix: write it like "to reset changing reading".
+E0122 tests/reject/changing_headers.flowt line 8
+    to b take
+         ^^^^
+A parameter's name should follow "take".
+Fix: write it like "to archive take log".
+E0122 tests/reject/changing_headers.flowt line 10
+    to c changing take x
+                  ^^^^
+Only one of "changing" and "take" can go before a parameter.
+Fix: keep "take" if the function keeps the value. It can also change what it takes.
+E0122 tests/reject/changing_headers.flowt line 12
+    to d of changing x changing y
+                       ^^^^^^^^
+Each parameter after the first needs one of these words before it: of, about, to, from, with, in, by, into, at.
+Fix: write it like "to area of width by height".
+E0122 tests/reject/changing_headers.flowt line 14
+    to e give x
+         ^^^^
+"give" goes where a function is called. The function itself says "take".
+Fix: write "take" here.

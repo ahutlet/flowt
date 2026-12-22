@@ -5,7 +5,7 @@
 
 use crate::ast::*;
 use crate::diagnostic::{Code, Diagnostic};
-use crate::headers::{self, Function, FunctionId, Header, Headers};
+use crate::headers::{self, Function, FunctionId, Header, Headers, Parameter};
 use crate::source::{Sources, Span};
 use crate::token::{Piece, Symbol, Token, TokenKind, Word};
 use crate::types;
@@ -115,14 +115,6 @@ impl<'a> Parser<'a> {
             self.errors.push(error);
         }
         Err(Reported)
-    }
-
-    fn not_built<T>(&mut self, span: Span, what: &str, milestone: u32) -> Result<T> {
-        self.error(Diagnostic::new(
-            Code::E0199,
-            span,
-            format!("{what} part of Flowt, but not built yet. Planned for milestone {milestone}."),
-        ))
     }
 
     /// Runs `inner` one level deeper.
@@ -282,6 +274,18 @@ impl<'a> Parser<'a> {
                         .fix("move it out to the start of a line, above or below this block."),
                     ),
                 };
+                self.skip_definition();
+                return result;
+            }
+            TokenKind::Word(word) if word.is_planned() && !self.next_is_store() => {
+                let result = self.error(Diagnostic::new(
+                    Code::E0199,
+                    start,
+                    format!(
+                        "\"{}\" is planned for a later version of Flowt, but not built yet.",
+                        word.text()
+                    ),
+                ));
                 self.skip_definition();
                 return result;
             }
@@ -467,6 +471,17 @@ impl<'a> Parser<'a> {
         let errors = self.errors.len();
         let is_name = matches!(self.kind(), TokenKind::Name(_));
         let value = self.expression()?;
+        if let ExpressionKind::Give(given) = &value.kind {
+            let given = self.sources.text(given.span);
+            let error = Diagnostic::new(
+                Code::E0111,
+                value.span,
+                format!("This gives {given} away, but nothing here takes it."),
+            );
+            return self.error(error.fix(format!(
+                "name the function that takes it first, like \"archive give {given}\"."
+            )));
+        }
         let is_place = matches!(
             value.kind,
             ExpressionKind::Field(..) | ExpressionKind::Item(..)
@@ -975,6 +990,9 @@ impl<'a> Parser<'a> {
     }
 
     fn value(&mut self) -> Result<Expression> {
+        if self.is_word(Word::Give) {
+            return self.nested(Self::give);
+        }
         if self.is_conversion() {
             return self.conversion();
         }
@@ -1041,21 +1059,7 @@ impl<'a> Parser<'a> {
             {
                 return self.error(self.wrong_connector(header, Some(connector)));
             }
-            if parameter.changing && !self.eat_word(Word::Changing) {
-                let span = self.span();
-                let error = Diagnostic::new(
-                    Code::E0121,
-                    span,
-                    format!(
-                        "{} changes what comes here, and Flowt always says so with the word \"changing\".",
-                        header.name
-                    ),
-                );
-                return self.error(error.fix(format!(
-                    "write \"changing\" before {}.",
-                    self.sources.text(span)
-                )));
-            }
+            self.check_mode(header, parameter)?;
             arguments.push(self.argument()?);
         }
         let call = Expression {
@@ -1072,8 +1076,53 @@ impl<'a> Parser<'a> {
         }
     }
 
+    /// Reads `changing`, which a call has exactly where the function does.
+    fn check_mode(&mut self, header: &Header, parameter: &Parameter) -> Result<()> {
+        let name = &header.name;
+        let span = self.span();
+        let is_changing = self.eat_word(Word::Changing);
+        let value = self.sources.text(self.span());
+        let (message, fix) = match parameter.mode {
+            Mode::Change if is_changing => return Ok(()),
+            Mode::Change => (
+                format!(
+                    "{name} changes what comes here, and Flowt always says so with the word \"changing\"."
+                ),
+                match self.is_word(Word::Give) {
+                    true => "write \"changing\" instead of \"give\".".to_string(),
+                    false => format!("write \"changing\" before {value}."),
+                },
+            ),
+            _ if !is_changing => return Ok(()),
+            Mode::Take => (
+                format!(
+                    "{name} takes what comes here for itself, so there is nothing to change after it."
+                ),
+                "write \"give\" instead of \"changing\".".to_string(),
+            ),
+            Mode::Look => (
+                format!("{name} only looks at what comes here and doesn't change it."),
+                "leave out \"changing\".".to_string(),
+            ),
+        };
+        self.error(Diagnostic::new(Code::E0121, span, message).fix(fix))
+    }
+
+    /// `give temps`
+    fn give(&mut self) -> Result<Expression> {
+        let start = self.advance();
+        let value = self.argument()?;
+        Ok(Expression {
+            span: start.to(value.span),
+            kind: ExpressionKind::Give(Box::new(value)),
+        })
+    }
+
     /// What a function can be given without parentheses.
     fn argument(&mut self) -> Result<Expression> {
+        if self.is_word(Word::Give) {
+            return self.nested(Self::give);
+        }
         if let Some(number) = self.negative_number() {
             return Ok(number);
         }
@@ -1383,9 +1432,14 @@ impl<'a> Parser<'a> {
     fn missing_value<T>(&mut self) -> Result<T> {
         let span = self.span();
         match self.kind() {
-            TokenKind::Word(word @ (Word::Give | Word::Changing)) => {
-                self.not_built(span, &format!("\"{}\" is", word.text()), 4)
-            }
+            TokenKind::Word(Word::Changing) => self.error(
+                Diagnostic::new(
+                    Code::E0111,
+                    span,
+                    "\"changing\" only goes inside a call, before the value that the function changes.",
+                )
+                .fix("write it like \"add 5 to changing numbers\"."),
+            ),
             TokenKind::Word(
                 word @ (Word::Print
                 | Word::If

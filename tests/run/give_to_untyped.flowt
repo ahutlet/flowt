@@ -1,0 +1,13 @@
+# The same code can run with lists and with numbers, so "give" is fine here.
+to wrap take x
+    y = give x
+    return [give y]
+
+print count of (wrap 5)
+print (wrap "a")[0]
+name = "b"
+wrapped = wrap give name
+print wrapped[0]
+size = 3
+print (wrap size)[0]
+print size

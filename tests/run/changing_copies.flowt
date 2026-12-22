@@ -1,0 +1,27 @@
+# What is copied freely goes in as a copy, so it can come from the value that
+# changes.
+thing Point
+    x: Int
+    y: Int
+
+to scale changing items: List of Int by factor: Int
+    for i in 0 to count of items - 1
+        items[i] = items[i] * factor
+
+to pull changing point: Point to other: Point
+    point.x = 100
+    point.y = other.x
+
+items = [2, 3, 4]
+scale changing items by items[0]
+print "{items[0]} {items[1]} {items[2]}"
+add items[2] to changing items
+add (count of items) to changing items
+print "{items[3]} {items[4]}"
+
+point = Point(x: 1, y: 2)
+pull changing point to point
+print "{point.x} {point.y}"
+points = [Point(x: 7, y: 2)]
+pull changing points[0] to points[0]
+print "{points[0].x} {points[0].y}"

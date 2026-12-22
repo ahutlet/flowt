@@ -7,7 +7,7 @@ use std::cmp::Ordering;
 use std::collections::BTreeSet;
 use std::fmt::Write;
 
-use crate::ast::{BuiltIn, Compare, Math};
+use crate::ast::{BuiltIn, Compare, Math, Mode};
 use crate::diagnostic::{Code, Diagnostic, Format};
 use crate::ir::*;
 use crate::source::Sources;
@@ -471,15 +471,22 @@ impl Writer<'_> {
         let function = self.function;
         let sanitize = sanitize(self.options);
         let (scope, name) = self.name(self.at);
-        let parameters: Vec<String> = function
+        // The ownership checker made sure of what these promise. A caller
+        // always gives the result a new place, nothing else in a call can use
+        // what is changed or taken, and nobody writes to what is looked at.
+        let mut parameters: Vec<String> = function
             .result_slot
             .iter()
-            .chain(&function.parameters)
-            .map(|slot| match function.slots[slot.0 as usize].is_view {
-                true => format!("ptr %s{}", slot.0),
-                false => format!("{} %p{}", self.ty(self.slot_type(*slot)), slot.0),
-            })
+            .map(|slot| format!("ptr noalias %s{}", slot.0))
             .collect();
+        for (slot, mode) in &function.parameters {
+            let number = slot.0;
+            parameters.push(match (function.slots[number as usize].is_view, mode) {
+                (false, _) => format!("{} %p{number}", self.ty(self.slot_type(*slot))),
+                (true, Mode::Look) => format!("ptr noalias readonly %s{number}"),
+                (true, Mode::Change | Mode::Take) => format!("ptr noalias %s{number}"),
+            });
+        }
         line!(
             self,
             "\ndefine {scope}{} {name}({}) nounwind{sanitize} {{\nentry:",
@@ -491,7 +498,7 @@ impl Writer<'_> {
                 line!(self, "  %s{at} = alloca {}", self.ty(slot.ty));
             }
         }
-        for slot in &function.parameters {
+        for (slot, _) in &function.parameters {
             if !function.slots[slot.0 as usize].is_view {
                 let ty = self.ty(self.slot_type(*slot));
                 line!(self, "  store {ty} %p{}, ptr %s{}", slot.0, slot.0);
@@ -1118,7 +1125,7 @@ impl Writer<'_> {
             .collect();
         passed.extend(arguments.iter().map(|argument| match argument {
             Argument::Value(value, ty) => format!("{} {}", self.ty(*ty), self.operand(value, *ty)),
-            Argument::Borrow(slot) => format!("ptr %s{}", slot.0),
+            Argument::Place(slot) => format!("ptr %s{}", slot.0),
         }));
         let to = to.map_or(String::new(), |to| format!("%v{} = ", to.0));
         // LLVM would turn some recursion into loops, and a loop never runs out

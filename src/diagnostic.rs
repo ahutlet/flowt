@@ -185,14 +185,26 @@ codes! {
     E0245,
 
     // Ownership.
+    /// Using a value after giving it away.
+    E0301,
     /// Storing an existing value without choosing to copy or give it.
     E0302,
-    /// Returning a value that belongs to the caller.
+    /// Returning or giving away a value that belongs to the caller.
     E0303,
-    /// Returning part of a list or thing.
+    /// Returning or giving away part of a list or thing.
     E0304,
     /// Changing a list while a `for` goes through it.
     E0305,
+    /// Changing a value, or giving it away, while the same line uses it.
+    E0306,
+    /// `give` where nothing takes the value, or where it is new already.
+    E0307,
+    /// `give` on something that is copied freely.
+    E0308,
+    /// Giving a value away where the code may run again, or not at all.
+    E0309,
+    /// A call that changes something in the middle of a line.
+    E0310,
 
     // Errors that stop a running program.
     /// A whole number grew too large or too small.

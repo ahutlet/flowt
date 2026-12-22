@@ -64,7 +64,12 @@ impl<'a> Checker<'a> {
         let mut types = Vec::new();
         for (at, argument) in arguments.iter().enumerate() {
             let written = self.signatures[id.0 as usize].parameters[at];
+            let mode = header.parameters[at].mode;
             let argument = match written {
+                _ if mode == Mode::Change => match self.place(argument) {
+                    Some(place) => place,
+                    None => self.unknown(argument.span),
+                },
                 Some(written) => self.next_to(argument, written),
                 None => self.expression(argument),
             };
@@ -81,10 +86,17 @@ impl<'a> Checker<'a> {
                         self.types.described(argument.ty)
                     ),
                 );
-                self.error_with_conversion(error, ty, &argument);
+                // A converted number is a new one, so it can't be changed.
+                match mode {
+                    Mode::Change => self.error(error),
+                    _ => self.error_with_conversion(error, ty, &argument),
+                }
             }
             types.push(ty);
-            typed.push(argument);
+            typed.push(Argument {
+                mode,
+                value: argument,
+            });
         }
         let instance = self.instance(id, types, Some(span));
         let result = self.instances[instance.0 as usize].result;
@@ -143,14 +155,20 @@ impl<'a> Checker<'a> {
         let state = &mut self.instances[instance.0 as usize];
         match state.result {
             Some(Types::NOTHING | Types::UNKNOWN) => {}
-            Some(_) => self.unused_result(value.span),
+            Some(_) => self.unused_result(value.span, *id),
             None => state.unused_results.push(call.span),
         }
         Some(StatementKind::Call(value))
     }
 
-    fn unused_result(&mut self, span: Span) {
-        self.error(parser::does_nothing(span, self.frame.function.is_some()));
+    fn unused_result(&mut self, span: Span, id: FunctionId) {
+        let parameters = &self.headers.defined(id).parameters;
+        let error = parser::does_nothing(span, self.frame.function.is_some());
+        self.error(match parameters.iter().any(|p| p.mode == Mode::Change) {
+            // The call also changes something, so it can't just go.
+            true => error.fix("store it in a name."),
+            false => error,
+        });
     }
 
     /// The function checked for these argument types, checking it now if this
@@ -187,12 +205,13 @@ impl<'a> Checker<'a> {
         let mut parameters = Vec::new();
         for (parameter, ty) in header.parameters.iter().zip(types) {
             let local = self.local(&parameter.name, ty);
-            parameters.push(local);
+            let mode = parameter.mode;
+            parameters.push(Parameter { local, mode });
             let binding = Binding {
                 local,
                 ty,
                 span: parameter.span.expect("it is written in a header"),
-                kind: Kind::Parameter,
+                kind: Kind::Parameter(mode),
                 type_written: parameter.written_type.is_some(),
                 first_number: None,
                 list: None,
@@ -213,7 +232,7 @@ impl<'a> Checker<'a> {
         let result = *state.result.get_or_insert(Types::NOTHING);
         if !matches!(result, Types::NOTHING | Types::UNKNOWN) {
             for span in std::mem::take(&mut state.unused_results) {
-                self.unused_result(span);
+                self.unused_result(span, id);
             }
         }
         let frame = std::mem::replace(&mut self.frame, outer);
@@ -221,6 +240,7 @@ impl<'a> Checker<'a> {
             name: Some(name),
             name_text: header.name.clone(),
             parameters,
+            types_written: header.parameters.iter().all(|p| p.written_type.is_some()),
             result,
             locals: frame.locals,
             block,

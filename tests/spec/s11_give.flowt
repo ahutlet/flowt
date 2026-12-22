@@ -1,5 +1,4 @@
-# milestone: 4
-# error: E0301 line 9
+# error: E0301 line 8
 temps = [21.5, 26.0]
 
 to archive take log

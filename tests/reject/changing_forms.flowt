@@ -1,0 +1,22 @@
+# error: E0121 line 17
+# error: E0121 line 18
+# error: E0121 line 19
+# error: E0121 line 20
+# error: E0111 line 21
+# error: E0111 line 22
+to clear changing names: List of Text
+    names = []
+
+to show of names: List of Text
+    print count of names
+
+to keep take names: List of Text
+    print count of names
+
+names = ["a"]
+clear names
+show of changing names
+keep changing names
+clear give names
+changing names
+other = changing names

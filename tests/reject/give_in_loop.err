@@ -1,0 +1,15 @@
+E0309 tests/reject/give_in_loop.flowt line 10
+        keep give names
+             ^^^^^^^^^^
+names is from before this loop, and a loop can't give the same value away every time.
+Fix: write "(copy of names)".
+E0309 tests/reject/give_in_loop.flowt line 17
+            keep give others
+                 ^^^^^^^^^^^
+others is from before this loop, and a loop can't give the same value away every time.
+Fix: write "(copy of others)".
+E0309 tests/reject/give_in_loop.flowt line 20
+        more = [give others]
+                ^^^^^^^^^^^
+others is from before this loop, and a loop can't give the same value away every time.
+Fix: write "copy of others".

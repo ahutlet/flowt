@@ -1,13 +1,13 @@
 //! The typed tree: names are resolved, every value has a type, and mixed math
 //! has its conversions written out.
 
-use crate::ast::{BuiltIn, Compare, Math};
+use crate::ast::{BuiltIn, Compare, Math, Mode};
 use crate::source::Span;
 use crate::types::TypeId;
 
 /// Something that holds a value while the program runs. No name can hide
 /// another, so two names that are never alive together may share one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Local(pub u32);
 
 pub struct LocalInfo {
@@ -32,19 +32,31 @@ pub struct Body {
     /// Where the function's name is written. Nothing for the top level.
     pub name: Option<Span>,
     pub name_text: String,
-    pub parameters: Vec<Local>,
+    pub parameters: Vec<Parameter>,
+    /// Whether every parameter has a written type, so that the function is
+    /// only ever checked for these types.
+    pub types_written: bool,
     pub result: TypeId,
     pub locals: Vec<LocalInfo>,
     pub block: Block,
 }
 
-/// Numbers that let later stages attach facts to blocks and to `break`,
-/// `continue` and `return`. Each body counts its own.
+#[derive(Clone, Copy)]
+pub struct Parameter {
+    pub local: Local,
+    pub mode: Mode,
+}
+
+/// Numbers that let later stages attach facts to blocks, to stores, and to
+/// `break`, `continue` and `return`. Each body counts its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct BlockId(pub u32);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct LeaveId(pub u32);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct StoreId(pub u32);
 
 pub struct Block {
     pub id: BlockId,
@@ -58,6 +70,7 @@ pub struct Statement {
 
 pub enum StatementKind {
     Store {
+        id: StoreId,
         local: Local,
         /// Whether this store creates the name.
         creates: bool,
@@ -130,8 +143,10 @@ pub enum ExpressionKind {
     And(Box<Expression>, Box<Expression>),
     Or(Box<Expression>, Box<Expression>),
     Copy(Box<Expression>),
+    /// `give temps`
+    Give(Box<Expression>),
     BuiltIn(BuiltIn, Box<Expression>),
-    Call(Instance, Vec<Expression>),
+    Call(Instance, Vec<Argument>),
     List(Vec<Expression>),
     /// The number of each field with its value, in the order they are written.
     Thing(Vec<(u32, Expression)>),
@@ -140,6 +155,12 @@ pub enum ExpressionKind {
     Item(Box<Expression>, Box<Expression>),
     /// A value with an error in it. Later stages never see one.
     Unknown,
+}
+
+/// A value in a call. To be changed, it has to be a name or part of one.
+pub struct Argument {
+    pub mode: Mode,
+    pub value: Expression,
 }
 
 /// A part of a text: letters, or a value to insert.

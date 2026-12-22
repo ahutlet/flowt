@@ -1,0 +1,30 @@
+E0306 tests/reject/changing_twice.flowt line 27
+    join changing names with names
+                             ^^^^^
+This call changes names, so it can't use names at the same time.
+Fix: give it a copy, by writing "(copy of names)".
+E0306 tests/reject/changing_twice.flowt line 28
+    swap changing names with changing names
+                                      ^^^^^
+This call changes names, so it can't use names at the same time.
+Fix: change one at a time, on separate lines.
+E0306 tests/reject/changing_twice.flowt line 29
+    swap changing farm.names with changing farm.others
+                                           ^^^^^^^^^^^
+This call changes farm.others, which counts as changing all of farm, so it can't use farm.names at the same time.
+Fix: change one at a time, on separate lines.
+E0306 tests/reject/changing_twice.flowt line 30
+    join changing farm.names with farm.others
+                                  ^^^^^^^^^^^
+This call changes farm.names, which counts as changing all of farm, so it can't use farm.others at the same time.
+Fix: give it a copy, by writing "(copy of farm.others)".
+E0306 tests/reject/changing_twice.flowt line 31
+    hand of names to give names
+                     ^^^^^^^^^^
+This line is still using names, so it can't give names away.
+Fix: write "(copy of names)".
+E0302 tests/reject/changing_twice.flowt line 34
+    hand of [names[0]] to give names
+             ^^^^^^^^
+Flowt doesn't copy text unless you ask for it, so names[0] can't go in here.
+Fix: write "copy of names[0]".
