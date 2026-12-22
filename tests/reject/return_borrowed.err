@@ -1,0 +1,5 @@
+E0303 tests/reject/return_borrowed.flowt line 3
+        return text
+               ^^^^
+text belongs to whoever called same, so same can't give it away.
+Fix: write "return copy of text".

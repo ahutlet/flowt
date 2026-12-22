@@ -1,0 +1,13 @@
+# error: E0125 line 8
+# error: E0125 line 9
+# error: E0125 line 10
+# error: E0125 line 11
+# error: E0125 line 12
+# error: E0125 line 13
+x = 1.5
+print "{x with decimals}"
+print "{x with 21 decimals}"
+print "{x with 1 decimals}"
+print "{x with 2 places}"
+print "{x with 2.5 decimals}"
+print x with 2 decimals

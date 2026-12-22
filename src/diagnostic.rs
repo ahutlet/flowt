@@ -67,6 +67,20 @@ codes! {
     E0117,
     /// Nested too deeply.
     E0118,
+    /// A line that can never run.
+    E0119,
+    /// `return` outside a function.
+    E0120,
+    /// A call that doesn't follow its function's pattern.
+    E0121,
+    /// A function's first line written wrongly.
+    E0122,
+    /// A function defined inside a block.
+    E0123,
+    /// A call inside a call without parentheses.
+    E0124,
+    /// `with 2 decimals` used wrongly.
+    E0125,
     /// Part of Flowt, but not built yet.
     E0199,
 
@@ -107,10 +121,32 @@ codes! {
     E0217,
     /// An unknown function.
     E0218,
+    /// A name from outside the function that uses it.
+    E0219,
+    /// Two functions with one name.
+    E0220,
+    /// Two parameters with one name.
+    E0221,
+    /// Storing into a parameter.
+    E0222,
+    /// A value of the wrong type given to a function.
+    E0223,
+    /// Using the result of a function that returns nothing.
+    E0224,
+    /// A function that calls itself before its result type is known.
+    E0225,
+    /// Returning a value of the wrong type.
+    E0226,
+    /// A function that can end without returning its value.
+    E0227,
+    /// A public function that doesn't state its types.
+    E0228,
 
     // Ownership.
     /// Storing existing text without choosing to copy or give it.
     E0302,
+    /// Returning a value that belongs to the caller.
+    E0303,
 
     // Errors that stop a running program.
     /// A whole number grew too large or too small.
@@ -121,6 +157,8 @@ codes! {
     E0903,
     /// The output couldn't be written.
     E0904,
+    /// Functions kept calling each other until there was no room left.
+    E0905,
 }
 
 #[derive(Clone, Debug)]

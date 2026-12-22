@@ -1,0 +1,26 @@
+to area of width: Float by height: Float returns Float
+    return width * height
+
+to half of n: Int returns Float
+    return n / 2
+
+to is_warm temp: Float returns Bool
+    return temp > 20
+
+to label for_temp: Text returns Text
+    return "<{for_temp}>"
+
+# Written whole numbers fit where a Float is expected.
+print area of 3 by 4
+print half of 5
+print is_warm 21
+print label "hot"
+
+# A result fits its written type the same way.
+to zero returns Float
+    return 0
+print zero
+
+public to shout about words: Text
+    print "{words}!"
+shout about "Rain"

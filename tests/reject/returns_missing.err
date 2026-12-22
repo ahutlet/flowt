@@ -1,0 +1,5 @@
+E0227 tests/reject/returns_missing.flowt line 2
+    to size of n
+       ^^^^
+size returns Text on line 4, but it can also reach its end without returning anything.
+Fix: add a "return" as its last line.

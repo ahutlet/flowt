@@ -1,7 +1,13 @@
 //! The syntax tree: what was written, before names and types mean anything.
 
-use crate::headers::Function;
+use crate::headers::{Function, FunctionId};
 use crate::source::Span;
+
+pub struct Program {
+    pub functions: Vec<(FunctionId, Block)>,
+    /// The statements at the top level.
+    pub block: Block,
+}
 
 pub struct Block {
     pub statements: Vec<Statement>,
@@ -35,6 +41,9 @@ pub enum StatementKind {
     },
     Break,
     Continue,
+    Return(Option<Expression>),
+    /// A function call on its own line.
+    Call(Expression),
 }
 
 pub struct Branch {
@@ -81,13 +90,15 @@ pub enum ExpressionKind {
     },
     Call {
         function: Function,
-        argument: Box<Expression>,
+        arguments: Vec<Expression>,
     },
 }
 
 pub enum TextPiece {
     Letters(String),
     Insert(Expression),
+    /// `{value with 2 decimals}`
+    Rounded(Expression, u8),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -1,0 +1,10 @@
+E0119 tests/reject/never_runs.flowt line 5
+        print n
+        ^^^^^^^
+This line can never run, because the "break" on line 4 always leaves first.
+Fix: remove it, or move it above line 4.
+E0119 tests/reject/never_runs.flowt line 9
+        print 2
+        ^^^^^^^
+This line can never run, because the "return" on line 7 always leaves first.
+Fix: remove it, or move it above line 7.

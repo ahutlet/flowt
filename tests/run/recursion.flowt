@@ -1,0 +1,47 @@
+to factorial of n
+    if n < 2, return 1
+    return n * factorial of (n - 1)
+
+to fib of n
+    if n < 2, return n
+    return (fib of (n - 1)) + fib of (n - 2)
+
+to countdown from n
+    if n < 0, return
+    print n
+    countdown from (n - 1)
+
+# Each of these uses the other.
+to is_even n returns Bool
+    if n is 0, return true
+    return is_odd (n - 1)
+
+to is_odd n returns Bool
+    if n is 0, return false
+    return is_even (n - 1)
+
+to repeat word by times
+    if times is 0, return ""
+    rest = repeat word by (times - 1)
+    return "{word}{rest}"
+
+# It calls itself before its first return, so it says what it returns.
+to power of base by n returns Int
+    if n > 0
+        half = power of base by (n // 2)
+        if n % 2 is 0, return half * half
+        return half * half * base
+    return 1
+
+to depth of n
+    if n is 0, return 0
+    return 1 + depth of (n - 1)
+
+print factorial of 20
+print fib of 20
+countdown from 2
+print is_even 10
+print is_odd 10
+print repeat "ab" by 3
+print power of 3 by 13
+print depth of 10000

@@ -1,0 +1,6 @@
+# error: E0225 line 3
+to power of base by n
+    half = power of base by (n // 2)
+    if n < 2, return base
+    return half * half
+print power of 3 by 4

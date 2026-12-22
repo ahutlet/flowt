@@ -1,4 +1,4 @@
-# Flowt language spec, v0.4
+# Flowt language spec, v0.5
 
 Files end in `.flowt`.
 
@@ -128,6 +128,15 @@ Sized types: `Int8` to `Int64`, `UInt8` to `UInt64`, `Float32`.
 
 **Text.** `{}` inserts any expression, including one that contains text. `{{` and `}}` print braces. `\n` is a new line, `\t` a tab, `\"` a quote and `\\` a backslash. Other escapes are errors. `+` on text is an error that suggests `{}`.
 
+**Decimals in text.** `{cost with 2 decimals}` shows a number with exactly that many digits after the point:
+
+```flowt
+cost = 1.4
+print "That is ${cost with 2 decimals}."       # That is $1.40.
+```
+
+It rounds the number as Flowt would print it, and a half goes away from zero, so 0.125 becomes 0.13. The count is written in the code, from 0 to 20. This works only inside `{}`, because it changes how a number looks and not the number itself.
+
 ## 7. Operators
 
 Tightest first:
@@ -170,6 +179,7 @@ while running
 - `1 to 10` only counts up. If the end is below the start, the loop runs zero times. Both ends are worked out once, before the loop starts. Ranges exist only in `for`.
 - The action after the comma is a single store, `print`, call, `return`, `break` or `continue`.
 - A line that works something out and does nothing with it is an error.
+- A line that can never run, such as one after `break` in the same block, is an error.
 
 ## 9. Functions
 
@@ -193,6 +203,9 @@ The pattern is strict:
 - Function names are unique. No overloading.
 - An argument is a single value, a `.field`/`[index]` access, or something in parentheses. A negative number such as `-3` is a single value. Nested calls need parentheses: `count of (lines of file)`.
 - `print` and `return` are statements, not functions. They take a whole expression, so `print area of 3 by 4` needs no parentheses.
+- A function can have no parameters. Its name alone calls it.
+- Functions are defined at the top level, not inside other blocks.
+- Parameters can't be stored into.
 
 **Names shared with variables.** A variable may have the same name as a function whose first parameter follows a connector: `count = count of temps` is fine, because `count of` can only be the function. A function that takes its first value directly, such as `add` or `archive`, keeps its name to itself.
 
@@ -200,14 +213,26 @@ The pattern is strict:
 
 The parser collects all function headers first, so it knows every pattern before parsing bodies.
 
-Types are optional in your own code. A function without them is compiled separately for each set of argument types. If it is never called, only its syntax and names are checked. `public` functions must state their types:
+**Returning.** `return value` ends a function with an answer, and `return` alone just ends it. A function either returns a value of one type on every path, or never returns one.
+
+Types are optional in your own code. A function without them is compiled separately for each set of argument types. If it is never called, everything that doesn't depend on those types is still checked. `public` functions must state their types:
 
 ```flowt
 public to area of width: Float by height: Float returns Float
     return width * height
 ```
 
-A recursive function must state its return type if it can't be inferred. Recursion that never ends stops the program with an error.
+A function's result type comes from its first `return`. A recursive function that calls itself before that must state it: `to power of base by n returns Int`.
+
+```flowt
+to factorial of n
+    if n < 2, return 1
+    return n * factorial of (n - 1)
+
+print factorial of 20
+```
+
+Recursion that never ends stops the program with an error.
 
 Built in for v0.1: `print`, `count of`, `sum of`, `average of`, `smallest of`, `largest of`, `root of` (square root), `add _ to changing _`, `copy of`. This set is always available and won't grow. Later library functions come in with `use`, so a new one never breaks an existing program.
 

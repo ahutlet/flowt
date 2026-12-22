@@ -1,0 +1,46 @@
+to size of n
+    if n > 100
+        return "big"
+    else if n > 10
+        return "medium"
+    else
+        return "small"
+
+to first_multiple of n from limit
+    guess = limit + 1
+    while true
+        if guess % n is 0, return guess
+        guess = guess + 1
+
+to show n
+    if n < 0, return
+    print "n is {n}"
+
+to sign of n
+    if n > 0
+        word = "plus"
+    else if n < 0
+        word = "minus"
+    else
+        return "zero"
+    return word
+
+to find target
+    for row in 1 to 10
+        for column in 1 to 10
+            if row * column is target
+                spot = "row {row}, column {column}"
+                return spot
+    return "nowhere"
+
+print size of 500
+print size of 50
+print size of 5
+print first_multiple of 7 from 30
+show -1
+show 1
+print sign of 4
+print sign of -4
+print sign of 0
+print find 42
+print find 97

@@ -1,0 +1,5 @@
+# error: E0901 line 4
+print square of 3
+to square of n
+    return n * n
+print square of 3037000500

@@ -1,0 +1,5 @@
+# error: E0206 line 3
+to square of n
+    return n * n
+print square of 3
+print square of "a"

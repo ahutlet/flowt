@@ -1,0 +1,5 @@
+E0219 tests/reject/function_sees_outside.flowt line 5
+        return hours * rate
+                       ^^^^
+rate is stored outside this function, and a function only sees what it is given.
+Fix: add a parameter for it, and pass rate in when calling cost.

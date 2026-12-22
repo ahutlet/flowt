@@ -1,0 +1,5 @@
+# error: E0302 line 3
+to keep text
+    kept = text
+    print kept
+keep "a"

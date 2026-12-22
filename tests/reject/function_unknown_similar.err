@@ -1,0 +1,5 @@
+E0218 tests/reject/function_unknown_similar.flowt line 4
+    print duoble of 3
+          ^^^^^^
+There is no function called duoble.
+Fix: did you mean double?

@@ -1,0 +1,4 @@
+# error: E0303 line 3
+to same text
+    return text
+print same "a"

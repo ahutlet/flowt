@@ -16,6 +16,8 @@ pub enum Type {
     },
     Bool,
     Text,
+    /// What a function without a result returns.
+    Nothing,
     /// The type of something that already has an error. It fits everywhere, so
     /// one mistake is reported once.
     Unknown,
@@ -57,6 +59,7 @@ impl Types {
     pub const BOOL: TypeId = TypeId(2);
     pub const TEXT: TypeId = TypeId(3);
     pub const UNKNOWN: TypeId = TypeId(4);
+    pub const NOTHING: TypeId = TypeId(5);
 
     pub fn built_in() -> Types {
         let int = Type::Whole {
@@ -74,6 +77,7 @@ impl Types {
                 ready("Bool", "a Bool (true or false)", Type::Bool),
                 ready("Text", "Text", Type::Text),
                 ready("?", "something with an error in it", Type::Unknown),
+                ready("nothing", "nothing", Type::Nothing),
                 whole("Int8", "an Int8", 8, true),
                 whole("Int16", "an Int16", 16, true),
                 whole("Int32", "an Int32", 32, true),
@@ -108,12 +112,10 @@ impl Types {
         self.entry(id).described
     }
 
-    /// The type with this name, and whether this version can build it.
+    /// The type with this name, and whether this version can build it. Types
+    /// that can't be written have a name without a capital letter.
     pub fn find(&self, name: &str) -> Option<(TypeId, bool)> {
-        let at = self
-            .entries
-            .iter()
-            .position(|entry| entry.name == name && entry.kind != Type::Unknown)?;
+        let at = self.entries.iter().position(|entry| entry.name == name)?;
         Some((TypeId(at as u32), self.entries[at].ready))
     }
 

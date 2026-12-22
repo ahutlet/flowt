@@ -6,12 +6,13 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::ast;
 use crate::diagnostic::{Code, Diagnostic, Format};
 use crate::headers::Headers;
 use crate::ir;
 use crate::source::{FileId, SourceFile, Sources, Span};
 use crate::types::Types;
-use crate::{checker, lexer, llvm, lower, ownership, parser};
+use crate::{checker, headers, lexer, llvm, lower, ownership, parser};
 
 const RUNTIME: &str = include_str!("../runtime/flowt.c");
 
@@ -60,24 +61,47 @@ impl Compiler {
         let lexed = lexer::lex(file, self.sources.file(file));
         let mut mistakes = lexed.errors;
         if !lexed.broken_layout {
-            let headers = Headers::built_in();
-            let (block, errors) = parser::parse(&lexed.tokens, &headers, &self.sources);
+            let (headers, errors) = headers::collect(&lexed.tokens, &self.sources);
+            mistakes.extend(errors);
+            let (program, errors) = parser::parse(&lexed.tokens, &headers, &self.sources);
             mistakes.extend(errors);
             if mistakes.is_empty() {
-                let (body, errors) = checker::check(file, &block, &self.types, &self.sources);
-                if errors.is_empty() {
-                    let (frees, errors) = ownership::check(&body, &self.types, &self.sources);
-                    if errors.is_empty() {
-                        return Ok(lower::lower(&body, &frees, &self.types));
-                    }
-                    mistakes = errors;
-                } else {
-                    mistakes = errors;
+                match self.check_meaning(file, &program, &headers) {
+                    Ok(program) => return Ok(program),
+                    Err(errors) => mistakes = errors,
                 }
             }
         }
         mistakes.sort_by_key(|mistake| mistake.span.start);
+        // A function checked for several types finds the same mistake each time.
+        mistakes.dedup_by_key(|mistake| (mistake.code, mistake.span));
         Err(mistakes)
+    }
+
+    /// The stages after parsing. Each one only runs if the one before it found
+    /// no mistakes.
+    fn check_meaning(
+        &self,
+        file: FileId,
+        program: &ast::Program,
+        headers: &Headers,
+    ) -> Result<ir::Program, Vec<Diagnostic>> {
+        let (program, mistakes) =
+            checker::check(file, program, headers, &self.types, &self.sources);
+        if !mistakes.is_empty() {
+            return Err(mistakes);
+        }
+        let mut frees = Vec::new();
+        let mut mistakes = Vec::new();
+        for body in std::iter::once(&program.main).chain(&program.functions) {
+            let (body_frees, errors) = ownership::check(body, &self.types, &self.sources);
+            frees.push(body_frees);
+            mistakes.extend(errors);
+        }
+        if !mistakes.is_empty() {
+            return Err(mistakes);
+        }
+        Ok(lower::lower(&program, &frees, &self.types))
     }
 
     pub fn build(&mut self, path: &str, output: &Path, speed: Speed) -> Result<(), Failure> {

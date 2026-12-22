@@ -1,0 +1,19 @@
+# One function, used with different kinds of value.
+to twice of x
+    return x + x
+
+to show label from value
+    print "{label}: {value}"
+
+to larger of a with b
+    if a > b, return a
+    return b
+
+print twice of 2
+print twice of 2.5
+show "whole" from 1
+show "decimal" from 1.5
+show "text" from "abc"
+show 7 from true
+print larger of 2 with 3
+print larger of 2.5 with 1.5

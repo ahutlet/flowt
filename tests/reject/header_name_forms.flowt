@@ -1,0 +1,9 @@
+# error: E0110 line 4
+# error: E0109 line 6
+# error: E0109 line 8
+to Area of width
+    return 1
+to share of width
+    return 1
+to size of by
+    return 1

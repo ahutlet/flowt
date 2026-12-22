@@ -1,0 +1,2 @@
+cost = 1.4
+print "That is ${cost with 2 decimals}."       # That is $1.40.

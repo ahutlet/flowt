@@ -14,6 +14,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+#if defined(__unix__) || defined(__APPLE__)
+#include <sys/resource.h>
+#endif
+
 typedef struct {
     const char *letters;
     int64_t length;
@@ -52,7 +56,44 @@ static char *resize(char *memory, int64_t size) {
     return resized;
 }
 
-int main(void) {
+/* Functions that call themselves compare their position on the stack with this
+ * and stop before it is full. The stack grows down. */
+char *flowt_stack_limit;
+
+enum {
+    USUAL_STACK = 1 << 20,
+    LARGEST_STACK = 1 << 30,
+    /* Room for the runtime, and for functions that don't check. */
+    STACK_RESERVE = 256 << 10,
+};
+
+static void find_stack_limit(char **arguments) {
+    size_t size = USUAL_STACK;
+    char *top = __builtin_frame_address(0);
+#if defined(__unix__) || defined(__APPLE__)
+    struct rlimit limit;
+    if (getrlimit(RLIMIT_STACK, &limit) == 0) {
+        size = limit.rlim_cur < LARGEST_STACK ? (size_t)limit.rlim_cur : LARGEST_STACK;
+    }
+    /* The arguments and the environment are on the stack too, one after the
+     * other, and count towards its size. */
+    for (int lists = 0; lists < 2; arguments++) {
+        if (*arguments == NULL) {
+            lists++;
+        } else if (*arguments > top) {
+            top = *arguments + strlen(*arguments);
+        }
+    }
+#else
+    (void)arguments;
+#endif
+    size_t reserve = size / 4 < STACK_RESERVE ? size / 4 : STACK_RESERVE;
+    flowt_stack_limit = top - size + reserve;
+}
+
+int main(int count, char **arguments) {
+    (void)count;
+    find_stack_limit(arguments);
     flowt_main();
     if (fflush(stdout) != 0) {
         flowt_stop(flowt_output_message, flowt_output_message_length);
@@ -90,6 +131,7 @@ enum {
     BIG_PARTS = 40, /* 1280 bits; the largest value needed is under 1130 */
     MOST_DIGITS = 17,
     DECIMAL_ROOM = 32,
+    ROUNDED_ROOM = 340, /* the largest has 309 digits before the point */
 };
 
 typedef struct {
@@ -270,25 +312,45 @@ static int quick_digits(double value, char *digits, int *point) {
     return 0;
 }
 
-/* Writes `value` the way Flowt prints it and returns the length. */
-static int write_decimal(double value, char out[DECIMAL_ROOM]) {
+/* The shortest digits of a number above zero, as in exact_digits. */
+static int shortest_digits(double value, char *digits, int *point) {
+    int count = quick_digits(value, digits, point);
+    if (count != 0) {
+        return count;
+    }
     uint64_t bits;
     memcpy(&bits, &value, sizeof bits);
     uint64_t fraction = bits & (((uint64_t)1 << 52) - 1);
     int exponent = (int)(bits >> 52 & 0x7ff);
-    char *at = out;
-
-    if (exponent == 0x7ff && fraction != 0) {
-        memcpy(at, "nan", 3);
-        return 3;
+    if (exponent != 0) {
+        fraction |= (uint64_t)1 << 52;
+    } else {
+        exponent = 1;
     }
-    if (bits >> 63) {
+    return exact_digits(fraction, exponent - 1075, digits, point);
+}
+
+/* Writes the values that have no digits. Returns 0 for all others. */
+static int write_special(double value, char *out) {
+    const char *word = value != value          ? "nan"
+                       : value == __builtin_inf()  ? "infinity"
+                       : value == -__builtin_inf() ? "-infinity"
+                                                   : "";
+    size_t length = strlen(word);
+    memcpy(out, word, length);
+    return (int)length;
+}
+
+/* Writes `value` the way Flowt prints it and returns the length. */
+static int write_decimal(double value, char out[DECIMAL_ROOM]) {
+    int special = write_special(value, out);
+    if (special != 0) {
+        return special;
+    }
+    char *at = out;
+    if (__builtin_signbit(value)) {
         *at++ = '-';
         value = -value;
-    }
-    if (exponent == 0x7ff) {
-        memcpy(at, "infinity", 8);
-        return (int)(at + 8 - out);
     }
     if (value == 0) {
         memcpy(at, "0.0", 3);
@@ -297,15 +359,7 @@ static int write_decimal(double value, char out[DECIMAL_ROOM]) {
 
     char digits[MOST_DIGITS + 1];
     int point;
-    int count = quick_digits(value, digits, &point);
-    if (count == 0) {
-        if (exponent != 0) {
-            fraction |= (uint64_t)1 << 52;
-        } else {
-            exponent = 1;
-        }
-        count = exact_digits(fraction, exponent - 1075, digits, &point);
-    }
+    int count = shortest_digits(value, digits, &point);
 
     int power = 0;
     if (point < -4 || point > 16) {
@@ -340,6 +394,59 @@ static int write_decimal(double value, char out[DECIMAL_ROOM]) {
     return (int)(at - out);
 }
 
+/* Writes `value` with exactly `places` digits after the point. It rounds the
+ * digits Flowt would print, so what people see is what gets rounded: 1.005
+ * becomes 1.01, although the stored number is a little less than 1.005. */
+static int write_rounded(double value, int places, char out[ROUNDED_ROOM]) {
+    int special = write_special(value, out);
+    if (special != 0) {
+        return special;
+    }
+    char digits[MOST_DIGITS + 1];
+    int point = 0;
+    int count = 0;
+    bool negative = value < 0;
+    if (value != 0) {
+        count = shortest_digits(negative ? -value : value, digits, &point);
+    }
+
+    int keep = point + places;
+    if (keep < 0) {
+        count = 0;
+    } else if (keep < count) {
+        bool up = digits[keep] >= '5';
+        count = keep;
+        while (up && count > 0 && digits[count - 1] == '9') {
+            count--;
+        }
+        if (up && count > 0) {
+            digits[count - 1]++;
+        } else if (up) {
+            digits[count++] = '1';
+            point++;
+        }
+    }
+
+    char *at = out;
+    if (negative && count > 0) {
+        *at++ = '-';
+    }
+    if (point <= 0 || count == 0) {
+        *at++ = '0';
+    } else {
+        for (int i = 0; i < point; i++) {
+            *at++ = i < count ? digits[i] : '0';
+        }
+    }
+    if (places > 0) {
+        *at++ = '.';
+    }
+    for (int i = point; i < point + places; i++) {
+        *at++ = i >= 0 && i < count ? digits[i] : '0';
+    }
+    return (int)(at - out);
+}
+
 /* Output */
 
 void flowt_print_letters(const char *letters, int64_t length) {
@@ -359,6 +466,11 @@ void flowt_print_whole(int64_t value) {
 void flowt_print_decimal(double value) {
     char out[DECIMAL_ROOM];
     write_out(out, write_decimal(value, out));
+}
+
+void flowt_print_rounded(double value, int64_t places) {
+    char out[ROUNDED_ROOM];
+    write_out(out, write_rounded(value, (int)places, out));
 }
 
 void flowt_print_bool(bool value) {
@@ -407,6 +519,11 @@ void flowt_text_add_whole(Text *text, int64_t value) {
 void flowt_text_add_decimal(Text *text, double value) {
     char out[DECIMAL_ROOM];
     flowt_text_add_letters(text, out, write_decimal(value, out));
+}
+
+void flowt_text_add_rounded(Text *text, double value, int64_t places) {
+    char out[ROUNDED_ROOM];
+    flowt_text_add_letters(text, out, write_rounded(value, (int)places, out));
 }
 
 void flowt_text_add_bool(Text *text, bool value) {

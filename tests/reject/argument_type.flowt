@@ -1,0 +1,7 @@
+# error: E0223 line 5
+# error: E0223 line 7
+to area of width: Float by height: Float returns Float
+    return width * height
+print area of "3" by 4
+side = 3
+print area of side by 2.0

@@ -1,0 +1,9 @@
+# error: E0123 line 4
+# error: E0123 line 7
+if true
+    to double of x
+        return x * 2
+to outer of x
+    to inner of y
+        return y
+    return x

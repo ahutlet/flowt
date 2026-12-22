@@ -9,40 +9,137 @@ use crate::source::Span;
 use crate::typed::{self, Body, ExpressionKind, Local, StatementKind};
 use crate::types::{TypeId, Types};
 
-pub fn lower(body: &Body, frees: &Frees, types: &Types) -> Program {
+/// `frees` belongs to the top level first, and then to each function.
+pub fn lower(program: &typed::Program, frees: &[Frees], types: &Types) -> Program {
+    let mut shared = Shared::default();
+    let used = &program.functions[..program.called];
+    let functions = std::iter::once(&program.main)
+        .chain(used)
+        .zip(frees)
+        .map(|(body, frees)| function(body, frees, types, &mut shared))
+        .collect();
+    let mut lowered = Program {
+        functions,
+        letters: shared.letters,
+        stops: shared.stops,
+    };
+    check_room(&mut lowered, used);
+    lowered
+}
+
+fn function(body: &Body, frees: &Frees, types: &Types, shared: &mut Shared) -> Function {
+    // Every local has its own slot, with the same number.
+    let slots = (0..)
+        .zip(&body.locals)
+        .map(|(number, local)| SlotInfo {
+            ty: local.ty,
+            is_callers: !types.copies_freely(local.ty) && body.parameters.contains(&Local(number)),
+        })
+        .collect();
     let mut lowering = Lowering {
         types,
         frees,
-        letters: Vec::new(),
-        known_letters: HashMap::new(),
-        stops: Vec::new(),
-        // Every local has its own slot, with the same number.
-        slots: body.locals.iter().map(|local| local.ty).collect(),
+        shared,
+        slots,
+        result_slot: None,
         values: 0,
         blocks: vec![Open::default()],
         current: BlockId(0),
         loops: Vec::new(),
     };
+    if !types.copies_freely(body.result) {
+        let slot = lowering.new_slot(body.result);
+        lowering.slots[slot.0 as usize].is_callers = true;
+        lowering.result_slot = Some(slot);
+    }
     lowering.block(&body.block);
-    lowering.end(End::Return);
-    let blocks = lowering
-        .blocks
-        .into_iter()
-        .map(|block| Block {
-            instructions: block.instructions,
-            end: block.end.unwrap_or(End::Return),
+    // The type checker made sure that a function with a result never gets here.
+    lowering.end(match body.result {
+        Types::NOTHING => End::Return(None),
+        _ => End::Unreachable,
+    });
+    Function {
+        name: body.name_text.clone(),
+        parameters: body
+            .parameters
+            .iter()
+            .map(|local| slot_of(*local))
+            .collect(),
+        result: body.result,
+        result_slot: lowering.result_slot,
+        slots: lowering.slots,
+        values: lowering.values,
+        blocks: lowering
+            .blocks
+            .into_iter()
+            .map(|block| Block {
+                instructions: block.instructions,
+                end: block.end.unwrap_or(End::Unreachable),
+            })
+            .collect(),
+        checks_room: None,
+    }
+}
+
+/// Finds a function in every cycle of calls and makes it check for room.
+fn check_room(program: &mut Program, bodies: &[Body]) {
+    let calls: Vec<Vec<usize>> = program
+        .functions
+        .iter()
+        .map(|function| {
+            let instructions = function.blocks.iter().flat_map(|block| &block.instructions);
+            instructions
+                .filter_map(|instruction| match instruction {
+                    Instruction::Call { function, .. } => Some(function.0 as usize),
+                    _ => None,
+                })
+                .collect()
         })
         .collect();
-    Program {
-        functions: vec![Function {
-            name: "main".into(),
-            slots: lowering.slots,
-            values: lowering.values,
-            blocks,
-        }],
-        letters: lowering.letters,
-        stops: lowering.stops,
+
+    // Walk the calls from the top level. A call to a function that is still
+    // being walked closes a cycle, and every cycle has one.
+    #[derive(Clone, Copy, PartialEq)]
+    enum Walk {
+        New,
+        Open,
+        Done,
     }
+    let mut state = vec![Walk::New; calls.len()];
+    let mut path = vec![(0, 0)];
+    state[0] = Walk::Open;
+    while let Some((function, next)) = path.last_mut() {
+        let Some(&called) = calls[*function].get(*next) else {
+            state[*function] = Walk::Done;
+            path.pop();
+            continue;
+        };
+        *next += 1;
+        match state[called] {
+            Walk::New => {
+                state[called] = Walk::Open;
+                path.push((called, 0));
+            }
+            Walk::Open if program.functions[called].checks_room.is_none() => {
+                let span = bodies[called - 1].name.expect("functions have names");
+                program.stops.push(Stop {
+                    reason: StopReason::NoRoom,
+                    span,
+                });
+                let stop = StopId(program.stops.len() as u32 - 1);
+                program.functions[called].checks_room = Some(stop);
+            }
+            Walk::Open | Walk::Done => {}
+        }
+    }
+}
+
+/// What all functions of a program have in common.
+#[derive(Default)]
+struct Shared {
+    letters: Vec<String>,
+    known_letters: HashMap<String, Letters>,
+    stops: Vec<Stop>,
 }
 
 #[derive(Default)]
@@ -68,10 +165,9 @@ struct TextUse {
 struct Lowering<'a> {
     types: &'a Types,
     frees: &'a Frees,
-    letters: Vec<String>,
-    known_letters: HashMap<String, Letters>,
-    stops: Vec<Stop>,
-    slots: Vec<TypeId>,
+    shared: &'a mut Shared,
+    slots: Vec<SlotInfo>,
+    result_slot: Option<Slot>,
     values: u32,
     blocks: Vec<Open>,
     current: BlockId,
@@ -106,23 +202,27 @@ impl Lowering<'_> {
     }
 
     fn new_slot(&mut self, ty: TypeId) -> Slot {
-        self.slots.push(ty);
+        self.slots.push(SlotInfo {
+            ty,
+            is_callers: false,
+        });
         Slot(self.slots.len() as u32 - 1)
     }
 
     fn letters(&mut self, letters: &str) -> Letters {
-        if let Some(known) = self.known_letters.get(letters) {
+        let shared = &mut *self.shared;
+        if let Some(known) = shared.known_letters.get(letters) {
             return *known;
         }
-        let id = Letters(self.letters.len() as u32);
-        self.letters.push(letters.to_string());
-        self.known_letters.insert(letters.to_string(), id);
+        let id = Letters(shared.letters.len() as u32);
+        shared.letters.push(letters.to_string());
+        shared.known_letters.insert(letters.to_string(), id);
         id
     }
 
     fn stop(&mut self, reason: StopReason, span: Span) -> StopId {
-        self.stops.push(Stop { reason, span });
-        StopId(self.stops.len() as u32 - 1)
+        self.shared.stops.push(Stop { reason, span });
+        StopId(self.shared.stops.len() as u32 - 1)
     }
 
     // Statements
@@ -201,7 +301,32 @@ impl Lowering<'_> {
                 let target = self.loops.last().expect("inside a loop").next;
                 self.leave(*id, target);
             }
+            StatementKind::Return(id, value) => {
+                let result = value.as_ref().and_then(|value| self.returned(value));
+                self.free(&self.frees.on_leave[id]);
+                self.end(End::Return(result));
+                self.current = self.new_block();
+            }
+            StatementKind::Call(call) => {
+                self.call(call, None);
+            }
         }
+    }
+
+    /// Puts the result of the function where the caller expects it.
+    fn returned(&mut self, value: &typed::Expression) -> Option<Operand> {
+        let Some(to) = self.result_slot else {
+            return Some(self.expression(value));
+        };
+        if let ExpressionKind::Local(local) = value.kind {
+            self.push(Instruction::Move {
+                to,
+                from: slot_of(local),
+            });
+        } else {
+            self.text_into(to, value);
+        }
+        None
     }
 
     fn leave(&mut self, id: typed::LeaveId, target: BlockId) {
@@ -380,10 +505,43 @@ impl Lowering<'_> {
             }
             ExpressionKind::And(left, right) => self.either_side(left, right, false),
             ExpressionKind::Or(left, right) => self.either_side(left, right, true),
+            ExpressionKind::Call(..) => self
+                .call(expression, None)
+                .expect("the type checker made sure there is a result"),
             ExpressionKind::Text(_) | ExpressionKind::Unknown => {
                 unreachable!("text and errors never reach here")
             }
         }
+    }
+
+    /// Calls a function. A text result goes `into` a slot.
+    fn call(&mut self, call: &typed::Expression, into: Option<Slot>) -> Option<Operand> {
+        let ExpressionKind::Call(instance, arguments) = &call.kind else {
+            unreachable!("only calls are passed here");
+        };
+        let mut lowered = Vec::new();
+        let mut fresh = Vec::new();
+        for argument in arguments {
+            lowered.push(if self.types.copies_freely(argument.ty) {
+                Argument::Value(self.expression(argument), argument.ty)
+            } else {
+                let text = self.text_use(argument);
+                let slot = text.slot;
+                fresh.push(text);
+                Argument::Borrow(slot)
+            });
+        }
+        let has_value = into.is_none() && call.ty != Types::NOTHING;
+        let to = has_value.then(|| self.value());
+        self.push(Instruction::Call {
+            to,
+            into,
+            // The top level is function 0.
+            function: FunctionId(instance.0 + 1),
+            arguments: lowered,
+        });
+        self.free_fresh(fresh);
+        to.map(Operand::Value)
     }
 
     fn whole_math(
@@ -502,7 +660,7 @@ impl Lowering<'_> {
                     .iter()
                     .map(|piece| match piece {
                         typed::Piece::Letters(letters) => Some(letters.as_str()),
-                        typed::Piece::Value(_) => None,
+                        typed::Piece::Value(_) | typed::Piece::Rounded(..) => None,
                     })
                     .collect();
                 if let Some(letters) = letters {
@@ -525,6 +683,9 @@ impl Lowering<'_> {
                     self.text_into(to, value);
                 }
             }
+            ExpressionKind::Call(..) => {
+                self.call(value, Some(to));
+            }
             _ => unreachable!("the ownership checker allows only new values here"),
         }
     }
@@ -535,8 +696,17 @@ impl Lowering<'_> {
         let mut lowered = Vec::new();
         let mut fresh = Vec::new();
         for piece in pieces {
-            lowered.push(match piece {
+            let last = match piece {
                 typed::Piece::Letters(letters) => Piece::Letters(self.letters(letters)),
+                typed::Piece::Rounded(value, decimals) if self.types.is_whole(value.ty) => {
+                    lowered.push(Piece::Value(self.expression(value), value.ty));
+                    let point = if *decimals == 0 { "" } else { "." };
+                    let zeros = "0".repeat(usize::from(*decimals));
+                    Piece::Letters(self.letters(&format!("{point}{zeros}")))
+                }
+                typed::Piece::Rounded(value, decimals) => {
+                    Piece::Rounded(self.expression(value), *decimals)
+                }
                 typed::Piece::Value(value) if self.types.copies_freely(value.ty) => {
                     Piece::Value(self.expression(value), value.ty)
                 }
@@ -546,7 +716,8 @@ impl Lowering<'_> {
                     fresh.push(text);
                     Piece::Text(slot)
                 }
-            });
+            };
+            lowered.push(last);
         }
         (lowered, fresh)
     }

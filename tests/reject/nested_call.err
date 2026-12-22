@@ -1,0 +1,5 @@
+E0124 tests/reject/nested_call.flowt line 4
+    print double of double of 3
+                    ^^^^^^
+A call inside another call needs parentheses, so that it is clear what belongs together.
+Fix: put ( ) around the inner call, from "double" to its last value.

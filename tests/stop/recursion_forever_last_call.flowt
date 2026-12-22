@@ -1,0 +1,6 @@
+# error: E0905 line 3
+# The call is the last thing it does. It still has to stop, not run forever.
+to spin at n
+    spin at (n + 0)
+
+spin at 1

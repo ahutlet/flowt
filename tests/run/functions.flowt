@@ -1,0 +1,39 @@
+# Functions can be used above the line that defines them.
+greet "Ada"
+print double of 4
+
+to double of x
+    return x * 2
+
+to greet name
+    print "Hello, {name}"
+
+to area of width by height
+    return width * height
+
+to line_break
+    print "--"
+
+to three
+    return 3
+
+to add_up first with second into third
+    return first + second + third
+
+line_break
+print area of 3 by 4
+print area of 2.5 by 4
+print area of -3 by -4
+print (area of 3 by 4) + 1
+print area of 3 by 4 + 1
+print -area of 2 by 2
+print double of (double of 5)
+print double of (1 + 2)
+print three
+print three + double of three
+print add_up 1 with 2 into 3
+print "Area: {area of 2 by 3}, {double of 0.5}"
+if double of 2 is 4 and three > 2, line_break
+
+for n in three to double of three
+    print n

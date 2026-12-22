@@ -1,0 +1,11 @@
+# error: E0905 line 5
+print ping 1
+
+# Only one function of the pair checks for room, so the line is always this one.
+to ping n returns Int
+    return (pong n) + 1
+
+to pong n returns Int
+    word = "{n} is text that has to be freed"
+    if word is "", return 0
+    return ping n

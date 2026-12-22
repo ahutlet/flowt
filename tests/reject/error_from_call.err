@@ -1,0 +1,4 @@
+E0206 tests/reject/error_from_call.flowt line 3
+        return n * n
+               ^
+* works on numbers, but this is Text. This comes from the call on line 5, where n is Text.

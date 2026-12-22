@@ -1,0 +1,7 @@
+# error: E0227 line 2
+to size of n
+    if n > 10
+        return "big"
+    else if n > 5
+        print "middle"
+print size of 5

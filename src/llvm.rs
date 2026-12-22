@@ -22,11 +22,14 @@ pub struct Options {
 const RUNTIME: &str = "\
 %Text = type { ptr, i64, i64 }
 
+@flowt_stack_limit = external global ptr
+
 declare void @flowt_stop(ptr, i64) cold noreturn nounwind
 declare void @flowt_print_letters(ptr, i64) nounwind
 declare void @flowt_print_text(ptr) nounwind
 declare void @flowt_print_whole(i64) nounwind
 declare void @flowt_print_decimal(double) nounwind
+declare void @flowt_print_rounded(double, i64) nounwind
 declare void @flowt_print_bool(i1 zeroext) nounwind
 declare void @flowt_print_end() nounwind
 declare void @flowt_text_start(ptr) nounwind
@@ -34,6 +37,7 @@ declare void @flowt_text_add_letters(ptr, ptr, i64) nounwind
 declare void @flowt_text_add_text(ptr, ptr) nounwind
 declare void @flowt_text_add_whole(ptr, i64) nounwind
 declare void @flowt_text_add_decimal(ptr, double) nounwind
+declare void @flowt_text_add_rounded(ptr, double, i64) nounwind
 declare void @flowt_text_add_bool(ptr, i1 zeroext) nounwind
 declare void @flowt_text_copy(ptr, ptr) nounwind
 declare void @flowt_text_free(ptr) nounwind
@@ -80,9 +84,10 @@ pub fn write(
 
     let mut intrinsics = BTreeSet::new();
     let mut functions = String::new();
-    for function in &program.functions {
+    for (at, function) in program.functions.iter().enumerate() {
         Writer {
             program,
+            at,
             function,
             types,
             sources,
@@ -101,7 +106,7 @@ pub fn write(
 }
 
 /// What a person sees when the program stops.
-fn explain(stop: Stop, types: &Types) -> Diagnostic {
+fn explain(stop: Stop, types: &Types, sources: &Sources) -> Diagnostic {
     match stop.reason {
         StopReason::Overflow(ty) => {
             let name = types.name(ty);
@@ -123,6 +128,15 @@ fn explain(stop: Stop, types: &Types) -> Diagnostic {
             "check that the number after {} is not 0 first.",
             math.symbol()
         )),
+        StopReason::NoRoom => Diagnostic::new(
+            Code::E0905,
+            stop.span,
+            format!(
+                "{} kept calling itself until there was no room left, so the program stopped.",
+                sources.text(stop.span)
+            ),
+        )
+        .fix("check that every path through it ends without another call."),
     }
 }
 
@@ -142,6 +156,8 @@ fn bytes(text: &str) -> String {
 
 struct Writer<'a> {
     program: &'a Program,
+    /// The number of this function.
+    at: usize,
     function: &'a Function,
     types: &'a Types,
     sources: &'a Sources,
@@ -168,13 +184,40 @@ impl Writer<'_> {
         } else {
             ""
         };
+        let (scope, name) = self.name(self.at);
+        let parameters: Vec<String> = function
+            .result_slot
+            .iter()
+            .chain(&function.parameters)
+            .map(|slot| match function.slots[slot.0 as usize].is_callers {
+                true => format!("ptr %s{}", slot.0),
+                false => format!("{} %p{}", self.ty(self.slot_type(*slot)), slot.0),
+            })
+            .collect();
         line!(
             self,
-            "\ndefine void @flowt_{}() nounwind{sanitize} {{\nentry:",
-            function.name
+            "\ndefine {scope}{} {name}({}) nounwind{sanitize} {{\nentry:",
+            self.result(function),
+            parameters.join(", ")
         );
-        for (at, ty) in function.slots.iter().enumerate() {
-            line!(self, "  %s{at} = alloca {}", self.ty(*ty));
+        for (at, slot) in function.slots.iter().enumerate() {
+            if !slot.is_callers {
+                line!(self, "  %s{at} = alloca {}", self.ty(slot.ty));
+            }
+        }
+        for slot in &function.parameters {
+            if !function.slots[slot.0 as usize].is_callers {
+                let ty = self.ty(self.slot_type(*slot));
+                line!(self, "  store {ty} %p{}, ptr %s{}", slot.0, slot.0);
+            }
+        }
+        if let Some(stop) = function.checks_room {
+            self.intrinsics
+                .insert("ptr @llvm.frameaddress.p0(i32 immarg)".into());
+            line!(self, "  %frame = call ptr @llvm.frameaddress.p0(i32 0)");
+            line!(self, "  %limit = load ptr, ptr @flowt_stack_limit");
+            line!(self, "  %full = icmp ult ptr %frame, %limit");
+            self.stop_if("%full", stop, "room");
         }
         line!(self, "  br label %b0");
         for (at, block) in function.blocks.iter().enumerate() {
@@ -191,12 +234,19 @@ impl Writer<'_> {
                     yes.0,
                     no.0
                 ),
-                End::Return => line!(self, "  ret void"),
+                End::Return(None) => line!(self, "  ret void"),
+                End::Return(Some(value)) => line!(
+                    self,
+                    "  ret {} {}",
+                    self.ty(function.result),
+                    self.operand(value, function.result)
+                ),
+                End::Unreachable => line!(self, "  unreachable"),
             }
         }
         for StopId(id) in std::mem::take(&mut self.stops) {
             let stop = self.program.stops[id as usize];
-            let message = explain(stop, self.types);
+            let message = explain(stop, self.types, self.sources);
             let message = self.options.format.render(&message, self.sources);
             let length = message.len();
             line!(self, "stop{id}:");
@@ -211,6 +261,23 @@ impl Writer<'_> {
         line!(self, "}}");
     }
 
+    /// How visible a function is, and its name. The runtime calls the first
+    /// one, and nothing outside the program calls the others.
+    fn name(&self, at: usize) -> (&'static str, String) {
+        let name = &self.program.functions[at].name;
+        match at {
+            0 => ("", format!("@flowt_{name}")),
+            _ => ("internal ", format!("@f{at}.{name}")),
+        }
+    }
+
+    fn result(&self, function: &Function) -> String {
+        match function.result_slot {
+            Some(_) => "void".into(),
+            None => self.ty(function.result),
+        }
+    }
+
     fn ty(&self, ty: TypeId) -> String {
         match self.types.get(ty) {
             Type::Whole { bits, .. } => format!("i{bits}"),
@@ -218,6 +285,7 @@ impl Writer<'_> {
             Type::Decimal { .. } => "double".into(),
             Type::Bool => "i1".into(),
             Type::Text => "%Text".into(),
+            Type::Nothing => "void".into(),
             Type::Unknown => unreachable!("programs with errors aren't built"),
         }
     }
@@ -366,6 +434,12 @@ impl Writer<'_> {
                 left.0,
                 right.0
             ),
+            Instruction::Call {
+                to,
+                into,
+                function,
+                arguments,
+            } => self.call(*to, *into, function.0 as usize, arguments),
             Instruction::TextLetters { to, letters } => {
                 let length = self.program.letters[letters.0 as usize].len();
                 line!(
@@ -402,7 +476,34 @@ impl Writer<'_> {
     }
 
     fn slot_type(&self, slot: Slot) -> TypeId {
-        self.function.slots[slot.0 as usize]
+        self.function.slots[slot.0 as usize].ty
+    }
+
+    fn call(&mut self, to: Option<Value>, into: Option<Slot>, at: usize, arguments: &[Argument]) {
+        let function = &self.program.functions[at];
+        let result = self.result(function);
+        let (_, name) = self.name(at);
+        let mut passed: Vec<String> = into
+            .iter()
+            .map(|slot| format!("ptr %s{}", slot.0))
+            .collect();
+        passed.extend(arguments.iter().map(|argument| match argument {
+            Argument::Value(value, ty) => format!("{} {}", self.ty(*ty), self.operand(value, *ty)),
+            Argument::Borrow(slot) => format!("ptr %s{}", slot.0),
+        }));
+        let to = to.map_or(String::new(), |to| format!("%v{} = ", to.0));
+        // LLVM would turn some recursion into loops, and a loop never runs out
+        // of room. Endless recursion has to stop, so it may not do that here.
+        let keep = if function.checks_room.is_some() {
+            "notail "
+        } else {
+            ""
+        };
+        line!(
+            self,
+            "  {to}{keep}call {result} {name}({})",
+            passed.join(", ")
+        );
     }
 
     /// Hands each piece to the runtime function `flowt_<action>_<kind>`.
@@ -417,13 +518,19 @@ impl Writer<'_> {
                     )
                 }
                 Piece::Text(slot) => ("text", format!("ptr %s{}", slot.0)),
+                Piece::Rounded(value, decimals) => {
+                    let value = self.operand(value, Types::FLOAT);
+                    ("rounded", format!("double {value}, i64 {decimals}"))
+                }
                 Piece::Value(value, ty) => {
                     let value = self.operand(value, *ty);
                     match self.types.get(*ty) {
                         Type::Whole { .. } => ("whole", format!("i64 {value}")),
                         Type::Decimal { .. } => ("decimal", format!("double {value}")),
                         Type::Bool => ("bool", format!("i1 zeroext {value}")),
-                        Type::Text | Type::Unknown => unreachable!("not a plain value"),
+                        Type::Text | Type::Nothing | Type::Unknown => {
+                            unreachable!("not a plain value")
+                        }
                     }
                 }
             };

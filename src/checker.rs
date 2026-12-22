@@ -1,46 +1,71 @@
 //! The type checker: gives every name and value a type, and rejects programs
 //! where they don't fit together.
+//!
+//! A function without written types is checked again for each set of argument
+//! types it is called with, at the moment of the call.
 
 use std::collections::HashMap;
 
 use crate::ast::{self, Compare, Math, Operator};
 use crate::diagnostic::{Code, Diagnostic};
-use crate::headers::Function;
+use crate::headers::{Function, FunctionId, Header, Headers};
+use crate::similar::similar;
 use crate::source::{FileId, Sources, Span};
 use crate::typed::*;
 use crate::types::{TypeId, Types};
 
-/// Checks the statements at the top level of `file`.
-pub fn check(
+pub fn check<'a>(
     file: FileId,
-    block: &ast::Block,
-    types: &Types,
-    sources: &Sources,
-) -> (Body, Vec<Diagnostic>) {
+    program: &'a ast::Program,
+    headers: &'a Headers,
+    types: &'a Types,
+    sources: &'a Sources,
+) -> (Program, Vec<Diagnostic>) {
+    let bodies = program
+        .functions
+        .iter()
+        .map(|(id, block)| (*id, block))
+        .collect();
     let mut checker = Checker {
         types,
         sources,
+        headers,
+        top_level: &program.block.statements,
+        bodies,
         errors: Vec::new(),
-        locals: Vec::new(),
-        shared: HashMap::new(),
-        scopes: Vec::new(),
-        gone: HashMap::new(),
-        following: Vec::new(),
-        storing: None,
-        blocks: 0,
-        leaves: 0,
+        signatures: Vec::new(),
+        instances: Vec::new(),
+        known_instances: HashMap::new(),
+        frame: Frame::default(),
     };
+    checker.read_signatures();
     let start = Span {
         file,
         start: 0,
         end: 0,
     };
-    let (block, _) = checker.block(start, block, None);
-    let body = Body {
-        locals: checker.locals,
+    let (block, _) = checker.block(start, &program.block, None);
+    let main = Body {
+        name: None,
+        name_text: "main".into(),
+        parameters: Vec::new(),
+        result: Types::NOTHING,
+        locals: std::mem::take(&mut checker.frame).locals,
         block,
     };
-    (body, checker.errors)
+    let called = checker.instances.len();
+    checker.check_uncalled();
+    let functions = checker
+        .instances
+        .into_iter()
+        .map(|instance| instance.body.expect("every instance was checked"))
+        .collect();
+    let program = Program {
+        main,
+        functions,
+        called,
+    };
+    (program, checker.errors)
 }
 
 /// A name that has a value.
@@ -50,10 +75,17 @@ struct Binding {
     ty: TypeId,
     /// Where it was first stored.
     span: Span,
-    loop_variable: bool,
+    kind: Kind,
     type_written: bool,
     /// Its first value, if that was a plain whole number.
     first_number: Option<i128>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Name,
+    LoopVariable,
+    Parameter,
 }
 
 type Scope = HashMap<String, Binding>;
@@ -73,10 +105,42 @@ enum Gone {
     LoopVariable { start: Span },
 }
 
+/// The types written in a function's header.
+struct Signature {
+    parameters: Vec<Option<TypeId>>,
+    result: Option<TypeId>,
+}
+
+/// A function checked for one set of argument types.
+struct InstanceState {
+    /// Missing until the first `return` when the type isn't written.
+    result: Option<TypeId>,
+    /// The first `return`.
+    returned: Option<Span>,
+    /// Calls on their own line from before `result` was known. They are wrong
+    /// if it turns out to return something.
+    unused_results: Vec<Span>,
+    /// Missing while it is being checked.
+    body: Option<Body>,
+}
+
 struct Checker<'a> {
     types: &'a Types,
     sources: &'a Sources,
+    headers: &'a Headers,
+    top_level: &'a [ast::Statement],
+    bodies: HashMap<FunctionId, &'a ast::Block>,
     errors: Vec<Diagnostic>,
+    signatures: Vec<Signature>,
+    instances: Vec<InstanceState>,
+    known_instances: HashMap<(FunctionId, Vec<TypeId>), Instance>,
+    frame: Frame<'a>,
+}
+
+/// What is known while checking one function, or the top level.
+#[derive(Default)]
+struct Frame<'a> {
+    function: Option<CurrentFunction<'a>>,
     locals: Vec<LocalInfo>,
     /// Names never hide each other, so one local serves every use of a name
     /// with the same type.
@@ -87,9 +151,19 @@ struct Checker<'a> {
     following: Vec<&'a [ast::Statement]>,
     /// The name being given its first value.
     storing: Option<String>,
+    /// For each open loop, whether a `break` leaves it.
+    loops: Vec<bool>,
     /// How many blocks and leaving statements have been numbered.
     blocks: u32,
     leaves: u32,
+}
+
+struct CurrentFunction<'a> {
+    header: &'a Header,
+    instance: Instance,
+    /// Which call these argument types come from, for errors that depend on
+    /// them.
+    origin: Option<String>,
 }
 
 /// A checked branch of an `if`.
@@ -101,7 +175,27 @@ struct Branch {
 }
 
 impl<'a> Checker<'a> {
-    fn error(&mut self, error: Diagnostic) {
+    fn error(&mut self, mut error: Diagnostic) {
+        let depends_on_types = matches!(
+            error.code,
+            Code::E0203
+                | Code::E0205
+                | Code::E0206
+                | Code::E0207
+                | Code::E0208
+                | Code::E0209
+                | Code::E0210
+                | Code::E0213
+                | Code::E0216
+                | Code::E0223
+                | Code::E0226
+        );
+        if depends_on_types
+            && let Some(function) = &self.frame.function
+            && let Some(origin) = &function.origin
+        {
+            error.message += origin;
+        }
         self.errors.push(error);
     }
 
@@ -116,23 +210,28 @@ impl<'a> Checker<'a> {
     // Names
 
     fn binding(&self, name: &str) -> Option<&Binding> {
-        self.scopes.iter().rev().find_map(|scope| scope.get(name))
+        self.frame
+            .scopes
+            .iter()
+            .rev()
+            .find_map(|scope| scope.get(name))
     }
 
     fn local(&mut self, name: &str, ty: TypeId) -> Local {
         let key = (name.to_string(), ty);
-        *self.shared.entry(key).or_insert_with(|| {
-            self.locals.push(LocalInfo {
+        let locals = &mut self.frame.locals;
+        *self.frame.shared.entry(key).or_insert_with(|| {
+            locals.push(LocalInfo {
                 name: name.to_string(),
                 ty,
             });
-            Local(self.locals.len() as u32 - 1)
+            Local(locals.len() as u32 - 1)
         })
     }
 
     fn bind(&mut self, name: &str, binding: Binding) {
-        self.gone.remove(name);
-        let scope = self.scopes.last_mut().expect("a block is open");
+        self.frame.gone.remove(name);
+        let scope = self.frame.scopes.last_mut().expect("a block is open");
         scope.insert(name.to_string(), binding);
     }
 
@@ -141,10 +240,10 @@ impl<'a> Checker<'a> {
     }
 
     fn missing_name(&self, name: &str, span: Span) -> Diagnostic {
-        if let Some(gone) = self.gone.get(name) {
+        if let Some(gone) = self.frame.gone.get(name) {
             return self.gone_name(name, span, gone);
         }
-        if self.storing.as_deref() == Some(name) {
+        if self.frame.storing.as_deref() == Some(name) {
             return Diagnostic::new(
                 Code::E0201,
                 span,
@@ -156,7 +255,27 @@ impl<'a> Checker<'a> {
                 "give {name} a starting value above this line, such as \"{name} = 0\"."
             ));
         }
-        for (distance, statements) in self.following.iter().rev().enumerate() {
+        if let Some(header) = self.headers.get(name)
+            && let Some(first) = header.parameters.first()
+        {
+            return header.unfinished(first, span);
+        }
+        if let Some(function) = &self.frame.function
+            && find_store(self.top_level, name).is_some()
+        {
+            return Diagnostic::new(
+                Code::E0219,
+                span,
+                format!(
+                    "{name} is stored outside this function, and a function only sees what it is given."
+                ),
+            )
+            .fix(format!(
+                "add a parameter for it, and pass {name} in when calling {}.",
+                function.header.name
+            ));
+        }
+        for (distance, statements) in self.frame.following.iter().rev().enumerate() {
             let Some(store) = find_store(statements, name) else {
                 continue;
             };
@@ -242,18 +361,8 @@ impl<'a> Checker<'a> {
     }
 
     fn similar_name(&self, name: &str) -> Option<&str> {
-        let allowed = match name.len() {
-            0..=2 => 0,
-            3..=5 => 1,
-            _ => 2,
-        };
-        self.scopes
-            .iter()
-            .flat_map(|scope| scope.keys())
-            .map(|other| (edits(name, other), other.as_str()))
-            .filter(|(distance, other)| *distance <= allowed || other.eq_ignore_ascii_case(name))
-            .min()
-            .map(|(_, other)| other)
+        let names = self.frame.scopes.iter().flat_map(|scope| scope.keys());
+        similar(name, names.map(String::as_str))
     }
 
     // Blocks and statements
@@ -265,17 +374,22 @@ impl<'a> Checker<'a> {
         block: &'a ast::Block,
         loop_variable: Option<(&str, Binding)>,
     ) -> (Block, Branch) {
-        self.scopes.push(Scope::new());
+        self.frame.scopes.push(Scope::new());
         if let Some((name, binding)) = loop_variable {
             self.bind(name, binding);
         }
-        self.following.push(&[]);
+        self.frame.following.push(&[]);
         let mut statements = Vec::new();
         let mut leaves = false;
         for (at, statement) in block.statements.iter().enumerate() {
-            *self.following.last_mut().expect("just pushed") = &block.statements[at + 1..];
+            *self.frame.following.last_mut().expect("just pushed") = &block.statements[at + 1..];
+            if leaves {
+                let error = self.never_runs(&block.statements[at - 1], statement);
+                self.error(error);
+                break;
+            }
             let (kind, statement_leaves) = self.statement(statement);
-            leaves |= statement_leaves;
+            leaves = statement_leaves;
             if let Some(kind) = kind {
                 statements.push(Statement {
                     kind,
@@ -283,10 +397,10 @@ impl<'a> Checker<'a> {
                 });
             }
         }
-        self.following.pop();
-        let scope = self.scopes.pop().expect("pushed above");
-        self.blocks += 1;
-        let id = BlockId(self.blocks);
+        self.frame.following.pop();
+        let scope = self.frame.scopes.pop().expect("pushed above");
+        self.frame.blocks += 1;
+        let id = BlockId(self.frame.blocks);
         (
             Block { id, statements },
             Branch {
@@ -295,6 +409,22 @@ impl<'a> Checker<'a> {
                 leaves,
             },
         )
+    }
+
+    fn never_runs(&self, leaving: &ast::Statement, statement: &ast::Statement) -> Diagnostic {
+        let line = self.line(leaving.span);
+        let source = self.sources.text(leaving.span);
+        let word = source.split_whitespace().next().unwrap_or(source);
+        let why = match leaving.kind {
+            ast::StatementKind::While { .. } => "never ends",
+            _ => "always leaves first",
+        };
+        Diagnostic::new(
+            Code::E0119,
+            statement.span,
+            format!("This line can never run, because the \"{word}\" on line {line} {why}."),
+        )
+        .fix(format!("remove it, or move it above line {line}."))
     }
 
     fn statement(&mut self, statement: &'a ast::Statement) -> (Option<StatementKind>, bool) {
@@ -318,28 +448,41 @@ impl<'a> Checker<'a> {
             } => self.for_statement(statement.span, name, from, to, body),
             Ast::While { condition, body } => {
                 let condition = self.condition(condition, "while");
+                self.frame.loops.push(false);
                 let (body, inside) = self.block(statement.span, body, None);
+                let can_end = self.frame.loops.pop().expect("pushed above");
                 self.leave_loop(statement.span, inside.scope);
-                StatementKind::While { condition, body }
+                let never_ends = !can_end && matches!(condition.kind, ExpressionKind::Bool(true));
+                return (Some(StatementKind::While { condition, body }), never_ends);
             }
-            Ast::Break => return (Some(StatementKind::Break(self.leave())), true),
+            Ast::Break => {
+                *self.frame.loops.last_mut().expect("inside a loop") = true;
+                return (Some(StatementKind::Break(self.leave())), true);
+            }
             Ast::Continue => return (Some(StatementKind::Continue(self.leave())), true),
+            Ast::Return(value) => {
+                return (
+                    Some(self.return_statement(statement.span, value.as_ref())),
+                    true,
+                );
+            }
+            Ast::Call(call) => StatementKind::Call(self.call_statement(call)),
         };
         (Some(kind), false)
     }
 
     fn leave(&mut self) -> LeaveId {
-        self.leaves += 1;
-        LeaveId(self.leaves)
+        self.frame.leaves += 1;
+        LeaveId(self.frame.leaves)
     }
 
     fn leave_loop(&mut self, start: Span, scope: Scope) {
         for (name, binding) in scope {
-            let gone = match binding.loop_variable {
-                true => Gone::LoopVariable { start },
-                false => Gone::Loop { start },
+            let gone = match binding.kind {
+                Kind::LoopVariable => Gone::LoopVariable { start },
+                _ => Gone::Loop { start },
             };
-            self.gone.insert(name, gone);
+            self.frame.gone.insert(name, gone);
         }
     }
 
@@ -387,7 +530,8 @@ impl<'a> Checker<'a> {
             done.push(name);
             if !has_else {
                 let only_branch = branches.len() == 1;
-                self.gone
+                self.frame
+                    .gone
                     .insert(name.clone(), Gone::NoElse { start, only_branch });
                 continue;
             }
@@ -418,7 +562,7 @@ impl<'a> Checker<'a> {
                     self.bind(name, binding.clone());
                 }
                 (Some(gone), _) => {
-                    self.gone.insert(name.clone(), gone);
+                    self.frame.gone.insert(name.clone(), gone);
                 }
                 // Every branch leaves, so nothing can use it.
                 (None, None) => {}
@@ -453,11 +597,13 @@ impl<'a> Checker<'a> {
             local,
             ty: Types::INT,
             span: name.span,
-            loop_variable: true,
+            kind: Kind::LoopVariable,
             type_written: false,
             first_number: None,
         };
+        self.frame.loops.push(false);
         let (body, inside) = self.block(span, body, Some((&name.text, binding)));
+        self.frame.loops.pop();
         self.leave_loop(span, inside.scope);
         StatementKind::For {
             local,
@@ -522,9 +668,9 @@ impl<'a> Checker<'a> {
             ast::ExpressionKind::Whole(n) => Some(n),
             _ => None,
         };
-        let outer = self.storing.replace(name.text.clone());
+        let outer = self.frame.storing.replace(name.text.clone());
         let value = self.expression_for(value, written);
-        self.storing = outer;
+        self.frame.storing = outer;
         let ty = written.unwrap_or(value.ty);
         if !self.accepts(ty, value.ty) {
             let error = Diagnostic::new(
@@ -554,7 +700,7 @@ impl<'a> Checker<'a> {
                 local,
                 ty,
                 span: name.span,
-                loop_variable: false,
+                kind: Kind::Name,
                 type_written: written.is_some(),
                 first_number,
             },
@@ -574,7 +720,22 @@ impl<'a> Checker<'a> {
         value: &ast::Expression,
     ) -> Option<StatementKind> {
         let line = self.line(existing.span);
-        if existing.loop_variable {
+        if existing.kind == Kind::Parameter
+            && let Some(function) = &self.frame.function
+        {
+            let function = &function.header.name;
+            let error = Diagnostic::new(
+                Code::E0222,
+                name.span,
+                format!(
+                    "{} was given to {function}, so {function} can look at it but not store into it.",
+                    name.text
+                ),
+            );
+            self.error(error.fix("store the new value in another name."));
+            return None;
+        }
+        if existing.kind == Kind::LoopVariable {
             self.error(
                 Diagnostic::new(
                     Code::E0211,
@@ -759,13 +920,19 @@ impl<'a> Checker<'a> {
                 }
             },
             Ast::Call {
-                function: Function::Copy,
-                argument,
-            } => {
-                let inner = self.expression_for(argument, wanted);
-                let ty = inner.ty;
-                (ExpressionKind::Copy(Box::new(inner)), ty)
-            }
+                function,
+                arguments,
+            } => match function {
+                Function::Copy => {
+                    let inner = self.expression_for(&arguments[0], wanted);
+                    let ty = inner.ty;
+                    (ExpressionKind::Copy(Box::new(inner)), ty)
+                }
+                Function::Defined(id) => return self.call(span, *id, arguments, true),
+                Function::NotBuilt(_) | Function::Broken => {
+                    unreachable!("the parser rejects these calls")
+                }
+            },
         };
         Expression { kind, ty, span }
     }
@@ -789,6 +956,12 @@ impl<'a> Checker<'a> {
         let mut pieces = Vec::new();
         for piece in written {
             match piece {
+                ast::TextPiece::Rounded(value, decimals) => {
+                    let value = self.expression(value);
+                    if self.expect_number(&value, "\"with decimals\"") {
+                        pieces.push(Piece::Rounded(value, *decimals));
+                    }
+                }
                 ast::TextPiece::Letters(letters) => pieces.push(Piece::Letters(letters.clone())),
                 ast::TextPiece::Insert(value) => pieces.extend(self.pieces_of(value)),
             }
@@ -885,8 +1058,7 @@ impl<'a> Checker<'a> {
     fn math(&mut self, math: Math, left: Expression, right: Expression) -> Expression {
         let span = left.span.to(right.span);
         let symbol = math.symbol();
-        let left_fits = self.expect_number(&left, symbol);
-        if !self.expect_number(&right, symbol) || !left_fits {
+        if !self.expect_number(&left, symbol) || !self.expect_number(&right, symbol) {
             return self.unknown(span);
         }
         let decimal = [&left, &right]
@@ -977,6 +1149,363 @@ impl<'a> Checker<'a> {
     }
 }
 
+// Functions
+
+impl<'a> Checker<'a> {
+    fn read_signatures(&mut self) {
+        for id in 0..self.headers.count_defined() {
+            let header = self.headers.defined(FunctionId(id));
+            let mut parameters = Vec::new();
+            for parameter in &header.parameters {
+                let written = parameter.written_type.as_ref();
+                parameters.push(written.map(|written| self.written_type(written)));
+            }
+            let result = header
+                .written_result
+                .as_ref()
+                .map(|written| self.written_type(written));
+            self.signatures.push(Signature { parameters, result });
+
+            let untyped = header.parameters.iter().find(|p| p.written_type.is_none());
+            if let Some(parameter) = untyped.filter(|_| header.is_public) {
+                let span = parameter.span.expect("it is written here");
+                self.error(
+                    Diagnostic::new(
+                        Code::E0228,
+                        span,
+                        format!(
+                            "{} is public, so {} needs a written type.",
+                            header.name, parameter.name
+                        ),
+                    )
+                    .fix(format!("add one, such as \"{}: Int\".", parameter.name)),
+                );
+            }
+        }
+    }
+
+    /// Functions that nothing calls are checked too, as far as that is
+    /// possible without knowing their argument types.
+    fn check_uncalled(&mut self) {
+        for id in (0..self.headers.count_defined()).map(FunctionId) {
+            if self.known_instances.keys().any(|(known, _)| *known == id) {
+                continue;
+            }
+            let written = &self.signatures[id.0 as usize].parameters;
+            let types = written
+                .iter()
+                .map(|ty| ty.unwrap_or(Types::UNKNOWN))
+                .collect();
+            self.instance(id, types, None);
+        }
+    }
+
+    /// Checks a call. `needs_value` is false when it stands on its own line.
+    fn call(
+        &mut self,
+        span: Span,
+        id: FunctionId,
+        arguments: &[ast::Expression],
+        needs_value: bool,
+    ) -> Expression {
+        let header = self.headers.defined(id);
+        let mut typed = Vec::new();
+        let mut types = Vec::new();
+        for (at, argument) in arguments.iter().enumerate() {
+            let written = self.signatures[id.0 as usize].parameters[at];
+            let argument = self.expression_for(argument, written);
+            let ty = written.unwrap_or(argument.ty);
+            if !self.accepts(ty, argument.ty) {
+                let error = Diagnostic::new(
+                    Code::E0223,
+                    argument.span,
+                    format!(
+                        "{} needs {} for {}, but this is {}.",
+                        header.name,
+                        self.types.described(ty),
+                        header.parameters[at].name,
+                        self.types.described(argument.ty)
+                    ),
+                );
+                self.error(match self.whole_into_decimal(ty, argument.ty) {
+                    Some(fix) => error.fix(fix),
+                    None => error,
+                });
+            }
+            types.push(ty);
+            typed.push(argument);
+        }
+        let instance = self.instance(id, types, Some(span));
+        let result = self.instances[instance.0 as usize].result;
+        let name = &header.name;
+        let ty = match result {
+            Some(Types::NOTHING) if needs_value => {
+                self.error(
+                    Diagnostic::new(
+                        Code::E0224,
+                        span,
+                        format!("{name} doesn't return anything, so there is no value here."),
+                    )
+                    .fix("call it on its own line, or make it return a value."),
+                );
+                Types::UNKNOWN
+            }
+            None if needs_value => {
+                self.error(
+                    Diagnostic::new(
+                        Code::E0225,
+                        span,
+                        format!(
+                            "{name} calls itself here before its first \"return\", so what it returns isn't known yet."
+                        ),
+                    )
+                    .fix("write the type at the end of its first line, such as \"returns Int\"."),
+                );
+                Types::UNKNOWN
+            }
+            // Until a `return` says otherwise, it returns nothing.
+            None => Types::NOTHING,
+            Some(ty) => ty,
+        };
+        Expression {
+            kind: ExpressionKind::Call(instance, typed),
+            ty,
+            span,
+        }
+    }
+
+    fn call_statement(&mut self, call: &ast::Expression) -> Expression {
+        let ast::ExpressionKind::Call {
+            function: Function::Defined(id),
+            arguments,
+        } = &call.kind
+        else {
+            let value = self.expression(call);
+            self.unused_result(value.span);
+            return value;
+        };
+        let value = self.call(call.span, *id, arguments, false);
+        let ExpressionKind::Call(instance, _) = value.kind else {
+            return value;
+        };
+        let state = &mut self.instances[instance.0 as usize];
+        match state.result {
+            Some(Types::NOTHING | Types::UNKNOWN) => {}
+            Some(_) => self.unused_result(value.span),
+            None => state.unused_results.push(call.span),
+        }
+        value
+    }
+
+    fn unused_result(&mut self, span: Span) {
+        self.error(
+            Diagnostic::new(
+                Code::E0114,
+                span,
+                "This line works out a value and then does nothing with it.",
+            )
+            .fix("store it in a name, print it, or remove the line."),
+        );
+    }
+
+    /// The function checked for these argument types, checking it now if this
+    /// is the first call with them.
+    fn instance(&mut self, id: FunctionId, types: Vec<TypeId>, call: Option<Span>) -> Instance {
+        let key = (id, types);
+        if let Some(known) = self.known_instances.get(&key) {
+            return *known;
+        }
+        let types = key.1.clone();
+        let instance = Instance(self.instances.len() as u32);
+        self.known_instances.insert(key, instance);
+        let header = self.headers.defined(id);
+        let written_result = self.signatures[id.0 as usize].result;
+        self.instances.push(InstanceState {
+            result: written_result,
+            returned: None,
+            unused_results: Vec::new(),
+            body: None,
+        });
+
+        let origin = call.and_then(|call| self.origin(id, &types, call));
+        let frame = Frame {
+            function: Some(CurrentFunction {
+                header,
+                instance,
+                origin,
+            }),
+            scopes: vec![Scope::new()],
+            ..Frame::default()
+        };
+        let outer = std::mem::replace(&mut self.frame, frame);
+        let mut parameters = Vec::new();
+        for (parameter, ty) in header.parameters.iter().zip(types) {
+            let local = self.local(&parameter.name, ty);
+            parameters.push(local);
+            let binding = Binding {
+                local,
+                ty,
+                span: parameter.span.expect("it is written in a header"),
+                kind: Kind::Parameter,
+                type_written: parameter.written_type.is_some(),
+                first_number: None,
+            };
+            self.bind(&parameter.name, binding);
+        }
+        let name = header.span.expect("defined functions have a place");
+        let block = self.bodies[&id];
+        let (block, inside) = self.block(name, block, None);
+        if !inside.leaves {
+            self.check_end(header, instance, name);
+        }
+        let state = &mut self.instances[instance.0 as usize];
+        let result = *state.result.get_or_insert(Types::NOTHING);
+        if !matches!(result, Types::NOTHING | Types::UNKNOWN) {
+            for span in std::mem::take(&mut state.unused_results) {
+                self.unused_result(span);
+            }
+        }
+        let frame = std::mem::replace(&mut self.frame, outer);
+        self.instances[instance.0 as usize].body = Some(Body {
+            name: Some(name),
+            name_text: header.name.clone(),
+            parameters,
+            result,
+            locals: frame.locals,
+            block,
+        });
+        instance
+    }
+
+    /// Which call a function without written types is being checked for.
+    fn origin(&self, id: FunctionId, types: &[TypeId], call: Span) -> Option<String> {
+        let header = self.headers.defined(id);
+        let untyped: Vec<String> = header
+            .parameters
+            .iter()
+            .zip(types)
+            .filter(|(parameter, ty)| parameter.written_type.is_none() && **ty != Types::UNKNOWN)
+            .map(|(parameter, ty)| format!("{} is {}", parameter.name, self.types.name(*ty)))
+            .collect();
+        (!untyped.is_empty()).then(|| {
+            format!(
+                " This comes from the call on line {}, where {}.",
+                self.line(call),
+                untyped.join(" and ")
+            )
+        })
+    }
+
+    /// The end of the function can be reached, so it can't promise a value.
+    fn check_end(&mut self, header: &Header, instance: Instance, name: Span) {
+        let state = &self.instances[instance.0 as usize];
+        let Some(result) = state.result else { return };
+        if matches!(result, Types::NOTHING | Types::UNKNOWN) {
+            return;
+        }
+        let promise = match state.returned {
+            Some(returned) => format!(
+                "returns {} on line {}",
+                self.types.name(result),
+                self.line(returned)
+            ),
+            None => format!("should return {}", self.types.described(result)),
+        };
+        self.error(
+            Diagnostic::new(
+                Code::E0227,
+                name,
+                format!(
+                    "{} {promise}, but it can also reach its end without returning anything.",
+                    header.name
+                ),
+            )
+            .fix("add a \"return\" as its last line."),
+        );
+    }
+
+    fn return_statement(&mut self, span: Span, value: Option<&ast::Expression>) -> StatementKind {
+        let function = self.frame.function.as_ref().expect("the parser checked");
+        let header = function.header;
+        let at = function.instance.0 as usize;
+        let known = self.instances[at].result;
+        let value = value.map(|value| self.expression_for(value, known));
+        let (ty, place) = match &value {
+            Some(value) => (value.ty, value.span),
+            None => (Types::NOTHING, span),
+        };
+        // Working out the value can settle the type, through recursion.
+        let expected = *self.instances[at].result.get_or_insert(ty);
+        let returned = *self.instances[at].returned.get_or_insert(place);
+        let public_needs_type = header.is_public
+            && header.written_result.is_none()
+            && !matches!(ty, Types::NOTHING | Types::UNKNOWN);
+        if public_needs_type {
+            self.error(
+                Diagnostic::new(
+                    Code::E0228,
+                    place,
+                    format!(
+                        "{} is public, so its first line has to state what it returns.",
+                        header.name
+                    ),
+                )
+                .fix(format!(
+                    "add \"returns {}\" at the end of its first line.",
+                    self.types.name(ty)
+                )),
+            );
+        } else if !self.accepts(expected, ty)
+            || (expected == Types::NOTHING) != (ty == Types::NOTHING)
+        {
+            let error = self.wrong_return(header, expected, ty, returned, place);
+            self.error(error);
+        }
+        StatementKind::Return(self.leave(), value)
+    }
+
+    fn wrong_return(
+        &self,
+        header: &Header,
+        expected: TypeId,
+        ty: TypeId,
+        returned: Span,
+        place: Span,
+    ) -> Diagnostic {
+        let promise = match header.written_result {
+            Some(_) => format!("should return {}", self.types.described(expected)),
+            None => format!(
+                "returns {} on line {}",
+                match expected {
+                    Types::UNKNOWN => "a value",
+                    _ => self.types.name(expected),
+                },
+                self.line(returned)
+            ),
+        };
+        let this = match ty {
+            Types::UNKNOWN => "this returns a value".to_string(),
+            Types::NOTHING => "this returns nothing".to_string(),
+            _ => format!("this is {}", self.types.described(ty)),
+        };
+        let error = Diagnostic::new(
+            Code::E0226,
+            place,
+            format!("{} {promise}, but {this}.", header.name),
+        );
+        if let Some(fix) = self.whole_into_decimal(expected, ty) {
+            return error.fix(fix);
+        }
+        match self.types.is_whole(expected) && self.types.is_decimal(ty) {
+            true => error.fix(format!(
+                "write \"returns {}\" at the end of its first line.",
+                self.types.name(ty)
+            )),
+            false => error.fix("return the same kind of value every time."),
+        }
+    }
+}
+
 struct FoundStore {
     span: Span,
     /// Whether it is in the block itself and not in one nested in it.
@@ -1010,20 +1539,4 @@ fn find_store(statements: &[ast::Statement], name: &str) -> Option<FoundStore> {
             Ast::For { body, .. } | Ast::While { body, .. } => nested(body),
             _ => None,
         })
-}
-
-/// How many letters to add, remove or change to turn one name into the other.
-fn edits(a: &str, b: &str) -> usize {
-    let b: Vec<char> = b.chars().collect();
-    let mut row: Vec<usize> = (0..=b.len()).collect();
-    for (i, from) in a.chars().enumerate() {
-        let mut diagonal = row[0];
-        row[0] = i + 1;
-        for (j, to) in b.iter().enumerate() {
-            let change = diagonal + usize::from(from != *to);
-            diagonal = row[j + 1];
-            row[j + 1] = change.min(diagonal + 1).min(row[j] + 1);
-        }
-    }
-    row[b.len()]
 }

@@ -1,0 +1,23 @@
+cost = 1.4
+print "${cost with 2 decimals}"
+print "{0.1 + 0.2 with 2 decimals}"
+print "{2.5 with 0 decimals} {3.5 with 0 decimals} {-2.5 with 0 decimals}"
+print "{0.125 with 2 decimals} {1.005 with 2 decimals}"
+print "{9.999 with 2 decimals} {99.95 with 1 decimal} {0.96 with 1 decimal}"
+print "{0.04 with 1 decimal} {0.05 with 1 decimal} {0.0004 with 2 decimals}"
+print "{-0.001 with 2 decimals} {-0.5 with 0 decimals} {-0.0 with 1 decimal}"
+print "{7 with 2 decimals} {-7 with 0 decimals} {9223372036854775807 with 1 decimal}"
+print "{1.0e20 with 1 decimal} {1.5e-7 with 9 decimals} {1.0 with 20 decimals}"
+print "{1 / 0 with 2 decimals} {-1 / 0 with 2 decimals} {0 / 0 with 2 decimals}"
+print "{1.7976931348623157e308 with 1 decimal}" is "17976931348623157{zeros of 292}.0"
+
+label = "{cost * 3 with 2 decimals} each"
+print label
+
+to zeros of n
+    if n is 0, return ""
+    return "0{zeros of (n - 1)}"
+
+# "decimals" is an ordinary name everywhere else.
+decimals = 3
+print decimals

@@ -1,0 +1,22 @@
+# A value may share a name with a function that starts with a connector.
+to area of width by height
+    return width * height
+
+to total of a with b
+    total = a + b
+    return total
+
+area = area of 3 by 4
+print area
+print area of area by area
+total = 100
+print total of total with 1
+print total
+
+# Names inside a function are its own.
+to change x
+    y = x + 1
+    print y
+y = 5
+change 10
+print y

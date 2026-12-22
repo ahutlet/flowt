@@ -1,0 +1,7 @@
+# error: E0219 line 5
+rate = 3
+
+to cost of hours
+    return hours * rate
+
+print cost of 2

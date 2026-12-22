@@ -1,0 +1,4 @@
+# error: E0227 line 2
+to size of n returns Int
+    print n
+print size of 5

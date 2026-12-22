@@ -1,0 +1,7 @@
+# error: E0217 line 5
+# error: E0217 line 6
+to greet name
+    print name
+greet = 5
+for greet in 1 to 2
+    print 1

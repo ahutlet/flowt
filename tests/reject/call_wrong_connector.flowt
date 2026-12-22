@@ -1,0 +1,6 @@
+# error: E0121 line 5
+# error: E0121 line 6
+to area of width by height
+    return width * height
+print area of 3 with 4
+print area with 3 by 4

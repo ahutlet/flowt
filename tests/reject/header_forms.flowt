@@ -1,0 +1,24 @@
+# error: E0122 line 9
+# error: E0122 line 11
+# error: E0122 line 13
+# error: E0122 line 15
+# error: E0122 line 17
+# error: E0122 line 19
+# error: E0122 line 21
+# error: E0122 line 23
+to area(width, height)
+    return 1
+to size of
+    return 1
+to join first second
+    return 1
+to scale of x:
+    return 1
+to
+    return 1
+to half of x returns
+    return 1
+to 5 of x
+    return 1
+to half2 of x = 5
+    return 1

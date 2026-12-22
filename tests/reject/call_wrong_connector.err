@@ -1,0 +1,8 @@
+E0121 tests/reject/call_wrong_connector.flowt line 5
+    print area of 3 with 4
+                    ^^^^
+area is written "area of _ by _", so "by" should come here.
+E0121 tests/reject/call_wrong_connector.flowt line 6
+    print area with 3 by 4
+               ^^^^
+area is written "area of _ by _", so "of" should come here.

@@ -1,0 +1,5 @@
+# error: E0302 line 4
+to unused
+    a = "x"
+    b = a
+    print b

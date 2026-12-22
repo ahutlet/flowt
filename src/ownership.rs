@@ -10,15 +10,16 @@ use crate::source::Sources;
 use crate::typed::*;
 use crate::types::Types;
 
-/// Which values to free, newest first.
+/// Which values to free in one body, newest first.
 #[derive(Default)]
 pub struct Frees {
     /// When a block reaches its end.
     pub at_end: HashMap<BlockId, Vec<Local>>,
-    /// When `break` or `continue` leaves the blocks inside a loop.
+    /// When `break`, `continue` or `return` leaves the blocks it is in.
     pub on_leave: HashMap<LeaveId, Vec<Local>>,
 }
 
+/// Checks one function, or the top level.
 pub fn check(body: &Body, types: &Types, sources: &Sources) -> (Frees, Vec<Diagnostic>) {
     let mut checker = Checker {
         body,
@@ -69,12 +70,13 @@ impl Checker<'_> {
         }
     }
 
-    /// Everything owned inside the innermost loop.
-    fn owned_in_loop(&self) -> Vec<Local> {
+    /// Everything owned in the open blocks, or only in those inside the
+    /// innermost loop.
+    fn owned(&self, only_loop: bool) -> Vec<Local> {
         let mut owned = Vec::new();
         for block in self.open.iter().rev() {
             owned.extend(block.owned.iter().rev());
-            if block.is_loop {
+            if block.is_loop && only_loop {
                 break;
             }
         }
@@ -93,7 +95,7 @@ impl Checker<'_> {
                     self.own(*local);
                 }
             }
-            StatementKind::Print(_) => {}
+            StatementKind::Print(_) | StatementKind::Call(_) => {}
             StatementKind::If {
                 branches,
                 otherwise,
@@ -113,9 +115,38 @@ impl Checker<'_> {
                 self.block(body, true, &[]);
             }
             StatementKind::Break(id) | StatementKind::Continue(id) => {
-                self.frees.on_leave.insert(*id, self.owned_in_loop());
+                self.frees.on_leave.insert(*id, self.owned(true));
+            }
+            StatementKind::Return(id, value) => {
+                let mut owned = self.owned(false);
+                if let Some(value) = value
+                    && let ExpressionKind::Local(local) = value.kind
+                {
+                    // A returned value moves to the caller.
+                    owned.retain(|other| *other != local);
+                    self.check_return(local, value);
+                }
+                self.frees.on_leave.insert(*id, owned);
             }
         }
+    }
+
+    /// Arguments are borrowed, so they stay with the caller.
+    fn check_return(&mut self, local: Local, value: &Expression) {
+        if self.types.copies_freely(value.ty) || !self.body.parameters.contains(&local) {
+            return;
+        }
+        let name = &self.body.local(local).name;
+        let function = self.body.name.map_or("", |name| self.sources.text(name));
+        let error = Diagnostic::new(
+            Code::E0303,
+            value.span,
+            format!(
+                "{name} belongs to whoever called {function}, so {function} can't give it away."
+            ),
+        );
+        self.errors
+            .push(error.fix(format!("write \"return copy of {name}\".")));
     }
 
     fn check_store(&mut self, into: Local, value: &Expression) {

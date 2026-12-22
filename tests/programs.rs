@@ -21,7 +21,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use flowt::diagnostic::Code;
 
 /// The milestone the compiler has reached (SPEC.md section 14).
-const MILESTONE: u32 = 1;
+const MILESTONE: u32 = 2;
 
 struct Program {
     /// Relative to the repository, as it appears in error messages.

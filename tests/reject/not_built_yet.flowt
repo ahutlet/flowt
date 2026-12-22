@@ -1,16 +1,23 @@
-# error: E0199 line 12
 # error: E0199 line 14
-# error: E0199 line 15
 # error: E0199 line 16
-# error: E0199 line 17
+# error: E0199 line 18
 # error: E0199 line 19
-# error: E0199 line 20
 # error: E0199 line 21
 # error: E0199 line 22
 # error: E0199 line 23
+# error: E0199 line 24
+# error: E0199 line 26
+# error: E0199 line 27
+# error: E0199 line 28
+# error: E0199 line 29
+# error: E0199 line 30
+to empty changing list
+    print 1
+to keep take list
+    print 1
+empty changing name
+keep give name
 name = "a"
-to double of x
-    return x * 2
 temps = [1, 2]
 print count of name
 print name.size

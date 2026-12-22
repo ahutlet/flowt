@@ -1,0 +1,41 @@
+# Text handed to a function is only borrowed: the caller keeps it.
+to wrap text
+    inside = copy of text
+    return "[{inside}]"
+
+to same text
+    return copy of text
+
+to join a with b
+    result = "{a}{b}"
+    for n in 1 to 2
+        extra = "{n}"
+        if n is 2, return "{result}{extra}"
+        result = "{result}-{extra}"
+    return result
+
+to describe n
+    if n is 1, return "one"
+    text = "number {n}"
+    if n is 2
+        other = "two"
+        return other
+    return text
+
+name = "barn"
+print wrap name
+print wrap (wrap name)
+print wrap "{name}{name}"
+name = wrap name
+print name
+print same name
+print join name with (wrap "x")
+print describe 1
+print describe 2
+print describe 3
+print (wrap "a") is "[a]"
+print "{wrap (describe 3)} and {name}"
+for n in 1 to 3
+    word = describe n
+    if word is "two", continue
+    print word

@@ -1,0 +1,10 @@
+# The line after the loop runs, because the loop can end.
+while true
+    if true, break
+print "after"
+for n in 1 to 2
+    if n is 1
+        continue
+    else
+        print n
+print "end"

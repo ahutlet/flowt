@@ -1,0 +1,4 @@
+# error: E0114 line 4
+to double of x
+    return x * 2
+double of 3

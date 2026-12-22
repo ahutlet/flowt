@@ -6,6 +6,7 @@ use crate::source::Span;
 use crate::types::TypeId;
 
 pub struct Program {
+    /// The first one is the top level, where the program starts.
     pub functions: Vec<Function>,
     /// Text known while compiling.
     pub letters: Vec<String>,
@@ -31,14 +32,34 @@ pub enum StopReason {
     Overflow(TypeId),
     /// The right side of `//` or `%` is zero.
     DivideByZero(Math),
+    /// Functions kept calling each other until the stack was nearly full.
+    NoRoom,
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct FunctionId(pub u32);
 
 pub struct Function {
     pub name: String,
-    pub slots: Vec<TypeId>,
+    /// The slots its arguments go into.
+    pub parameters: Vec<Slot>,
+    pub result: TypeId,
+    /// Where a result that is too large for a value goes.
+    pub result_slot: Option<Slot>,
+    pub slots: Vec<SlotInfo>,
     /// How many values its instructions produce.
     pub values: u32,
     pub blocks: Vec<Block>,
+    /// Set for a function in every cycle of calls. It checks how much room is
+    /// left before it runs, so endless recursion stops with an error.
+    pub checks_room: Option<StopId>,
+}
+
+#[derive(Clone, Copy)]
+pub struct SlotInfo {
+    pub ty: TypeId,
+    /// The slot is a place that belongs to the caller.
+    pub is_callers: bool,
 }
 
 /// A place in memory that holds one value.
@@ -64,7 +85,10 @@ pub enum End {
         yes: BlockId,
         no: BlockId,
     },
-    Return,
+    /// Results that aren't values are in the function's `result_slot`.
+    Return(Option<Operand>),
+    /// Never runs.
+    Unreachable,
 }
 
 /// A number or a `Bool`. Everything larger stays in its slot.
@@ -137,6 +161,14 @@ pub enum Instruction {
         left: Slot,
         right: Slot,
     },
+    Call {
+        /// Where a result that is a value goes.
+        to: Option<Value>,
+        /// Where any other result goes.
+        into: Option<Slot>,
+        function: FunctionId,
+        arguments: Vec<Argument>,
+    },
     /// Points a slot at letters built into the program.
     TextLetters {
         to: Slot,
@@ -165,8 +197,17 @@ pub enum Instruction {
 }
 
 #[derive(Clone, Copy, Debug)]
+pub enum Argument {
+    Value(Operand, TypeId),
+    /// The function may look at this slot while it runs.
+    Borrow(Slot),
+}
+
+#[derive(Clone, Copy, Debug)]
 pub enum Piece {
     Letters(Letters),
     Value(Operand, TypeId),
+    /// A decimal number shown with this many decimals.
+    Rounded(Operand, u8),
     Text(Slot),
 }

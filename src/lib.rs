@@ -23,6 +23,7 @@ pub mod llvm;
 pub mod lower;
 pub mod ownership;
 pub mod parser;
+pub mod similar;
 pub mod source;
 pub mod token;
 pub mod typed;

@@ -1,0 +1,5 @@
+E0905 tests/stop/recursion_forever.flowt line 5
+    to count_all of n
+       ^^^^^^^^^
+count_all kept calling itself until there was no room left, so the program stopped.
+Fix: check that every path through it ends without another call.

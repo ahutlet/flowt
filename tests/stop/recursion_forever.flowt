@@ -1,0 +1,7 @@
+# error: E0905 line 5
+print "start"
+print count_all of 1
+
+to count_all of n
+    if n < 0, return 0
+    return 1 + count_all of n

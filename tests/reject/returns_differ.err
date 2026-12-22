@@ -1,0 +1,5 @@
+E0226 tests/reject/returns_differ.flowt line 4
+        return n
+               ^
+size returns Text on line 3, but this is an Int (a whole number). This comes from the call on line 5, where n is Int.
+Fix: return the same kind of value every time.

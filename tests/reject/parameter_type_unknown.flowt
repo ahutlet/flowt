@@ -1,0 +1,6 @@
+# error: E0214 line 3
+# error: E0214 line 5
+to area of width: Number
+    return width
+to size of width returns Number
+    return width

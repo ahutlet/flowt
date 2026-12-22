@@ -1,0 +1,4 @@
+# error: E0226 line 3
+to half of n: Int returns Int
+    return n / 2
+print half of 4

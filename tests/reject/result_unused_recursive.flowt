@@ -1,0 +1,6 @@
+# error: E0114 line 4
+to count_all of n
+    if n > 0
+        count_all of (n - 1)
+    return n
+print count_all of 3

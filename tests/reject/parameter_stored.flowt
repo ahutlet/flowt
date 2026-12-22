@@ -1,0 +1,5 @@
+# error: E0222 line 3
+to next of n
+    n = n + 1
+    return n
+print next of 3

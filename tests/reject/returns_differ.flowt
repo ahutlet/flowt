@@ -1,0 +1,5 @@
+# error: E0226 line 4
+to size of n
+    if n > 10, return "big"
+    return n
+print size of 5

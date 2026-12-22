@@ -1,0 +1,10 @@
+# Never called, so nothing is known about x, and that is fine.
+to unused of x
+    y = x * 2
+    if y > 3, print "{y}"
+    return unused_too of y
+
+to unused_too of x
+    return x
+
+print "done"

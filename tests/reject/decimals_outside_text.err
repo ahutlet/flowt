@@ -1,0 +1,5 @@
+E0125 tests/reject/decimals_outside_text.flowt line 3
+    print x with 2 decimals
+            ^^^^^^^^^^^^^^^
+Choosing the decimals only works inside {} in text.
+Fix: write "{x with 2 decimals}" with its quotes.

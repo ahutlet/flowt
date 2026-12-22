@@ -15,13 +15,31 @@ pub struct LocalInfo {
     pub ty: TypeId,
 }
 
+/// One function, checked for one set of argument types.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Instance(pub u32);
+
+pub struct Program {
+    /// The statements at the top level.
+    pub main: Body,
+    /// By [`Instance`]. The first `called` are used by the program, and the
+    /// rest were only checked.
+    pub functions: Vec<Body>,
+    pub called: usize,
+}
+
 pub struct Body {
+    /// Where the function's name is written. Nothing for the top level.
+    pub name: Option<Span>,
+    pub name_text: String,
+    pub parameters: Vec<Local>,
+    pub result: TypeId,
     pub locals: Vec<LocalInfo>,
     pub block: Block,
 }
 
-/// Numbers that let later stages attach facts to blocks and to `break` and
-/// `continue`.
+/// Numbers that let later stages attach facts to blocks and to `break`,
+/// `continue` and `return`. Each body counts its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct BlockId(pub u32);
 
@@ -64,6 +82,9 @@ pub enum StatementKind {
     },
     Break(LeaveId),
     Continue(LeaveId),
+    Return(LeaveId, Option<Expression>),
+    /// A call to a function that returns nothing.
+    Call(Expression),
 }
 
 pub struct Expression {
@@ -88,6 +109,7 @@ pub enum ExpressionKind {
     And(Box<Expression>, Box<Expression>),
     Or(Box<Expression>, Box<Expression>),
     Copy(Box<Expression>),
+    Call(Instance, Vec<Expression>),
     /// A value with an error in it. Later stages never see one.
     Unknown,
 }
@@ -96,6 +118,8 @@ pub enum ExpressionKind {
 pub enum Piece {
     Letters(String),
     Value(Expression),
+    /// A number shown with this many decimals.
+    Rounded(Expression, u8),
 }
 
 impl Body {

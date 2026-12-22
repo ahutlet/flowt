@@ -1,0 +1,9 @@
+# error: E0122 line 4
+# error: E0122 line 6
+# error: E0122 line 8
+def area(width, height)
+    return width * height
+function area(width, height)
+    return width * height
+fn area(width, height)
+    return width * height

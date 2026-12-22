@@ -5,7 +5,7 @@
 
 use crate::ast::*;
 use crate::diagnostic::{Code, Diagnostic};
-use crate::headers::Headers;
+use crate::headers::{self, Function, FunctionId, Header, Headers};
 use crate::source::{Sources, Span};
 use crate::token::{Piece, Symbol, Token, TokenKind, Word};
 
@@ -13,8 +13,10 @@ use crate::token::{Piece, Symbol, Token, TokenKind, Word};
 const DEEPEST: usize = 200;
 /// How many operators can follow each other at one level.
 const LONGEST: usize = 5000;
+/// The most digits `with _ decimals` can show.
+const MOST_DECIMALS: i128 = 20;
 
-pub fn parse(tokens: &[Token], headers: &Headers, sources: &Sources) -> (Block, Vec<Diagnostic>) {
+pub fn parse(tokens: &[Token], headers: &Headers, sources: &Sources) -> (Program, Vec<Diagnostic>) {
     let mut parser = Parser {
         tokens,
         at: 0,
@@ -23,9 +25,15 @@ pub fn parse(tokens: &[Token], headers: &Headers, sources: &Sources) -> (Block, 
         errors: Vec::new(),
         depth: 0,
         loops: 0,
+        functions: Vec::new(),
+        in_function: false,
     };
     let block = parser.statements();
-    (block, parser.errors)
+    let program = Program {
+        functions: parser.functions,
+        block,
+    };
+    (program, parser.errors)
 }
 
 /// The error is already reported.
@@ -41,6 +49,8 @@ struct Parser<'a> {
     errors: Vec<Diagnostic>,
     depth: usize,
     loops: usize,
+    functions: Vec<(FunctionId, Block)>,
+    in_function: bool,
 }
 
 impl<'a> Parser<'a> {
@@ -138,7 +148,8 @@ impl<'a> Parser<'a> {
             let is_if = self.is_word(Word::If);
             let after_comma_if = self.is_word(Word::Else) && self.follows_comma_if(start);
             match self.statement(after_comma_if) {
-                Ok(statement) => statements.push(statement),
+                Ok(Some(statement)) => statements.push(statement),
+                Ok(None) => {}
                 Err(Reported) => self.recover(start, is_if),
             }
         }
@@ -217,7 +228,8 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn statement(&mut self, after_comma_if: bool) -> Result<Statement> {
+    /// Returns nothing for a function, which is kept in `functions`.
+    fn statement(&mut self, after_comma_if: bool) -> Result<Option<Statement>> {
         let start = self.span();
         let kind = match self.kind() {
             TokenKind::Word(Word::If) => self.if_statement()?,
@@ -252,16 +264,57 @@ impl<'a> Parser<'a> {
                     .fix("line it up with the line above."),
                 );
             }
+            TokenKind::Word(Word::To | Word::Public) if !self.next_is_store() => {
+                self.function()?;
+                return Ok(None);
+            }
+            TokenKind::Word(Word::Thing) if !self.next_is_store() => {
+                let result = self.not_built(start, "Things are", 3);
+                self.skip_definition();
+                return result;
+            }
             _ => {
                 let kind = self.action()?;
+                let span = start.to(self.before());
                 self.end_of_line()?;
-                kind
+                return Ok(Some(Statement { kind, span }));
             }
         };
-        Ok(Statement {
+        Ok(Some(Statement {
             kind,
             span: start.to(self.before()),
-        })
+        }))
+    }
+
+    fn function(&mut self) -> Result<()> {
+        let start = self.span();
+        let Some(definition) = self.headers.definition_at(self.at) else {
+            let result = self.error(
+                Diagnostic::new(
+                    Code::E0123,
+                    start,
+                    "Functions can't be defined inside another block.",
+                )
+                .fix("move it out to the start of a line, above or below this block."),
+            );
+            self.skip_definition();
+            return result;
+        };
+        let Some(id) = definition.function else {
+            // The header pass explained what is wrong with it.
+            self.skip_definition();
+            return Err(Reported);
+        };
+        let opener = match self.is_word(Word::Public) {
+            true => self.tokens[self.at + 1].span,
+            false => start,
+        };
+        self.at = definition.end;
+        self.in_function = true;
+        let body = self.block(opener);
+        self.in_function = false;
+        self.functions.push((id, body?));
+        Ok(())
     }
 
     /// A statement that fits after the comma of an `if`.
@@ -286,18 +339,7 @@ impl<'a> Parser<'a> {
                     _ => StatementKind::Continue,
                 })
             }
-            TokenKind::Word(Word::To | Word::Public | Word::Thing) if !self.next_is_store() => {
-                let what = match self.kind() {
-                    TokenKind::Word(Word::Thing) => ("Things are", 3),
-                    _ => ("Your own functions are", 2),
-                };
-                let result = self.not_built(start, what.0, what.1);
-                self.skip_definition();
-                result
-            }
-            TokenKind::Word(Word::Return) if !self.next_is_store() => {
-                self.not_built(start, "\"return\" and functions are", 2)
-            }
+            TokenKind::Word(Word::Return) if !self.next_is_store() => self.return_value(),
             TokenKind::Name(name) => match self.next_kind() {
                 TokenKind::Symbol(Symbol::Equal | Symbol::Colon) => self.store(),
                 _ => self.other_name(name),
@@ -308,6 +350,21 @@ impl<'a> Parser<'a> {
             }
             _ => self.unused_value(),
         }
+    }
+
+    fn return_value(&mut self) -> Result<StatementKind> {
+        let start = self.advance();
+        if !self.in_function {
+            return self.error(Diagnostic::new(
+                Code::E0120,
+                start,
+                "\"return\" only works inside a function.",
+            ));
+        }
+        Ok(StatementKind::Return(match self.kind() {
+            TokenKind::NewLine => None,
+            _ => Some(self.expression()?),
+        }))
     }
 
     fn next_is_store(&self) -> bool {
@@ -360,19 +417,31 @@ impl<'a> Parser<'a> {
                 .fix("leave it out: \"x = 5\"."),
             );
         }
-        if self
-            .headers
-            .get(name)
-            .is_some_and(|header| header.owns_name())
+        if matches!(name, "def" | "function" | "func" | "fn" | "fun" | "sub")
+            && matches!(self.next_kind(), TokenKind::Name(_))
         {
-            return self.not_built(start, &format!("\"{name}\" is"), 3);
+            let result = self.error(
+                Diagnostic::new(
+                    Code::E0122,
+                    start,
+                    format!("Functions start with \"to\", not \"{name}\"."),
+                )
+                .fix("write it like \"to area of width by height\"."),
+            );
+            self.skip_definition();
+            return result;
         }
         self.unused_value()
     }
 
+    /// A value on its own line, which only makes sense if it is a call.
     fn unused_value(&mut self) -> Result<StatementKind> {
         let errors = self.errors.len();
+        let is_name = matches!(self.kind(), TokenKind::Name(_));
         let value = self.expression()?;
+        if is_name && matches!(value.kind, ExpressionKind::Call { .. }) {
+            return Ok(StatementKind::Call(value));
+        }
         self.end_of_line()?;
         if self.errors.len() > errors {
             return Err(Reported);
@@ -582,23 +651,76 @@ impl<'a> Parser<'a> {
 
     /// A connector where a line should have ended.
     fn stray_connector(&self, word: Word) -> Diagnostic {
+        let span = self.span();
         let before = &self.tokens[self.at.saturating_sub(1)];
-        match &before.kind {
-            _ if word == Word::To => Diagnostic::new(
+        if word == Word::With && self.chooses_decimals() {
+            let end = self.tokens[self.at + 2].span;
+            let value = self.sources.text(before.span);
+            let choice = self.sources.text(span.to(end));
+            let error = Diagnostic::new(
+                Code::E0125,
+                span.to(end),
+                "Choosing the decimals only works inside {} in text.",
+            );
+            return error.fix(format!("write \"{{{value} {choice}}}\" with its quotes."));
+        }
+        if word == Word::To {
+            return Diagnostic::new(
                 Code::E0111,
-                self.span(),
+                span,
                 "A range such as \"1 to 10\" only works in \"for\".",
+            );
+        }
+        // In `double of x by 3`, x belongs to the call before it.
+        let is_argument = self.at >= 2
+            && matches!(&self.tokens[self.at - 2].kind, TokenKind::Word(word) if word.is_connector());
+        if let TokenKind::Name(name) = &before.kind
+            && !is_argument
+        {
+            return match self.headers.get(name) {
+                Some(header) => self.wrong_connector(header, header.first_connector()),
+                None => self.headers.unknown(name, before.span),
+            };
+        }
+        Diagnostic::new(
+            Code::E0111,
+            span,
+            format!("\"{}\" doesn't belong here.", word.text()),
+        )
+    }
+
+    /// Whether this is `with 2 decimals`, looking only at the tokens.
+    fn chooses_decimals(&self) -> bool {
+        let after = |distance: usize| self.tokens.get(self.at + distance).map(|token| &token.kind);
+        matches!(after(1), Some(TokenKind::Whole(_)))
+            && matches!(after(2), Some(TokenKind::Name(name)) if name == "decimals" || name == "decimal")
+    }
+
+    /// Another word where a call needs `connector`.
+    fn wrong_connector(&self, header: &Header, connector: Option<Word>) -> Diagnostic {
+        let expected = match connector {
+            Some(connector) => format!("\"{}\"", connector.text()),
+            None => "a value".into(),
+        };
+        let error = Diagnostic::new(
+            Code::E0121,
+            self.span(),
+            format!(
+                "{} is written \"{}\", so {expected} should come here.",
+                header.name,
+                header.pattern()
             ),
-            TokenKind::Name(name) if self.headers.get(name).is_none() => Diagnostic::new(
-                Code::E0218,
-                before.span,
-                format!("There is no function called {name}."),
-            ),
-            _ => Diagnostic::new(
-                Code::E0111,
-                self.span(),
-                format!("\"{}\" doesn't belong here.", word.text()),
-            ),
+        );
+        match self.kind() {
+            TokenKind::Symbol(
+                Symbol::Plus
+                | Symbol::Minus
+                | Symbol::Star
+                | Symbol::Slash
+                | Symbol::SlashSlash
+                | Symbol::Percent,
+            ) => error.fix("put ( ) around a value that has to be worked out first."),
+            _ => error,
         }
     }
 
@@ -609,16 +731,8 @@ impl<'a> Parser<'a> {
         let span = self.span();
         match self.kind() {
             TokenKind::Name(name) => {
-                if self
-                    .headers
-                    .get(name)
-                    .is_some_and(|header| header.owns_name())
-                {
-                    return self.error(Diagnostic::new(
-                        Code::E0217,
-                        span,
-                        format!("{name} is a built-in function, so {what} can't have that name."),
-                    ));
+                if self.headers.get(name).is_some_and(Header::owns_name) {
+                    return self.error(headers::name_taken(name, span));
                 }
                 self.advance();
                 Ok(Name {
@@ -626,36 +740,14 @@ impl<'a> Parser<'a> {
                     span,
                 })
             }
-            TokenKind::Word(word) => self.reserved(*word, what),
-            TokenKind::TypeName(name) => self.error(
-                Diagnostic::new(
-                    Code::E0110,
-                    span,
-                    format!("{name} starts with a capital letter, which is for types."),
-                )
-                .fix(format!("write {}.", lowercase_first(name))),
-            ),
+            TokenKind::Word(word) => self.error(headers::reserved(*word, span, what)),
+            TokenKind::TypeName(name) => self.error(headers::capital_letter(name, span)),
             _ => self.error(Diagnostic::new(
                 Code::E0111,
                 span,
                 format!("A name for {what} is missing here."),
             )),
         }
-    }
-
-    fn reserved<T>(&mut self, word: Word, what: &str) -> Result<T> {
-        let span = self.span();
-        self.error(
-            Diagnostic::new(
-                Code::E0109,
-                span,
-                format!(
-                    "\"{}\" is a word Flowt keeps for itself, so {what} can't have that name.",
-                    word.text()
-                ),
-            )
-            .fix("pick another name."),
-        )
     }
 
     fn type_name(&mut self) -> Result<TypeName> {
@@ -846,34 +938,85 @@ impl<'a> Parser<'a> {
     }
 
     fn value(&mut self) -> Result<Expression> {
-        if let TokenKind::Name(name) = self.kind()
-            && let Some(header) = self.headers.get(name)
-            && let Some(Some(connector)) = header.connectors.first()
-            && *self.next_kind() == TokenKind::Word(*connector)
-        {
-            let start = self.span();
-            let Some(function) = header.function else {
-                let what = format!("\"{name} {}\" is", connector.text());
-                return self.not_built(start, &what, 3);
-            };
-            self.advance();
-            self.advance();
-            let argument = self.argument()?;
-            return Ok(Expression {
-                span: start.to(argument.span),
-                kind: ExpressionKind::Call {
-                    function,
-                    argument: Box::new(argument),
-                },
-            });
+        match self.call_header() {
+            Some(header) => self.call(header),
+            None => self.single_value(),
         }
-        self.single_value()
+    }
+
+    /// The function that is called here, if the next tokens start a call.
+    fn call_header(&self) -> Option<&'a Header> {
+        let TokenKind::Name(name) = self.kind() else {
+            return None;
+        };
+        let header = self.headers.get(name)?;
+        let starts = match header.first_connector() {
+            Some(connector) => *self.next_kind() == TokenKind::Word(connector),
+            None => true,
+        };
+        starts.then_some(header)
+    }
+
+    fn call(&mut self, header: &'a Header) -> Result<Expression> {
+        let start = self.span();
+        match header.function {
+            Function::Broken => return Err(Reported),
+            Function::NotBuilt(milestone) => {
+                let connector = header.first_connector().map_or("", Word::text);
+                let what = format!("{} {connector}", header.name);
+                return self.not_built(start, &format!("\"{}\" is", what.trim_end()), milestone);
+            }
+            Function::Copy | Function::Defined(_) => {}
+        }
+        self.advance();
+        let mut arguments = Vec::new();
+        for parameter in &header.parameters {
+            let ended = matches!(
+                self.kind(),
+                TokenKind::NewLine
+                    | TokenKind::End
+                    | TokenKind::Symbol(Symbol::Close | Symbol::Comma)
+            );
+            if ended {
+                return self.error(header.unfinished(parameter, self.before()));
+            }
+            if let Some(connector) = parameter.connector
+                && !self.eat_word(connector)
+            {
+                return self.error(self.wrong_connector(header, Some(connector)));
+            }
+            arguments.push(self.argument()?);
+        }
+        Ok(Expression {
+            span: start.to(self.before()),
+            kind: ExpressionKind::Call {
+                function: header.function,
+                arguments,
+            },
+        })
     }
 
     /// What a function can be given without parentheses.
     fn argument(&mut self) -> Result<Expression> {
-        match self.negative_number() {
-            Some(number) => Ok(number),
+        if let Some(number) = self.negative_number() {
+            return Ok(number);
+        }
+        match self.call_header() {
+            Some(header) if !header.parameters.is_empty() => {
+                let span = self.span();
+                self.error(
+                    Diagnostic::new(
+                        Code::E0124,
+                        span,
+                        "A call inside another call needs parentheses, so that it is clear what belongs together.",
+                    )
+                    .fix(format!(
+                        "put ( ) around the inner call, from \"{}\" to its last value.",
+                        header.name
+                    )),
+                )
+            }
+            Some(header) => self.call(header),
             None => self.single_value(),
         }
     }
@@ -887,16 +1030,14 @@ impl<'a> Parser<'a> {
             TokenKind::Word(Word::False) => ExpressionKind::Bool(false),
             TokenKind::Text(pieces) => ExpressionKind::Text(self.text(pieces)?),
             TokenKind::Name(name) => {
-                if self
-                    .headers
-                    .get(name)
-                    .is_some_and(|header| header.owns_name())
-                {
-                    return self.error(Diagnostic::new(
-                        Code::E0217,
-                        start,
-                        format!("{name} is a built-in function, not a value."),
-                    ));
+                if *self.next_kind() == TokenKind::Symbol(Symbol::Open) {
+                    let header = self.headers.get(name);
+                    return self.error(
+                        match header.and_then(|h| Some((h, h.parameters.first()?))) {
+                            Some((header, first)) => header.unfinished(first, start),
+                            None => self.headers.unknown(name, start),
+                        },
+                    );
                 }
                 ExpressionKind::Name(name.clone())
             }
@@ -935,7 +1076,9 @@ impl<'a> Parser<'a> {
         let span = self.span();
         match self.kind() {
             TokenKind::Symbol(Symbol::OpenList) => self.not_built(span, "Lists are", 3),
-            TokenKind::Word(Word::Give) => self.not_built(span, "\"give\" and \"take\" are", 4),
+            TokenKind::Word(word @ (Word::Give | Word::Changing)) => {
+                self.not_built(span, &format!("\"{}\" is", word.text()), 4)
+            }
             TokenKind::Word(
                 word @ (Word::Print
                 | Word::If
@@ -952,7 +1095,7 @@ impl<'a> Parser<'a> {
                     format!("A value is missing here, before \"{word}\"."),
                 ))
             }
-            TokenKind::Word(word) => self.reserved(*word, "a value"),
+            TokenKind::Word(word) => self.error(headers::reserved(*word, span, "a value")),
             TokenKind::TypeName(name) => {
                 let known = match &name[..] {
                     "True" => Some("true"),
@@ -1002,28 +1145,67 @@ impl<'a> Parser<'a> {
         for piece in pieces {
             parsed.push(match piece {
                 Piece::Letters(letters) => TextPiece::Letters(letters.clone()),
-                Piece::Insert(tokens) => TextPiece::Insert(self.insert(tokens)?),
+                Piece::Insert(tokens) => self.insert(tokens)?,
             });
         }
         Ok(parsed)
     }
 
-    fn insert(&mut self, tokens: &'a [Token]) -> Result<Expression> {
+    fn insert(&mut self, tokens: &'a [Token]) -> Result<TextPiece> {
         let outer = std::mem::replace(&mut self.tokens, tokens);
         let at = std::mem::replace(&mut self.at, 0);
-        let result = self.expression().and_then(|value| {
-            if *self.kind() == TokenKind::End {
-                return Ok(value);
-            }
-            let span = self.span();
-            self.error(
-                Diagnostic::new(Code::E0107, span, "Only one value fits between { and }.")
-                    .fix("give each value its own braces: \"{a} {b}\"."),
-            )
-        });
+        let result = self.inserted_value();
         self.tokens = outer;
         self.at = at;
         result
+    }
+
+    fn inserted_value(&mut self) -> Result<TextPiece> {
+        let value = self.expression()?;
+        let piece = match self.is_word(Word::With) {
+            true => TextPiece::Rounded(value, self.decimals()?),
+            false => TextPiece::Insert(value),
+        };
+        if *self.kind() == TokenKind::End {
+            return Ok(piece);
+        }
+        let span = self.span();
+        self.error(
+            Diagnostic::new(Code::E0107, span, "Only one value fits between { and }.")
+                .fix("give each value its own braces: \"{a} {b}\"."),
+        )
+    }
+
+    /// `with 2 decimals`
+    fn decimals(&mut self) -> Result<u8> {
+        let start = self.advance();
+        let count = match self.kind() {
+            TokenKind::Whole(count) if *count <= MOST_DECIMALS => Some(*count as u8),
+            _ => None,
+        };
+        let unit = if count == Some(1) {
+            "decimal"
+        } else {
+            "decimals"
+        };
+        let fits = matches!(self.next_kind(), TokenKind::Name(name) if name == unit);
+        if let Some(count) = count
+            && fits
+        {
+            self.advance();
+            self.advance();
+            return Ok(count);
+        }
+        self.error(
+            Diagnostic::new(
+                Code::E0125,
+                start,
+                format!(
+                    "After \"with\" comes how many decimals to show, from 0 to {MOST_DECIMALS}."
+                ),
+            )
+            .fix("write it like \"with 1 decimal\" or \"with 2 decimals\"."),
+        )
     }
 }
 
@@ -1036,8 +1218,4 @@ fn binary(operator: Operator, left: Expression, right: Expression) -> Expression
             right: Box::new(right),
         },
     }
-}
-
-fn lowercase_first(name: &str) -> String {
-    name[..1].to_lowercase() + &name[1..]
 }

@@ -1,0 +1,5 @@
+E0225 tests/reject/recursion_unknown_result.flowt line 3
+        half = power of base by (n // 2)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^
+power calls itself here before its first "return", so what it returns isn't known yet.
+Fix: write the type at the end of its first line, such as "returns Int".

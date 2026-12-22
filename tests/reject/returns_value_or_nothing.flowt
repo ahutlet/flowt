@@ -1,0 +1,9 @@
+# error: E0226 line 5
+# error: E0226 line 8
+to check of n
+    if n > 10, return
+    return n
+to check2 of n
+    if n > 10, return n
+    return
+print check2 of 5

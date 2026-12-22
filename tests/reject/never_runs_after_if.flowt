@@ -1,0 +1,9 @@
+# error: E0119 line 8
+to sign of n
+    if n > 0
+        return 1
+    else
+        return -1
+
+    print "never"
+print sign of 4

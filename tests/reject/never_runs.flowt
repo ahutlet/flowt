@@ -1,0 +1,10 @@
+# error: E0119 line 5
+# error: E0119 line 9
+for n in 1 to 3
+    break
+    print n
+to answer
+    return 1
+    # A comment is fine here.
+    print 2
+print answer
