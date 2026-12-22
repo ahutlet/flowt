@@ -1,6 +1,8 @@
-# Flowt language spec, v0.3
+# Flowt language spec, v0.4
 
 Files end in `.flowt`.
+
+**Purpose:** agents write most Flowt code, and a person decides what it should do. That person may never have learned a programming language. They should be able to open a Flowt file, follow most of it, and tell the agent what to change. Making a small change by hand should be possible too, but understanding comes first.
 
 **Goal:** reads like instructions, runs like C. Native code, no garbage collector, memory-safe by default.
 
@@ -10,7 +12,7 @@ Files end in `.flowt`.
 
 ## 1. What it looks like
 
-```
+```flowt
 temps = [21.5, 26.0]
 print "Average: {average of temps}"
 
@@ -20,7 +22,7 @@ for temp in temps
 
 Output:
 
-```
+```text
 Average: 23.75
 Too hot: 26.0
 ```
@@ -37,16 +39,24 @@ When the spec doesn't answer a question, use these, in order:
 6. Simple things look simple, and complex things stay possible. Advanced features may add syntax, but never to programs that don't use them.
 7. Never hit a wall. If safe Flowt can't express something, there is a clearly marked lower-level way to do it.
 
+Code is read more often than it is written, and often by someone who didn't write it. When easy to read and easy to write pull apart, reading wins.
+
+When a rule could be strict or loose, start strict. Loosening a rule later breaks no programs; tightening one does.
+
 ## 3. Lines and blocks
 
 - One statement per line. No semicolons.
-- Blocks are indented by exactly 4 spaces. Tabs are an error.
+- Blocks are indented by exactly 4 spaces. Tabs are an error, except inside text and comments.
 - `#` starts a comment, except inside text.
-- Statements at the top level run in order. Functions and things can be defined anywhere in the file.
+- Inside `[ ]` or `( )`, a long list or thing may continue on the next lines (milestone 3).
+- Statements at the top level run in order. Functions and things can be defined anywhere at the top level of the file.
+- Only the main file may have top-level statements. A file brought in with `use` holds definitions only, so `use` never runs code.
+
+Names are made of the letters `a` to `z`, digits and `_`. Values and functions start with a lowercase letter, types and things with an uppercase one.
 
 ## 4. Storing values
 
-```
+```flowt
 x = 10 + 1
 
 total = 0
@@ -60,16 +70,35 @@ print total        # 55
 - Using a name before it has a value is an error. If a similar name exists, suggest it.
 - Loop variables and borrowed parameters can't be stored into.
 
+A name first stored inside a block belongs to that block and is gone after it. There is one exception, because it reads naturally: when an `if` has an `else` and every branch stores the name with the same type, the name lives on after the `if`.
+
+```flowt
+if temp > 25
+    label = "hot"
+else
+    label = "fine"
+print label
+```
+
+A branch that leaves with `break`, `continue` or `return` doesn't count, since nothing after the `if` runs in that case. Using a name that some branch missed is an error that says where it was missed.
+
+A new name can't hide an existing one, so a loop variable needs a name that isn't in use.
+
 ## 5. Comparing
 
 `=` only ever stores. Equality uses `is` and `is not`:
 
-```
+```flowt
 if x is 11, print "hello"
 same = a is b
 ```
 
 `==` and `!=` are errors with an automatic fix, and `flowt fmt` rewrites them.
+
+- `is` on text compares the letters, not where they are stored.
+- Comparing an `Int` with a `Float` works the same way as math on them: the `Int` becomes a `Float` first.
+- Comparing two different kinds of value, such as a number and text, is an error.
+- `<` and its relatives work on numbers only. Text order needs a language to sort by, so it comes later as a library function.
 
 ## 6. Types
 
@@ -83,15 +112,21 @@ same = a is b
 
 Sized types: `Int8` to `Int64`, `UInt8` to `UInt64`, `Float32`.
 
-- Types are inferred. They can be written with a colon: `names: List of Text = []`.
-- Mixing `Int` and `Float` in math gives `Float`.
-- `/` always gives a `Float`. `//` is whole-number division, truncating like C. `%` matches `//`.
+- Types are inferred. They can be written with a colon where a name is first stored: `names: List of Text = []`. An empty list needs its type written.
+- Mixing `Int` and `Float` in math gives `Float`. Mixing different whole-number types is an error.
+- `/` always gives a `Float`. `//` is whole-number division, truncating like C. `%` matches `//`. Both work on whole numbers only.
 - Whole-number overflow stops the program with an error. The compiler should remove checks it can prove unnecessary.
+- `//` and `%` by zero stop the program. `/` follows the usual rules for decimals, so `1 / 0` is `infinity`.
 - List access is bounds-checked, with the same rule about removing checks.
 - No fast-math by default.
-- Floats print in the shortest form that reads back exactly, always with a decimal point.
 
-Text uses `{}` to insert any expression. `{{` and `}}` print braces. `+` on text is an error that suggests `{}`.
+**Storing across types.** A whole number written in the code fits where a `Float` is expected, so `x: Float = 3` works. An `Int` that was calculated doesn't turn into a `Float` by being stored. Conversions are written with the type's name: `Float of n`, `Int8 of n`. A conversion whose result doesn't fit stops the program.
+
+**Writing numbers.** `12`, `2.5`, `1.5e9`, `1.5e-9`. A `Float` always has a digit on both sides of the point, so `.5` and `5.` are errors with a fix.
+
+**Printing numbers.** Floats print in the shortest form that reads back exactly, always with a decimal point. From 0.00001 up to 10,000,000,000,000,000 they print in full, and outside that range like `1.0e300`. The values that aren't ordinary numbers print as `infinity`, `-infinity` and `nan`.
+
+**Text.** `{}` inserts any expression, including one that contains text. `{{` and `}}` print braces. `\n` is a new line, `\t` a tab, `\"` a quote and `\\` a backslash. Other escapes are errors. `+` on text is an error that suggests `{}`.
 
 ## 7. Operators
 
@@ -109,9 +144,11 @@ Tightest first:
 
 So `count of temps + 1` means `(count of temps) + 1`.
 
+Everything is worked out left to right. `and` and `or` stop as soon as the answer is known.
+
 ## 8. Control flow
 
-```
+```flowt
 if temp > 25
     print "hot"
 else if temp > 15
@@ -120,17 +157,23 @@ else
     print "cold"
 
 if temp > 25, print "hot"      # one action, no else
+```
 
+```flowt
 for n in 1 to 10               # includes 10
 for temp in temps
 while running
 ```
 
-`break` and `continue` work as usual.
+- `break` and `continue` work as usual.
+- Conditions must be `Bool`. A number or text is never "true enough".
+- `1 to 10` only counts up. If the end is below the start, the loop runs zero times. Both ends are worked out once, before the loop starts. Ranges exist only in `for`.
+- The action after the comma is a single store, `print`, call, `return`, `break` or `continue`.
+- A line that works something out and does nothing with it is an error.
 
 ## 9. Functions
 
-```
+```flowt
 to warn about temp
     if temp > 25, print "Too hot: {temp}"
 
@@ -147,27 +190,32 @@ The pattern is strict:
 - Each parameter follows a connector word. Only the first parameter may skip it.
 - Connectors are reserved: `of about to from with in by into at`.
 - A call must use the same connectors in the same order.
-- Function names are unique. No overloading, and a variable can't share a function's name.
-- An argument is a single value, a `.field`/`[index]` access, or something in parentheses. Nested calls need parentheses: `count of (lines of file)`.
+- Function names are unique. No overloading.
+- An argument is a single value, a `.field`/`[index]` access, or something in parentheses. A negative number such as `-3` is a single value. Nested calls need parentheses: `count of (lines of file)`.
+- `print` and `return` are statements, not functions. They take a whole expression, so `print area of 3 by 4` needs no parentheses.
+
+**Names shared with variables.** A variable may have the same name as a function whose first parameter follows a connector: `count = count of temps` is fine, because `count of` can only be the function. A function that takes its first value directly, such as `add` or `archive`, keeps its name to itself.
+
+**Functions only see what they are given.** They can't use names stored at the top level. Pass the value in.
 
 The parser collects all function headers first, so it knows every pattern before parsing bodies.
 
-Types are optional in your own code. A function without them is compiled separately for each set of argument types. `public` functions must state them:
+Types are optional in your own code. A function without them is compiled separately for each set of argument types. If it is never called, only its syntax and names are checked. `public` functions must state their types:
 
-```
+```flowt
 public to area of width: Float by height: Float returns Float
     return width * height
 ```
 
-A recursive function must state its return type if it can't be inferred.
+A recursive function must state its return type if it can't be inferred. Recursion that never ends stops the program with an error.
 
-Built in for v0.1: `print`, `count of`, `sum of`, `average of`, `smallest of`, `largest of`, `add _ to _`, `copy of`.
+Built in for v0.1: `print`, `count of`, `sum of`, `average of`, `smallest of`, `largest of`, `root of` (square root), `add _ to changing _`, `copy of`. This set is always available and won't grow. Later library functions come in with `use`, so a new one never breaks an existing program.
 
 `average`, `smallest` and `largest` of an empty list stop the program with a clear error.
 
 ## 10. Things
 
-```
+```flowt
 thing Reading
     temp: Float
     time: Int
@@ -176,7 +224,10 @@ reading = Reading(temp: 21.5, time: 0)
 reading.temp = 22.0
 ```
 
-All fields are named when creating a thing.
+- All fields are named when creating a thing.
+- A thing can't directly contain itself. A list of itself is fine.
+- `list[i] = value` stores into a list the same way `reading.temp = 22.0` stores into a thing.
+- How a thing is laid out in memory is not promised.
 
 ## 11. Memory
 
@@ -184,23 +235,25 @@ No garbage collector and no lifetime annotations.
 
 **Functions borrow by default.** They can look but not change or keep:
 
-```
+```flowt
 print average of temps
 print count of temps       # still fine
 ```
 
 **`changing` lets a function modify the caller's value.** It appears in both places:
 
-```
+```flowt
 to reset with changing reading
     reading.temp = 0.0
 
 reset with changing reading
 ```
 
+Built-in functions follow the same rule: `add 21.5 to changing temps`.
+
 **`take` and `give` transfer ownership:**
 
-```
+```flowt
 to archive take log
     print "Saved {count of log} readings"
 
@@ -214,9 +267,12 @@ Rules:
 - For lists, text and things containing them, storing an existing value needs an explicit choice: `b = give a` or `b = copy of a`. Plain `b = a` is an error that offers both.
 - New values, such as call results, move automatically. So does returning a local value.
 - A borrowed value can't be returned, or stored in a thing, list or name.
-- While a value is being changed, nothing else can use it. One call can't receive the same value as `changing` and in any other way.
+- While a value is being changed, nothing else can use it. One call can't receive the same value as `changing` and in any other way. Changing one field counts as changing the whole thing.
 - A list can't be changed while a `for` loop is going through it.
 - If a value is given away in one branch, it counts as given away afterwards. Giving away an outer value inside a loop is an error.
+- Storing a new value in a name you gave away makes it usable again.
+- Part of a list or thing can't be given away. Use `copy of`.
+- `give` on something that is copied freely is an error, since there is nothing to give up. Inside a function without written types it is allowed, because the same code may also run with lists.
 - Values are freed at the end of their block. Plain memory may be freed earlier.
 
 If the compiler can't prove something is safe, it rejects the program and suggests a fix. It never guesses.
@@ -225,7 +281,7 @@ If the compiler can't prove something is safe, it rejects the program and sugges
 
 Written for a person, with a fix whenever there is an obvious one:
 
-```
+```text
 E0301 barn.flowt line 5
     print count of temps
                    ^^^^^
@@ -233,7 +289,18 @@ You gave temps away on line 4, so you can't use it here.
 Fix: use "archive (copy of temps)" on line 4.
 ```
 
-`--json` gives the same information as one compact JSON object per line: code, file, line, column, message, fix. Error codes never change meaning.
+`--json` gives the same information as one compact JSON object per line: code, file, line, column, length, message, fix. Columns count characters, starting at 1.
+
+Error codes never change meaning:
+
+| Codes | About |
+|---|---|
+| E01.. | how the code is written |
+| E02.. | names and types |
+| E03.. | ownership |
+| E09.. | errors that stop a running program |
+
+An error in a running program looks the same as one from the compiler. It goes to stderr, and the program exits with status 2. When the compiler finds an error, `flowt` exits with status 1.
 
 Passing a fresh value, such as `(copy of temps)`, to a `take` parameter doesn't need `give`.
 
@@ -243,6 +310,7 @@ Written in Rust. The stages are lexer, header pass, parser, type checker, owners
 
 - Emit textual LLVM IR and pass it to `clang`. Don't bind to the LLVM libraries yet.
 - Borrowed parameters should carry `readonly` and `changing` ones `noalias`, but only where the ownership checker guarantees it. A wrong attribute is a miscompile.
+- The runtime library is a small amount of C, kept inside the compiler and built by the same `clang` as the program. Everything that stops a program goes through one function in it, which a system without an OS can replace.
 
 Commands:
 
@@ -258,13 +326,15 @@ Commands:
 
 Finish each one before starting the next.
 
-1. **Hello:** numbers, text, storing, `print`, `if`, loops, to a native binary.
+1. **Hello:** numbers, text, storing, `copy of` for text, `print`, `if`, loops, to a native binary.
 2. **Functions:** headers, connectors, inference, recursion.
-3. **Data:** lists, things, built-ins. The section 1 program runs.
+3. **Data:** lists, things, sized types, conversions, built-ins. The section 1 program runs.
 4. **Memory:** all of section 11. Every rule has a passing test and a rejected test. Tests run clean under AddressSanitizer.
 5. **Speed:** n-body, spectral norm and a sort, against C built with `clang -O3`. Publish the results even when Flowt loses. Target: within 10%.
-6. **Agent benchmark:** 50 small tasks in Flowt, Python and C. Count total tokens to a working program, including the language guide and retries. Record which mistakes agents make most, and use that to improve the syntax. The Flowt guide must stay under about 2,000 tokens.
-7. **Tools:** formatter, outline, VS Code highlighting and inline errors.
+6. **Agent benchmark:** 50 small tasks in Flowt, Python and C. Count total tokens to a working program, including the language guide and retries. Record which mistakes agents make most, and use that to improve the syntax. The Flowt guide must stay under about 2,000 tokens. Tasks only calculate and print, unless we agree on input and text functions first. Also give ten of the Flowt programs to someone who doesn't program and ask what each one does; what they get wrong counts as much as the token count.
+7. **Tools:** formatter, outline, VS Code highlighting and inline errors. The formatter decides when a one-action `if` goes on one line.
+
+The rule in section 11 that text needs `copy of` or `give` applies from milestone 1, so no program that works early is rejected later.
 
 ## 15. Where it's going
 
@@ -275,12 +345,13 @@ Not part of milestones 1 to 7. Don't build these early, but don't make choices t
 - Missing values and error handling that can't be silently ignored
 - Modules, packages and a standard library: files, network, time, maps, sets
 - Choice types (a value that is one of several shapes) with matching
-- Functions as values
+- Functions as values, with their connectors written in their type so the parser knows the pattern
 
 **Stage B, large and fast programs**
 
 - Generic things and functions with stated requirements
 - Shared behaviour across different things (interfaces)
+- Functions that lend out part of a value, such as an entry in a map, without copying it
 - Threads, `parallel` loops and async I/O, with data races rejected by the compiler
 - Column layout for lists of things, SIMD, compile-time execution
 - Shared ownership, for graphs and other structures with no single owner
@@ -303,12 +374,13 @@ Not part of milestones 1 to 7. Don't build these early, but don't make choices t
 - Give the type system room for generics and choice types. Don't hard-code the built-in types throughout the compiler.
 - Keep list and text operations in a runtime library where possible, so they can later be rewritten in Flowt.
 - Don't assume a 64-bit desktop target outside the code generator.
-- Reserve these words now: `use`, `match`, `choice`, `parallel`, `unsafe`, `async`, `wait`, `share`, `nothing`, `try`.
+- The ownership checker records which value each borrow came from, so functions that lend can be added.
+- Reserve these words now: `use`, `match`, `choice`, `parallel`, `unsafe`, `async`, `wait`, `share`, `nothing`, `try`, `as`, `fail`, `needs`, `foreign`.
 - When a shortcut would block something listed here, stop and ask.
 
 ## 16. Testing
 
-- Every example in this spec is a test.
+- Every example in this spec is a test. An example that needs a later milestone is kept as a test marked with that milestone.
 - Each test is a `.flowt` file with its expected output or expected error code.
 - Every bug gets a test before it gets a fix.
 - Never weaken a test or a safety rule to make something pass.
