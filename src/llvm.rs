@@ -96,6 +96,7 @@ pub fn write(
             globals: &mut out,
             intrinsics: &mut intrinsics,
             stops: Vec::new(),
+            moves: 0,
         }
         .function();
     }
@@ -136,7 +137,7 @@ fn explain(stop: Stop, types: &Types, sources: &Sources) -> Diagnostic {
                 sources.text(stop.span)
             ),
         )
-        .fix("check that every path through it ends without another call."),
+        .fix("make sure there is always a point where it stops calling itself, or use a loop."),
     }
 }
 
@@ -168,6 +169,8 @@ struct Writer<'a> {
     intrinsics: &'a mut BTreeSet<String>,
     /// The stops this function needs a block for.
     stops: Vec<StopId>,
+    /// How many moves this function has so far, to name each one.
+    moves: u32,
 }
 
 macro_rules! line {
@@ -461,7 +464,8 @@ impl Writer<'_> {
             ),
             Instruction::Move { to, from } => {
                 let ty = self.ty(self.slot_type(*to));
-                let name = format!("%move{}.{}", from.0, to.0);
+                let name = format!("%move{}", self.moves);
+                self.moves += 1;
                 line!(self, "  {name} = load {ty}, ptr %s{}", from.0);
                 line!(self, "  store {ty} {name}, ptr %s{}", to.0);
             }

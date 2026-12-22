@@ -1,0 +1,14 @@
+# error: E0217 line 6
+# error: E0217 line 10
+# double keeps its name to itself, because nothing comes before its value.
+to double n
+    return n * 2
+to area of double by height
+    return height
+to size of n
+    return n
+to keep of double
+    return 1
+to hold of size
+    return size
+print hold of 2

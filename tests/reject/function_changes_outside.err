@@ -1,0 +1,15 @@
+E0229 tests/reject/function_changes_outside.flowt line 7
+        total = 5
+        ^^^^^
+This makes a new total that only exists inside reset, and nothing uses it. The total outside doesn't change.
+Fix: return the value instead, and store it where reset is called.
+E0219 tests/reject/function_changes_outside.flowt line 9
+        total = total + n
+                ^^^^^
+total is stored outside this function, and a function only sees what it is given.
+Fix: add a parameter for it, and pass total in when calling bump.
+E0229 tests/reject/function_changes_outside.flowt line 13
+            total = step
+            ^^^^^
+This makes a new total that only exists inside note, and nothing uses it. The total outside doesn't change.
+Fix: return the value instead, and store it where note is called.

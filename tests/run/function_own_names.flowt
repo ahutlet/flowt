@@ -1,0 +1,19 @@
+# Names inside a function are its own, even when others outside look the same.
+area = 1
+n = 2
+i = 3
+to area_of width by height
+    area = width * height
+    return area
+to count_up of last
+    n = 0
+    for i in 1 to last
+        n = n + 1
+    return n
+to unused_loop of last
+    for i in 1 to last
+        print "again"
+print area_of 3 by 4
+print count_up of 5
+unused_loop of 2
+print "{area} {n} {i}"

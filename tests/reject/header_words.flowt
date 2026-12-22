@@ -1,0 +1,12 @@
+# error: E0122 line 5
+# error: E0122 line 7
+# error: E0122 line 9
+# error: E0122 line 11
+to area of width, height
+    return width * height
+to tax on price
+    return price * 0.05
+to total of a and b
+    return a + b
+to area2 of width: Int height: Int
+    return width * height

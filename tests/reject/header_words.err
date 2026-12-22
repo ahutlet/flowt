@@ -1,0 +1,20 @@
+E0122 tests/reject/header_words.flowt line 5
+    to area of width, height
+                    ^
+Each parameter after the first needs one of these words before it: of, about, to, from, with, in, by, into, at.
+Fix: write it like "to area of width by height".
+E0122 tests/reject/header_words.flowt line 7
+    to tax on price
+              ^^^^^
+Each parameter after the first needs one of these words before it: of, about, to, from, with, in, by, into, at.
+Fix: write it like "to area of width by height".
+E0122 tests/reject/header_words.flowt line 9
+    to total of a and b
+                  ^^^
+Each parameter after the first needs one of these words before it: of, about, to, from, with, in, by, into, at.
+Fix: write it like "to area of width by height".
+E0122 tests/reject/header_words.flowt line 11
+    to area2 of width: Int height: Int
+                           ^^^^^^
+Each parameter after the first needs one of these words before it: of, about, to, from, with, in, by, into, at.
+Fix: write it like "to area of width by height".

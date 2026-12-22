@@ -1,0 +1,4 @@
+# error: E0121 line 4
+to greet with name
+    print "Hi {name}"
+greet "Sam"

@@ -312,8 +312,14 @@ impl<'a> Reader<'a> {
             end,
         };
         if let Some((name, span)) = name {
-            if let Some(existing) = headers.get(&name) {
-                let message = match existing.span {
+            let mut header = result.unwrap_or_else(|Reported| {
+                let mut broken = Header::built_in(&name, &[], Function::Broken);
+                broken.span = Some(span);
+                broken
+            });
+            let existing = headers.get(&name).map(|existing| existing.span);
+            if let Some(first) = existing {
+                let message = match first {
                     Some(first) => format!(
                         "There is already a function called {name}, on line {}.",
                         self.sources.line(first)
@@ -323,12 +329,11 @@ impl<'a> Reader<'a> {
                 self.errors.push(
                     Diagnostic::new(Code::E0220, span, message).fix("give this one another name."),
                 );
-            } else {
-                let mut header = result.unwrap_or_else(|Reported| {
-                    let mut broken = Header::built_in(&name, &[], Function::Broken);
-                    broken.span = Some(span);
-                    broken
-                });
+                header.function = Function::Broken;
+            }
+            // Calls follow the first function with a name. Only a built-in one
+            // makes way, so that calls meant for this one aren't errors too.
+            if !matches!(existing, Some(Some(_))) {
                 if header.function != Function::Broken {
                     let id = FunctionId(headers.defined.len() as u32);
                     header.function = Function::Defined(id);
@@ -489,16 +494,15 @@ impl<'a> Reader<'a> {
                 "This colon doesn't belong here.",
                 "leave it out. Indentation alone marks a block.",
             ),
-            TokenKind::Name(name) => self.header_error(
-                &format!("A word is missing before {name}."),
-                &format!(
-                    "write one of these before it: of, about, to, from, with, in, by, into, at. For example \"with {name}\"."
+            TokenKind::Name(_) | TokenKind::Symbol(Symbol::Comma) | TokenKind::Word(Word::And) => self
+                .header_error(
+                    "Each parameter after the first needs one of these words before it: of, about, to, from, with, in, by, into, at.",
+                    "write it like \"to area of width by height\".",
                 ),
-            ),
             _ => {
                 let text = self.sources.text(self.span());
                 self.header_error(
-                    &format!("{text} doesn't belong in the first line of a function."),
+                    &format!("\"{text}\" doesn't belong in the first line of a function."),
                     "write it like \"to area of width by height\".",
                 )
             }

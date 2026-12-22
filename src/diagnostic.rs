@@ -141,6 +141,8 @@ codes! {
     E0227,
     /// A public function that doesn't state its types.
     E0228,
+    /// A function that seems to change a name outside it.
+    E0229,
 
     // Ownership.
     /// Storing existing text without choosing to copy or give it.

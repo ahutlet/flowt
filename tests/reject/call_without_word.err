@@ -1,0 +1,4 @@
+E0121 tests/reject/call_without_word.flowt line 4
+    greet "Sam"
+          ^^^^^
+greet is written "greet with _", so "with" should come here.

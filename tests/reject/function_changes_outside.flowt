@@ -1,0 +1,18 @@
+# error: E0229 line 7
+# error: E0219 line 9
+# error: E0229 line 13
+total = 0
+
+to reset
+    total = 5
+to bump by n
+    total = total + n
+to note with n
+    print n
+    for step in 1 to n
+        total = step
+
+reset
+bump by 3
+note with 2
+print total

@@ -1,0 +1,10 @@
+E0114 tests/reject/value_not_returned.flowt line 4
+        x * 2
+        ^^^^^
+This line works out a value and then does nothing with it.
+Fix: write "return" before it, store it in a name, print it, or remove the line.
+E0114 tests/reject/value_not_returned.flowt line 7
+        copy of y
+        ^^^^^^^^^
+This line works out a value and then does nothing with it.
+Fix: write "return" before it, store it in a name, print it, or remove the line.

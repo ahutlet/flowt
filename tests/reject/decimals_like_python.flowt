@@ -1,0 +1,5 @@
+# error: E0105 line 4
+# error: E0105 line 5
+price = 3.5
+print "{price:.2f}"
+print "{price:.1f}"

@@ -1,0 +1,10 @@
+# The same name returned from several places.
+to label of n
+    text = "n is {n}"
+    if n > 5, return text
+    if n > 3, return text
+    return text
+
+print label of 7
+print label of 4
+print label of 1

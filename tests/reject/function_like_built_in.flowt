@@ -1,3 +1,9 @@
-# error: E0220 line 2
+# error: E0220 line 4
+# error: E0220 line 6
+# Calls to them aren't errors too.
 to count of x
     return x
+to add a to b
+    return a + b
+print count of 3
+print add 1 to 2

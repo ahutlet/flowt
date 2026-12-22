@@ -1,0 +1,10 @@
+E0105 tests/reject/decimals_like_python.flowt line 4
+    print "{price:.2f}"
+                  ^^^
+.2f isn't a number Flowt can read.
+Fix: to show 2 decimals, write "with 2 decimals" instead of ":.2f".
+E0105 tests/reject/decimals_like_python.flowt line 5
+    print "{price:.1f}"
+                  ^^^
+.1f isn't a number Flowt can read.
+Fix: to show 1 decimal, write "with 1 decimal" instead of ":.1f".

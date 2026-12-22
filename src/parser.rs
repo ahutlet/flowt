@@ -439,21 +439,21 @@ impl<'a> Parser<'a> {
         let errors = self.errors.len();
         let is_name = matches!(self.kind(), TokenKind::Name(_));
         let value = self.expression()?;
-        if is_name && matches!(value.kind, ExpressionKind::Call { .. }) {
+        let is_call = matches!(
+            value.kind,
+            ExpressionKind::Call {
+                function: Function::Defined(_),
+                ..
+            }
+        );
+        if is_name && is_call {
             return Ok(StatementKind::Call(value));
         }
         self.end_of_line()?;
         if self.errors.len() > errors {
             return Err(Reported);
         }
-        self.error(
-            Diagnostic::new(
-                Code::E0114,
-                value.span,
-                "This line works out a value and then does nothing with it.",
-            )
-            .fix("store it in a name, print it, or remove the line."),
-        )
+        self.error(does_nothing(value.span, self.in_function))
     }
 
     fn if_statement(&mut self) -> Result<StatementKind> {
@@ -637,6 +637,9 @@ impl<'a> Parser<'a> {
             TokenKind::Name(name) if name == "then" => {
                 Diagnostic::new(Code::E0111, span, "Flowt has no \"then\".").fix("leave it out.")
             }
+            _ if let Some(header) = self.function_before() => {
+                self.wrong_connector(header, header.first_connector())
+            }
             _ => Diagnostic::new(
                 Code::E0111,
                 span,
@@ -647,6 +650,14 @@ impl<'a> Parser<'a> {
             ),
         };
         self.error(error)
+    }
+
+    /// The function whose name is the token before this one.
+    fn function_before(&self) -> Option<&'a Header> {
+        match &self.tokens[self.at.checked_sub(1)?].kind {
+            TokenKind::Name(name) => self.headers.get(name),
+            _ => None,
+        }
     }
 
     /// A connector where a line should have ended.
@@ -1218,4 +1229,18 @@ fn binary(operator: Operator, left: Expression, right: Expression) -> Expression
             right: Box::new(right),
         },
     }
+}
+
+/// The error for a value on its own line.
+pub fn does_nothing(span: Span, in_function: bool) -> Diagnostic {
+    let fix = match in_function {
+        true => "write \"return\" before it, store it in a name, print it, or remove the line.",
+        false => "store it in a name, print it, or remove the line.",
+    };
+    Diagnostic::new(
+        Code::E0114,
+        span,
+        "This line works out a value and then does nothing with it.",
+    )
+    .fix(fix)
 }

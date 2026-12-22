@@ -4,11 +4,12 @@
 //! A function without written types is checked again for each set of argument
 //! types it is called with, at the moment of the call.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::ast::{self, Compare, Math, Operator};
 use crate::diagnostic::{Code, Diagnostic};
 use crate::headers::{Function, FunctionId, Header, Headers};
+use crate::parser;
 use crate::similar::similar;
 use crate::source::{FileId, Sources, Span};
 use crate::typed::*;
@@ -36,6 +37,7 @@ pub fn check<'a>(
         signatures: Vec::new(),
         instances: Vec::new(),
         known_instances: HashMap::new(),
+        checked: HashSet::new(),
         frame: Frame::default(),
     };
     checker.read_signatures();
@@ -134,6 +136,8 @@ struct Checker<'a> {
     signatures: Vec<Signature>,
     instances: Vec<InstanceState>,
     known_instances: HashMap<(FunctionId, Vec<TypeId>), Instance>,
+    /// Functions with at least one instance.
+    checked: HashSet<FunctionId>,
     frame: Frame<'a>,
 }
 
@@ -149,6 +153,8 @@ struct Frame<'a> {
     gone: HashMap<String, Gone>,
     /// For each open block, the statements after the current one.
     following: Vec<&'a [ast::Statement]>,
+    /// Names whose value is used somewhere.
+    used: HashSet<String>,
     /// The name being given its first value.
     storing: Option<String>,
     /// For each open loop, whether a `break` leaves it.
@@ -243,6 +249,21 @@ impl<'a> Checker<'a> {
         if let Some(gone) = self.frame.gone.get(name) {
             return self.gone_name(name, span, gone);
         }
+        if let Some(function) = &self.frame.function
+            && find_store(self.top_level, name).is_some()
+        {
+            return Diagnostic::new(
+                Code::E0219,
+                span,
+                format!(
+                    "{name} is stored outside this function, and a function only sees what it is given."
+                ),
+            )
+            .fix(format!(
+                "add a parameter for it, and pass {name} in when calling {}.",
+                function.header.name
+            ));
+        }
         if self.frame.storing.as_deref() == Some(name) {
             return Diagnostic::new(
                 Code::E0201,
@@ -259,21 +280,6 @@ impl<'a> Checker<'a> {
             && let Some(first) = header.parameters.first()
         {
             return header.unfinished(first, span);
-        }
-        if let Some(function) = &self.frame.function
-            && find_store(self.top_level, name).is_some()
-        {
-            return Diagnostic::new(
-                Code::E0219,
-                span,
-                format!(
-                    "{name} is stored outside this function, and a function only sees what it is given."
-                ),
-            )
-            .fix(format!(
-                "add a parameter for it, and pass {name} in when calling {}.",
-                function.header.name
-            ));
         }
         for (distance, statements) in self.frame.following.iter().rev().enumerate() {
             let Some(store) = find_store(statements, name) else {
@@ -871,7 +877,11 @@ impl<'a> Checker<'a> {
             Ast::Bool(value) => (ExpressionKind::Bool(*value), Types::BOOL),
             Ast::Text(_) => (ExpressionKind::Text(self.pieces_of(value)), Types::TEXT),
             Ast::Name(name) => match self.binding(name) {
-                Some(binding) => (ExpressionKind::Local(binding.local), binding.ty),
+                Some(binding) => {
+                    let (local, ty) = (binding.local, binding.ty);
+                    self.frame.used.insert(name.clone());
+                    (ExpressionKind::Local(local), ty)
+                }
                 None => {
                     let error = self.missing_name(name, span);
                     self.error(error);
@@ -1188,7 +1198,7 @@ impl<'a> Checker<'a> {
     /// possible without knowing their argument types.
     fn check_uncalled(&mut self) {
         for id in (0..self.headers.count_defined()).map(FunctionId) {
-            if self.known_instances.keys().any(|(known, _)| *known == id) {
+            if self.checked.contains(&id) {
                 continue;
             }
             let written = &self.signatures[id.0 as usize].parameters;
@@ -1280,9 +1290,7 @@ impl<'a> Checker<'a> {
             arguments,
         } = &call.kind
         else {
-            let value = self.expression(call);
-            self.unused_result(value.span);
-            return value;
+            unreachable!("the parser allows only calls to defined functions here");
         };
         let value = self.call(call.span, *id, arguments, false);
         let ExpressionKind::Call(instance, _) = value.kind else {
@@ -1298,14 +1306,7 @@ impl<'a> Checker<'a> {
     }
 
     fn unused_result(&mut self, span: Span) {
-        self.error(
-            Diagnostic::new(
-                Code::E0114,
-                span,
-                "This line works out a value and then does nothing with it.",
-            )
-            .fix("store it in a name, print it, or remove the line."),
-        );
+        self.error(parser::does_nothing(span, self.frame.function.is_some()));
     }
 
     /// The function checked for these argument types, checking it now if this
@@ -1318,6 +1319,7 @@ impl<'a> Checker<'a> {
         let types = key.1.clone();
         let instance = Instance(self.instances.len() as u32);
         self.known_instances.insert(key, instance);
+        self.checked.insert(id);
         let header = self.headers.defined(id);
         let written_result = self.signatures[id.0 as usize].result;
         self.instances.push(InstanceState {
@@ -1353,8 +1355,12 @@ impl<'a> Checker<'a> {
             self.bind(&parameter.name, binding);
         }
         let name = header.span.expect("defined functions have a place");
-        let block = self.bodies[&id];
-        let (block, inside) = self.block(name, block, None);
+        let written = self.bodies[&id];
+        let errors = self.errors.len();
+        let (block, inside) = self.block(name, written, None);
+        if self.errors.len() == errors {
+            self.check_seems_to_change(header, written);
+        }
         if !inside.leaves {
             self.check_end(header, instance, name);
         }
@@ -1375,6 +1381,31 @@ impl<'a> Checker<'a> {
             block,
         });
         instance
+    }
+
+    /// `total = 5` in a function looks like it changes a total outside.
+    fn check_seems_to_change(&mut self, header: &Header, body: &ast::Block) {
+        for local in &self.frame.locals {
+            let name = &local.name;
+            if self.frame.used.contains(name) || find_store(self.top_level, name).is_none() {
+                continue;
+            }
+            // Parameters and loop variables have no store.
+            let Some(store) = find_store(&body.statements, name) else {
+                continue;
+            };
+            let function = &header.name;
+            let error = Diagnostic::new(
+                Code::E0229,
+                store.span,
+                format!(
+                    "This makes a new {name} that only exists inside {function}, and nothing uses it. The {name} outside doesn't change."
+                ),
+            );
+            self.errors.push(error.fix(format!(
+                "return the value instead, and store it where {function} is called."
+            )));
+        }
     }
 
     /// Which call a function without written types is being checked for.

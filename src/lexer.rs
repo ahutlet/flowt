@@ -536,6 +536,17 @@ fn number_fix(written: &str) -> Option<String> {
     {
         return Some(format!("write it as an ordinary number: {value}."));
     }
+    // `{price:.2f}` in other languages.
+    if let Some(Ok(places)) = written
+        .strip_prefix('.')
+        .and_then(|rest| rest.strip_suffix('f'))
+        .map(str::parse::<u8>)
+    {
+        let unit = if places == 1 { "decimal" } else { "decimals" };
+        return Some(format!(
+            "to show {places} {unit}, write \"with {places} {unit}\" instead of \":{written}\"."
+        ));
+    }
     let letters = written.trim_start_matches(|c: char| c.is_ascii_digit());
     if letters.starts_with(|c: char| c.is_ascii_alphabetic())
         && !letters.contains(|c: char| !c.is_ascii_alphabetic())

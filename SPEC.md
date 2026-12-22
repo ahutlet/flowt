@@ -206,6 +206,7 @@ The pattern is strict:
 - A function can have no parameters. Its name alone calls it.
 - Functions are defined at the top level, not inside other blocks.
 - Parameters can't be stored into.
+- A function sees only its parameters and the names it stores itself, not the ones outside. If it stores into a name that also exists outside and never uses it, that is an error, because it looks like it changes the one outside.
 
 **Names shared with variables.** A variable may have the same name as a function whose first parameter follows a connector: `count = count of temps` is fine, because `count of` can only be the function. A function that takes its first value directly, such as `add` or `archive`, keeps its name to itself.
 
