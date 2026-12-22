@@ -552,7 +552,11 @@ impl<'a> Checker<'a> {
                         break;
                     }
                     (Some(binding), None) => first = Some(binding),
-                    (Some(second), Some(known)) if second.ty != known.ty => {
+                    // An unknown type can turn out to be the other one.
+                    (Some(second), Some(known)) if known.ty == Types::UNKNOWN => {
+                        first = Some(second);
+                    }
+                    (Some(second), Some(known)) if !self.accepts(known.ty, second.ty) => {
                         gone = Some(Gone::Differs {
                             first: known.clone(),
                             second: second.clone(),
@@ -1092,8 +1096,13 @@ impl<'a> Checker<'a> {
             true => (self.to_decimal(left), self.to_decimal(right)),
             false => (left, right),
         };
+        // `2 * x` is only an Int if x is one.
+        let ty = match right.ty {
+            Types::UNKNOWN => Types::UNKNOWN,
+            _ => left.ty,
+        };
         Expression {
-            ty: left.ty,
+            ty,
             kind: ExpressionKind::Math(math, Box::new(left), Box::new(right)),
             span,
         }

@@ -7,4 +7,18 @@ to unused of x
 to unused_too of x
     return x
 
+# x could be a Float, so none of these have to be a mistake.
+to unused_branches of x
+    if x > 3
+        y = x
+    else
+        y = 0.5
+    if x > 4
+        z = 1.5
+    else
+        z = x * x
+    twice = 2 * x
+    twice = 0.5
+    return y + z + twice
+
 print "done"
