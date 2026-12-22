@@ -1,4 +1,5 @@
-//! Compares how the runtime prints decimals with Rust's own shortest form.
+//! Compares how the runtime prints decimals with Rust's own shortest form, and
+//! how it rounds them with rounding those digits by hand.
 
 use std::fs;
 use std::path::Path;
@@ -24,6 +25,44 @@ fn expected(value: f64) -> String {
     }
 }
 
+/// What `{value with _ decimals}` should print: the digits of the shortest form,
+/// with a half rounded away from zero.
+fn expected_rounded(value: f64, places: usize) -> String {
+    if !value.is_finite() {
+        return expected(value);
+    }
+    // Rust's plain form has the shortest digits and never a power of ten.
+    let plain = value.abs().to_string();
+    let (whole, fraction) = plain.split_once('.').unwrap_or((&plain, ""));
+    let kept: String = fraction
+        .chars()
+        .chain(std::iter::repeat('0'))
+        .take(places)
+        .collect();
+    let mut digits: Vec<u8> = format!("0{whole}{kept}").into_bytes();
+    if fraction
+        .as_bytes()
+        .get(places)
+        .is_some_and(|next| *next >= b'5')
+    {
+        let last = digits.iter().rposition(|digit| *digit != b'9').unwrap();
+        digits[last] += 1;
+        digits[last + 1..].fill(b'0');
+    }
+    let digits = String::from_utf8(digits).unwrap();
+    let (whole, fraction) = digits.split_at(digits.len() - places);
+    let whole = match whole.trim_start_matches('0') {
+        "" => "0",
+        whole => whole,
+    };
+    let sign = match value < 0.0 && digits.contains(|digit| digit != '0') {
+        true => "-",
+        false => "",
+    };
+    let point = if places == 0 { "" } else { "." };
+    format!("{sign}{whole}{point}{fraction}")
+}
+
 fn values() -> Vec<f64> {
     let mut values = vec![0.0, -0.0, f64::MAX, f64::MIN_POSITIVE, f64::NAN];
     values.extend([f64::INFINITY, f64::NEG_INFINITY]);
@@ -46,12 +85,14 @@ fn values() -> Vec<f64> {
         values.push(f64::from_bits(random()));
         values.push(random() as f64 / (random() >> (random() % 60)) as f64);
         values.push((random() % 1_000_000) as f64 / 10f64.powi((random() % 9) as i32));
+        // Exactly halfway between two hundredths, on both sides of zero.
+        values.push(((random() % 200_000) as f64 - 100_000.0) / 100.0 + 0.005);
     }
     values
 }
 
 #[test]
-fn decimals_print_in_the_shortest_form() {
+fn decimals_print_and_round_correctly() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("decimals");
     fs::create_dir_all(&folder).unwrap();
@@ -81,13 +122,16 @@ fn decimals_print_in_the_shortest_form() {
     assert!(output.status.success());
     let printed = String::from_utf8(output.stdout).unwrap();
     let lines: Vec<&str> = printed.lines().collect();
-    assert_eq!(lines.len(), values.len());
-    let wrong: Vec<String> = values
-        .iter()
-        .zip(lines)
-        .filter(|(value, line)| expected(**value) != *line)
-        .map(|(value, line)| format!("{line} should be {}", expected(*value)))
-        .collect();
+    assert_eq!(lines.len(), 4 * values.len());
+    let mut wrong = Vec::new();
+    for (value, lines) in values.iter().zip(lines.chunks(4)) {
+        let rounded = [0, 2, 20].map(|places| expected_rounded(*value, places));
+        for (line, right) in lines.iter().zip([expected(*value)].iter().chain(&rounded)) {
+            if line != right {
+                wrong.push(format!("{line} should be {right}"));
+            }
+        }
+    }
     assert!(
         wrong.is_empty(),
         "{} of {} are wrong, such as:\n{}",

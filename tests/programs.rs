@@ -13,15 +13,20 @@
 
 use std::collections::BTreeSet;
 use std::fs;
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
-use std::sync::Mutex;
+use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, mpsc};
+use std::time::Duration;
 
 use flowt::diagnostic::Code;
 
 /// The milestone the compiler has reached (SPEC.md section 14).
 const MILESTONE: u32 = 2;
+
+/// How long one program may take before it counts as stuck.
+const TIME_LIMIT: Duration = Duration::from_secs(60);
 
 struct Program {
     /// Relative to the repository, as it appears in error messages.
@@ -78,6 +83,31 @@ fn flowt(arguments: &[&str]) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_flowt"));
     command.args(arguments).current_dir(root());
     command
+}
+
+/// Runs a command to its end. One that is stuck is stopped, together with the
+/// programs it started.
+fn finish(command: &mut Command) -> Result<Output, String> {
+    let child = command
+        .process_group(0)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let group = format!("-{}", child.id());
+    let (sender, receiver) = mpsc::channel();
+    std::thread::spawn(move || sender.send(child.wait_with_output()));
+    receiver
+        .recv_timeout(TIME_LIMIT)
+        .map(Result::unwrap)
+        .map_err(|_| {
+            Command::new("kill")
+                .args(["-KILL", &group])
+                .status()
+                .unwrap();
+            format!("still running after {} seconds", TIME_LIMIT.as_secs())
+        })
 }
 
 fn text(bytes: &[u8]) -> String {
@@ -142,7 +172,7 @@ fn test(program: &Program, scratch: &Path) -> Result<(), String> {
     let path = program.path.to_str().unwrap();
 
     if program.milestone > MILESTONE {
-        let output = flowt(&["check", path]).output().unwrap();
+        let output = finish(&mut flowt(&["check", path]))?;
         return match output.status.code() {
             Some(1) => Ok(()),
             Some(0) => Err("this works now, so remove its milestone line".into()),
@@ -152,7 +182,7 @@ fn test(program: &Program, scratch: &Path) -> Result<(), String> {
 
     let rejected = program.errors.iter().any(|error| !error.starts_with("E09"));
     if rejected {
-        let output = flowt(&["check", path]).output().unwrap();
+        let output = finish(&mut flowt(&["check", path]))?;
         let stderr = text(&output.stderr);
         if output.status.code() != Some(1) {
             return Err(format!("ended with {}\n{stderr}", output.status));
@@ -166,27 +196,22 @@ fn test(program: &Program, scratch: &Path) -> Result<(), String> {
         return check_exact_message(program, &output);
     }
 
-    let output = flowt(&["run", path]).output().unwrap();
+    let output = finish(&mut flowt(&["run", path]))?;
     check_run("run", program, &output)?;
     check_exact_message(program, &output)?;
 
     let folder = scratch.join(program.path.file_stem().unwrap());
     fs::create_dir_all(&folder).unwrap();
-    let built = flowt(&["build", root().join(path).to_str().unwrap()])
-        .current_dir(&folder)
-        .output()
-        .unwrap();
+    let mut build = flowt(&["build", root().join(path).to_str().unwrap()]);
+    let built = finish(build.current_dir(&folder))?;
     if !built.status.success() {
         return Err(format!("build failed\n{}", text(&built.stderr)));
     }
     let binary = folder.join(program.path.file_stem().unwrap());
-    let output = Command::new(binary).output().unwrap();
+    let output = finish(&mut Command::new(binary))?;
     check_run("build", program, &output)?;
 
-    let output = flowt(&["run", path])
-        .env("FLOWT_SANITIZE", "1")
-        .output()
-        .unwrap();
+    let output = finish(flowt(&["run", path]).env("FLOWT_SANITIZE", "1"))?;
     check_run("sanitizer", program, &output)
 }
 
@@ -225,6 +250,14 @@ fn every_program_behaves() {
         failures.len()
     );
     assert!(failures.is_empty(), "\n\n{}\n", failures.join("\n\n"));
+}
+
+#[test]
+fn the_readme_example_is_an_example_file() {
+    let readme = fs::read_to_string(root().join("README.md")).unwrap();
+    let example = readme.split("\n```\n").nth(1).unwrap();
+    let file = fs::read_to_string(root().join("examples/monthly_payment.flowt")).unwrap();
+    same("README.md", file.trim_end(), example).unwrap();
 }
 
 /// SPEC.md section 16: every example in the spec is a test. A test may add

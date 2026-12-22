@@ -6,8 +6,8 @@
   <a href="https://github.com/ahutlet/flowt/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/ahutlet/flowt/ci.yml?branch=main&style=for-the-badge&label=CI" alt="CI status"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/ahutlet/flowt?style=for-the-badge" alt="Licence"></a>
   <br>
-  <a href="SPEC.md"><img src="https://img.shields.io/badge/spec-v0.4-blue?style=for-the-badge" alt="Spec version"></a>
-  <a href="SPEC.md#14-milestones"><img src="https://img.shields.io/badge/milestone-1%20of%207-blue?style=for-the-badge" alt="Milestone 1 of 7"></a>
+  <a href="SPEC.md"><img src="https://img.shields.io/badge/spec-v0.5-blue?style=for-the-badge" alt="Spec version"></a>
+  <a href="SPEC.md#14-milestones"><img src="https://img.shields.io/badge/milestone-2%20of%207-blue?style=for-the-badge" alt="Milestone 2 of 7"></a>
   <a href="https://github.com/ahutlet/flowt/commits/main"><img src="https://img.shields.io/github/last-commit/ahutlet/flowt?style=for-the-badge" alt="Last commit"></a>
 </p>
 
@@ -17,40 +17,37 @@ and people direct. Someone who has never programmed should be able to open a
 Flowt file, follow most of it, and say what to change.
 
 ```
-temp = 19.0
-heating = false
+loan = 14500.0
+yearly_rate = 6.5
+payment = 600.0
 
-for hour in 1 to 12
-    if temp < 15
-        heating = true
-    else if temp > 18
-        heating = false
+to interest of balance at yearly_rate
+    return balance * yearly_rate / 100 / 12
 
-    if heating
-        temp = temp + 2.5
-        state = "heater on"
-    else
-        temp = temp - 1.5
-        state = "heater off"
+balance = loan
+months = 0
+while balance > 0
+    balance = balance + interest of balance at yearly_rate - payment
+    months = months + 1
 
-    print "{hour}: {temp}°C, {state}"
+print "${payment with 2 decimals} a month pays it off in {months} months."
 ```
 
-This is a shorter version of
-[examples/thermostat.flowt](examples/thermostat.flowt). The whole language is
-described in [SPEC.md](SPEC.md).
+There is more in [examples](examples), and the whole language is described in
+[SPEC.md](SPEC.md).
 
 ## Status
 
-Flowt is at an early stage and isn't ready for real work. Milestone 1 is done:
-numbers, text, `print`, `if` and loops, compiled to a native program. Using
-something that comes later gives an error that says so.
+Flowt is at an early stage and isn't ready for real work. Milestones 1 and 2
+are done: numbers, text, `print`, `if`, loops and your own functions, compiled
+to a native program. Using something that comes later gives an error that says
+so.
 
 | Milestone | Adds | |
 |---|---|---|
 | 1. Hello | numbers, text, `print`, `if`, loops | done |
-| 2. Functions | your own functions | next |
-| 3. Data | lists, things, number sizes | |
+| 2. Functions | your own functions | done |
+| 3. Data | lists, things, number sizes | next |
 | 4. Memory | borrowing, `changing`, `take` and `give` | |
 | 5. Speed | benchmarks against C | |
 | 6. Agent benchmark | the same tasks in Flowt, Python and C | |
@@ -59,7 +56,8 @@ something that comes later gives an error that says so.
 ## Building
 
 Flowt needs [Rust](https://rustup.rs) 1.88 or newer to build, and `clang` to
-make programs. It has only been tested on x86-64 Linux with clang 23.
+make programs. It is tested on Linux (x86-64 and ARM) and macOS (ARM), with
+clang 18 and newer.
 
 ```sh
 cargo build --release
@@ -115,7 +113,7 @@ cargo test
 Every example in the spec is a test, and so is every rule about what must be
 rejected. Each program in `tests/` that runs is run three ways: as `flowt run`
 does it, optimized, and under AddressSanitizer. Decimal printing is compared
-with Rust's on about 600,000 numbers, and the compiler is fed thousands of
+with Rust's on about 800,000 numbers, and the compiler is fed thousands of
 damaged programs to check that it never crashes.
 
 ## How this was built

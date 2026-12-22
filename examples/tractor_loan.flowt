@@ -1,0 +1,29 @@
+# Paying off a used tractor: what different monthly payments would cost.
+
+loan = 14500.0
+yearly_rate = 6.5
+
+to interest of balance at yearly_rate
+    return balance * yearly_rate / 100 / 12
+
+to compare payment with loan at yearly_rate
+    if payment <= interest of loan at yearly_rate
+        print "${payment with 2 decimals} a month would never pay it off."
+        return
+
+    balance = loan
+    months = 0
+    cost = 0.0
+
+    while balance > 0
+        added = interest of balance at yearly_rate
+        cost = cost + added
+        balance = balance + added - payment
+        months = months + 1
+
+    print "${payment with 2 decimals} a month: {months} months, ${cost with 2 decimals} in interest."
+
+print "A loan of ${loan with 2 decimals} at {yearly_rate}% a year:"
+compare 75.0 with loan at yearly_rate
+for step in 1 to 4
+    compare (step * 300.0) with loan at yearly_rate

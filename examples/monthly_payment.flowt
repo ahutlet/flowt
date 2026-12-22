@@ -1,0 +1,14 @@
+loan = 14500.0
+yearly_rate = 6.5
+payment = 600.0
+
+to interest of balance at yearly_rate
+    return balance * yearly_rate / 100 / 12
+
+balance = loan
+months = 0
+while balance > 0
+    balance = balance + interest of balance at yearly_rate - payment
+    months = months + 1
+
+print "${payment with 2 decimals} a month pays it off in {months} months."
