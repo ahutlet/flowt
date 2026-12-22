@@ -52,6 +52,11 @@ impl Compiler {
     /// Finds every mistake in a program without building it.
     pub fn check(&mut self, path: &str) -> Result<ir::Program, Failure> {
         let file = self.read(path)?;
+        self.check_file(file).map_err(Failure::Mistakes)
+    }
+
+    /// Checks source code that is already loaded.
+    pub fn check_file(&mut self, file: FileId) -> Result<ir::Program, Vec<Diagnostic>> {
         let lexed = lexer::lex(file, self.sources.file(file));
         let mut mistakes = lexed.errors;
         if !lexed.broken_layout {
@@ -72,7 +77,7 @@ impl Compiler {
             }
         }
         mistakes.sort_by_key(|mistake| mistake.span.start);
-        Err(Failure::Mistakes(mistakes))
+        Err(mistakes)
     }
 
     pub fn build(&mut self, path: &str, output: &Path, speed: Speed) -> Result<(), Failure> {

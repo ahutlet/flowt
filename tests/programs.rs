@@ -1,4 +1,4 @@
-//! Runs every `.flowt` program in `tests/`.
+//! Runs every `.flowt` program in `tests/` and `examples/`.
 //!
 //! Comments at the top of a program say what to expect:
 //!
@@ -36,8 +36,14 @@ fn root() -> &'static Path {
 
 fn programs() -> Vec<Program> {
     let mut found = Vec::new();
-    for folder in ["run", "reject", "stop", "spec"] {
-        for entry in fs::read_dir(root().join("tests").join(folder)).unwrap() {
+    for folder in [
+        "tests/run",
+        "tests/reject",
+        "tests/stop",
+        "tests/spec",
+        "examples",
+    ] {
+        for entry in fs::read_dir(root().join(folder)).unwrap() {
             let path = entry.unwrap().path();
             if path.extension().is_some_and(|e| e == "flowt") {
                 found.push(read_program(&path));

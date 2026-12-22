@@ -496,13 +496,11 @@ impl<'a> Checker<'a> {
     }
 
     fn suggest_comparison(&self, error: Diagnostic, value: &Expression) -> Diagnostic {
-        let source = self.sources.text(value.span);
         if self.types.is_number(value.ty) {
+            let source = self.sources.text(value.span);
             error.fix(format!("compare it with something: \"{source} is not 0\"."))
         } else if value.ty == Types::TEXT {
-            error.fix(format!(
-                "compare it with something: \"{source} is not \"\"\"."
-            ))
+            error.fix("compare it with another text, using \"is\" or \"is not\".")
         } else {
             error
         }
@@ -653,7 +651,7 @@ impl<'a> Checker<'a> {
                     Code::E0199,
                     written.span,
                     format!(
-                        "{} is part of Flowt, but this version can't build it yet. It arrives with milestone 3.",
+                        "{} is part of Flowt, but not built yet. Planned for milestone 3.",
                         written.text
                     ),
                 ));

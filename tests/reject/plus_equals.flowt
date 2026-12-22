@@ -1,0 +1,5 @@
+# error: E0101 line 4
+# error: E0101 line 5
+total = 10
+total += 5 * 2   # more
+total++

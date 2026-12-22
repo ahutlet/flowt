@@ -1,0 +1,10 @@
+E0101 tests/reject/plus_equals.flowt line 4
+    total += 5 * 2   # more
+          ^^
+Flowt doesn't use += here.
+Fix: write "total = total + 5 * 2".
+E0101 tests/reject/plus_equals.flowt line 5
+    total++
+         ^^
+Flowt doesn't use ++ here.
+Fix: write "total = total + 1".

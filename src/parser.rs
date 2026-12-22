@@ -110,7 +110,7 @@ impl<'a> Parser<'a> {
         self.error(Diagnostic::new(
             Code::E0199,
             span,
-            format!("{what} part of Flowt, but this version can't build them yet. They arrive with milestone {milestone}."),
+            format!("{what} part of Flowt, but not built yet. Planned for milestone {milestone}."),
         ))
     }
 
@@ -365,7 +365,7 @@ impl<'a> Parser<'a> {
             .get(name)
             .is_some_and(|header| header.owns_name())
         {
-            return self.not_built(start, &format!("\"{name}\" and lists are"), 3);
+            return self.not_built(start, &format!("\"{name}\" is"), 3);
         }
         self.unused_value()
     }
@@ -853,7 +853,7 @@ impl<'a> Parser<'a> {
         {
             let start = self.span();
             let Some(function) = header.function else {
-                let what = format!("\"{name} {}\" and lists are", connector.text());
+                let what = format!("\"{name} {}\" is", connector.text());
                 return self.not_built(start, &what, 3);
             };
             self.advance();

@@ -1,0 +1,5 @@
+E0209 tests/reject/text_as_condition.flowt line 3
+    if name, print name
+       ^^^^
+"if" needs something true or false, but this is Text.
+Fix: compare it with another text, using "is" or "is not".

@@ -1,0 +1,29 @@
+# A barn heater through one cold night.
+# It turns on below 15 degrees and off again above 18.
+
+temp = 19.0
+heating = false
+hours_on = 0
+coldest = temp
+
+for hour in 1 to 12
+    if temp < 15
+        heating = true
+    else if temp > 18
+        heating = false
+
+    if heating
+        temp = temp + 2.5
+        hours_on = hours_on + 1
+        state = "heater on"
+    else
+        temp = temp - 1.5
+        state = "heater off"
+
+    if temp < coldest, coldest = temp
+
+    clock = (17 + hour) % 24
+    print "{clock}:00  {temp}°C  {state}"
+
+print "Coldest: {coldest}°C"
+print "The heater ran for {hours_on} hours and used {hours_on * 35} cents of power."

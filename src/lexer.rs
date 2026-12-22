@@ -39,11 +39,6 @@ pub fn lex(id: FileId, file: &SourceFile) -> Lexed {
 const FOREIGN_SYMBOLS: &[(&str, &str)] = &[
     ("&&", "write \"and\"."),
     ("||", "write \"or\"."),
-    ("++", "write \"x = x + 1\"."),
-    ("+=", "write \"x = x + 1\"."),
-    ("-=", "write \"x = x - 1\"."),
-    ("*=", "write \"x = x * 2\"."),
-    ("/=", "write \"x = x / 2\"."),
     ("!", "write \"not\"."),
     (";", "leave it out. Each line holds one statement."),
     ("'", "put text between double quotes: \"like this\"."),
@@ -232,6 +227,12 @@ impl<'a> Lexer<'a> {
             self.push(TokenKind::Text(pieces), start);
             return Ok(());
         }
+        if let Some(update) = ["++", "+=", "-=", "*=", "/="]
+            .into_iter()
+            .find(|update| self.rest().starts_with(update))
+        {
+            return self.update_symbol(update);
+        }
         if c == '\t' {
             self.at += 1;
             return self.error(
@@ -270,6 +271,28 @@ impl<'a> Lexer<'a> {
             self.span(start),
             format!("Flowt doesn't use the symbol {}.", c.escape_debug()),
         ))
+    }
+
+    /// `total += 5` and the like, which Flowt writes out in full.
+    fn update_symbol(&mut self, symbol: &str) -> Result<()> {
+        let start = self.at;
+        self.at += symbol.len();
+        let error = Diagnostic::new(
+            Code::E0101,
+            self.span(start),
+            format!("Flowt doesn't use {symbol} here."),
+        );
+        let line = self.rest().lines().next().unwrap_or("");
+        let amount = match symbol {
+            "++" => "1",
+            _ => line.split('#').next().unwrap_or("").trim(),
+        };
+        let name = match self.tokens.last().map(|token| &token.kind) {
+            Some(TokenKind::Name(name)) if !amount.is_empty() => name,
+            _ => return self.error(error),
+        };
+        let fix = format!("write \"{name} = {name} {} {amount}\".", &symbol[..1]);
+        self.error(error.fix(fix))
     }
 
     fn name(&mut self) -> Result<()> {
