@@ -637,17 +637,17 @@ impl<'a> Parser<'a> {
             TokenKind::Name(name) if name == "then" => {
                 Diagnostic::new(Code::E0111, span, "Flowt has no \"then\".").fix("leave it out.")
             }
-            _ if let Some(header) = self.function_before() => {
-                self.wrong_connector(header, header.first_connector())
-            }
-            _ => Diagnostic::new(
-                Code::E0111,
-                span,
-                format!(
-                    "{} doesn't belong here: the line was already complete before it.",
-                    self.sources.text(span)
+            _ => match self.function_before() {
+                Some(header) => self.wrong_connector(header, header.first_connector()),
+                None => Diagnostic::new(
+                    Code::E0111,
+                    span,
+                    format!(
+                        "{} doesn't belong here: the line was already complete before it.",
+                        self.sources.text(span)
+                    ),
                 ),
-            ),
+            },
         };
         self.error(error)
     }
