@@ -1,4 +1,4 @@
-# Flowt language spec, v0.9
+# Flowt language spec, v0.10
 
 Files end in `.flowt`.
 
@@ -42,6 +42,10 @@ When the spec doesn't answer a question, use these, in order:
 Code is read more often than it is written, and often by someone who didn't write it. When easy to read and easy to write pull apart, reading wins.
 
 When a rule could be strict or loose, start strict. Loosening a rule later breaks no programs; tightening one does.
+
+**Small language, large library.** Something goes into the language only when very different kinds of programs need it, because every addition is one more thing a reader has to know. Everything else goes in the library, as functions with names. Nothing is added for one kind of program.
+
+**Tried on different programs.** As Flowt grows, it is used to build small versions of a file tool, a game, a database, a web server, a program for a microcontroller, and its own compiler. When a design suits only one of them, it is the wrong design.
 
 ## 3. Lines and blocks
 
@@ -411,35 +415,34 @@ Finish each one before starting the next.
 3. **Data:** lists, things, sized types, conversions, built-ins. The section 1 program runs.
 4. **Memory:** all of section 11. Every rule has a passing test and a rejected test. Tests run clean under AddressSanitizer.
 5. **Speed:** n-body, spectral norm and a sort, against C built with `clang -O3`. Publish the results even when Flowt loses. Target: within 10%.
-6. **Agent benchmark:** 50 small tasks in Flowt, Python and C. Count total tokens to a working program, including the language guide and retries. Record which mistakes agents make most, and use that to improve the syntax. The Flowt guide must stay under about 2,000 tokens. Tasks only calculate and print, unless we agree on input and text functions first. Also give ten of the Flowt programs to someone who doesn't program and ask what each one does; what they get wrong counts as much as the token count.
-7. **Tools:** formatter, outline, VS Code highlighting and inline errors. The formatter decides when a one-action `if` goes on one line.
+6. **Missing values and errors:** a value that may not be there, and functions that can fail. Neither can be ignored by accident.
+7. **Text, input and files:** the letters of a text, taking text apart and joining it, numbers from text, input, files, the clock, and what the program was started with. These are the first library functions, so this includes `use` for the library. Built with it: a file tool.
+8. **Choice types:** a value that is one of several shapes, `match`, and constants that every function can see. Built with it: a small game in the terminal.
+9. **Maps and any type:** things and functions that work with any type and say what they need from it, and maps and sets made with them. Built with it: a small database.
+10. **Agent benchmark:** 50 small tasks in Flowt, Python and C, including tasks with input, text and files. Count total tokens to a working program, including the language guide and retries. Record which mistakes agents make most, and use that to improve the syntax. The Flowt guide must stay under about 2,000 tokens. Also give ten of the Flowt programs to someone who doesn't program and ask what each one does; what they get wrong counts as much as the token count.
+11. **Larger programs:** functions as values, with their connectors written in their type so the parser knows the pattern, code in several files, and libraries. Built with it: the first stage of the Flowt compiler, the lexer, checked against the one in Rust on every test program.
+12. **Tools:** formatter, outline, VS Code highlighting and inline errors. The formatter decides when a one-action `if` goes on one line.
+13. **Doing several things at once:** threads, `parallel` loops, waiting for slow things, and the network, with data races rejected by the compiler. Built with it: a web server.
+14. **Calling C:** using C libraries, and being called from C, inside `unsafe` blocks where the compiler can't check. Built with it: a game with a window.
 
 The rule in section 11 that text needs `copy of` or `give` applies from milestone 1, so no program that works early is rejected later.
 
 ## 15. Where it's going
 
-Not part of milestones 1 to 7. Don't build these early, but don't make choices that block them.
+Not part of milestones 1 to 14. Don't build these early, but don't make choices that block them.
 
-**Stage A, real programs**
+**Large and fast programs**
 
-- Missing values and error handling that can't be silently ignored
-- Modules, packages and a standard library: files, network, time, maps, sets
-- Choice types (a value that is one of several shapes) with matching
-- Functions as values, with their connectors written in their type so the parser knows the pattern
-
-**Stage B, large and fast programs**
-
-- Generic things and functions with stated requirements
 - Shared behaviour across different things (interfaces)
 - Functions that lend out part of a value, such as an entry in a map, without copying it
-- Threads, `parallel` loops and async I/O, with data races rejected by the compiler
+- Lists with a fixed size, kept inside a thing instead of in memory of their own
+- Bit operations, as library functions with names, each a single machine instruction
 - Column layout for lists of things, SIMD, compile-time execution
 - Shared ownership, for graphs and other structures with no single owner
 
-**Stage C, systems work**
+**Systems work**
 
-- Calling C, and being called from C
-- `unsafe` blocks: raw pointers, manual memory, inline assembly
+- The rest of `unsafe`: raw pointers, manual memory, inline assembly
 - Custom allocators, and running with no operating system or standard library
 - ESP32 and other microcontrollers
 

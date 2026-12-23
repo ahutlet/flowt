@@ -11,8 +11,8 @@
   <a href="https://github.com/ahutlet/flowt/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/ahutlet/flowt/ci.yml?branch=main&style=for-the-badge&label=CI" alt="CI status"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/ahutlet/flowt?style=for-the-badge" alt="Licence"></a>
   <br>
-  <a href="SPEC.md"><img src="https://img.shields.io/badge/spec-v0.9-blue?style=for-the-badge" alt="Spec version"></a>
-  <a href="SPEC.md#14-milestones"><img src="https://img.shields.io/badge/milestone-5%20of%207-blue?style=for-the-badge" alt="Milestone 5 of 7"></a>
+  <a href="SPEC.md"><img src="https://img.shields.io/badge/spec-v0.10-blue?style=for-the-badge" alt="Spec version"></a>
+  <a href="SPEC.md#14-milestones"><img src="https://img.shields.io/badge/milestone-5%20of%2014-blue?style=for-the-badge" alt="Milestone 5 of 14"></a>
   <a href="https://github.com/ahutlet/flowt/commits/main"><img src="https://img.shields.io/github/last-commit/ahutlet/flowt?style=for-the-badge" alt="Last commit"></a>
 </p>
 
@@ -55,8 +55,15 @@ C. There is no way to read input or files yet.
 | 3. Data | lists, things, number sizes | done |
 | 4. Memory | borrowing, `changing`, `take` and `give` | done |
 | 5. Speed | benchmarks against C | done |
-| 6. Agent benchmark | the same tasks in Flowt, Python and C | next |
-| 7. Tools | formatter, outline, editor support | |
+| 6. Missing values and errors | values that may not be there, functions that can fail | next |
+| 7. Text, input and files | the first library functions | |
+| 8. Choice types | a value that is one of several shapes, `match` | |
+| 9. Maps and any type | maps, sets, things and functions for any type | |
+| 10. Agent benchmark | the same tasks in Flowt, Python and C | |
+| 11. Larger programs | functions as values, several files, libraries | |
+| 12. Tools | formatter, outline, editor support | |
+| 13. Several things at once | threads, waiting, the network | |
+| 14. Calling C | using existing C libraries | |
 
 ## Speed
 

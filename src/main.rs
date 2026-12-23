@@ -55,7 +55,7 @@ fn command() -> ExitCode {
     };
     if matches!(command.as_str(), "fmt" | "outline") {
         return wrong(&format!(
-            "\"flowt {command}\" isn't built yet. It arrives with milestone 7."
+            "\"flowt {command}\" isn't built yet. It arrives with milestone 12."
         ));
     }
     if !matches!(command.as_str(), "run" | "build" | "check") {
