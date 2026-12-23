@@ -884,7 +884,7 @@ impl Generator {
         let gives = std::mem::replace(&mut self.gives, false);
         let mut statements = Vec::new();
         for (at, (name, fields)) in fill.iter().enumerate() {
-            if self.slip() {
+            if self.careless && self.random.chance(35) {
                 continue;
             }
             // The others are still empty here.
@@ -1033,6 +1033,8 @@ impl Generator {
             statements = self.go_round();
             statements.push(Statement::Continue);
         } else {
+            // A loop that ends can give away what it couldn't otherwise.
+            statements.extend(self.give_any());
             let mut empty = self.empty.clone();
             let innermost = self.loops.last_mut().expect("inside a loop");
             let outside = &self.scopes[..innermost.outside];
@@ -1044,6 +1046,25 @@ impl Generator {
         }
         self.ended = true;
         statements
+    }
+
+    /// Gives a random name or field to a new name.
+    fn give_any(&mut self) -> Option<Statement> {
+        let names = self.scopes.concat();
+        let ty = self.random.pick(names)?.ty;
+        let places = self.places(&ty, Use::Give);
+        let place = self.random.pick(places)?;
+        if self.program.copies_freely(&ty) {
+            return None;
+        }
+        self.empty.push(fields_of(&place));
+        let name = self.new_name();
+        self.create(&name, ty.clone(), Kind::Own);
+        let to = Place {
+            name,
+            steps: Vec::new(),
+        };
+        Some(Statement::Store(to, Some(ty), Expression::Give(place)))
     }
 
     /// Fills what this loop needs the next time round.

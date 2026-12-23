@@ -28,7 +28,7 @@ jobs:
         include:
           - { name: Linux x86-64, os: ubuntu-24.04 }
           - { name: Linux ARM, os: ubuntu-24.04-arm }
-          - { name: macOS ARM, os: macos-latest }
+          - { name: macOS ARM, os: macos-15 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Versions

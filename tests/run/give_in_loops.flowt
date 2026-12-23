@@ -62,7 +62,7 @@ for wanted in [0, 2, 9]
     print "{count of list} {list[0]}"
 
 # A "break" that gives some of it away, and a loop that ends without it.
-for stop in 1 to 3
+for stop in 1 to 4
     gift = Batch(label: "gift {stop}", items: [1, 2])
     for n in 1 to 2
         if n is stop
@@ -70,6 +70,23 @@ for stop in 1 to 3
             break
         if stop is 3 and n is 2
             ship give gift
+            break
+round = 0
+while round < 2
+    round = round + 1
+    row_gift = ["gift {round}"]
+    for one in ["a", "b"]
+        if one is "b" and round is 2
+            other = give row_gift
+            print other[0]
+            break
+    waited = 0
+    kept = ["kept {round}"]
+    while waited < 3
+        waited = waited + 1
+        if waited is round * 2
+            other = give kept
+            print other[0]
             break
 print "done"
 

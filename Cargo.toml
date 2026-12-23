@@ -9,3 +9,7 @@ repository = "https://github.com/ahutlet/flowt"
 publish = false
 
 [dependencies]
+
+[[bench]]
+name = "speed"
+harness = false

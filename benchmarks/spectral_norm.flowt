@@ -1,0 +1,45 @@
+# The largest stretch of an endless grid of numbers, worked out from its first
+# 3000 rows and columns.
+
+to cell at row by column
+    return 1 / ((row + column) * (row + column + 1) // 2 + row + 1)
+
+to times of values: List of Float into changing result: List of Float
+    last = count of values - 1
+    for row in 0 to last
+        total = 0.0
+        for column in 0 to last
+            total = total + cell at row by column * values[column]
+        result[row] = total
+
+# The same with rows and columns swapped.
+to times_turned of values: List of Float into changing result: List of Float
+    last = count of values - 1
+    for row in 0 to last
+        total = 0.0
+        for column in 0 to last
+            total = total + cell at column by row * values[column]
+        result[row] = total
+
+to filled with value by size returns List of Float
+    list: List of Float = []
+    for i in 1 to size
+        add value to changing list
+    return list
+
+size = 3000
+u = filled with 1.0 by size
+v = filled with 0.0 by size
+between = filled with 0.0 by size
+for round in 1 to 10
+    times of u into changing between
+    times_turned of between into changing v
+    times of v into changing between
+    times_turned of between into changing u
+
+uv = 0.0
+vv = 0.0
+for i in 0 to size - 1
+    uv = uv + u[i] * v[i]
+    vv = vv + v[i] * v[i]
+print "{root of (uv / vv) with 9 decimals}"
