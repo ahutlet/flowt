@@ -867,7 +867,7 @@ static bool read_line(MaybeText *result) {
 
 void flowt_next_line(MaybeText *result) {
     /* A person at the keyboard should see everything that was printed. */
-    static int is_person = -1;
+    static EACH_THREAD int is_person = -1;
     if (is_person < 0) {
         is_person = isatty(fileno(stdin));
     }
@@ -921,6 +921,19 @@ static double steady_seconds(void) {
     return (double)now.tv_sec + (double)now.tv_nsec / 1e9;
 }
 
+void flowt_pause(double seconds) {
+    /* The program shows what it has done so far. */
+    fflush(stdout);
+    if (!(seconds > 0)) {
+        return;
+    }
+    seconds = seconds < 1e9 ? seconds : 1e9;
+    struct timespec left = {.tv_sec = (time_t)seconds};
+    left.tv_nsec = (long)((seconds - (double)left.tv_sec) * 1e9);
+    while (nanosleep(&left, &left) != 0 && errno == EINTR) {
+    }
+}
+
 static double started;
 
 __attribute__((constructor)) static void start_clock(void) {
@@ -936,8 +949,8 @@ double flowt_seconds_running(void) {
  * This is xoshiro256** by David Blackman and Sebastiano Vigna, started from
  * one number with their splitmix64. */
 
-static uint64_t random_state[4];
-static bool random_started;
+static EACH_THREAD uint64_t random_state[4];
+static EACH_THREAD bool random_started;
 
 static void start_random(uint64_t number) {
     for (int at = 0; at < 4; at++) {

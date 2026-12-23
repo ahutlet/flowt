@@ -1,0 +1,10 @@
+# error: E0205 line 9
+# error: E0206 line 10
+to area of width: Int by height: Int returns Int
+    return width * height
+to twice of n: Int returns Int
+    return n * 2
+kept: List of Text = []
+names = ["a"]
+add names[0] + "s" to changing kept
+print area of "a" * 2 by 3

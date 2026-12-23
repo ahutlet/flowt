@@ -52,13 +52,70 @@ extern const int64_t flowt_nested_message_length;
 
 /* The system */
 
+/* Programs with parallel loops have some of what is below once for each
+ * thread. The others don't pay for that. */
+#ifdef FLOWT_PARALLEL
+#include <pthread.h>
+#include <unistd.h>
+#define EACH_THREAD _Thread_local
+
+/* What the rounds of a parallel loop print, until it is their turn. */
+typedef struct {
+    char *letters;
+    int64_t length;
+    int64_t room;
+} Output;
+
+static EACH_THREAD Output *output;
+/* Whether the lines are shown right away instead, one at a time. */
+static EACH_THREAD bool shows_lines;
+static EACH_THREAD bool in_loop;
+#else
+#define EACH_THREAD
+#endif
+
 _Noreturn void flowt_stop(const char *message, int64_t length) {
+#ifdef FLOWT_PARALLEL
+    /* The first thread that stops the program does it for all of them. */
+    static pthread_mutex_t stopping = PTHREAD_MUTEX_INITIALIZER;
+    static EACH_THREAD bool is_stopping;
+    if (!is_stopping) {
+        is_stopping = true;
+        pthread_mutex_lock(&stopping);
+    }
+    if (output != NULL && output->length > 0) {
+        fwrite(output->letters, 1, (size_t)output->length, stdout);
+    }
+#endif
     fflush(stdout);
     fwrite(message, 1, (size_t)length, stderr);
+#ifdef FLOWT_PARALLEL
+    if (in_loop) {
+        /* The other threads are still working. */
+        _exit(2);
+    }
+#endif
     exit(2);
 }
 
 static void write_out(const char *letters, int64_t length) {
+#ifdef FLOWT_PARALLEL
+    if (output != NULL) {
+        if (length > output->room - output->length) {
+            int64_t room = output->length + length;
+            room = room < output->room * 2 ? output->room * 2 : room;
+            char *larger = realloc(output->letters, (size_t)room);
+            if (larger == NULL) {
+                flowt_stop(flowt_memory_message, flowt_memory_message_length);
+            }
+            output->letters = larger;
+            output->room = room;
+        }
+        memcpy(output->letters + output->length, letters, (size_t)length);
+        output->length += length;
+        return;
+    }
+#endif
     if (fwrite(letters, 1, (size_t)length, stdout) != (size_t)length) {
         flowt_stop(flowt_output_message, flowt_output_message_length);
     }
@@ -77,7 +134,7 @@ static char *resize(char *memory, int64_t size) {
 
 /* Functions that call themselves compare their position on the stack with this
  * and stop before it is full. The stack grows down. */
-char *flowt_stack_limit;
+EACH_THREAD char *flowt_stack_limit;
 
 enum {
     USUAL_STACK = 1 << 20,
@@ -518,6 +575,14 @@ void flowt_print_bool(bool value) {
 
 void flowt_print_end(void) {
     write_out("\n", 1);
+#ifdef FLOWT_PARALLEL
+    if (output != NULL && shows_lines) {
+        Output line = *output;
+        output->length = 0;
+        fwrite(line.letters, 1, (size_t)line.length, stdout);
+        fflush(stdout);
+    }
+#endif
 }
 
 /* Text */

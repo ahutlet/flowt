@@ -20,6 +20,19 @@ pub struct Program {
     pub constants: Vec<TypeId>,
 }
 
+impl Program {
+    pub fn instructions(&self) -> impl Iterator<Item = &Instruction> {
+        let blocks = self.functions.iter().flat_map(|function| &function.blocks);
+        blocks.flat_map(|block| &block.instructions)
+    }
+
+    /// Whether it has a parallel loop, and so more than one thread.
+    pub fn is_parallel(&self) -> bool {
+        let mut instructions = self.instructions();
+        instructions.any(|instruction| matches!(instruction, Instruction::Parallel { .. }))
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Letters(pub u32);
 
@@ -326,6 +339,21 @@ pub enum Instruction {
         /// The type of the value that goes `to`.
         result: TypeId,
         arguments: Vec<Argument>,
+    },
+    /// Calls a function for each round of a parallel loop, on several threads.
+    /// After the `arguments` it gets the places of new lists, one for each of
+    /// `added`, and then the number of its round. What it puts in those lists
+    /// goes to the end of the ones in `added`, in the order of the rounds.
+    Parallel {
+        /// For names in the code that this becomes. No other one has it here.
+        number: u32,
+        function: FunctionId,
+        first: Operand,
+        last: Operand,
+        /// The type of the numbers of the rounds.
+        ty: TypeId,
+        arguments: Vec<Argument>,
+        added: Vec<Slot>,
     },
     /// Points a slot at letters built into the program.
     TextLetters {

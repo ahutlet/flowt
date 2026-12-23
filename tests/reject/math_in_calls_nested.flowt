@@ -1,0 +1,9 @@
+# error: E0124 line 8
+# error: E0124 line 9
+# A call inside a call still needs ( ), also in math.
+to area of width: Int by height: Int returns Int
+    return width * height
+to twice of n: Int returns Int
+    return n * 2
+print area of twice of 2 by 3
+print area of 1 + twice of 2 by 3

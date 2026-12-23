@@ -10,6 +10,7 @@ use std::ops::Range;
 
 use crate::ast::{BuiltIn, Compare, Math, Mode};
 use crate::diagnostic::{Code, Diagnostic, Format};
+use crate::driver::Sanitizer;
 use crate::ir::*;
 use crate::source::Sources;
 use crate::types::{Field, Type, TypeId, Types};
@@ -18,7 +19,7 @@ pub struct Options {
     /// How a program that stops writes its error.
     pub format: Format,
     /// Mark functions for AddressSanitizer.
-    pub sanitize: bool,
+    pub sanitize: Option<Sanitizer>,
 }
 
 /// The runtime only uses a pointer until it returns, which is what `nocapture`
@@ -29,7 +30,6 @@ const RUNTIME: &str = "\
 %Map = type { ptr, i64, i64, i64, ptr }
 %MapKind = type { i64, i64, i64, i64, i64, ptr, ptr, ptr, ptr, ptr, ptr, ptr, ptr, ptr }
 
-@flowt_stack_limit = external global ptr
 
 declare void @flowt_stop(ptr nocapture, i64) cold noreturn nounwind
 declare void @flowt_stop_item(ptr nocapture, i64, i64, i64, i64, i1 zeroext, i64) cold noreturn nounwind
@@ -108,7 +108,13 @@ pub fn write(
     options: &Options,
 ) -> String {
     let mut out = String::from(RUNTIME);
-    out.push('\n');
+    // Each thread has a stack of its own.
+    let is_each = if program.is_parallel() {
+        "thread_local "
+    } else {
+        ""
+    };
+    let _ = writeln!(out, "@flowt_stack_limit = external {is_each}global ptr");
 
     for (code, name, message) in [
         (
@@ -965,8 +971,9 @@ fn show_parts(
 
 fn sanitize(options: &Options) -> &'static str {
     match options.sanitize {
-        true => " sanitize_address",
-        false => "",
+        Some(Sanitizer::Memory) => " sanitize_address",
+        Some(Sanitizer::Threads) => " sanitize_thread",
+        None => "",
     }
 }
 
@@ -1099,6 +1106,14 @@ impl Writer<'_> {
             line!(self, "  %limit = load ptr, ptr @flowt_stack_limit");
             line!(self, "  %full = icmp ult ptr %frame, %limit");
             self.stop_if("%full", stop, "room");
+        }
+        for instruction in function.blocks.iter().flat_map(|block| &block.instructions) {
+            if let Instruction::Parallel { number, added, .. } = instruction {
+                let context = self.context(instruction);
+                line!(self, "  %context{number} = alloca {context}");
+                let count = added.len();
+                line!(self, "  %added{number} = alloca [{count} x {{ ptr, i64 }}]");
+            }
         }
         line!(self, "  br label %b0");
         for (at, block) in function.blocks.iter().enumerate() {
@@ -1295,7 +1310,8 @@ impl Writer<'_> {
                     overflow: *overflow,
                     never_negative: *never_negative,
                 };
-                if self.options.sanitize && math.never_negative && self.is_signed(math.ty) {
+                if self.options.sanitize.is_some() && math.never_negative && self.is_signed(math.ty)
+                {
                     for (side, value) in [("left", &math.left), ("right", &math.right)] {
                         let below = format!("%v{}.{side}.below", math.to);
                         line!(self, "  {below} = icmp slt {} {value}, 0", self.ty(math.ty));
@@ -1400,6 +1416,7 @@ impl Writer<'_> {
                 function,
                 arguments,
             } => self.call(*to, into, function.0 as usize, arguments),
+            Instruction::Parallel { .. } => self.parallel(instruction),
             Instruction::FunctionValue { to, function, .. } => {
                 let (_, name) = self.name(function.0 as usize);
                 line!(self, "  %v{} = getelementptr i8, ptr {name}, i64 0", to.0);
@@ -1659,7 +1676,7 @@ impl Writer<'_> {
                 // are.
                 // The leak checker has to find it, even if the program stops
                 // before anything reads it.
-                let keep = if self.options.sanitize {
+                let keep = if self.options.sanitize.is_some() {
                     "volatile "
                 } else {
                     ""
@@ -1830,7 +1847,7 @@ impl Writer<'_> {
         // Compare in the type it comes from, where both limits exist.
         let from_name = self.ty(from_ty);
         let value = self.operand(from, from_ty);
-        if too_large.is_some() || self.options.sanitize {
+        if too_large.is_some() || self.options.sanitize.is_some() {
             let mut outside = Vec::new();
             for (limit, is_past, compare) in [
                 (low, from_low < low, Compare::Less),
@@ -1990,6 +2007,120 @@ impl Writer<'_> {
         line!(self, "  {to}{keep}call {result} {name}({passed})");
     }
 
+    /// The type of what the rounds of a parallel loop share: the arguments, and
+    /// the number of the first round.
+    fn context(&self, instruction: &Instruction) -> String {
+        let Instruction::Parallel { ty, arguments, .. } = instruction else {
+            unreachable!("only parallel loops have one");
+        };
+        let mut types: Vec<String> = (arguments.iter())
+            .map(|argument| match argument {
+                Argument::Value(_, ty) => self.ty(*ty),
+                _ => "ptr".into(),
+            })
+            .collect();
+        types.push(self.ty(*ty));
+        format!("{{ {} }}", types.join(", "))
+    }
+
+    /// Hands the runtime a function that does one round.
+    fn parallel(&mut self, instruction: &Instruction) {
+        let context = self.context(instruction);
+        let Instruction::Parallel {
+            number,
+            function,
+            first,
+            last,
+            ty,
+            arguments,
+            added,
+        } = instruction
+        else {
+            unreachable!("the caller checked");
+        };
+        let (_, name) = self.name(function.0 as usize);
+        let type_name = self.ty(*ty);
+        let mut round = String::new();
+        let mut passed = Vec::new();
+        let values = arguments.iter().map(|argument| match argument {
+            Argument::Value(value, ty) => (self.ty(*ty), self.operand(value, *ty)),
+            Argument::Place(slot) => ("ptr".to_string(), format!("%s{}", slot.0)),
+            Argument::Type { .. } => unreachable!("only functions in C get types"),
+        });
+        let start = self.operand(first, *ty);
+        let values: Vec<(String, String)> = values.chain([(type_name.clone(), start)]).collect();
+        for (at, (value_type, value)) in values.iter().enumerate() {
+            let place = self.extra();
+            line!(
+                self,
+                "  {place} = getelementptr inbounds {context}, ptr %context{number}, i32 0, i32 {at}"
+            );
+            line!(self, "  store {value_type} {value}, ptr {place}");
+            let _ = writeln!(
+                round,
+                "  %p{at} = getelementptr inbounds {context}, ptr %context, i32 0, i32 {at}\n  %a{at} = load {value_type}, ptr %p{at}"
+            );
+            passed.push(format!("{value_type} %a{at}"));
+        }
+        passed.pop();
+        for (at, slot) in added.iter().enumerate() {
+            let size = self.item_size(*slot);
+            let place = self.extra();
+            line!(
+                self,
+                "  {place} = getelementptr inbounds {{ ptr, i64 }}, ptr %added{number}, i64 {at}"
+            );
+            line!(self, "  store ptr %s{}, ptr {place}", slot.0);
+            let place = self.extra();
+            line!(
+                self,
+                "  {place} = getelementptr inbounds {{ ptr, i64 }}, ptr %added{number}, i64 {at}, i32 1"
+            );
+            line!(self, "  store {size}, ptr {place}");
+            let _ = writeln!(
+                round,
+                "  %l{at} = getelementptr inbounds %List, ptr %parts, i64 {at}"
+            );
+            passed.push(format!("ptr %l{at}"));
+        }
+
+        // The runtime counts the rounds from 0.
+        let from = match self.types.get(*ty) {
+            Type::Whole { bits: 64, .. } => "%round".to_string(),
+            _ => {
+                let _ = writeln!(round, "  %small = trunc i64 %round to {type_name}");
+                "%small".into()
+            }
+        };
+        let _ = writeln!(
+            round,
+            "  %number = add {type_name} %a{}, {from}",
+            arguments.len()
+        );
+        passed.push(format!("{type_name} %number"));
+        let sanitize = sanitize(self.options);
+        let _ = writeln!(
+            self.globals,
+            "\ndefine internal void @round{number}(ptr %context, ptr %parts, i64 %round) nounwind{sanitize} {{\n{round}  call void {name}({})\n  ret void\n}}\n",
+            passed.join(", ")
+        );
+
+        let (low, high) = (self.widened(first, *ty), self.widened(last, *ty));
+        let [none, less, count, rounds] = [(); 4].map(|()| self.extra());
+        let sign = if self.is_signed(*ty) { 's' } else { 'u' };
+        line!(self, "  {none} = icmp {sign}gt i64 {low}, {high}");
+        line!(self, "  {less} = sub i64 {high}, {low}");
+        line!(self, "  {count} = add i64 {less}, 1");
+        line!(self, "  {rounds} = select i1 {none}, i64 0, i64 {count}");
+        self.intrinsics
+            .insert("void @flowt_parallel(i64, ptr, ptr, i64, ptr)".into());
+        line!(
+            self,
+            "  call void @flowt_parallel(i64 {rounds}, ptr @round{number}, ptr %context{number}, i64 {}, ptr %added{number})",
+            added.len()
+        );
+    }
+
     /// What goes between the parentheses of a call.
     fn passed(&mut self, into: &[Slot], arguments: &[Argument]) -> String {
         let into = into.iter().map(|slot| format!("ptr %s{}", slot.0));
@@ -2068,7 +2199,7 @@ impl Writer<'_> {
             _ => "mul",
         };
         let ty = self.ty(math.ty);
-        if math.overflow.is_none() && !self.options.sanitize {
+        if math.overflow.is_none() && self.options.sanitize.is_none() {
             let wrap = match signed {
                 true if math.never_negative && math.math != Math::Subtract => "nuw nsw",
                 true => "nsw",
@@ -2107,7 +2238,7 @@ impl Writer<'_> {
         let is_remainder = math.math == Math::Remainder;
         let (lowest, _) = self.types.range(math.ty).expect("it is a whole number");
         let ty = self.ty(math.ty);
-        if zero.is_some() || self.options.sanitize {
+        if zero.is_some() || self.options.sanitize.is_some() {
             line!(self, "  %v{to}.zero = icmp eq {ty} {right}, 0");
             self.stop_or_trap(&format!("%v{to}.zero"), zero, &format!("v{to}.divides"));
         }
@@ -2127,7 +2258,7 @@ impl Writer<'_> {
             line!(self, "  %v{to} = srem {ty} {left}, %v{to}.by");
             return;
         }
-        if math.overflow.is_some() || self.options.sanitize {
+        if math.overflow.is_some() || self.options.sanitize.is_some() {
             line!(self, "  %v{to}.negates = icmp eq {ty} {right}, -1");
             line!(self, "  %v{to}.lowest = icmp eq {ty} {left}, {lowest}");
             line!(self, "  %v{to}.over = and i1 %v{to}.negates, %v{to}.lowest");

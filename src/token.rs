@@ -54,7 +54,7 @@ impl Word {
     /// Whether it will start a line in a later version.
     pub fn is_planned(self) -> bool {
         use Word::*;
-        matches!(self, Parallel | Unsafe | Async | Wait) || matches!(self, Share | Foreign)
+        matches!(self, Unsafe | Async | Wait | Share | Foreign)
     }
 }
 

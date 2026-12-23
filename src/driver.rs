@@ -13,7 +13,7 @@ use crate::ir;
 use crate::library::{self, Part, Use, Used};
 use crate::source::{FileId, SourceFile, Sources, Span};
 use crate::types::Types;
-use crate::{checker, headers, lexer, llvm, lower, ownership, parser, ranges};
+use crate::{checker, headers, lexer, llvm, lower, ownership, parallel, parser, ranges};
 
 const RUNTIME: &str = include_str!("../runtime/flowt.c");
 /// What only programs that use the library need, to go after it.
@@ -22,11 +22,26 @@ const LIBRARY: &str = concat!(
     include_str!("../runtime/library.c")
 );
 
+/// What only programs with parallel loops need, after the library.
+const PARALLEL: &str = include_str!("../runtime/parallel.c");
+
+/// What only programs that use the network need, at the end.
+const NETWORK: &str = include_str!("../runtime/network.c");
+
 /// How many steps of math in a row clang follows when it looks for work to do
 /// in pairs. By itself it stops at 12, where C counts a multiplication and an
 /// addition as one step. Flowt keeps them apart, so that decimals come out the
 /// same on every machine, and needs more steps for the same math.
 const LONGER_MATH: [&str; 2] = ["-mllvm", "-slp-recursion-max-depth=40"];
+
+/// What a program can be built with to find mistakes of the compiler.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sanitizer {
+    /// AddressSanitizer and UndefinedBehaviorSanitizer.
+    Memory,
+    /// ThreadSanitizer.
+    Threads,
+}
 
 /// Why there is no program.
 pub enum Failure {
@@ -38,8 +53,8 @@ pub enum Failure {
 
 pub struct Compiler {
     pub format: Format,
-    /// Build with AddressSanitizer, to test the compiler itself.
-    pub sanitize: bool,
+    /// Build with a tool that watches the program, to test the compiler itself.
+    pub sanitize: Option<Sanitizer>,
     /// A folder that keeps the built runtime for the next program. The tests
     /// build hundreds of them.
     pub built_runtimes: Option<PathBuf>,
@@ -88,7 +103,7 @@ impl Compiler {
     pub fn new(format: Format) -> Compiler {
         Compiler {
             format,
-            sanitize: false,
+            sanitize: None,
             built_runtimes: None,
             sources: Sources::default(),
             types: Types::built_in(),
@@ -268,10 +283,26 @@ impl Compiler {
             return file;
         }
         loading.parts.push(file);
-        let headers = &mut loading.headers;
         let lexed = lexer::lex(file, self.sources.file(file));
+        let (uses, errors) = headers::uses(&lexed.tokens, &self.sources);
+        let mut used = Vec::new();
+        if part.name != library::ALWAYS.name {
+            let file = self.library(&library::ALWAYS, loading);
+            used.push(Uses { file, span: None });
+        }
+        for Use { what, span } in uses {
+            let Used::Name(name) = what else {
+                panic!("the library only uses its own parts");
+            };
+            let part = Part::find(&name).expect("the library uses parts that exist");
+            let file = self.library(part, loading);
+            let span = Some(span);
+            used.push(Uses { file, span });
+        }
+        let headers = &mut loading.headers;
         let mut mistakes = lexed.errors;
-        mistakes.extend(headers.read(file, &lexed.tokens, Vec::new(), &self.sources));
+        mistakes.extend(errors);
+        mistakes.extend(headers.read(file, &lexed.tokens, used, &self.sources));
         let (program, errors) = parser::parse(&lexed.tokens, headers, &self.sources);
         mistakes.extend(errors);
         if let Some(mistake) = mistakes.first() {
@@ -302,6 +333,7 @@ impl Compiler {
             let (body_frees, errors) = ownership::check(body, &self.types, &self.sources);
             frees.push(body_frees);
             mistakes.extend(errors);
+            mistakes.extend(parallel::check(body, &self.types));
         }
         if !mistakes.is_empty() {
             return Err(mistakes);
@@ -331,20 +363,31 @@ impl Compiler {
         let code_path = write("program.ll", &code)?;
         let is_foreign =
             |step: &ir::Instruction| matches!(step, ir::Instruction::CallForeign { .. });
-        let blocks = program
-            .functions
-            .iter()
-            .flat_map(|function| &function.blocks);
-        let uses_library = blocks.flat_map(|block| &block.instructions).any(is_foreign);
-        let runtime = match uses_library {
-            true => &format!("{RUNTIME}{LIBRARY}"),
-            false => RUNTIME,
-        };
-        let runtime_path = write("flowt.c", runtime)?;
+        // Parallel loops look after the random numbers in the library.
+        let is_parallel = program.is_parallel();
+        let uses_library = is_parallel || program.instructions().any(is_foreign);
+        let uses_network = program.instructions().any(|step| {
+            matches!(step, ir::Instruction::CallForeign { function, .. } if function.starts_with("flowt_net_"))
+        });
+        let runtime = [
+            if is_parallel {
+                "#define FLOWT_PARALLEL\n"
+            } else {
+                ""
+            },
+            RUNTIME,
+            if uses_library { LIBRARY } else { "" },
+            if is_parallel { PARALLEL } else { "" },
+            if uses_network { NETWORK } else { "" },
+        ];
+        let runtime_path = write("flowt.c", &runtime.concat())?;
         let Some(built) = &self.built_runtimes else {
             return self.clang(speed, &[&code_path, &runtime_path], output);
         };
-        let name = format!("flowt-{speed:?}-{}-{uses_library}.o", self.sanitize);
+        let parts = (uses_library, is_parallel, uses_network);
+        let kind = (speed, self.sanitize, parts);
+        let mut name = format!("flowt-{kind:?}.o");
+        name.retain(|letter| !matches!(letter, '(' | ')' | ' '));
         let object = built.join(&name);
         if !object.exists() {
             let new = folder.path.join(&name);
@@ -386,12 +429,20 @@ impl Compiler {
             })
             // The IR leaves the target machine to clang.
             .arg("-Wno-override-module")
+            // Only some systems need this for threads.
+            .arg("-pthread")
             .args(inputs)
             .arg("-o")
             .arg(output);
-        if self.sanitize {
-            clang.arg("-fsanitize=address,undefined");
-            clang.arg("-fno-sanitize-recover=all");
+        match self.sanitize {
+            Some(Sanitizer::Memory) => {
+                clang.arg("-fsanitize=address,undefined");
+                clang.arg("-fno-sanitize-recover=all");
+            }
+            Some(Sanitizer::Threads) => {
+                clang.arg("-fsanitize=thread");
+            }
+            None => {}
         }
         match clang.output() {
             Ok(result) if result.status.success() => Ok(()),

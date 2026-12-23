@@ -1,0 +1,10 @@
+E0111 tests/reject/parallel_forms.flowt line 3
+    parallel while true
+    ^^^^^^^^
+Only a "for" loop can be "parallel".
+Fix: write it like "parallel for n in numbers".
+E0111 tests/reject/parallel_forms.flowt line 5
+    parallel print 1
+    ^^^^^^^^
+Only a "for" loop can be "parallel".
+Fix: write it like "parallel for n in numbers".

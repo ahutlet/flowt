@@ -131,6 +131,8 @@ pub enum StatementKind {
         from: Expression,
         to: Expression,
         body: Block,
+        /// Whether the rounds run at the same time.
+        is_parallel: bool,
     },
     ForEach {
         /// The position of the item, or the key of the value.
@@ -144,6 +146,7 @@ pub enum StatementKind {
         /// A name, or part of one. It is a list or a text.
         list: Expression,
         body: Block,
+        is_parallel: bool,
     },
     While {
         condition: Expression,

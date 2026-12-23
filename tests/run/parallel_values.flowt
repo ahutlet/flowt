@@ -1,0 +1,41 @@
+# Everything that a round can look at: numbers of each size, constants, maps,
+# functions, and values that may be missing.
+constant rate = 3
+constant kinds = ["hen", "cow"]
+
+to doubled n: Int returns Int
+    return n * 2
+
+to found of n: Int returns Int or fails
+    if n % 2 is 0, fail "even"
+    return n
+
+to work of list: List of Int by change: (function of Int returns Int) with limit: Int or nothing returns List of Int
+    done: List of Int = []
+    parallel for i in 0 to count of list - 1
+        n = change of list[i]
+        if limit is not nothing and n > limit, continue
+        add n * rate to changing done
+    return done
+
+print work of [1, 2, 3, 4] by doubled with 6
+print work of [1, 2, 3, 4] by doubled with nothing
+prices = ["a": 1.5, "b": 2.0]
+small: Int8 = 5
+real: Float32 = 0.5
+flag = true
+lines: List of Text = []
+maybe: List of (Int or nothing) = []
+parallel for kind in kinds
+    add "{kind} {prices["a"] otherwise 0.0} {small} {real} {flag}" to changing lines
+parallel for n in 1 to 4
+    add (found of n otherwise 0) to changing maybe
+    add nothing to changing maybe
+print lines
+print maybe
+last: UInt8 = 255
+numbers: List of UInt8 = []
+start: UInt8 = 252
+parallel for n in start to last
+    add n to changing numbers
+print numbers

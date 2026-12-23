@@ -1,0 +1,40 @@
+E0312 tests/reject/parallel_changes.flowt line 22
+        total = total + n
+        ^^^^^^^^^^^^^^^^^
+This changes total, which every round of the "parallel" loop can see. They run at the same time, so none of them can change it.
+Fix: add what each round finds to a list outside, and work with that list after the loop. Or leave out "parallel".
+E0312 tests/reject/parallel_changes.flowt line 23
+        numbers[0] = n
+        ^^^^^^^^^^^^^^
+This changes numbers, which every round of the "parallel" loop can see. They run at the same time, so none of them can change it.
+Fix: add what each round finds to a list outside, and work with that list after the loop. Or leave out "parallel".
+E0312 tests/reject/parallel_changes.flowt line 24
+        prices["b"] = n
+        ^^^^^^^^^^^^^^^
+This changes prices, which every round of the "parallel" loop can see. They run at the same time, so none of them can change it.
+Fix: add what each round finds to a list outside, and work with that list after the loop. Or leave out "parallel".
+E0312 tests/reject/parallel_changes.flowt line 25
+        add n to changing seen
+        ^^^^^^^^^^^^^^^^^^^^^^
+This changes seen, which every round of the "parallel" loop can see. They run at the same time, so none of them can change it.
+Fix: add what each round finds to a list outside, and work with that list after the loop. Or leave out "parallel".
+E0312 tests/reject/parallel_changes.flowt line 26
+        add "{n}" to changing farm.names
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+This changes farm, which every round of the "parallel" loop can see. They run at the same time, so none of them can change it.
+Fix: add what each round finds to a list outside, and work with that list after the loop. Or leave out "parallel".
+E0312 tests/reject/parallel_changes.flowt line 27
+        grow changing numbers
+                      ^^^^^^^
+This changes numbers, which every round of the "parallel" loop can see. They run at the same time, so none of them can change it.
+Fix: add what each round finds to a list outside, and work with that list after the loop. Or leave out "parallel".
+E0312 tests/reject/parallel_changes.flowt line 28
+        x = remove at 0 from changing numbers
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+This changes numbers, which every round of the "parallel" loop can see. They run at the same time, so none of them can change it.
+Fix: add what each round finds to a list outside, and work with that list after the loop. Or leave out "parallel".
+E0312 tests/reject/parallel_changes.flowt line 29
+        remove n from changing seen
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+This changes seen, which every round of the "parallel" loop can see. They run at the same time, so none of them can change it.
+Fix: add what each round finds to a list outside, and work with that list after the loop. Or leave out "parallel".

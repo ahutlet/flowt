@@ -1,0 +1,5 @@
+E0313 tests/reject/parallel_looks_at_added.flowt line 5
+        print count of done
+                       ^^^^
+The other rounds add to done at the same time, so a round can't look at what is in it.
+Fix: look at done after the loop, or leave out "parallel".

@@ -6,7 +6,7 @@ use std::process::{Command, ExitCode, ExitStatus};
 mod tools;
 
 use flowt::diagnostic::Format;
-use flowt::driver::{Compiler, Failure, Scratch, Speed};
+use flowt::driver::{Compiler, Failure, Sanitizer, Scratch, Speed};
 
 const USAGE: &str = "\
 Usage: flowt <command> [--json] <file.flowt>
@@ -88,7 +88,10 @@ fn command() -> ExitCode {
         return tools::outline(path, format);
     }
     let mut compiler = Compiler::new(format);
-    compiler.sanitize = std::env::var_os("FLOWT_SANITIZE").is_some();
+    compiler.sanitize = std::env::var_os("FLOWT_SANITIZE").map(|kind| match kind == "threads" {
+        true => Sanitizer::Threads,
+        false => Sanitizer::Memory,
+    });
     compiler.built_runtimes = std::env::var_os("FLOWT_BUILT_RUNTIMES").map(Into::into);
     let result = match command.as_str() {
         "check" => compiler.check(path).map(|_| ExitCode::SUCCESS),

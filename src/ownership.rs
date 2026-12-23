@@ -556,6 +556,7 @@ impl<'a> Checker<'a> {
                 holder,
                 list,
                 body,
+                is_parallel: _,
             } => {
                 // The holder belongs to the loop, but `continue` keeps it.
                 self.open.push(OpenBlock::default());

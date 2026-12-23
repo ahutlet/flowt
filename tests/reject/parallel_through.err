@@ -1,0 +1,10 @@
+E0270 tests/reject/parallel_through.flowt line 4
+    parallel for letter in "abc"
+                           ^^^^^
+A "parallel" loop goes through a list or a range, but this is Text.
+Fix: go through a list of its letters: "letters of" in "use text" gives one.
+E0270 tests/reject/parallel_through.flowt line 6
+    parallel for key, value in ["a": 1]
+                               ^^^^^^^^
+A "parallel" loop goes through a list or a range, but this is a Map of Text to Int.
+Fix: go through its keys: "keys of" in "use lists" gives them as a list.

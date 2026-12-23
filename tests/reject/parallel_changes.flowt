@@ -1,0 +1,30 @@
+# error: E0312 line 22
+# error: E0312 line 23
+# error: E0312 line 24
+# error: E0312 line 25
+# error: E0312 line 26
+# error: E0312 line 27
+# error: E0312 line 28
+# error: E0312 line 29
+# A round can't change anything that the other rounds can see.
+thing Farm
+    names: List of Text
+to grow changing list: List of Int
+    add 1 to changing list
+to keep take list: List of Int returns Int
+    return count of list
+total = 0
+farm = Farm(names: [])
+numbers = [1, 2]
+prices = ["a": 1]
+seen: Set of Int = []
+parallel for n in 1 to 10
+    total = total + n
+    numbers[0] = n
+    prices["b"] = n
+    add n to changing seen
+    add "{n}" to changing farm.names
+    grow changing numbers
+    x = remove at 0 from changing numbers
+    remove n from changing seen
+    print x

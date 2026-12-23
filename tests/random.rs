@@ -6,7 +6,8 @@
 //! what it accepts has to run without touching an empty place.
 //!
 //! `FLOWT_RANDOM=2000 cargo test --release --test random` tries more of them,
-//! and `FLOWT_RANDOM_SEED` starts somewhere else.
+//! and `FLOWT_RANDOM_SEED` starts somewhere else. With `FLOWT_RANDOM_KEEP` the
+//! programs stay in `target/tmp/random`, for tests/parallel.rs.
 
 use std::collections::HashMap;
 use std::fmt::Write;
@@ -2546,7 +2547,9 @@ fn try_program(seed: u64, folder: &Path, tally: &Mutex<Tally>) -> Result<(), Str
         true => tally.ran += 1,
         false => tally.stopped += 1,
     }
-    let _ = fs::remove_file(folder.join(&file));
+    if std::env::var_os("FLOWT_RANDOM_KEEP").is_none() {
+        let _ = fs::remove_file(folder.join(&file));
+    }
     Ok(())
 }
 

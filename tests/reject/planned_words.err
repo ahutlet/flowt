@@ -1,0 +1,12 @@
+E0199 tests/reject/planned_words.flowt line 4
+    wait 5
+    ^^^^
+"wait" is planned for a later version of Flowt, but not built yet.
+E0199 tests/reject/planned_words.flowt line 5
+    async
+    ^^^^^
+"async" is planned for a later version of Flowt, but not built yet.
+E0199 tests/reject/planned_words.flowt line 6
+    unsafe
+    ^^^^^^
+"unsafe" is planned for a later version of Flowt, but not built yet.

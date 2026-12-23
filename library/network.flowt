@@ -1,0 +1,185 @@
+# Web pages: asking for them, and answering those who ask. Only "http://" so
+# far. What comes in and goes out has to be text.
+
+use text
+
+public thing Request
+    # Such as "GET", or "POST" for a form that was sent.
+    method: Text
+    # What comes after the name of the site, such as "/animals".
+    path: Text
+    # What comes after a "?" in the address.
+    query: Map of Text to Text
+    # The names are in small letters.
+    headers: Map of Text to Text
+    body: Text
+
+public thing Response
+    # 200 if all went well, and 404 for a page that doesn't exist.
+    status: Int
+    headers: Map of Text to Text
+    body: Text
+
+# Answers
+
+public to web_page of html: Text returns Response
+    return Response(status: 200, headers: ["Content-Type": "text/html; charset=utf-8"], body: copy of html)
+
+public to plain_page of words: Text with status: Int returns Response
+    kind = "text/plain; charset=utf-8"
+    return Response(status: status, headers: ["Content-Type": give kind], body: copy of words)
+
+# Sends the browser to another page, such as after a form.
+public to redirect to path: Text returns Response
+    return Response(status: 303, headers: ["Location": copy of path], body: "")
+
+# Text for a web page. What people typed can have marks that mean something in
+# HTML, so everything from outside has to go through this.
+public to escaped of words: Text returns Text
+    line = ""
+    for c in words
+        if c is "&"
+            line = "{line}&amp;"
+        else if c is "<"
+            line = "{line}&lt;"
+        else if c is ">"
+            line = "{line}&gt;"
+        else if c is "\""
+            line = "{line}&quot;"
+        else if c is "'"
+            line = "{line}&#39;"
+        else
+            line = "{line}{c}"
+    return line
+
+# The fields of a form that was sent, by their names.
+public to form of request: Request returns Map of Text to Text
+    return fields_in request.body
+
+# Serving
+
+# Answers everyone who asks, several at the same time. It only ends if it can't
+# start, for example because another program has the address. "localhost:8080" is
+# for this computer alone, and "0.0.0.0:8080" for everyone who can reach it.
+public to serve at address: Text by answer: (function of Request returns Response) returns nothing or fails
+    server = opened at address otherwise fail
+    parallel for worker in 1 to 16
+        show_lines_directly
+        while true
+            incoming = next_request of server
+            request = request_in incoming
+            send_response (answer of request) to incoming.connection
+
+# The same with something that the answers can change. They come one after the
+# other, so that each sees what the one before it did.
+public to serve_with changing state: any State at address: Text by answer: (function of Request with changing State returns Response) returns nothing or fails
+    server = opened at address otherwise fail
+    while true
+        incoming = next_request of server
+        request = request_in incoming
+        response = answer of request with changing state
+        send_response response to incoming.connection
+
+# Asking
+
+# Fails if there is no answer. A page that doesn't exist is an answer too, with
+# the status 404.
+public to fetch from address: Text returns Response or fails
+    if starts address with "https://"
+        fail "Flowt can only open http:// addresses so far, not {address}."
+    if not (starts address with "http://")
+        fail "{address} doesn't start with http://."
+    host = rest of address from 7
+    path = "/"
+    slash = place of "/" in host
+    if slash is not nothing
+        path = rest of host from slash
+        host = part of host from 0 to (slash - 1)
+    answer = exchange with host about path otherwise fail
+    lines = lines of answer.head
+    status = Int from (word_at 1 in lines[0]) otherwise fail "What {address} answered isn't a web page."
+    return Response(status: status, headers: headers_in lines, body: give answer.body)
+
+# Parts
+
+thing Incoming
+    connection: Int
+    head: Text
+    body: Text
+
+thing Answer
+    head: Text
+    body: Text
+
+to opened at address: Text returns Int or fails
+    foreign flowt_net_listen
+
+to next_request of server: Int returns Incoming
+    foreign flowt_net_next
+
+to send connection: Int with status: Int with headers: Text with body: Text
+    foreign flowt_net_reply
+
+to exchange with host: Text about path: Text returns Answer or fails
+    foreign flowt_net_exchange
+
+to show_lines_directly
+    foreign flowt_net_show_lines
+
+# Letters that an address writes as "%20", and "+" for a space in forms.
+to decoded word: Text returns Text
+    foreign flowt_net_decoded
+
+to word_at place: Int in line: Text returns Text
+    parts = parts of line by " "
+    if place >= count of parts, return ""
+    return copy of parts[place]
+
+to fields_in line: Text returns Map of Text to Text
+    fields: Map of Text to Text = []
+    for field in parts of line by "&"
+        equal = place of "=" in field
+        if equal is not nothing
+            fields[decoded (part of field from 0 to (equal - 1))] = decoded (rest of field from (equal + 1))
+        else if field is not ""
+            fields[decoded field] = ""
+    return fields
+
+# After the first line, each one is "Name: value".
+to headers_in lines: List of Text returns Map of Text to Text
+    headers: Map of Text to Text = []
+    for i, line in lines
+        colon = place of ":" in line
+        if i > 0 and colon is not nothing
+            name = lowercase of (part of line from 0 to (colon - 1))
+            headers[name] = trimmed of (rest of line from (colon + 1))
+    return headers
+
+to request_in incoming: Incoming returns Request
+    lines = lines of incoming.head
+    path = word_at 1 in lines[0]
+    query: Map of Text to Text = []
+    mark = place of "?" in path
+    if mark is not nothing
+        query = fields_in (rest of path from (mark + 1))
+        path = part of path from 0 to (mark - 1)
+    return Request(
+        method: word_at 0 in lines[0],
+        path: decoded path,
+        query: give query,
+        headers: headers_in lines,
+        body: copy of incoming.body,
+    )
+
+to send_response response: Response to connection: Int
+    headers = ""
+    for name, value in response.headers
+        headers = "{headers}{on_one_line name}: {on_one_line value}\n"
+    send connection with response.status with headers with response.body
+
+# A line break in a header would start another one.
+to on_one_line word: Text returns Text
+    line = ""
+    for c in word
+        if c is not "\n", line = "{line}{c}"
+    return line

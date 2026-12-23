@@ -25,6 +25,10 @@ public to seconds_since_1970 returns Int
 public to seconds_running returns Float
     foreign flowt_seconds_running
 
+# Does nothing for this long, such as 0.5 for half a second.
+public to pause_seconds seconds: Float
+    foreign flowt_pause
+
 # A number with zeros before it, up to this many digits.
 to padded number: Int to digits: Int returns Text
     text = "{number}"

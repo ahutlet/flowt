@@ -1,0 +1,50 @@
+# A small web site for a farm: it shows the animals, and adds new ones.
+# Start it with "flowt run examples/web/farm_site.flowt" and open
+# http://localhost:8080 in a browser. Another address can go after the file.
+
+use input
+use network
+use text
+
+thing Animal
+    name: Text
+    kind: Text
+
+thing Farm
+    animals: List of Animal
+    visits: Int
+
+to respond to request: Request with changing farm: Farm returns Response
+    farm.visits = farm.visits + 1
+    print "{request.method} {request.path}"
+    if request.path is "/", return front_page of farm
+    if request.path is "/animals" and request.method is "POST"
+        fields = form of request
+        name = trimmed of (fields["name"] otherwise "")
+        kind = trimmed of (fields["kind"] otherwise "")
+        if name is "" or kind is ""
+            return plain_page of "An animal needs a name and a kind." with 400
+        add Animal(name: give name, kind: give kind) to changing farm.animals
+        return redirect to "/"
+    return plain_page of "There is no page called {request.path}." with 404
+
+to front_page of farm: Farm returns Response
+    rows: List of Text = []
+    for animal in farm.animals
+        add "<li>{escaped of animal.name}, a {escaped of animal.kind}</li>" to changing rows
+    return web_page of (joined from [
+        "<!doctype html>",
+        "<title>The farm</title>",
+        "<h1>The farm</h1>",
+        "<ul>{joined from rows with "\n"}</ul>",
+        "<form method=post action=/animals>",
+        "<input name=name placeholder=Name> <input name=kind placeholder=Kind> <button>Add</button>",
+        "</form>",
+        "<p>Visit {farm.visits}</p>",
+    ] with "\n")
+
+address = "localhost:8080"
+if count of arguments > 0, address = copy of arguments[0]
+farm = Farm(animals: [Animal(name: "Bella", kind: "cow")], visits: 0)
+print "The farm is at http://{address}"
+serve_with changing farm at address by respond otherwise fail

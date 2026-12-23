@@ -1,0 +1,5 @@
+# error: E0111 line 3
+# error: E0111 line 5
+parallel while true
+    print 1
+parallel print 1

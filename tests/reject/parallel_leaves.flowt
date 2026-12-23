@@ -1,0 +1,20 @@
+# error: E0141 line 8
+# error: E0141 line 9
+# error: E0141 line 10
+# error: E0141 line 14
+# error: E0141 line 18
+to find in list: List of Int returns Int or fails
+    parallel for n in list
+        if n > 3, return n
+        if n < 0, fail "no"
+        x = Int from "a" otherwise fail
+        print x
+    fail "none"
+parallel for n in 1 to 3
+    if n is 2, break
+    for i in 1 to 3
+        if i is 2, break
+        if i is 3, continue
+    y = Int from "a" otherwise break
+    print y
+print find in [1] otherwise 0

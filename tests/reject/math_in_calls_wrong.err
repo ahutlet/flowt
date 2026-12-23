@@ -1,0 +1,9 @@
+E0205 tests/reject/math_in_calls_wrong.flowt line 9
+    add names[0] + "s" to changing kept
+        ^^^^^^^^^^^^^^
+Text can't be joined with +.
+Fix: put the values inside one text: "{names[0]}s".
+E0206 tests/reject/math_in_calls_wrong.flowt line 10
+    print area of "a" * 2 by 3
+                  ^^^
+* works on numbers, but this is Text.

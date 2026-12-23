@@ -1,0 +1,10 @@
+E0124 tests/reject/math_in_calls_nested.flowt line 8
+    print area of twice of 2 by 3
+                  ^^^^^
+A call inside another call needs parentheses, so that it is clear what belongs together.
+Fix: put ( ) around the inner call, from "twice" to its last value.
+E0124 tests/reject/math_in_calls_nested.flowt line 9
+    print area of 1 + twice of 2 by 3
+                      ^^^^^
+A call inside another call needs parentheses, so that it is clear what belongs together.
+Fix: put ( ) around the inner call, from "twice" to its last value.

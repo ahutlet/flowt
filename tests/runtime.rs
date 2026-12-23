@@ -207,8 +207,15 @@ fn decimals_print_and_round_correctly() {
 #[test]
 fn the_library_builds_without_warnings() {
     let runtime = Path::new(env!("CARGO_MANIFEST_DIR")).join("runtime");
-    let parts = ["flowt.c", "letters.c", "library.c"];
+    let parts = [
+        "flowt.c",
+        "letters.c",
+        "library.c",
+        "parallel.c",
+        "network.c",
+    ];
     let source = parts.map(|part| fs::read_to_string(runtime.join(part)).unwrap());
+    let source = ["#define FLOWT_PARALLEL\n".to_string(), source.concat()];
     let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join("whole_runtime.c");
     fs::write(&path, source.concat()).unwrap();
     let built = Command::new("clang")

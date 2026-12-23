@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use crate::ast::{BuiltIn, Compare, Math, Mode};
 use crate::ir::*;
 use crate::ownership::{self, Frees};
+use crate::parallel;
 use crate::source::Span;
 use crate::typed::{self, Body, ExpressionKind, Local, StatementKind};
 use crate::types::{Type, TypeId, Types};
@@ -13,11 +14,14 @@ use crate::types::{Type, TypeId, Types};
 pub fn lower(program: &typed::Program, frees: &[Frees], types: &Types) -> Program {
     let mut shared = Shared::default();
     let used = &program.functions[..program.called];
-    let functions = std::iter::once(&program.main)
+    shared.first_round = used.len() + 1;
+    let mut functions: Vec<Function> = std::iter::once(&program.main)
         .chain(used)
         .zip(frees)
         .map(|(body, frees)| function(body, frees, types, &mut shared))
         .collect();
+    let rounds = shared.rounds.into_iter();
+    functions.extend(rounds.map(|round| round.expect("each one was lowered")));
     let mut lowered = Program {
         functions,
         letters: shared.letters,
@@ -28,16 +32,19 @@ pub fn lower(program: &typed::Program, frees: &[Frees], types: &Types) -> Progra
     lowered
 }
 
-fn function(body: &Body, frees: &Frees, types: &Types, shared: &mut Shared) -> Function {
-    // Every local has its own slot, with the same number.
-    let mut slots: Vec<SlotInfo> = body
-        .locals
-        .iter()
+/// Every local has its own slot, with the same number.
+fn slots_for(body: &Body) -> Vec<SlotInfo> {
+    let locals = body.locals.iter();
+    locals
         .map(|local| SlotInfo {
             ty: local.ty,
             is_view: false,
         })
-        .collect();
+        .collect()
+}
+
+fn function(body: &Body, frees: &Frees, types: &Types, shared: &mut Shared) -> Function {
+    let mut slots = slots_for(body);
     for parameter in &body.parameters {
         let slot = &mut slots[parameter.local.0 as usize];
         slot.is_view = parameter.mode == Mode::Change || !types.is_single(slot.ty);
@@ -45,20 +52,8 @@ fn function(body: &Body, frees: &Frees, types: &Types, shared: &mut Shared) -> F
     for (local, _) in &body.constants {
         slots[local.0 as usize].is_view = true;
     }
-    let mut lowering = Lowering {
-        types,
-        frees,
-        shared,
-        slots,
-        places: (0..body.locals.len() as u32).map(Slot).collect(),
-        spare: Vec::new(),
-        result_slots: Vec::new(),
-        can_fail: body.can_fail,
-        values: 0,
-        blocks: vec![Open::default()],
-        current: BlockId(0),
-        loops: Vec::new(),
-    };
+    let mut lowering = Lowering::new(body, frees, types, shared, slots);
+    lowering.can_fail = body.can_fail;
     let is_value = !body.can_fail && types.is_single(body.result);
     if body.result != Types::NOTHING && !is_value {
         let slot = lowering.view(body.result);
@@ -84,31 +79,16 @@ fn function(body: &Body, frees: &Frees, types: &Types, shared: &mut Shared) -> F
             _ => End::Unreachable,
         });
     }
-    Function {
-        name: body.name_text.clone(),
-        parameters: body
-            .parameters
-            .iter()
-            .map(|parameter| (Slot(parameter.local.0), parameter.mode))
-            .collect(),
-        result: match is_value {
-            true => body.result,
-            false if body.can_fail => Types::BOOL,
-            false => Types::NOTHING,
-        },
-        result_slots: lowering.result_slots,
-        slots: lowering.slots,
-        values: lowering.values,
-        blocks: lowering
-            .blocks
-            .into_iter()
-            .map(|block| Block {
-                instructions: block.instructions,
-                end: block.end.unwrap_or(End::Unreachable),
-            })
-            .collect(),
-        checks_room: None,
-    }
+    let parameters = body.parameters.iter();
+    let parameters = parameters
+        .map(|parameter| (Slot(parameter.local.0), parameter.mode))
+        .collect();
+    let result = match is_value {
+        true => body.result,
+        false if body.can_fail => Types::BOOL,
+        false => Types::NOTHING,
+    };
+    lowering.finished(parameters, result)
 }
 
 /// Finds a function in every cycle of calls and makes it check for room.
@@ -129,7 +109,9 @@ fn check_room(program: &mut Program, bodies: &[Body]) {
         .map(|function| {
             instructions(function)
                 .flat_map(|instruction| match instruction {
-                    Instruction::Call { function, .. } => vec![function.0 as usize],
+                    Instruction::Call { function, .. } | Instruction::Parallel { function, .. } => {
+                        vec![function.0 as usize]
+                    }
                     Instruction::CallValue { ty, .. } => {
                         values.get(ty).cloned().unwrap_or_default()
                     }
@@ -163,6 +145,8 @@ fn check_room(program: &mut Program, bodies: &[Body]) {
                 path.push((called, 0));
             }
             Walk::Open if program.functions[called].checks_room.is_none() => {
+                // This is never the body of a parallel loop. Only the function
+                // around it calls that, and so comes first.
                 let span = bodies[called - 1].name.expect("functions have names");
                 program.stops.push(Stop {
                     reason: StopReason::NoRoom,
@@ -179,6 +163,10 @@ fn check_room(program: &mut Program, bodies: &[Body]) {
 /// What all functions of a program have in common.
 #[derive(Default)]
 struct Shared {
+    /// The bodies of parallel loops. They come after the other functions, from
+    /// this number on. One is missing while the loops inside it are lowered.
+    rounds: Vec<Option<Function>>,
+    first_round: usize,
     letters: Vec<String>,
     known_letters: HashMap<String, Letters>,
     stops: Vec<Stop>,
@@ -195,6 +183,15 @@ struct Loop {
     next: BlockId,
     /// Where `break` goes.
     after: BlockId,
+}
+
+/// What the rounds of a parallel loop go through.
+#[derive(Clone, Copy)]
+enum Rounds {
+    /// Numbers, which this name gets.
+    Count(Local),
+    /// The items of a list, with names for the position and the item.
+    Items(Slot, Option<Local>, Local),
 }
 
 /// A step into a value whose position, if it has one, is worked out.
@@ -232,6 +229,7 @@ enum How {
 }
 
 struct Lowering<'a> {
+    body: &'a Body,
     types: &'a Types,
     frees: &'a Frees,
     shared: &'a mut Shared,
@@ -249,7 +247,50 @@ struct Lowering<'a> {
     loops: Vec<Loop>,
 }
 
-impl Lowering<'_> {
+impl<'a> Lowering<'a> {
+    fn new(
+        body: &'a Body,
+        frees: &'a Frees,
+        types: &'a Types,
+        shared: &'a mut Shared,
+        slots: Vec<SlotInfo>,
+    ) -> Lowering<'a> {
+        Lowering {
+            body,
+            types,
+            frees,
+            shared,
+            slots,
+            places: (0..body.locals.len() as u32).map(Slot).collect(),
+            spare: Vec::new(),
+            result_slots: Vec::new(),
+            can_fail: false,
+            values: 0,
+            blocks: vec![Open::default()],
+            current: BlockId(0),
+            loops: Vec::new(),
+        }
+    }
+
+    fn finished(self, parameters: Vec<(Slot, Mode)>, result: TypeId) -> Function {
+        let blocks = self.blocks.into_iter();
+        Function {
+            name: self.body.name_text.clone(),
+            parameters,
+            result,
+            result_slots: self.result_slots,
+            slots: self.slots,
+            values: self.values,
+            blocks: blocks
+                .map(|block| Block {
+                    instructions: block.instructions,
+                    end: block.end.unwrap_or(End::Unreachable),
+                })
+                .collect(),
+            checks_room: None,
+        }
+    }
+
     fn push(&mut self, instruction: Instruction) {
         self.blocks[self.current.0 as usize]
             .instructions
@@ -553,6 +594,18 @@ impl Lowering<'_> {
                 from,
                 to,
                 body,
+                is_parallel: true,
+            } => {
+                let first = self.expression(from);
+                let last = self.expression(to);
+                self.parallel([first, last], from.ty, Rounds::Count(*local), body);
+            }
+            StatementKind::For {
+                local,
+                from,
+                to,
+                body,
+                is_parallel: false,
             } => self.for_loop(self.slot_of(*local), from, to, body),
             StatementKind::ForEach {
                 at,
@@ -560,11 +613,25 @@ impl Lowering<'_> {
                 holder,
                 list,
                 body,
+                is_parallel,
             } => {
                 if let Some((holder, value)) = holder {
                     self.build(self.slot_of(*holder), value);
                 }
-                self.for_each(*at, *item, list, body);
+                if *is_parallel {
+                    let mut temporaries = Vec::new();
+                    let list = self.borrow(list, &mut temporaries);
+                    let count = self.value();
+                    self.push(Instruction::ListCount { to: count, list });
+                    // Below one item there are no rounds.
+                    let ends = [Operand::Whole(1), Operand::Value(count)];
+                    let item = item.expect("lists have items");
+                    let rounds = Rounds::Items(list, *at, item);
+                    self.parallel(ends, Types::INT, rounds, body);
+                    self.done(temporaries);
+                } else {
+                    self.for_each(*at, *item, list, body);
+                }
                 if let Some((holder, _)) = holder {
                     self.free(self.slot_of(*holder));
                 }
@@ -733,6 +800,113 @@ impl Lowering<'_> {
             to: counter,
             value: Operand::Value(to),
         });
+    }
+
+    /// Makes a function of the body of a parallel loop, and calls it for every
+    /// number between two ends.
+    fn parallel(
+        &mut self,
+        [first, last]: [Operand; 2],
+        ty: TypeId,
+        rounds: Rounds,
+        block: &typed::Block,
+    ) {
+        let names = match rounds {
+            Rounds::Count(local) => vec![local],
+            Rounds::Items(_, at, item) => at.into_iter().chain([item]).collect(),
+        };
+        let outside = parallel::outside(&names, block, self.types);
+        // Loops inside this one get the numbers after it.
+        let number = self.shared.rounds.len();
+        self.shared.rounds.push(None);
+
+        let mut slots = slots_for(self.body);
+        let mut arguments = Vec::new();
+        let mut parameters = Vec::new();
+        for &local in outside.looked.keys() {
+            let (from, to) = (self.slot_of(local), Slot(local.0));
+            let ty = self.type_of(from);
+            parameters.push((to, Mode::Look));
+            if self.types.is_single(ty) {
+                arguments.push(Argument::Value(self.load(from), ty));
+            } else {
+                slots[to.0 as usize].is_view = true;
+                arguments.push(Argument::Place(from));
+            }
+        }
+        if let Rounds::Items(list, ..) = rounds {
+            slots.push(SlotInfo {
+                ty: self.type_of(list),
+                is_view: true,
+            });
+            parameters.push((Slot(slots.len() as u32 - 1), Mode::Look));
+            arguments.push(Argument::Place(list));
+        }
+        let mut added = Vec::new();
+        for &local in outside.added.keys() {
+            added.push(self.slot_of(local));
+            slots[local.0 as usize].is_view = true;
+            parameters.push((Slot(local.0), Mode::Change));
+        }
+        let round = match rounds {
+            Rounds::Count(local) => Slot(local.0),
+            Rounds::Items(..) => {
+                let is_view = false;
+                slots.push(SlotInfo { ty, is_view });
+                Slot(slots.len() as u32 - 1)
+            }
+        };
+        parameters.push((round, Mode::Look));
+
+        let mut inner = Lowering::new(self.body, self.frees, self.types, self.shared, slots);
+        if let Rounds::Items(_, at, item) = rounds {
+            let list = Slot(round.0 - 1);
+            inner.round_of(list, round, at, item);
+        }
+        let next = inner.new_block();
+        let after = inner.new_block();
+        inner.loop_body(block, next, after);
+        inner.end(End::Jump(next));
+        inner.current = next;
+        inner.end(End::Return(None));
+        let function = inner.finished(parameters, Types::NOTHING);
+
+        self.shared.rounds[number] = Some(function);
+        self.push(Instruction::Parallel {
+            number: number as u32,
+            function: FunctionId((self.shared.first_round + number) as u32),
+            first,
+            last,
+            ty,
+            arguments,
+            added,
+        });
+    }
+
+    /// Finds the item for a round, whose numbers start at 1.
+    fn round_of(&mut self, list: Slot, round: Slot, at: Option<Local>, item: Local) {
+        let number = self.load(round);
+        let to = self.value();
+        self.push(Instruction::WholeMath {
+            to,
+            math: Math::Subtract,
+            ty: Types::INT,
+            left: number,
+            right: Operand::Whole(1),
+            overflow: None,
+            zero: None,
+            never_negative: false,
+        });
+        let position = Operand::Value(to);
+        if let Some(at) = at {
+            let to = self.slot_of(at);
+            self.push(Instruction::Store {
+                to,
+                value: position,
+            });
+        }
+        let slot = self.item(list, position, Types::INT, None);
+        self.name_item(item, slot);
     }
 
     /// `for temp in temps`, or `for i, temp in temps`

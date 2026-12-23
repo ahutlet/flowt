@@ -1,0 +1,7 @@
+# error: E0270 line 4
+# error: E0270 line 6
+# Only a list or a range has rounds that can be handed out.
+parallel for letter in "abc"
+    print letter
+parallel for key, value in ["a": 1]
+    print value

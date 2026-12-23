@@ -1,0 +1,6 @@
+# error: E0902 line 6
+# A round that stops the program stops all of it.
+numbers = [4, 2, 0, 1]
+parallel for n in numbers
+    if n is 0
+        print 10 // n

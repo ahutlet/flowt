@@ -1,0 +1,17 @@
+# Many rounds that do little, and few that do much.
+numbers: List of Int = []
+parallel for n in 1 to 200000
+    add n * n to changing numbers
+wrong = 0
+for i, n in numbers
+    if n is not (i + 1) * (i + 1), wrong = wrong + 1
+print count of numbers
+print wrong
+texts: List of List of Text = []
+parallel for n in 1 to 50
+    list: List of Text = []
+    for i in 1 to 500
+        add "{n}-{i}" to changing list
+    add give list to changing texts
+print count of texts
+print texts[49][499]

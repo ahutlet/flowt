@@ -1,0 +1,5 @@
+E0309 tests/reject/parallel_gives.flowt line 4
+        other = give names
+                ^^^^^^^^^^
+names is from before this loop, so the next time round there is nothing left to give away.
+Fix: write "copy of names", or store a new value in names after this.

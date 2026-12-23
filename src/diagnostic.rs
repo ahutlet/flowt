@@ -111,6 +111,8 @@ codes! {
     E0139,
     /// Files that use each other in a circle.
     E0140,
+    /// Leaving a parallel loop.
+    E0141,
     /// Part of Flowt, but not built yet.
     E0199,
 
@@ -252,6 +254,8 @@ codes! {
     E0268,
     /// Something public that needs something that isn't.
     E0269,
+    /// A parallel loop through something that isn't a list or a range.
+    E0270,
 
     // Ownership.
     /// Using a value after giving it away.
@@ -277,6 +281,10 @@ codes! {
     /// Giving away what a function only borrowed to change, without a new value
     /// in its place when the function ends.
     E0311,
+    /// Changing something that other rounds of a parallel loop can see.
+    E0312,
+    /// Looking at a list that other rounds of a parallel loop add to.
+    E0313,
 
     // Errors that stop a running program.
     /// A whole number grew too large or too small.

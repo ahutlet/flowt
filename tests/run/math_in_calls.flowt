@@ -1,0 +1,19 @@
+# Math can come before another word of the call. At its end it would belong to
+# the whole call, so there it needs ( ).
+to area of width: Int by height: Int returns Int
+    return width * height
+to inside a: Int from b: Int to c: Int returns Text
+    return "{a}/{b}/{c}"
+list: List of Int = []
+n = 5
+add n * n to changing list
+add n + 1 - 2 * 3 to changing list
+add (n + 1) * 2 to changing list
+add -n + list[0] % 7 to changing list
+print list
+print area of n - 1 by 3
+print area of 3 by n - 1
+print area of 3 by (n - 1)
+print inside n * 2 from -1 - n to 3
+remove at n - 4 from changing list
+print list

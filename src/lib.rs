@@ -26,6 +26,7 @@ pub mod library;
 pub mod llvm;
 pub mod lower;
 pub mod ownership;
+pub mod parallel;
 pub mod parser;
 pub mod ranges;
 pub mod similar;

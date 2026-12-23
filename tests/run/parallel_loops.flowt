@@ -1,0 +1,85 @@
+# The rounds run at the same time, and the result is the same as without
+# "parallel".
+use random
+use text
+
+thing Bird
+    name: Text
+    eggs: List of Int
+
+to is_prime n: Int returns Bool
+    if n < 2, return false
+    d = 2
+    while d * d <= n
+        if n % d is 0, return false
+        d = d + 1
+    return true
+
+to depth_of n: Int returns Int
+    if n is 0, return 0
+    return (depth_of (n - 1)) + 1
+
+primes: List of Int = []
+parallel for n in 1 to 2000
+    if is_prime n, add n to changing primes
+print count of primes
+print primes[count of primes - 1]
+in_order = 0
+for i in 1 to count of primes - 1
+    if primes[i] > primes[i - 1], in_order = in_order + 1
+print in_order
+
+# Through a list, with texts and things, and two lists to add to.
+birds = [Bird(name: "Ann", eggs: [1, 2]), Bird(name: "Bo", eggs: []), Bird(name: "Cy", eggs: [5])]
+factor = 10
+suffix = "!"
+names: List of Text = []
+sums: List of Int = []
+parallel for i, bird in birds
+    total = 0
+    for egg in bird.eggs
+        total = total + egg * factor
+    add total to changing sums
+    if total is 0, continue
+    add "{i} {uppercase of bird.name}{suffix}" to changing names
+    add copy of birds[0].name to changing names
+print names
+print sums
+
+# What the rounds print comes out in their order.
+parallel for n in 1 to 5
+    print "round {n}"
+    print depth_of (n * 100)
+
+# A new list, no rounds at all, and one round.
+parallel for word in words of "a b c"
+    print word
+none: List of Int = []
+parallel for n in none
+    print n
+parallel for n in 5 to 1
+    print n
+parallel for n in 7 to 7
+    print n
+
+# One inside another, in a function, and with random numbers.
+to table of size: Int returns List of List of Int
+    rows: List of List of Int = []
+    parallel for a in 1 to size
+        row: List of Int = []
+        parallel for b in 1 to size
+            add a * b to changing row
+        add give row to changing rows
+    return rows
+
+print table of 4
+seed_random with 5
+first: List of Int = []
+parallel for i in 1 to 100
+    add (random from 1 to 1000) to changing first
+seed_random with 5
+second: List of Int = []
+parallel for i in 1 to 100
+    add (random from 1 to 1000) to changing second
+print first is second
+print count of first

@@ -675,6 +675,7 @@ impl Machine<'_> {
             | Instruction::MapMake { .. }
             | Instruction::FunctionValue { .. }
             | Instruction::CallValue { .. }
+            | Instruction::Parallel { .. }
             | Instruction::Entry { .. }
             | Instruction::MapStore { .. }
             | Instruction::SetAdd { .. }

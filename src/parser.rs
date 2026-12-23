@@ -31,6 +31,7 @@ pub fn parse(tokens: &[Token], headers: &Headers, sources: &Sources) -> (Program
         errors: Vec::new(),
         depth: 0,
         loops: 0,
+        parallel: None,
         functions: Vec::new(),
         constants: Vec::new(),
         in_function: false,
@@ -66,6 +67,8 @@ struct Parser<'a> {
     errors: Vec<Diagnostic>,
     depth: usize,
     loops: usize,
+    /// Inside a parallel loop: how many loops are around it.
+    parallel: Option<usize>,
     functions: Vec<(FunctionId, Block)>,
     constants: Vec<Constant>,
     in_function: bool,
@@ -296,7 +299,17 @@ impl<'a> Parser<'a> {
         let start = self.span();
         let kind = match self.kind() {
             TokenKind::Word(Word::If) => self.if_statement()?,
-            TokenKind::Word(Word::For) => self.for_statement()?,
+            TokenKind::Word(Word::For) => self.for_statement(false)?,
+            TokenKind::Word(Word::Parallel) if !self.next_is_store() => {
+                if *self.next_kind() != TokenKind::Word(Word::For) {
+                    let message = "Only a \"for\" loop can be \"parallel\".";
+                    let error = Diagnostic::new(Code::E0111, start, message);
+                    self.skip_definition();
+                    return self.error(error.fix("write it like \"parallel for n in numbers\"."));
+                }
+                self.advance();
+                self.for_statement(true)?
+            }
             TokenKind::Word(Word::While) => self.while_statement()?,
             TokenKind::Word(Word::Else) if after_comma_if => {
                 return self.error(
@@ -500,6 +513,9 @@ impl<'a> Parser<'a> {
                         format!("\"{}\" only works inside a loop.", word.text()),
                     ));
                 }
+                if *word == Word::Break {
+                    self.check_stays(*word, start)?;
+                }
                 Ok(match word {
                     Word::Break => StatementKind::Break,
                     _ => StatementKind::Continue,
@@ -507,6 +523,7 @@ impl<'a> Parser<'a> {
             }
             TokenKind::Word(Word::Return) if !self.next_is_store() => self.return_value(),
             TokenKind::Word(Word::Fail) if !self.next_is_store() => {
+                self.check_stays(Word::Fail, start)?;
                 self.advance();
                 Ok(StatementKind::Fail(match self.kind() {
                     TokenKind::NewLine => None,
@@ -534,6 +551,7 @@ impl<'a> Parser<'a> {
                 "\"return\" only works inside a function.",
             ));
         }
+        self.check_stays(Word::Return, start)?;
         Ok(StatementKind::Return(match self.kind() {
             TokenKind::NewLine => None,
             _ => Some(self.line_value()?),
@@ -978,7 +996,7 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn for_statement(&mut self) -> Result<StatementKind> {
+    fn for_statement(&mut self, is_parallel: bool) -> Result<StatementKind> {
         let start = self.advance();
         let mut name = self.name("the loop's value")?;
         let mut at = None;
@@ -1006,20 +1024,16 @@ impl<'a> Parser<'a> {
         }
         let from = self.expression()?;
         if !self.eat_word(Word::To) {
-            self.loops += 1;
-            let body = self.block(start);
-            self.loops -= 1;
             return Ok(StatementKind::ForEach {
                 at,
                 name,
                 list: from,
-                body: body?,
+                body: self.loop_block(start, is_parallel)?,
+                is_parallel,
             });
         }
         let to = self.expression()?;
-        self.loops += 1;
-        let body = self.block(start);
-        self.loops -= 1;
+        let body = self.loop_block(start, is_parallel);
         if let Some(at) = at {
             let message = "A range only gives one number at a time, so it needs one name.";
             let error = Diagnostic::new(Code::E0111, at.span, message);
@@ -1031,7 +1045,40 @@ impl<'a> Parser<'a> {
             from,
             to,
             body: body?,
+            is_parallel,
         })
+    }
+
+    fn loop_block(&mut self, start: Span, is_parallel: bool) -> Result<Block> {
+        let outer = self.parallel;
+        if is_parallel {
+            self.parallel = Some(self.loops);
+        }
+        self.loops += 1;
+        let body = self.block(start);
+        self.loops -= 1;
+        self.parallel = outer;
+        body
+    }
+
+    /// Reports a line that would leave a parallel loop. A `break` can still
+    /// leave a loop inside of it.
+    fn check_stays(&mut self, word: Word, span: Span) -> Result<()> {
+        let leaves = match word {
+            Word::Break => self.parallel.is_some_and(|loops| self.loops == loops + 1),
+            _ => self.parallel.is_some(),
+        };
+        if !leaves {
+            return Ok(());
+        }
+        let message = format!(
+            "\"{}\" would leave this \"parallel\" loop, and its other rounds may be running already.",
+            word.text()
+        );
+        self.error(
+            Diagnostic::new(Code::E0141, span, message)
+                .fix("use \"continue\" to end only this round, or leave out \"parallel\"."),
+        )
     }
 
     fn while_statement(&mut self) -> Result<StatementKind> {
@@ -1463,29 +1510,48 @@ impl<'a> Parser<'a> {
     }
 
     fn sum(&mut self) -> Result<Expression> {
-        self.chain(Self::product, |parser| {
-            let math = match parser.kind() {
-                TokenKind::Symbol(Symbol::Plus) => Math::Add,
-                TokenKind::Symbol(Symbol::Minus) => Math::Subtract,
-                _ => return None,
-            };
-            parser.advance();
-            Some(Operator::Math(math))
-        })
+        self.chain(Self::product, Self::plus_or_minus)
     }
 
     fn product(&mut self) -> Result<Expression> {
-        self.chain(Self::negative, |parser| {
-            let math = match parser.kind() {
-                TokenKind::Symbol(Symbol::Star) => Math::Multiply,
-                TokenKind::Symbol(Symbol::Slash) => Math::Divide,
-                TokenKind::Symbol(Symbol::SlashSlash) => Math::WholeDivide,
-                TokenKind::Symbol(Symbol::Percent) => Math::Remainder,
-                _ => return None,
-            };
-            parser.advance();
-            Some(Operator::Math(math))
-        })
+        self.chain(
+            |parser| parser.negative(Self::value),
+            Self::times_or_divided,
+        )
+    }
+
+    /// What goes before another connector of a call. That ends it, so math needs
+    /// no parentheses there. Calls inside it still do.
+    fn argument_in_middle(&mut self) -> Result<Expression> {
+        let product = |parser: &mut Self| {
+            parser.chain(
+                |parser| parser.negative(Self::argument),
+                Self::times_or_divided,
+            )
+        };
+        self.nested(|parser| parser.chain(product, Self::plus_or_minus))
+    }
+
+    fn plus_or_minus(&mut self) -> Option<Operator> {
+        let math = match self.kind() {
+            TokenKind::Symbol(Symbol::Plus) => Math::Add,
+            TokenKind::Symbol(Symbol::Minus) => Math::Subtract,
+            _ => return None,
+        };
+        self.advance();
+        Some(Operator::Math(math))
+    }
+
+    fn times_or_divided(&mut self) -> Option<Operator> {
+        let math = match self.kind() {
+            TokenKind::Symbol(Symbol::Star) => Math::Multiply,
+            TokenKind::Symbol(Symbol::Slash) => Math::Divide,
+            TokenKind::Symbol(Symbol::SlashSlash) => Math::WholeDivide,
+            TokenKind::Symbol(Symbol::Percent) => Math::Remainder,
+            _ => return None,
+        };
+        self.advance();
+        Some(Operator::Math(math))
     }
 
     /// Operators of one level, worked out left to right.
@@ -1512,15 +1578,15 @@ impl<'a> Parser<'a> {
         )
     }
 
-    fn negative(&mut self) -> Result<Expression> {
+    fn negative(&mut self, value: fn(&mut Self) -> Result<Expression>) -> Result<Expression> {
         if !self.is_symbol(Symbol::Minus) {
-            return self.value();
+            return value(self);
         }
         if let Some(number) = self.negative_number() {
             return Ok(number);
         }
         let start = self.advance();
-        let value = self.nested(Self::negative)?;
+        let value = self.nested(|parser| parser.negative(value))?;
         Ok(Expression {
             span: start.to(value.span),
             kind: ExpressionKind::Negate(Box::new(value)),
@@ -1613,7 +1679,7 @@ impl<'a> Parser<'a> {
         }
         self.advance();
         let mut arguments = Vec::new();
-        for parameter in &header.parameters {
+        for (at, parameter) in header.parameters.iter().enumerate() {
             let ended = matches!(
                 self.kind(),
                 TokenKind::NewLine
@@ -1629,7 +1695,10 @@ impl<'a> Parser<'a> {
                 return self.error(self.wrong_connector(header, Some(connector)));
             }
             self.check_mode(header, parameter)?;
-            arguments.push(self.argument()?);
+            arguments.push(match at + 1 < header.parameters.len() {
+                true => self.argument_in_middle()?,
+                false => self.argument()?,
+            });
         }
         let call = Expression {
             span: start.to(self.before()),

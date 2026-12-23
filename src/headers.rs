@@ -594,7 +594,9 @@ pub fn no_such_library(name: &str, file: &str, span: Span) -> Diagnostic {
     let error = Diagnostic::new(Code::E0133, span, message);
     match similar(name, PARTS.iter().map(|part| part.name)) {
         Some(similar) => error.fix(format!("did you mean {similar}?")),
-        None => error.fix("use \"files\", \"input\", \"lists\", \"random\", \"text\" or \"time\"."),
+        None => error.fix(
+            "use \"files\", \"input\", \"lists\", \"network\", \"random\", \"text\" or \"time\".",
+        ),
     }
 }
 

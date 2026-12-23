@@ -54,6 +54,8 @@ pub enum StatementKind {
         from: Expression,
         to: Expression,
         body: Block,
+        /// Whether it says `parallel` before it.
+        is_parallel: bool,
     },
     /// `for temp in temps`, or `for i, temp in temps`
     ForEach {
@@ -62,6 +64,7 @@ pub enum StatementKind {
         name: Name,
         list: Expression,
         body: Block,
+        is_parallel: bool,
     },
     While {
         condition: Expression,

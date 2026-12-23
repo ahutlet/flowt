@@ -273,6 +273,7 @@ impl Calls {
                     .filter_map(|instruction| match instruction {
                         // Something may call a function that is a value.
                         Instruction::Call { function, .. }
+                        | Instruction::Parallel { function, .. }
                         | Instruction::FunctionValue { function, .. } => Some(function.0 as usize),
                         _ => None,
                     })
@@ -710,6 +711,7 @@ fn stores(instruction: &Instruction) -> Vec<Slot> {
             places.chain(into.iter().copied()).collect()
         }
         Instruction::NextLetter { at, .. } | Instruction::NextEntry { at, .. } => vec![*at],
+        Instruction::Parallel { added, .. } => added.clone(),
         // These only write to slots with text, lists and things.
         Instruction::Load { .. }
         | Instruction::WholeMath { .. }
@@ -791,6 +793,7 @@ fn made(
         Instruction::FunctionValue { to, ty, .. } => Some((*to, *ty)),
         Instruction::Call { to: None, .. }
         | Instruction::CallValue { to: None, .. }
+        | Instruction::Parallel { .. }
         | Instruction::Store { .. }
         | Instruction::StopIf { .. }
         | Instruction::StopWith { .. }
@@ -836,7 +839,11 @@ fn uses(instruction: &Instruction, used: &mut Vec<Operand>) {
         | Instruction::Compare { left, right, .. } => used.extend([*left, *right]),
         Instruction::Call { arguments, .. }
         | Instruction::CallValue { arguments, .. }
+        | Instruction::Parallel { arguments, .. }
         | Instruction::CallForeign { arguments, .. } => {
+            if let Instruction::Parallel { first, last, .. } = instruction {
+                used.extend([*first, *last]);
+            }
             if let Instruction::CallValue { function, .. } = instruction {
                 used.push(*function);
             }
@@ -1112,6 +1119,32 @@ impl<'a> Walk<'a> {
                     Some(to) => self.make(*to, self.results[at]),
                     None => true,
                 }
+            }
+            Instruction::Parallel {
+                function,
+                first,
+                last,
+                arguments,
+                added,
+                ..
+            } => {
+                let (first, last) = (self.range(first), self.range(last));
+                let mut ranges: Vec<Range> = (arguments.iter())
+                    .map(|argument| match argument {
+                        Argument::Value(value, _) => self.range(value),
+                        Argument::Place(_) | Argument::Type { .. } => ANYTHING,
+                    })
+                    .collect();
+                ranges.extend(added.iter().map(|_| ANYTHING));
+                // Without a round nothing calls it.
+                if first.low <= last.high {
+                    ranges.push(Range::new((first.low, last.high)));
+                    self.calls.push((function.0 as usize, ranges));
+                }
+                for slot in stores(instruction) {
+                    self.forget(slot);
+                }
+                true
             }
             Instruction::FunctionValue { to, function, ty } => {
                 // Nothing is known about the calls to it.

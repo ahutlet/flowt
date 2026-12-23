@@ -586,13 +586,18 @@ impl<'a> Checker<'a> {
                 from,
                 to,
                 body,
-            } => self.for_statement(statement.span, name, from, to, body),
+                is_parallel,
+            } => self.for_statement(statement.span, name, [from, to], body, *is_parallel),
             Ast::ForEach {
                 at,
                 name,
                 list,
                 body,
-            } => self.for_each(statement.span, at.as_ref(), name, list, body),
+                is_parallel,
+            } => {
+                let names = (at.as_ref(), name);
+                self.for_each(statement.span, names, list, body, *is_parallel)
+            }
             Ast::While { condition, body } => {
                 self.before_loop(body);
                 let (condition, yes, no) = self.condition(condition, "while", Code::E0209);
@@ -756,9 +761,9 @@ impl<'a> Checker<'a> {
         &mut self,
         span: Span,
         name: &'a ast::Name,
-        from: &'a ast::Expression,
-        to: &'a ast::Expression,
+        [from, to]: [&'a ast::Expression; 2],
         body: &'a ast::Block,
+        is_parallel: bool,
     ) -> StatementKind {
         // A written end takes the type of the other one, if that is whole.
         let (from, to) = if self.natural(from) == Some(Types::INT) {
@@ -791,6 +796,7 @@ impl<'a> Checker<'a> {
             from,
             to,
             body,
+            is_parallel,
         }
     }
 
@@ -816,10 +822,10 @@ impl<'a> Checker<'a> {
     fn for_each(
         &mut self,
         span: Span,
-        at: Option<&'a ast::Name>,
-        name: &'a ast::Name,
+        (at, name): (Option<&'a ast::Name>, &'a ast::Name),
         list: &'a ast::Expression,
         body: &'a ast::Block,
+        is_parallel: bool,
     ) -> StatementKind {
         let list = self.expression(list);
         let mut list = self.present(list);
@@ -836,6 +842,25 @@ impl<'a> Checker<'a> {
                 Types::UNKNOWN
             }
         };
+        let is_list = self.types.item(list.ty).is_some();
+        if is_parallel && !is_list && list.ty != Types::UNKNOWN {
+            let error = Diagnostic::new(
+                Code::E0270,
+                list.span,
+                format!(
+                    "A \"parallel\" loop goes through a list or a range, but this is {}.",
+                    self.types.described(list.ty)
+                ),
+            );
+            self.error(match entries {
+                Some(_) => error
+                    .fix("go through its keys: \"keys of\" in \"use lists\" gives them as a list."),
+                None if list.ty == Types::TEXT => error.fix(
+                    "go through a list of its letters: \"letters of\" in \"use text\" gives one.",
+                ),
+                None => error.fix("leave out \"parallel\"."),
+            });
+        }
         let through = |name, ty| LoopName {
             name,
             ty,
@@ -865,6 +890,7 @@ impl<'a> Checker<'a> {
             holder: self.hold(&mut list),
             list,
             body,
+            is_parallel,
         }
     }
 

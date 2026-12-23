@@ -1,0 +1,25 @@
+E0141 tests/reject/parallel_leaves.flowt line 8
+            if n > 3, return n
+                      ^^^^^^
+"return" would leave this "parallel" loop, and its other rounds may be running already.
+Fix: use "continue" to end only this round, or leave out "parallel".
+E0141 tests/reject/parallel_leaves.flowt line 9
+            if n < 0, fail "no"
+                      ^^^^
+"fail" would leave this "parallel" loop, and its other rounds may be running already.
+Fix: use "continue" to end only this round, or leave out "parallel".
+E0141 tests/reject/parallel_leaves.flowt line 10
+            x = Int from "a" otherwise fail
+                                       ^^^^
+"fail" would leave this "parallel" loop, and its other rounds may be running already.
+Fix: use "continue" to end only this round, or leave out "parallel".
+E0141 tests/reject/parallel_leaves.flowt line 14
+        if n is 2, break
+                   ^^^^^
+"break" would leave this "parallel" loop, and its other rounds may be running already.
+Fix: use "continue" to end only this round, or leave out "parallel".
+E0141 tests/reject/parallel_leaves.flowt line 18
+        y = Int from "a" otherwise break
+                                   ^^^^^
+"break" would leave this "parallel" loop, and its other rounds may be running already.
+Fix: use "continue" to end only this round, or leave out "parallel".
