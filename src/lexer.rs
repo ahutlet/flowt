@@ -646,6 +646,8 @@ impl<'a> Lexer<'a> {
                             | TokenKind::Symbol(Symbol::Close | Symbol::CloseList)
                     )
                 );
+            // "{" was meant to show a brace.
+            let is_lone_brace = self.tokens.is_empty() && !rest.contains('}');
             match self.peek() {
                 Some('}') if self.tokens.is_empty() => {
                     self.at += 1;
@@ -663,7 +665,9 @@ impl<'a> Lexer<'a> {
                     self.at += 1;
                     return Ok(());
                 }
-                _ if self.at_line_end() || (after_value && self.peek() == Some('"')) => {
+                _ if self.at_line_end()
+                    || (self.peek() == Some('"') && (after_value || is_lone_brace)) =>
+                {
                     self.at = open + 1;
                     return self.error(
                         Diagnostic::new(Code::E0107, self.span(open), "This { is never closed.")

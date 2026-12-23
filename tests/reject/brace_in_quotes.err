@@ -1,0 +1,10 @@
+E0107 tests/reject/brace_in_quotes.flowt line 4
+    openers = ["(", "[", "{"]
+                          ^
+This { is never closed.
+Fix: add } after the value, or write {{ to show a brace.
+E0107 tests/reject/brace_in_quotes.flowt line 6
+        return letter is "(" or letter is "{"
+                                           ^
+This { is never closed.
+Fix: add } after the value, or write {{ to show a brace.

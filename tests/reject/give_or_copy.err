@@ -2,7 +2,7 @@ E0302 tests/reject/give_or_copy.flowt line 8
     keep names
          ^^^^^
 Flowt doesn't copy lists unless you ask for it, so names can't go in here.
-Fix: write "give names" to hand it over, or "(copy of names)" to keep both.
+Fix: write "give names" to hand it over, or "copy of names" to keep both.
 E0302 tests/reject/give_or_copy.flowt line 9
     other = names
             ^^^^^
@@ -12,4 +12,4 @@ E0302 tests/reject/give_or_copy.flowt line 11
         keep names
              ^^^^^
 Flowt doesn't copy lists unless you ask for it, so names can't go in here.
-Fix: write "(copy of names)".
+Fix: write "copy of names".

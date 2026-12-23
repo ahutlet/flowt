@@ -241,7 +241,7 @@ The pattern is strict:
 - Connectors are reserved: `of about to from with in by into at`.
 - A call must use the same connectors in the same order.
 - Function names are unique. No overloading.
-- An argument is a single value, a `.field`/`[index]` access, or something in parentheses. A negative number such as `-3` is a single value. Nested calls need parentheses: `count of (lines of file)`.
+- An argument is a single value, a `.field`/`[index]` access, or something in parentheses. A negative number such as `-3` is a single value. Nested calls need parentheses: `count of (lines of file)`. Only `copy of` doesn't, because it takes a single value and so ends where that does: `add copy of name to changing names`.
 - `print` and `return` are statements, not functions. They take a whole expression, so `print area of 3 by 4` needs no parentheses.
 - A function can have no parameters. Its name alone calls it.
 - Functions are defined at the top level, not inside other blocks.
@@ -372,7 +372,7 @@ E0301 barn.flowt line 5
     print count of temps
                    ^^^^^
 You gave temps away on line 4, so you can't use it here.
-Fix: use "archive (copy of temps)" on line 4.
+Fix: use "archive copy of temps" on line 4.
 ```
 
 `--json` gives the same information as one compact JSON object per line: code, file, line, column, length, message, fix. Columns count characters, starting at 1.
@@ -388,7 +388,7 @@ Error codes never change meaning:
 
 An error in a running program looks the same as one from the compiler. It goes to stderr, and the program exits with status 2. When the compiler finds an error, `flowt` exits with status 1.
 
-Passing a fresh value, such as `(copy of temps)`, to a `take` parameter doesn't need `give`.
+Passing a fresh value, such as `copy of temps`, to a `take` parameter doesn't need `give`.
 
 ## 13. Compiler
 
@@ -557,7 +557,7 @@ print "It has {count of (lines of report)} lines."
 
 - The `use` lines come first in a file, one part to a line. So the top of a program shows what it touches.
 - The parts are `files`, `input`, `lists` (section 20), `random` (section 19), `text` and `time`. They hold functions, and `time` also a thing.
-- A `use` that nothing in the file needs is an error.
+- A `use` that nothing in the file needs does no harm. Writing the same one twice is an error.
 - Calling a library function without its `use` is an error that says which line to add.
 - Your own functions and things can't have the name of one that a `use` brings in.
 

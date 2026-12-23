@@ -1,0 +1,8 @@
+# error: E0121 line 6
+# error: E0124 line 7
+# error: E0121 line 8
+names = ["hen"]
+kept: List of Text = []
+add copy of names[0] + "s" to changing kept
+add copy of count of names to changing kept
+add copy names[0] to changing kept

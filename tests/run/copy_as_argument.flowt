@@ -1,0 +1,25 @@
+# "copy of" takes one name, so it needs no parentheses inside a call.
+use lists
+
+thing Bird
+    name: Text
+    eggs: List of Int
+
+to joined of first: Text with second: Text returns Text
+    return "{first}+{second}"
+
+names = ["hen", "duck"]
+kept: List of Text = []
+for name in names
+    add copy of name to changing kept
+add copy of names[0] to changing kept
+bird = Bird(name: "Ann", eggs: [3, 1, 2])
+add copy of bird.name to changing kept
+print kept
+print joined of copy of bird.name with copy of names[1]
+print sorted of copy of bird.eggs
+print count of copy of names - 1
+to keep take list: List of Text returns Int
+    return count of list
+print keep copy of kept
+print names

@@ -27,7 +27,7 @@ E0302 tests/reject/map_owners.flowt line 22
     add word to changing seen
         ^^^^
 Flowt doesn't copy text unless you ask for it, so word can't go in here.
-Fix: write "give word" to hand it over, or "(copy of word)" to keep both.
+Fix: write "give word" to hand it over, or "copy of word" to keep both.
 E0302 tests/reject/map_owners.flowt line 23
     others = seen
              ^^^^

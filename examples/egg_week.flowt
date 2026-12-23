@@ -27,7 +27,7 @@ for coop in coops
     print "{coop.name}: {rate of coop with 0 decimals}% laying, best on {best_day of coop.eggs}"
 
     last = coop.eggs[count of coop.eggs - 1]
-    if last < coop.eggs[0] / 2, add (copy of coop.name) to changing check
+    if last < coop.eggs[0] / 2, add copy of coop.name to changing check
 
 print "{total} eggs this week."
 if count of check is 0

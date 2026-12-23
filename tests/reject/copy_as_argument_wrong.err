@@ -1,0 +1,14 @@
+E0121 tests/reject/copy_as_argument_wrong.flowt line 6
+    add copy of names[0] + "s" to changing kept
+                         ^
+add is written "add _ to changing _", so "to" should come here.
+Fix: put ( ) around a value that has to be worked out first.
+E0124 tests/reject/copy_as_argument_wrong.flowt line 7
+    add copy of count of names to changing kept
+                ^^^^^
+A call inside another call needs parentheses, so that it is clear what belongs together.
+Fix: put ( ) around the inner call, from "count" to its last value.
+E0121 tests/reject/copy_as_argument_wrong.flowt line 8
+    add copy names[0] to changing kept
+             ^^^^^
+add is written "add _ to changing _", so "to" should come here.

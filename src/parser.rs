@@ -1579,7 +1579,10 @@ impl<'a> Parser<'a> {
             return Ok(number);
         }
         let header = self.call_header();
-        if self.is_conversion() || header.is_some_and(|header| !header.parameters.is_empty()) {
+        // A copy is of one name, so it is clear where it ends.
+        let is_open =
+            |header: &Header| !header.parameters.is_empty() && header.function != Function::Copy;
+        if self.is_conversion() || header.is_some_and(is_open) {
             let span = self.span();
             return self.error(
                 Diagnostic::new(

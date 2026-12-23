@@ -2,7 +2,7 @@ E0306 tests/reject/changing_twice.flowt line 27
     join changing names with names
                              ^^^^^
 This call changes names, so it can't use names at the same time.
-Fix: give it a copy, by writing "(copy of names)".
+Fix: give it a copy, by writing "copy of names".
 E0306 tests/reject/changing_twice.flowt line 28
     swap changing names with changing names
                                       ^^^^^
@@ -17,7 +17,7 @@ E0306 tests/reject/changing_twice.flowt line 30
     join changing farm.names with farm.others
                                   ^^^^^^^^^^^
 This call changes farm.names, which counts as changing all of farm, so it can't use farm.others at the same time.
-Fix: give it a copy, by writing "(copy of farm.others)".
+Fix: give it a copy, by writing "copy of farm.others".
 E0306 tests/reject/changing_twice.flowt line 31
     hand of names to give names
                      ^^^^^^^^^^

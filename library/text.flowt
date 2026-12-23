@@ -7,7 +7,7 @@ public to length of word: Text returns Int
 public to letters of word: Text returns List of Text
     list: List of Text = []
     for letter in word
-        add (copy of letter) to changing list
+        add copy of letter to changing list
     return list
 
 # The lines without their ends. An end after the last line starts no new one.

@@ -17,7 +17,7 @@ E0302 tests/reject/list_store_plain.flowt line 21
     add name to changing names
         ^^^^
 Flowt doesn't copy text unless you ask for it, so name can't go in here.
-Fix: write "give name" to hand it over, or "(copy of name)" to keep both.
+Fix: write "give name" to hand it over, or "copy of name" to keep both.
 E0302 tests/reject/list_store_plain.flowt line 22
     cow.name = names[0]
                ^^^^^^^^

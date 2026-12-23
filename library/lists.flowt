@@ -12,7 +12,7 @@ public to sort changing list: List of any Item needs Item to compare
 public to reversed of list: List of any Item returns List of Item
     new: List of Item = []
     for i in 1 to count of list
-        add (copy of list[count of list - i]) to changing new
+        add copy of list[count of list - i] to changing new
     return new
 
 public to position of wanted: any Item in list: List of Item returns Int or nothing
@@ -25,18 +25,18 @@ public to items of list: List of any Item from first: Int to last: Int returns L
     new: List of Item = []
     for i, item in list
         if i > last, break
-        if i >= first, add (copy of item) to changing new
+        if i >= first, add copy of item to changing new
     return new
 
 # In the order in which they were added to the map.
 public to keys of map: Map of any Key to any Value returns List of Key
     list: List of Key = []
     for key in map
-        add (copy of key) to changing list
+        add copy of key to changing list
     return list
 
 public to values of map: Map of any Key to any Value returns List of Value
     list: List of Value = []
     for key, value in map
-        add (copy of value) to changing list
+        add copy of value to changing list
     return list

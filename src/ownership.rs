@@ -931,7 +931,7 @@ impl<'a> Checker<'a> {
         self.errors.push(match used.is_change {
             true => error.fix("change one at a time, on separate lines."),
             false => error.fix(format!(
-                "give it a copy, by writing \"(copy of {used_source})\"."
+                "give it a copy, by writing \"copy of {used_source}\"."
             )),
         });
     }
@@ -1088,8 +1088,7 @@ impl<'a> Checker<'a> {
                 format!("{name} = give {source}"),
                 format!("{name} = copy of {source}"),
             ),
-            Into::Call => (format!("give {source}"), format!("(copy of {source})")),
-            Into::Part => (format!("give {source}"), format!("copy of {source}")),
+            Into::Call | Into::Part => (format!("give {source}"), format!("copy of {source}")),
         };
         let can_give = place.is_some_and(|place| self.can_give(&place));
         self.errors.push(match can_give {

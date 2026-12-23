@@ -47,4 +47,4 @@ E0302 tests/reject/otherwise_owners.flowt line 46
     nine = pass eight
                 ^^^^^
 Flowt doesn't copy text unless you ask for it, so eight can't go in here.
-Fix: write "give eight" to hand it over, or "(copy of eight)" to keep both.
+Fix: write "give eight" to hand it over, or "copy of eight" to keep both.

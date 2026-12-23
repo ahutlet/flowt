@@ -1,0 +1,7 @@
+# error: E0107 line 4
+# error: E0107 line 6
+# A brace between quotes, as other languages write it.
+openers = ["(", "[", "{"]
+to is_open letter: Text returns Bool
+    return letter is "(" or letter is "{"
+print openers

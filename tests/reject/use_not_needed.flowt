@@ -1,6 +1,0 @@
-# error: E0134 line 3
-# error: E0134 line 5
-use files
-use text
-use time
-print length of "a"

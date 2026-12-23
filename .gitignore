@@ -4,3 +4,4 @@
 /private/
 # Local Claude Code state and personal settings
 /.claude/
+__pycache__/

@@ -10,7 +10,7 @@ use crate::ast;
 use crate::diagnostic::{Code, Diagnostic, Format};
 use crate::headers::{FunctionId, Headers};
 use crate::ir;
-use crate::library::{self, Part, Use};
+use crate::library::{self, Part};
 use crate::source::{FileId, SourceFile, Sources, Span};
 use crate::types::Types;
 use crate::{checker, headers, lexer, llvm, lower, ownership, parser, ranges};
@@ -93,19 +93,6 @@ impl Compiler {
             let (mut program, errors) = parser::parse(&lexed.tokens, &headers, &self.sources);
             program.functions.append(&mut functions);
             mistakes.extend(errors);
-            if mistakes.is_empty() {
-                let last = uses.last().map_or(0, |used| used.span.end);
-                let program = lexed.tokens.iter().filter(|token| token.span.start > last);
-                let is_idle = |used: &&Use| !used.part.is_used_in(program.clone());
-                mistakes.extend(uses.iter().filter(is_idle).map(|used| {
-                    Diagnostic::new(
-                        Code::E0134,
-                        used.span,
-                        format!("Nothing in this file needs {}.", used.part.name),
-                    )
-                    .fix("leave out this line.")
-                }));
-            }
             if mistakes.is_empty() {
                 match self.check_meaning(file, &program, &headers) {
                     Ok(program) => return Ok(program),
