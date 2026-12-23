@@ -1,0 +1,10 @@
+E0220 tests/reject/files_clash.flowt line 4
+    use "parts/more_tools.flowt"
+        ^^^^^^^^^^^^^^^^^^^^^^^^
+tests/reject/parts/tools.flowt and tests/reject/parts/more_tools.flowt both have a function called area, so it isn't clear which one is meant.
+Fix: rename one of them, or use only one of the files.
+E0231 tests/reject/files_clash.flowt line 5
+    use "parts/boxes.flowt"
+        ^^^^^^^^^^^^^^^^^^^
+tests/reject/parts/more_tools.flowt and tests/reject/parts/boxes.flowt both have a type or a shape called Box, so it isn't clear which one is meant.
+Fix: rename one of them, or use only one of the files.

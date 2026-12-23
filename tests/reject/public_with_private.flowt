@@ -1,0 +1,13 @@
+# error: E0269 line 8
+# error: E0269 line 9
+# error: E0269 line 11
+# What others can use can't need something that they can't see.
+thing Secret
+    n: Int
+public thing Open
+    secret: Secret
+public to made of n: Int returns Secret
+    return Secret(n: n)
+public to read of list: List of Secret returns Int
+    return count of list
+print 1

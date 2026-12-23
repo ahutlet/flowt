@@ -1,0 +1,2 @@
+public to half of n: Int returns Float
+    return m / 2

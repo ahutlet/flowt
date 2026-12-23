@@ -8,9 +8,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::ast;
 use crate::diagnostic::{Code, Diagnostic, Format};
-use crate::headers::{FunctionId, Headers};
+use crate::headers::{FunctionId, Headers, Uses};
 use crate::ir;
-use crate::library::{self, Part};
+use crate::library::{self, Part, Use, Used};
 use crate::source::{FileId, SourceFile, Sources, Span};
 use crate::types::Types;
 use crate::{checker, headers, lexer, llvm, lower, ownership, parser, ranges};
@@ -49,6 +49,33 @@ pub struct Compiler {
     parts: Vec<(&'static str, FileId)>,
 }
 
+/// The files of one program, while they are read.
+#[derive(Default)]
+struct Loading {
+    headers: Headers,
+    functions: Vec<(FunctionId, ast::Block)>,
+    constants: Vec<ast::Constant>,
+    mistakes: Vec<Diagnostic>,
+    /// The program's own files.
+    files: Vec<Loaded>,
+    /// The parts of the library.
+    parts: Vec<FileId>,
+    /// The folder with the program's own libraries.
+    libraries: PathBuf,
+}
+
+struct Loaded {
+    /// One file can be found in several ways, but this is always the same.
+    path: PathBuf,
+    file: FileId,
+    /// Not while the files that it uses are read.
+    is_done: bool,
+}
+
+fn folder(path: &Path) -> &Path {
+    path.parent().unwrap_or(Path::new(""))
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Speed {
     /// Build quickly, for `flowt run`.
@@ -75,44 +102,160 @@ impl Compiler {
         self.check_file(file).map_err(Failure::Mistakes)
     }
 
-    /// Checks source code that is already loaded.
+    /// Checks source code that is already loaded, with the files that it uses.
     pub fn check_file(&mut self, file: FileId) -> Result<ir::Program, Vec<Diagnostic>> {
-        let lexed = lexer::lex(file, self.sources.file(file));
-        let mut mistakes = lexed.errors;
-        if !lexed.broken_layout {
-            let (uses, errors) = headers::uses(&lexed.tokens, &self.sources);
-            mistakes.extend(errors);
-            let mut headers = Headers::default();
-            let mut functions = Vec::new();
-            let used = uses.iter().map(|used| used.part);
-            let used: Vec<FileId> = std::iter::once(&library::ALWAYS)
-                .chain(used)
-                .map(|part| self.library(part, &mut headers, &mut functions))
-                .collect();
-            mistakes.extend(headers.read(&lexed.tokens, &used, &self.sources));
-            let (mut program, errors) = parser::parse(&lexed.tokens, &headers, &self.sources);
-            program.functions.append(&mut functions);
-            mistakes.extend(errors);
-            if mistakes.is_empty() {
-                match self.check_meaning(file, &program, &headers) {
-                    Ok(program) => return Ok(program),
-                    Err(errors) => mistakes = errors,
-                }
+        let path = PathBuf::from(&self.sources.file(file).path);
+        let mut loading = Loading {
+            libraries: folder(&path).join("libraries"),
+            ..Loading::default()
+        };
+        // Code that isn't in a file can't be used by one either.
+        let whole = fs::canonicalize(&path).unwrap_or(path);
+        loading.files.push(Loaded {
+            path: whole,
+            file,
+            is_done: false,
+        });
+        let block = self.load(file, &mut loading);
+        let mut mistakes = loading.mistakes;
+        if mistakes.is_empty() {
+            let program = ast::Program {
+                functions: loading.functions,
+                constants: loading.constants,
+                block,
+            };
+            match self.check_meaning(file, &program, &loading.headers) {
+                Ok(program) => return Ok(program),
+                Err(errors) => mistakes = errors,
             }
         }
-        mistakes.sort_by_key(|mistake| mistake.span.start);
+        mistakes.sort_by_key(|mistake| (mistake.span.file, mistake.span.start));
         // A function checked for several types finds the same mistake each time.
         mistakes.dedup_by_key(|mistake| (mistake.code, mistake.span));
         Err(mistakes)
     }
 
-    /// Reads a part of the library, and returns its file.
-    fn library(
+    /// Reads a file after the files that it uses. Returns what it does by
+    /// itself.
+    fn load(&mut self, file: FileId, loading: &mut Loading) -> ast::Block {
+        let nothing = || ast::Block {
+            statements: Vec::new(),
+        };
+        let lexed = lexer::lex(file, self.sources.file(file));
+        loading.mistakes.extend(lexed.errors);
+        if lexed.broken_layout {
+            return nothing();
+        }
+        let (uses, errors) = headers::uses(&lexed.tokens, &self.sources);
+        loading.mistakes.extend(errors);
+        let mut used = vec![Uses {
+            file: self.library(&library::ALWAYS, loading),
+            span: None,
+        }];
+        let mut all_work = true;
+        for Use { what, span } in uses {
+            let other = match self.find(file, &what, span, loading) {
+                Ok(other) => other,
+                Err(mistake) => {
+                    loading.mistakes.push(mistake);
+                    continue;
+                }
+            };
+            if let Some(first) = used.iter().find(|first| first.file == other) {
+                let first = first.span.expect("nothing else uses that part");
+                let mistake = headers::used_twice(first, span, &self.sources);
+                loading.mistakes.push(mistake);
+                continue;
+            }
+            all_work &= !(loading.mistakes.iter()).any(|mistake| mistake.span.file == other);
+            let span = Some(span);
+            used.push(Uses { file: other, span });
+        }
+        if !all_work {
+            // Most of what is wrong here would come from there.
+            return nothing();
+        }
+        let headers = &mut loading.headers;
+        let errors = headers.read(file, &lexed.tokens, used, &self.sources);
+        loading.mistakes.extend(errors);
+        let (program, errors) = parser::parse(&lexed.tokens, headers, &self.sources);
+        loading.mistakes.extend(errors);
+        loading.functions.extend(program.functions);
+        loading.constants.extend(program.constants);
+        program.block
+    }
+
+    /// The file that a `use` in another file means. Reads it if that hasn't
+    /// happened yet.
+    fn find(
         &mut self,
-        part: &'static Part,
-        headers: &mut Headers,
-        functions: &mut Vec<(FunctionId, ast::Block)>,
-    ) -> FileId {
+        from: FileId,
+        what: &Used,
+        span: Span,
+        loading: &mut Loading,
+    ) -> Result<FileId, Diagnostic> {
+        let path = match what {
+            Used::File(name) => folder(Path::new(&self.sources.file(from).path)).join(name),
+            Used::Name(name) => {
+                if let Some(part) = Part::find(name) {
+                    return Ok(self.library(part, loading));
+                }
+                let file = format!("{name}.flowt");
+                let own = loading.libraries.join(&file);
+                let in_folder = loading.libraries.join(name).join(&file);
+                match (in_folder.exists(), own.exists()) {
+                    (true, _) => in_folder,
+                    (_, true) => own,
+                    _ => {
+                        let own = own.display().to_string();
+                        return Err(headers::no_such_library(name, &own, span));
+                    }
+                }
+            }
+        };
+        let missing = |message: String| {
+            Diagnostic::new(Code::E0133, span, message)
+                .fix("check its name. A file is found from the folder of the one that uses it.")
+        };
+        let shown = path.display().to_string();
+        let whole = fs::canonicalize(&path);
+        let whole = whole.map_err(|_| missing(format!("There is no file called {shown}.")))?;
+        if let Some(known) = loading.files.iter().find(|known| known.path == whole) {
+            if known.is_done {
+                return Ok(known.file);
+            }
+            let message = format!(
+                "{} uses this file, so this one can't use it as well.",
+                self.sources.file(known.file).path
+            );
+            let error = Diagnostic::new(Code::E0140, span, message);
+            return Err(error.fix("put what both of them need in a third file."));
+        }
+        let file = match self.read(&shown) {
+            Ok(file) => file,
+            Err(Failure::Other(message)) => return Err(missing(message)),
+            Err(Failure::Mistakes(mut mistakes)) => return Err(mistakes.remove(0)),
+        };
+        let at = loading.files.len();
+        loading.files.push(Loaded {
+            path: whole,
+            file,
+            is_done: false,
+        });
+        let block = self.load(file, loading);
+        if let Some(first) = block.statements.first() {
+            let message = "Another file uses this one, so it can't do anything by itself. Only the program can.";
+            let error = Diagnostic::new(Code::E0139, first.span, message);
+            loading.mistakes.push(error.fix(
+                "put this in a function, or use \"constant\" for a value that never changes.",
+            ));
+        }
+        loading.files[at].is_done = true;
+        Ok(file)
+    }
+
+    /// Reads a part of the library, and returns its file.
+    fn library(&mut self, part: &'static Part, loading: &mut Loading) -> FileId {
         let known = self.parts.iter().find(|(name, _)| *name == part.name);
         let file = known.map(|(_, file)| *file).unwrap_or_else(|| {
             let mut source = SourceFile::new(part.name.into(), part.source.into());
@@ -121,16 +264,21 @@ impl Compiler {
             self.parts.push((part.name, file));
             file
         });
+        if loading.parts.contains(&file) {
+            return file;
+        }
+        loading.parts.push(file);
+        let headers = &mut loading.headers;
         let lexed = lexer::lex(file, self.sources.file(file));
         let mut mistakes = lexed.errors;
-        mistakes.extend(headers.read(&lexed.tokens, &[], &self.sources));
+        mistakes.extend(headers.read(file, &lexed.tokens, Vec::new(), &self.sources));
         let (program, errors) = parser::parse(&lexed.tokens, headers, &self.sources);
         mistakes.extend(errors);
         if let Some(mistake) = mistakes.first() {
             let shown = Format::Person.render(mistake, &self.sources);
             panic!("the library has a mistake\n{shown}");
         }
-        functions.extend(program.functions);
+        loading.functions.extend(program.functions);
         file
     }
 

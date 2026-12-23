@@ -1,0 +1,5 @@
+E0140 tests/reject/parts/round_b.flowt line 1
+    use "round_a.flowt"
+        ^^^^^^^^^^^^^^^
+tests/reject/parts/round_a.flowt uses this file, so this one can't use it as well.
+Fix: put what both of them need in a third file.

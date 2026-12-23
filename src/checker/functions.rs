@@ -27,6 +27,15 @@ impl<'a> Checker<'a> {
             };
             self.signatures.push(Signature { parameters, result });
             self.frame.type_names.clear();
+            if header.is_public {
+                let written = header
+                    .parameters
+                    .iter()
+                    .filter_map(|p| p.written_type.as_ref());
+                for written in written.chain(&header.written_result) {
+                    self.check_public(written, &header.name);
+                }
+            }
 
             let untyped = header.parameters.iter().find(|p| p.written_type.is_none());
             if let Some(parameter) = untyped.filter(|_| header.is_public) {
@@ -48,12 +57,12 @@ impl<'a> Checker<'a> {
 
     /// Functions that nothing calls are checked too, as far as that is
     /// possible without knowing their argument types.
-    pub(super) fn check_uncalled(&mut self, file: FileId) {
+    pub(super) fn check_uncalled(&mut self) {
         for id in (0..self.headers.count_defined()).map(FunctionId) {
             // The library has its own tests.
-            let is_here = (self.headers.defined(id).span).is_some_and(|span| span.file == file);
+            let is_library = self.is_library(id);
             let is_any = !self.headers.defined(id).any.is_empty();
-            if self.checked.contains(&id) && !is_any || !is_here {
+            if self.checked.contains(&id) && !is_any || is_library {
                 continue;
             }
             let written = &self.signatures[id.0 as usize].parameters;
@@ -421,6 +430,9 @@ impl<'a> Checker<'a> {
     /// `total = 5` in a function looks like it changes a total outside.
     /// What is stored into a parameter does go outside, if it is `changing`.
     fn check_seems_to_change(&mut self, header: &Header, body: &ast::Block, parameters: usize) {
+        if header.span.is_none_or(|span| span.file != self.file) {
+            return;
+        }
         for local in self.frame.locals.iter().skip(parameters) {
             let name = &local.name;
             if self.frame.used.contains(name) || find_store(self.top_level, name).is_none() {

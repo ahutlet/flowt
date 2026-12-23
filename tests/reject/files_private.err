@@ -1,0 +1,5 @@
+E0218 tests/reject/files_private.flowt line 6
+    print private_one of 4
+          ^^^^^^^^^^^
+private_one is in tests/reject/parts/tools.flowt, but it isn't public, so only that file can use it.
+Fix: write "public to private_one" on line 4 of that file.

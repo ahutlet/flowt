@@ -1,6 +1,6 @@
 # The clock, and how long things take.
 
-thing Time
+public thing Time
     year: Int
     month: Int
     day: Int

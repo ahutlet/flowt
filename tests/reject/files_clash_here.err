@@ -1,0 +1,10 @@
+E0220 tests/reject/files_clash_here.flowt line 4
+    to area of n: Int returns Int
+       ^^^^
+tests/reject/parts/more_tools.flowt, which this file uses, already has a function called area.
+Fix: give this one another name.
+E0231 tests/reject/files_clash_here.flowt line 6
+    thing Box
+          ^^^
+tests/reject/parts/more_tools.flowt, which this file uses, already has a thing called Box.
+Fix: give this one another name.

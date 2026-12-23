@@ -1,0 +1,23 @@
+# Each file only sees what is public in the files that it uses.
+use "parts/shapes.flowt"
+use "parts/units.flowt"
+use lists
+
+thing Secret
+    word: Text
+
+constant hidden = "from here"
+
+to helped with n: Int returns Text
+    return "{hidden} {n}"
+
+shapes: List of Shape = [Round(radius: 1.0), Flat(box: Box(width: 2.0, height: 1.5)), Flat(box: unit_box)]
+for shape in shapes
+    print area of shape
+print converted of shapes by area
+print shout about "hen"
+print helped with 5
+print Secret(word: copy of corner)
+print unit
+print told
+print swapped of Pair(first: 1, second: "a")

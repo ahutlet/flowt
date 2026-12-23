@@ -1,0 +1,11 @@
+# milestone: 11
+to total of numbers: List of Int by change: (function of Int returns Int) returns Int
+    sum = 0
+    for number in numbers
+        sum = sum + (change of number)
+    return sum
+
+to doubled n: Int returns Int
+    return n * 2
+
+print total of [1, 2, 3] by doubled     # 12

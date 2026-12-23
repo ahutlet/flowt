@@ -2,8 +2,8 @@
 
 use std::ops::Range;
 
-/// Which file a span is in: the program, or a part of the library.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Which file a span is in: the program, another file, or a part of the library.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct FileId(pub u32);
 
 /// A piece of source code, as byte offsets into one file.
@@ -73,6 +73,11 @@ impl Sources {
     pub fn add(&mut self, file: SourceFile) -> FileId {
         self.files.push(file);
         FileId(self.files.len() as u32 - 1)
+    }
+
+    /// Every file, in the order in which they were read.
+    pub fn ids(&self) -> impl Iterator<Item = FileId> + use<> {
+        (0..self.files.len() as u32).map(FileId)
     }
 
     pub fn file(&self, id: FileId) -> &SourceFile {

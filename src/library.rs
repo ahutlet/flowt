@@ -45,8 +45,17 @@ pub const PARTS: [Part; 6] = [
 
 /// A `use` line in a program.
 pub struct Use {
-    pub part: &'static Part,
+    pub what: Used,
+    /// What comes after `use`.
     pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Used {
+    /// `use files`: a part of the library, or a library of one's own.
+    Name(String),
+    /// `use "shapes.flowt"`
+    File(String),
 }
 
 impl Part {
@@ -71,7 +80,7 @@ impl Part {
     pub fn has(&self, name: &str) -> bool {
         self.source.lines().any(|line| {
             let rest = line.strip_prefix("public to ");
-            let rest = rest.or_else(|| line.strip_prefix("thing "));
+            let rest = rest.or_else(|| line.strip_prefix("public thing "));
             rest.is_some_and(|rest| rest.split(' ').next() == Some(name))
         })
     }

@@ -79,7 +79,7 @@ impl<'a> Checker<'a> {
                 let Some((thing, types)) = self.types.made_from(ty).cloned() else {
                     return false;
                 };
-                let is_same = self.headers.thing_number(name) == Some(thing);
+                let is_same = self.headers.thing_number(name, written.span.file) == Some(thing);
                 is_same
                     && parts.len() == types.len()
                     && (parts.iter().zip(types))

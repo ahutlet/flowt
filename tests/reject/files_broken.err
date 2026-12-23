@@ -1,0 +1,5 @@
+E0201 tests/reject/parts/broken.flowt line 2
+        return m / 2
+               ^
+There is no value called m.
+Fix: store something in m before this line.

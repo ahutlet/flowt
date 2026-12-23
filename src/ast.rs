@@ -13,6 +13,7 @@ pub struct Program {
 
 /// `constant tax = 0.13`
 pub struct Constant {
+    pub is_public: bool,
     pub name: Name,
     pub written_type: Option<TypeName>,
     pub value: Expression,

@@ -1,0 +1,4 @@
+use barns
+
+public to fenced of doors: Int returns Text
+    return "{barn with doors} and a fence"

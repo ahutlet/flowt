@@ -1,0 +1,5 @@
+# A library with more than one file.
+use "doors.flowt"
+
+public to barn with doors: Int returns Text
+    return "a barn with {count_doors of doors}"

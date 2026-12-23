@@ -1,0 +1,5 @@
+public to area of n: Float returns Float
+    return n
+
+public thing Box
+    n: Int

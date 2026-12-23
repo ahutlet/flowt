@@ -1,0 +1,6 @@
+public thing Box
+    width: Float
+    height: Float
+
+public to area of box: Box returns Float
+    return box.width * box.height

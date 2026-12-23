@@ -1,0 +1,6 @@
+# error: E0218 line 6
+# What isn't public can't be used outside its file.
+use "parts/tools.flowt"
+
+print twice of 4
+print private_one of 4

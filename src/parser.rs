@@ -10,7 +10,7 @@ use crate::ast::*;
 use crate::diagnostic::{Code, Diagnostic};
 use crate::headers::{self, Function, FunctionId, Header, Headers, Parameter};
 use crate::library::Part;
-use crate::source::{Sources, Span};
+use crate::source::{FileId, Sources, Span};
 use crate::token::{Piece, Symbol, Token, TokenKind, Word};
 use crate::types;
 
@@ -27,6 +27,7 @@ pub fn parse(tokens: &[Token], headers: &Headers, sources: &Sources) -> (Program
         at: 0,
         headers,
         sources,
+        file: tokens[0].span.file,
         errors: Vec::new(),
         depth: 0,
         loops: 0,
@@ -61,6 +62,7 @@ struct Parser<'a> {
     at: usize,
     headers: &'a Headers,
     sources: &'a Sources,
+    file: FileId,
     errors: Vec<Diagnostic>,
     depth: usize,
     loops: usize,
@@ -195,7 +197,7 @@ impl<'a> Parser<'a> {
         let is_comment = match &line[at + 1..] {
             [first, second, ..] => {
                 let calls = match &first.kind {
-                    TokenKind::Name(name) => self.headers.get(name).is_some(),
+                    TokenKind::Name(name) => self.headers.get(name, self.file).is_some(),
                     kind => *kind == TokenKind::Word(Word::Give),
                 };
                 !calls && is_word(first) && is_word(second)
@@ -325,16 +327,33 @@ impl<'a> Parser<'a> {
                     .fix("line it up with the line above."),
                 );
             }
-            TokenKind::Word(Word::To | Word::Public) if !self.next_is_store() => {
+            TokenKind::Word(Word::Public)
+                if *self.next_kind() == TokenKind::Word(Word::Constant) =>
+            {
+                self.advance();
+                self.constant(true)?;
+                return Ok(None);
+            }
+            TokenKind::Word(Word::To | Word::Public)
+                if !self.next_is_store() && !self.is_public_thing() =>
+            {
                 self.function()?;
                 return Ok(None);
             }
             TokenKind::Word(Word::Match) if !self.next_is_store() => self.match_statement()?,
             TokenKind::Word(Word::Constant) if !self.next_is_store() => {
-                self.constant()?;
+                self.constant(false)?;
                 return Ok(None);
             }
-            TokenKind::Word(word @ (Word::Thing | Word::Choice)) if !self.next_is_store() => {
+            TokenKind::Word(word @ (Word::Thing | Word::Choice | Word::Public))
+                if !self.next_is_store() =>
+            {
+                let word = match word {
+                    Word::Public if *self.next_kind() == TokenKind::Word(Word::Choice) => {
+                        &Word::Choice
+                    }
+                    _ => word,
+                };
                 // The header pass has read it, and explained any mistakes.
                 let result = match self.headers.is_thing_at(self.at) {
                     true => Ok(None),
@@ -410,6 +429,15 @@ impl<'a> Parser<'a> {
             kind,
             span: start.to(self.before()),
         }))
+    }
+
+    /// Whether this is `public thing` or `public choice`.
+    fn is_public_thing(&self) -> bool {
+        self.is_word(Word::Public)
+            && matches!(
+                self.next_kind(),
+                TokenKind::Word(Word::Thing | Word::Choice)
+            )
     }
 
     fn function(&mut self) -> Result<()> {
@@ -527,7 +555,10 @@ impl<'a> Parser<'a> {
         };
         self.name_stored(&name, written_type.as_ref());
         let is_function = self.values.contains_key(&name.text);
-        if is_function && written_type.is_some() && self.headers.get(&name.text).is_some() {
+        if is_function
+            && written_type.is_some()
+            && self.headers.get(&name.text, self.file).is_some()
+        {
             return self.error(headers::name_taken(&name.text, name.span));
         }
         if !self.eat_symbol(Symbol::Equal) {
@@ -570,7 +601,7 @@ impl<'a> Parser<'a> {
                 "if it has a function, write its type where it gets its value: \"{name}: (function of Int returns Int)\"."
             ));
         }
-        self.headers.unknown(name, span)
+        self.headers.unknown(name, span, self.sources)
     }
 
     /// A line that starts with a name but doesn't store into it.
@@ -709,7 +740,7 @@ impl<'a> Parser<'a> {
         }
         if let ExpressionKind::Name(name) = &value.kind
             && !self.stored.contains(name)
-            && let Some(header) = self.headers.get(name)
+            && let Some(header) = self.headers.get(name, self.file)
             && let Some(first) = header.parameters.first()
         {
             return self.error(header.unfinished(first, value.span));
@@ -869,7 +900,7 @@ impl<'a> Parser<'a> {
     }
 
     /// `constant tax = 0.13`
-    fn constant(&mut self) -> Result<()> {
+    fn constant(&mut self, is_public: bool) -> Result<()> {
         let start = self.advance();
         if self.depth > 0 || self.in_function {
             let error = Diagnostic::new(
@@ -895,6 +926,7 @@ impl<'a> Parser<'a> {
         let value = self.expression()?;
         self.end_of_line()?;
         self.constants.push(Constant {
+            is_public,
             name,
             written_type,
             value,
@@ -1106,9 +1138,9 @@ impl<'a> Parser<'a> {
     fn unknown_before(&self) -> Option<Diagnostic> {
         let before = &self.tokens[self.at.checked_sub(1)?];
         match &before.kind {
-            TokenKind::Name(name) if self.headers.get(name).is_none() => {
+            TokenKind::Name(name) if self.headers.get(name, self.file).is_none() => {
                 Part::with(name)?;
-                Some(self.headers.unknown(name, before.span))
+                Some(self.headers.unknown(name, before.span, self.sources))
             }
             _ => None,
         }
@@ -1117,7 +1149,7 @@ impl<'a> Parser<'a> {
     /// The function whose name is the token before this one.
     fn function_before(&self) -> Option<&'a Header> {
         match &self.tokens[self.at.checked_sub(1)?].kind {
-            TokenKind::Name(name) => self.headers.get(name),
+            TokenKind::Name(name) => self.headers.get(name, self.file),
             _ => None,
         }
     }
@@ -1163,7 +1195,7 @@ impl<'a> Parser<'a> {
         if let TokenKind::Name(name) = &before.kind
             && !is_argument
         {
-            return match self.headers.get(name) {
+            return match self.headers.get(name, self.file) {
                 Some(header) => self.wrong_connector(header, header.first_connector()),
                 None => match self.values.get(name) {
                     Some(header) => self.wrong_connector(header, header.first_connector()),
@@ -1220,7 +1252,11 @@ impl<'a> Parser<'a> {
         let span = self.span();
         match self.kind() {
             TokenKind::Name(name) => {
-                if self.headers.get(name).is_some_and(Header::owns_name) {
+                if self
+                    .headers
+                    .get(name, self.file)
+                    .is_some_and(Header::owns_name)
+                {
                     return self.error(headers::name_taken(name, span));
                 }
                 self.advance();
@@ -1546,7 +1582,7 @@ impl<'a> Parser<'a> {
             return None;
         };
         let value = self.values.get(name).cloned();
-        let header = value.or_else(|| self.headers.get_shared(name))?;
+        let header = value.or_else(|| self.headers.get_shared(name, self.file).cloned())?;
         let is_own = matches!(header.function, Function::Defined(_));
         let starts = match header.first_connector() {
             Some(connector) => *self.next_kind() == TokenKind::Word(connector),
@@ -1700,7 +1736,7 @@ impl<'a> Parser<'a> {
             TokenKind::Word(Word::Problem) => ExpressionKind::Problem,
             TokenKind::Text(pieces) => ExpressionKind::Text(self.text(pieces)?),
             TokenKind::TypeName(name)
-                if self.headers.choice_with(name).is_some()
+                if self.headers.choice_with(name, self.file).is_some()
                     && *self.next_kind() != TokenKind::Symbol(Symbol::Open) =>
             {
                 ExpressionKind::Shape(Name {
@@ -1710,11 +1746,11 @@ impl<'a> Parser<'a> {
             }
             TokenKind::Name(name) => {
                 if *self.next_kind() == TokenKind::Symbol(Symbol::Open) {
-                    let header = self.headers.get(name);
+                    let header = self.headers.get(name, self.file);
                     return self.error(
                         match header.and_then(|h| Some((h, h.parameters.first()?))) {
                             Some((header, first)) => header.unfinished(first, start),
-                            None => self.headers.unknown(name, start),
+                            None => self.headers.unknown(name, start, self.sources),
                         },
                     );
                 }
@@ -1856,7 +1892,7 @@ impl<'a> Parser<'a> {
                 ),
             ),
         };
-        let written = match self.headers.thing(&thing.text) {
+        let written = match self.headers.thing(&thing.text, self.file) {
             Some(known) if !known.fields.is_empty() => {
                 let fields: Vec<String> = known
                     .fields

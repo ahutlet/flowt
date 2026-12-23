@@ -573,10 +573,10 @@ impl<'a> Checker<'a> {
         written: &'a [(ast::Name, ast::Expression)],
         wanted: Option<TypeId>,
     ) -> Expression {
-        let shape = self.shape_named(&name.text);
+        let shape = self.shape_named(name);
         let number = match shape {
             Some((thing, _)) => Some(thing),
-            None => self.headers.thing_number(&name.text),
+            None => self.headers.thing_number(&name.text, name.span.file),
         };
         let thing = number.map(|at| (at, &self.headers.things[at]));
         let ty = match thing {
@@ -587,7 +587,7 @@ impl<'a> Checker<'a> {
                 };
                 self.types_for(at, fields, name, written, wanted)
             }
-            Some((_, thing)) => self.types.find(&thing.name.text).unwrap_or(Types::UNKNOWN),
+            Some((at, _)) => self.plain_thing(at),
             None => self.find_type(&name.text, name.span),
         };
         let shape = shape.filter(|_| ty != Types::UNKNOWN);

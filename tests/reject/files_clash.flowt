@@ -1,0 +1,6 @@
+# error: E0220 line 4
+# error: E0231 line 5
+use "parts/tools.flowt"
+use "parts/more_tools.flowt"
+use "parts/boxes.flowt"
+print 1

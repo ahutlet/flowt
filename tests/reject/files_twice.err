@@ -1,0 +1,5 @@
+E0134 tests/reject/files_twice.flowt line 3
+    use "parts/../parts/tools.flowt"
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Line 2 already says to use "parts/tools.flowt".
+Fix: leave out this line.

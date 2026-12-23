@@ -2,7 +2,6 @@
 
 use super::*;
 use crate::ast::{TypeName, TypeNameKind};
-use crate::headers;
 use crate::library::Part;
 use crate::token::Word;
 use crate::types::{Field, Shape};
@@ -42,11 +41,17 @@ impl<'a> Checker<'a> {
                     true => self.types.add_thing(&thing.name.text),
                     false => self.types.add_choice(&thing.name.text, shapes(thing)),
                 };
+                self.plain_things.insert(at, id);
                 (at, id)
             })
             .collect();
         for (at, id) in &plain {
             self.read_fields(*at, *id);
+        }
+        for thing in things.iter().filter(|thing| thing.is_public) {
+            for (_, written) in &thing.fields {
+                self.check_public(written, &thing.name.text);
+            }
         }
         // Things for any type are checked by themselves too.
         for (at, thing) in things.iter().enumerate() {
@@ -67,9 +72,75 @@ impl<'a> Checker<'a> {
         self.reading_things = false;
     }
 
+    /// The type of a thing or a choice that isn't for any type.
+    pub(super) fn plain_thing(&self, at: usize) -> TypeId {
+        (self.plain_things.get(&at).copied()).unwrap_or(Types::UNKNOWN)
+    }
+
+    /// Reports a written type in something public that other files can't see.
+    /// `what` is the name of the public one.
+    pub(super) fn check_public(&mut self, written: &TypeName, what: &str) {
+        let parts: Vec<&TypeName> = match &written.kind {
+            TypeNameKind::Any(_) => return,
+            TypeNameKind::Named(_) => Vec::new(),
+            TypeNameKind::List(inner) | TypeNameKind::Maybe(inner) => vec![&**inner],
+            TypeNameKind::Made(_, parts) => parts.iter().map(|(_, part)| part).collect(),
+            TypeNameKind::Function(function) => {
+                let parameters = function.parameters.iter().map(|(_, _, part)| part);
+                parameters.chain(&function.result).collect()
+            }
+        };
+        if let TypeNameKind::Named(name) | TypeNameKind::Made(name, _) = &written.kind
+            && let Some(at) = self.headers.thing_number(name, written.span.file)
+        {
+            self.check_thing_public(at, written.span, what);
+        }
+        for part in parts {
+            self.check_public(part, what);
+        }
+    }
+
+    /// The same for a type that isn't written.
+    pub(super) fn check_public_type(&mut self, ty: TypeId, span: Span, what: &str) {
+        let at = match self.types.made_from(ty) {
+            Some((at, _)) => Some(*at),
+            None => {
+                let mut things = self.plain_things.iter();
+                things.find(|(_, thing)| **thing == ty).map(|(at, _)| *at)
+            }
+        };
+        if let Some(at) = at {
+            self.check_thing_public(at, span, what);
+        } else if let Type::List(inner) | Type::Maybe(inner) | Type::Set(inner) = self.types.get(ty)
+        {
+            self.check_public_type(inner, span, what);
+        } else if let Type::Map(key, value) = self.types.get(ty) {
+            self.check_public_type(key, span, what);
+            self.check_public_type(value, span, what);
+        }
+    }
+
+    fn check_thing_public(&mut self, at: usize, span: Span, what: &str) {
+        let thing = &self.headers.things[at];
+        if thing.is_public || thing.name.span.file != span.file {
+            return;
+        }
+        let name = &thing.name.text;
+        let word = match thing.shapes.is_empty() {
+            true => "thing",
+            false => "choice",
+        };
+        let message = format!(
+            "{what} is public and {name} isn't, so another file that uses {what} couldn't see what {name} is."
+        );
+        let error = Diagnostic::new(Code::E0269, span, message);
+        let line = self.line(thing.name.span);
+        self.error(error.fix(format!("write \"public {word} {name}\" on line {line}.")));
+    }
+
     /// Reports a name for any type that is a thing already.
     pub(super) fn check_free(&mut self, name: &ast::Name) {
-        if self.headers.thing(&name.text).is_some() {
+        if self.headers.thing(&name.text, name.span.file).is_some() {
             let message = format!(
                 "There is a thing called {}, so it can't stand for any type.",
                 name.text
@@ -287,7 +358,7 @@ impl<'a> Checker<'a> {
             "Set" => return self.set_type(&types, span),
             _ => {}
         }
-        let Some(at) = self.headers.thing_number(name) else {
+        let Some(at) = self.headers.thing_number(name, span.file) else {
             let ty = match self.frame.type_names.get(name) {
                 Some(ty) => *ty,
                 None => self.find_type(name, span),
@@ -328,13 +399,30 @@ impl<'a> Checker<'a> {
         if let Some(ty) = self.types.find(name) {
             return ty;
         }
+        let known = self.headers.thing_number(name, span.file);
+        if let Some(ty) = known.and_then(|at| self.plain_things.get(&at)) {
+            return *ty;
+        }
+        if let Some(hidden) = self.headers.hidden_thing(name, span.file) {
+            let thing = (self.headers.things.iter()).find(|thing| thing.name.span == hidden);
+            let word = match thing.is_some_and(|thing| thing.shapes.is_empty()) {
+                true => "thing",
+                false => "choice",
+            };
+            let error = headers::not_public(Code::E0214, name, word, hidden, span, self.sources);
+            self.error(error);
+            return Types::UNKNOWN;
+        }
         let meant = match name.to_lowercase().as_str() {
             "integer" | "long" | "number" | "int64" => Some("Int"),
             "double" | "real" | "decimal" | "float64" => Some("Float"),
             "boolean" => Some("Bool"),
             "string" | "str" | "char" => Some("Text"),
             "array" | "vector" | "vec" => Some("a type such as List of Int"),
-            _ => similar(name, self.types.names()),
+            _ => {
+                let own = self.headers.thing_names(span.file);
+                similar(name, self.types.names().chain(own))
+            }
         };
         if matches!(name, "Map" | "Set") {
             let form = if name == "Map" {
@@ -349,7 +437,7 @@ impl<'a> Checker<'a> {
         }
         if let Some(thing) = self
             .headers
-            .thing(name)
+            .thing(name, span.file)
             .filter(|thing| !thing.any.is_empty())
         {
             let form = (thing.any.iter()).map(|(word, _)| format!(" {} Int", word.text()));
@@ -359,8 +447,8 @@ impl<'a> Checker<'a> {
             self.error(error.fix(format!("write it like \"{name}{form}\".")));
             return Types::UNKNOWN;
         }
-        if let Some(choice) = self.headers.choice_with(name) {
-            let choice = &choice.name.text;
+        if let Some(choice) = self.headers.choice_with(name, span.file) {
+            let choice = &self.headers.things[choice].name.text;
             let message = format!("{name} is a shape of {choice}, and not a type by itself.");
             self.error(Diagnostic::new(Code::E0214, span, message).fix(format!("write {choice}.")));
             return Types::UNKNOWN;

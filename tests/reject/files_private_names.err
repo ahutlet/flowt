@@ -1,0 +1,10 @@
+E0201 tests/reject/files_private_names.flowt line 5
+    print hidden_number
+          ^^^^^^^^^^^^^
+hidden_number is in tests/reject/parts/tools.flowt, but it isn't public, so only that file can use it.
+Fix: write "public constant hidden_number" on line 10 of that file.
+E0214 tests/reject/files_private_names.flowt line 6
+    hidden: Hidden = nothing
+            ^^^^^^
+Hidden is in tests/reject/parts/tools.flowt, but it isn't public, so only that file can use it.
+Fix: write "public thing Hidden" on line 7 of that file.

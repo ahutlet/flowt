@@ -12,32 +12,34 @@ pub(super) struct Constant<'a> {
     /// Where it is kept, if it is more than one number or a `Bool`. Those are
     /// worked out where they are used.
     place: Option<u32>,
+    is_public: bool,
+}
+
+impl Constant<'_> {
+    pub(super) fn span(&self) -> Span {
+        self.span
+    }
 }
 
 impl<'a> Checker<'a> {
     // Choices
 
     /// The choice that has a shape with this name, and which one it is.
-    pub(super) fn shape_named(&self, name: &str) -> Option<(usize, u32)> {
-        let choice = self.headers.choice_with(name)?;
-        let shape = choice
-            .shapes
-            .iter()
-            .position(|shape| shape.name.text == name)?;
-        let choice = self.headers.thing_number(&choice.name.text)?;
+    pub(super) fn shape_named(&self, name: &ast::Name) -> Option<(usize, u32)> {
+        let choice = self.headers.choice_with(&name.text, name.span.file)?;
+        let shapes = &self.headers.things[choice].shapes;
+        let shape = (shapes.iter()).position(|shape| shape.name.text == name.text)?;
         Some((choice, shape as u32))
     }
 
     /// `Unpaid`, as a value.
     pub(super) fn lone_shape(&mut self, name: &ast::Name, wanted: Option<TypeId>) -> Expression {
-        let Some((choice, shape)) = self.shape_named(&name.text) else {
+        let Some((choice, shape)) = self.shape_named(name) else {
             return self.unknown(name.span);
         };
-        let choice_name = &self.headers.things[choice].name.text;
-        let ty = match self.types.find(choice_name) {
-            Some(ty) => ty,
-            // It is for any type.
-            None => self.types_for(choice, 0..0, name, &[], wanted),
+        let ty = match self.headers.things[choice].any.is_empty() {
+            true => self.plain_thing(choice),
+            false => self.types_for(choice, 0..0, name, &[], wanted),
         };
         if ty == Types::UNKNOWN {
             return self.unknown(name.span);
@@ -408,9 +410,9 @@ impl<'a> Checker<'a> {
         let mut statements = Vec::new();
         for constant in constants {
             let ast::Name { text, span } = &constant.name;
-            if let Some(first) = self.constants.get(text) {
-                let line = self.line(first.span);
-                let message = format!("There is already a constant called {text}, on line {line}.");
+            if let Some(first) = self.constant_for(text, *span) {
+                let place = self.place_from(first.span, *span);
+                let message = format!("There is already a constant called {text}, on {place}.");
                 let error = Diagnostic::new(Code::E0263, *span, message);
                 self.error(error.fix("give this one another name."));
                 continue;
@@ -457,8 +459,13 @@ impl<'a> Checker<'a> {
                 ty,
                 span: *span,
                 place,
+                is_public: constant.is_public,
             };
-            self.constants.insert(text.clone(), info);
+            if constant.is_public {
+                self.check_public_type(ty, *span, text);
+            }
+            let key = (span.file, text.clone());
+            self.constants.insert(key, info);
         }
         statements
     }
@@ -509,9 +516,12 @@ impl<'a> Checker<'a> {
                 function: Function::Copy | Function::BuiltIn(_),
                 arguments,
             } => return all_known(&arguments.iter().collect::<Vec<_>>()),
-            Ast::Name(name) if self.constants.contains_key(name) => return true,
+            Ast::Name(name) if self.constant_for(name, value.span).is_some() => return true,
             Ast::Name(name) => {
-                let later = all.iter().find(|other| other.name.text == *name);
+                let mut here = all.iter();
+                let later = here.find(|other| {
+                    other.name.text == *name && other.name.span.file == value.span.file
+                });
                 match later {
                     Some(_) if *name == constant.text => (
                         format!("{name} can't be used to work out its own value."),
@@ -539,10 +549,45 @@ impl<'a> Checker<'a> {
         false
     }
 
-    /// The constant with this name, for code in the same file.
-    fn constant_for(&self, name: &str, span: Span) -> Option<&Constant<'a>> {
-        let constant = self.constants.get(name)?;
-        (constant.span.file == span.file).then_some(constant)
+    /// The constant with this name, for code in this place: one in the same
+    /// file, or a public one in a file that it uses.
+    fn constant_for(&self, name: &str, place: Span) -> Option<&Constant<'a>> {
+        let get = |file: FileId| self.constants.get(&(file, name.to_string()));
+        get(place.file).or_else(|| {
+            let uses = self.headers.uses(place.file).iter();
+            let mut found = uses.filter_map(|used| get(used.file));
+            found.find(|constant| constant.is_public)
+        })
+    }
+
+    /// Reports constants with the same name from two files that one file uses.
+    pub(super) fn check_constants_clash(&mut self) {
+        let mut public: Vec<(&FileId, &String)> = (self.constants.iter())
+            .filter(|(_, constant)| constant.is_public)
+            .map(|((file, name), _)| (file, name))
+            .collect();
+        public.sort_unstable();
+        let mut errors = Vec::new();
+        for file in self.sources.ids() {
+            let mut seen: HashMap<&String, FileId> = HashMap::new();
+            for used in self.headers.uses(file) {
+                let names = public.iter().filter(|(file, _)| **file == used.file);
+                for (_, name) in names {
+                    let Some(first) = seen.insert(name, used.file) else {
+                        continue;
+                    };
+                    let span = used.span.expect("constants come from files that are used");
+                    let message = format!(
+                        "{} and {} both have a constant called {name}, so it isn't clear which one is meant.",
+                        self.sources.file(first).path,
+                        self.sources.file(used.file).path
+                    );
+                    let error = Diagnostic::new(Code::E0263, span, message);
+                    errors.push(error.fix("rename one of them, or use only one of the files."));
+                }
+            }
+        }
+        self.errors.extend(errors);
     }
 
     /// The value of a constant, if there is one with this name.
@@ -569,11 +614,11 @@ impl<'a> Checker<'a> {
         let Some(constant) = self.constant_for(name, span) else {
             return true;
         };
-        let line = self.line(constant.span);
+        let place = self.place_from(constant.span, span);
         let error = Diagnostic::new(
             Code::E0263,
             span,
-            format!("{name} is a constant, from line {line}, so it always keeps its value."),
+            format!("{name} is a constant, from {place}, so it always keeps its value."),
         );
         self.error(error.fix("use another name here."));
         false

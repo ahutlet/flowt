@@ -101,7 +101,7 @@ struct Entry {
 
 pub struct Types {
     entries: Vec<Entry>,
-    /// The types a program can name with one word.
+    /// The built-in types with a name of one word.
     by_name: HashMap<String, TypeId>,
     /// By the type of their items.
     lists: HashMap<TypeId, TypeId>,
@@ -162,7 +162,8 @@ impl Types {
             functions: HashMap::new(),
         };
         for (name, kind) in BUILT_IN {
-            types.add_named(name, *kind);
+            let id = types.add_named(name, *kind);
+            types.by_name.insert(name.to_string(), id);
         }
         types
     }
@@ -173,7 +174,7 @@ impl Types {
     }
 
     fn add_named(&mut self, name: &str, kind: Type) -> TypeId {
-        let id = self.add(Entry {
+        self.add(Entry {
             kind,
             name: name.to_string(),
             base: None,
@@ -183,9 +184,7 @@ impl Types {
             function: None,
             owns: kind == Type::Text,
             depth: 0,
-        });
-        self.by_name.insert(name.to_string(), id);
-        id
+        })
     }
 
     /// Adds a thing whose fields aren't known yet.
@@ -511,13 +510,14 @@ impl Types {
         }
     }
 
-    /// The type a program calls by this name. `List` isn't one, because it
-    /// needs to say what it holds.
+    /// The built-in type with this name. `List` isn't one, because it needs to
+    /// say what it holds.
     pub fn find(&self, name: &str) -> Option<TypeId> {
         self.by_name.get(name).copied()
     }
 
-    /// Every name a program can write. The others have no capital letter.
+    /// The names of those that a program can write. The others have no capital
+    /// letter.
     pub fn names(&self) -> impl Iterator<Item = &str> {
         let names = self.by_name.keys().map(String::as_str);
         names.filter(|name| name.starts_with(|c: char| c.is_ascii_uppercase()))

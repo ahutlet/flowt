@@ -1,0 +1,16 @@
+# milestone: 11
+use lists
+
+thing Animal
+    name: Text
+    weight: Int
+
+to weight_of animal: Animal returns Int
+    return animal.weight
+
+to is_heavy animal: Animal returns Bool
+    return animal.weight > 100
+
+animals = [Animal(name: "Bella", weight: 600), Animal(name: "Henry", weight: 2)]
+print ordered of animals by weight_of
+print filtered of animals by is_heavy

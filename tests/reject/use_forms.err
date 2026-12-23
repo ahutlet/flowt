@@ -11,8 +11,8 @@ Fix: write one part of the library on each line, like "use files".
 E0132 tests/reject/use_forms.flowt line 10
     use "text"
         ^^^^^^
-The name of a part of the library should follow "use".
-Fix: write one part of the library on each line, like "use files".
+This should be the name of a file with Flowt code, which ends in .flowt.
+Fix: write it like this: use "shapes.flowt". For a file in a folder: use "parts/shapes.flowt".
 E0132 tests/reject/use_forms.flowt line 11
     use text, files
             ^
@@ -21,7 +21,7 @@ Fix: write one part of the library on each line, like "use files".
 E0133 tests/reject/use_forms.flowt line 12
     use Text
         ^^^^
-The library has no part called Text.
+There is no library called Text, and no file tests/reject/libraries/Text.flowt.
 Fix: did you mean text?
 E0132 tests/reject/use_forms.flowt line 13
     use changing

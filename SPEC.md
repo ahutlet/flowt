@@ -1,4 +1,4 @@
-# Flowt language spec, v0.15
+# Flowt language spec, v0.16
 
 Files end in `.flowt`.
 
@@ -556,7 +556,7 @@ print "It has {count of (lines of report)} lines."
 ```
 
 - The `use` lines come first in a file, one part to a line. So the top of a program shows what it touches.
-- The parts are `files`, `input`, `lists` (section 20), `random` (section 19), `text` and `time`. They hold functions, and `time` also a thing.
+- The parts are `files`, `input`, `lists` (sections 20 and 21), `random` (section 19), `text` and `time`. They hold functions, and `time` also a thing. A file of one's own can be used too (section 21).
 - A `use` that nothing in the file needs does no harm. Writing the same one twice is an error.
 - Calling a library function without its `use` is an error that says which line to add.
 - Your own functions and things can't have the name of one that a `use` brings in.
@@ -816,3 +816,73 @@ print seen                          # ["hen"]
 | `keys of map`, `values of map` | what is in a map, as a list |
 
 `random` also has `random_item of list`, which is nothing for an empty list, and `shuffle changing list`.
+
+## 21. Larger programs
+
+**Functions as values.** A function can be handed to another function, by its name:
+
+```flowt
+use lists
+
+thing Animal
+    name: Text
+    weight: Int
+
+to weight_of animal: Animal returns Int
+    return animal.weight
+
+to is_heavy animal: Animal returns Bool
+    return animal.weight > 100
+
+animals = [Animal(name: "Bella", weight: 600), Animal(name: "Henry", weight: 2)]
+print ordered of animals by weight_of
+print filtered of animals by is_heavy
+```
+
+A function that takes one writes how it is called in the type, with the words that a call uses:
+
+```flowt
+to total of numbers: List of Int by change: (function of Int returns Int) returns Int
+    sum = 0
+    for number in numbers
+        sum = sum + (change of number)
+    return sum
+
+to doubled n: Int returns Int
+    return n * 2
+
+print total of [1, 2, 3] by doubled     # 12
+```
+
+- The type is `function of Int with Text returns Bool`: each value it is called with after a connector, with `changing` or `take` if it does that, and what it returns. `or nothing` and `or fails` go at its end as usual. In the first line of a function and inside other types it needs ( ) around it.
+- The connectors in the type are only for the calls here. The function itself can have others.
+- A name is called like this only if its type is written, because that says where a call ends: `test: function of Int returns Bool = rule.test`.
+- Everything else in the type has to be the same. A function without written types gets them from there.
+- A function is copied freely. It can be in a list, a thing or a map, two can be compared with `is`, and showing one only says its type.
+- It doesn't take any values along. What it needs, it is called with. Built-in functions, and those called with nothing, can't be values.
+
+**Several files.** `use` also takes the name of a file:
+
+```flowt
+use "shapes.flowt"
+
+print area of Box(width: 2.0, height: 3.0)
+```
+
+- The file is found from the folder of the one that uses it: `"parts/shapes.flowt"`, `"../shapes.flowt"`.
+- Only what is `public` can be used from another file: `public to`, `public thing`, `public choice` and `public constant`. Everything else belongs to its own file, so two files can use the same names without getting in each other's way.
+- What a file uses isn't passed on. Each file says itself what it needs.
+- A public function, thing or constant can't need a type that isn't public.
+- Only the program that is run does things. The files that it uses hold definitions.
+- Two files that one file uses can't both have the same public name, and files can't use each other in a circle. Both are errors.
+
+**Libraries.** `use chess` looks for a library of one's own if Flowt has none with that name: `libraries/chess/chess.flowt` or `libraries/chess.flowt`, next to the program that is run. There is nothing to install. A library is a folder that is copied there, and the program works as long as that folder does.
+
+**More in `lists`:**
+
+| Function | Gives |
+|---|---|
+| `ordered of animals by weight_of` | a new list, in the order of what the function returns |
+| `order changing animals by weight_of` | the same, in the list itself |
+| `filtered of animals by is_heavy` | a new list of the items for which it returns true |
+| `converted of animals by name_of` | a new list of what it returns for each item |

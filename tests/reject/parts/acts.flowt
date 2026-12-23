@@ -1,0 +1,4 @@
+total = 5
+print total
+public to three returns Int
+    return 3

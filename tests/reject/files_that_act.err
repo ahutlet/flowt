@@ -1,0 +1,5 @@
+E0139 tests/reject/parts/acts.flowt line 1
+    total = 5
+    ^^^^^^^^^
+Another file uses this one, so it can't do anything by itself. Only the program can.
+Fix: put this in a function, or use "constant" for a value that never changes.

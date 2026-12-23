@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::ast::{self, BuiltIn, Compare, Math, Mode, Operator};
 use crate::diagnostic::{Code, Diagnostic};
-use crate::headers::{Function, FunctionId, Header, Headers};
+use crate::headers::{self, Function, FunctionId, Header, Headers};
 use crate::library::Part;
 use crate::parser;
 use crate::similar::similar;
@@ -43,6 +43,7 @@ pub fn check<'a>(
         types,
         sources,
         headers,
+        file,
         top_level: &program.block.statements,
         bodies,
         errors: Vec::new(),
@@ -51,6 +52,7 @@ pub fn check<'a>(
         known_instances: HashMap::new(),
         checked: HashSet::new(),
         constants: HashMap::new(),
+        plain_things: HashMap::new(),
         making: HashMap::new(),
         making_depth: 0,
         reading_things: false,
@@ -86,7 +88,8 @@ pub fn check<'a>(
         constants: frame.constants.into_iter().collect(),
     };
     let called = checker.instances.len();
-    checker.check_uncalled(file);
+    checker.check_uncalled();
+    checker.check_constants_clash();
     let functions = checker
         .instances
         .into_iter()
@@ -185,6 +188,8 @@ struct Checker<'a> {
     types: &'a mut Types,
     sources: &'a Sources,
     headers: &'a Headers,
+    /// The program itself. The others are files that it uses.
+    file: FileId,
     top_level: &'a [ast::Statement],
     bodies: HashMap<FunctionId, &'a ast::Block>,
     errors: Vec<Diagnostic>,
@@ -193,7 +198,10 @@ struct Checker<'a> {
     known_instances: HashMap<(FunctionId, Vec<TypeId>), Instance>,
     /// Functions with at least one instance.
     checked: HashSet<FunctionId>,
-    constants: HashMap<String, choices::Constant<'a>>,
+    constants: HashMap<(FileId, String), choices::Constant<'a>>,
+    /// The type of each thing and choice that isn't for any type, by its place
+    /// in the headers.
+    plain_things: HashMap<usize, TypeId>,
     /// The things and choices whose fields were worked out.
     making: HashMap<TypeId, things::Making>,
     making_depth: usize,
@@ -331,6 +339,15 @@ impl<'a> Checker<'a> {
         scope.insert(name.to_string(), binding);
     }
 
+    /// `line 4`, for an error in another place, which can be in another file.
+    fn place_from(&self, span: Span, from: Span) -> String {
+        let line = self.line(span);
+        match span.file == from.file {
+            true => format!("line {line}"),
+            false => format!("line {line} of {}", self.sources.file(span.file).path),
+        }
+    }
+
     fn line(&self, span: Span) -> usize {
         self.sources.line(span)
     }
@@ -340,6 +357,7 @@ impl<'a> Checker<'a> {
             return self.gone_name(name, span, gone);
         }
         if let Some(function) = &self.frame.function
+            && span.file == self.file
             && find_store(self.top_level, name).is_some()
         {
             return Diagnostic::new(
@@ -354,6 +372,13 @@ impl<'a> Checker<'a> {
                 function.header.name
             ));
         }
+        let mut constants = self.constants.iter();
+        let hidden = constants
+            .find(|((file, other), _)| other == name && self.headers.is_used(*file, span.file));
+        if let Some((_, constant)) = hidden {
+            let hidden = constant.span();
+            return headers::not_public(Code::E0201, name, "constant", hidden, span, self.sources);
+        }
         if self.frame.storing.as_deref() == Some(name) {
             return Diagnostic::new(
                 Code::E0201,
@@ -366,7 +391,7 @@ impl<'a> Checker<'a> {
                 "give {name} a starting value above this line, such as \"{name} = 0\"."
             ));
         }
-        if let Some(header) = self.headers.get(name)
+        if let Some(header) = self.headers.get(name, span.file)
             && let Some(first) = header.parameters.first()
         {
             return header.unfinished(first, span);

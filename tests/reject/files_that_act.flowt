@@ -1,0 +1,4 @@
+# error: E0139 line 1
+# Only the program itself does things. A file that it uses can't.
+use "parts/acts.flowt"
+print three

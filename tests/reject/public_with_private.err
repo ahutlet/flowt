@@ -1,0 +1,15 @@
+E0269 tests/reject/public_with_private.flowt line 8
+        secret: Secret
+                ^^^^^^
+Open is public and Secret isn't, so another file that uses Open couldn't see what Secret is.
+Fix: write "public thing Secret" on line 5.
+E0269 tests/reject/public_with_private.flowt line 9
+    public to made of n: Int returns Secret
+                                     ^^^^^^
+made is public and Secret isn't, so another file that uses made couldn't see what Secret is.
+Fix: write "public thing Secret" on line 5.
+E0269 tests/reject/public_with_private.flowt line 11
+    public to read of list: List of Secret returns Int
+                                    ^^^^^^
+read is public and Secret isn't, so another file that uses read couldn't see what Secret is.
+Fix: write "public thing Secret" on line 5.

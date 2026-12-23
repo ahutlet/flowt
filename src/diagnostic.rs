@@ -107,6 +107,10 @@ codes! {
     E0137,
     /// `any` or `needs` written wrongly.
     E0138,
+    /// A file that another one uses, and that does things by itself.
+    E0139,
+    /// Files that use each other in a circle.
+    E0140,
     /// Part of Flowt, but not built yet.
     E0199,
 
@@ -246,6 +250,8 @@ codes! {
     E0267,
     /// A function that can't be the value that is needed here.
     E0268,
+    /// Something public that needs something that isn't.
+    E0269,
 
     // Ownership.
     /// Using a value after giving it away.

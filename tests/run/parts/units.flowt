@@ -1,0 +1,15 @@
+public constant unit = 2.0
+constant hidden = "in units"
+
+public thing Pair of any First with any Second
+    first: First
+    second: Second
+
+public to swapped of pair: Pair of any First with any Second returns Pair of Second with First
+    return Pair(first: copy of pair.second, second: copy of pair.first)
+
+to helped with n: Int returns Int
+    return n
+
+public to told returns Text
+    return "{hidden} {helped with 4}"

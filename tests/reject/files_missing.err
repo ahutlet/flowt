@@ -1,0 +1,25 @@
+E0133 tests/reject/files_missing.flowt line 6
+    use "parts/tolls.flowt"
+        ^^^^^^^^^^^^^^^^^^^
+There is no file called tests/reject/parts/tolls.flowt.
+Fix: check its name. A file is found from the folder of the one that uses it.
+E0133 tests/reject/files_missing.flowt line 7
+    use tols
+        ^^^^
+There is no library called tols, and no file tests/reject/libraries/tols.flowt.
+Fix: use "files", "input", "lists", "random", "text" or "time".
+E0132 tests/reject/files_missing.flowt line 8
+    use "parts/tools"
+        ^^^^^^^^^^^^^
+This should be the name of a file with Flowt code, which ends in .flowt.
+Fix: write it like this: use "shapes.flowt". For a file in a folder: use "parts/shapes.flowt".
+E0132 tests/reject/files_missing.flowt line 9
+    use "parts/{x}.flowt"
+        ^^^^^^^^^^^^^^^^^
+This should be the name of a file with Flowt code, which ends in .flowt.
+Fix: write it like this: use "shapes.flowt". For a file in a folder: use "parts/shapes.flowt".
+E0132 tests/reject/files_missing.flowt line 10
+    use "/etc/tools.flowt"
+        ^^^^^^^^^^^^^^^^^^
+A file is found from the folder of this one, so that the program also works on another computer.
+Fix: write it like this: use "shapes.flowt". For a file in a folder: use "parts/shapes.flowt".

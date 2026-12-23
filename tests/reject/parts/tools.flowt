@@ -1,0 +1,13 @@
+public to twice of n: Int returns Int
+    return n * 2
+
+to private_one of n: Int returns Int
+    return n
+
+thing Hidden
+    n: Int
+
+constant hidden_number = 5
+
+public to area of n: Int returns Int
+    return n

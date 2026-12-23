@@ -11,7 +11,7 @@ impl<'a> Checker<'a> {
         let ast::ExpressionKind::Name(name) = &value.kind else {
             return None;
         };
-        let header = self.headers.get(name)?;
+        let header = self.headers.get(name, value.span.file)?;
         match header.function {
             Function::Defined(id) if !header.parameters.is_empty() => {
                 self.binding(name).is_none().then_some(id)

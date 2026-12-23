@@ -1,0 +1,36 @@
+# What tests/run/several_files.flowt uses.
+use text
+use "units.flowt"
+
+public constant corner = "sharp"
+constant hidden = 3
+
+public thing Box
+    width: Float
+    height: Float
+
+public choice Shape
+    Round
+        radius: Float
+    Flat
+        box: Box
+
+thing Secret
+    code: Int
+
+public to area of shape: Shape returns Float
+    match shape
+        Round
+            return shape.radius * shape.radius * hidden
+        Flat
+            return shape.box.width * shape.box.height
+
+public to unit_box returns Box
+    return Box(width: unit, height: unit)
+
+public to shout about word: Text returns Text
+    return helped with (uppercase of word)
+
+to helped with word: Text returns Text
+    secret = Secret(code: hidden)
+    return "{word} {secret.code}!"

@@ -1,0 +1,3 @@
+public to count_doors of doors: Int returns Text
+    if doors is 1, return "1 door"
+    return "{doors} doors"

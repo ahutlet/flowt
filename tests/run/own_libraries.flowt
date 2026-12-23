@@ -1,0 +1,6 @@
+# A folder called "libraries" next to the program has libraries of its own.
+use barns
+use fences
+
+print barn with 1
+print fenced of 2

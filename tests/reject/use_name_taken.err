@@ -1,12 +1,12 @@
 E0220 tests/reject/use_name_taken.flowt line 7
     to lines of page
        ^^^^^
-"use text" already brings in a function called lines.
+"use text" already has a function called lines.
 Fix: give this one another name.
 E0231 tests/reject/use_name_taken.flowt line 10
     thing Time
           ^^^^
-"use time" already brings in a thing called Time.
+"use time" already has a thing called Time.
 Fix: give this one another name.
 E0217 tests/reject/use_name_taken.flowt line 13
     now = 3

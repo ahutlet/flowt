@@ -1,0 +1,4 @@
+# error: E0134 line 3
+use "parts/tools.flowt"
+use "parts/../parts/tools.flowt"
+print twice of 1
