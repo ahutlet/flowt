@@ -1,0 +1,68 @@
+# Storing under a key that was just looked up.
+thing Shop
+    sold: Map of Text to Int
+    prices: Map of Int to Float
+
+to count_one name: Text in changing shop: Shop
+    shop.sold[name] = (shop.sold[name] otherwise 0) + 1
+
+to emptied changing counts: Map of Int to Int returns Int
+    counts = []
+    return 5
+
+shop = Shop(sold: [], prices: [1: 2.5])
+for name in ["egg", "milk", "egg", "egg"]
+    count_one name in changing shop
+print shop
+
+# With math around it, in both places, and with another key beside it.
+counts: Map of Int to Int = [1: 10, 2: 20]
+key = 1
+counts[key] = 100 - (counts[key] otherwise 0) * 2
+counts[key + 1] = (counts[key + 1] otherwise 0) + 1
+counts[key] = (counts[2] otherwise 0) + (counts[key] otherwise 0)
+counts[3] = (counts[3] otherwise counts[1] otherwise 0) + 1
+counts[4] = (counts[5] otherwise 7) + (counts[4] otherwise 1)
+print counts
+
+# The key in a list, which stays the same.
+keys = [3, 9]
+counts[keys[1]] = (counts[keys[1]] otherwise 0) + keys[0]
+counts[keys[0]] = (counts[keys[0]] otherwise 0) + keys[0]
+print counts
+
+# A call in the value can change the map, so the place can't be used again.
+new = emptied changing counts
+counts[key] = (counts[key] otherwise 0) + new
+print counts
+
+# Taken out, and stored again.
+counts[key] = nothing
+print key is in counts
+counts[key] = (counts[key] otherwise 40) + 2
+print counts
+
+# Many keys, some below zero, with some taken out in between.
+many: Map of Int to Int = []
+for round in 1 to 3
+    for n in -2000 to 2000
+        many[n * 65536] = (many[n * 65536] otherwise 0) + n
+    for n in 1 to 1000
+        many[n * 65536] = nothing
+sum = 0
+for n, times in many
+    sum = sum + times
+print "{count of many} {sum} {many[-65536] otherwise 0} {many[65536] otherwise 0} {many[2000 * 65536] otherwise 0}"
+
+# Every kind of number as a key, and decimals.
+bytes: Map of UInt8 to Int = []
+large: Map of UInt64 to Int = []
+decimals: Map of Float to Int = []
+for n in 0 to 600
+    byte = UInt8 of (n % 256)
+    bytes[byte] = (bytes[byte] otherwise 0) + 1
+    big = UInt64 of n * 9000000000
+    large[big] = (large[big] otherwise 0) + 1
+    half = (n % 7) / 2
+    decimals[half] = (decimals[half] otherwise 0) + 1
+print "{count of bytes} {bytes[0] otherwise 0} {bytes[100] otherwise 0} {count of large} {decimals[1.5] otherwise 0}"

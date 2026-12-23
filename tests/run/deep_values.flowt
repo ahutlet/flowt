@@ -1,0 +1,45 @@
+# Values that are much deeper inside each other than the stack has room for.
+# Giving them back works, and what comes after it too.
+choice Chain
+    Empty
+    Link
+        number: Int
+        rest: List of Chain
+    Named
+        parts: Map of Text to Chain
+        name: Text
+
+to deep_chain links: Int returns Chain
+    chain: Chain = Empty
+    for i in 1 to links
+        if i % 3 is 0
+            parts: Map of Text to Chain = ["one": give chain, "two": Empty]
+            chain = Named(parts: give parts, name: "link {i}")
+        else
+            chain = Link(number: i, rest: [give chain, Empty])
+    return chain
+
+to top_of chain: Chain returns Text
+    match chain
+        Empty
+            return "nothing"
+        Link
+            return "{chain.number}"
+        Named
+            return copy of chain.name
+
+chain = deep_chain 200000
+print top_of chain
+chain = deep_chain 3
+print top_of chain
+chain = Empty
+print top_of chain
+
+tops: List of Text = []
+parallel for round in 1 to 4
+    deep = deep_chain (100000 + round)
+    add (top_of deep) to changing tops
+print tops
+
+longest = deep_chain 300001
+print top_of longest

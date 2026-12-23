@@ -293,6 +293,9 @@ struct Lowering<'a> {
     blocks: Vec<Open>,
     current: BlockId,
     loops: Vec<Loop>,
+    /// A place in a map that is needed again, and where it was found.
+    needed: Option<*const typed::Expression>,
+    found: Option<(Slot, BlockId)>,
 }
 
 impl<'a> Lowering<'a> {
@@ -317,6 +320,8 @@ impl<'a> Lowering<'a> {
             blocks: vec![Open::default()],
             current: BlockId(0),
             loops: Vec::new(),
+            needed: None,
+            found: None,
         }
     }
 
@@ -578,6 +583,14 @@ impl<'a> Lowering<'a> {
                 self.done(temporaries);
             }
             StatementKind::StoreEntry { map, key, value } => {
+                // The place of a number that is there already can be used again.
+                let is_there = matches!(value.kind, ExpressionKind::There(_));
+                self.found = None;
+                self.needed = match is_there && self.types.copies_freely(value.ty) {
+                    true => value.looks_up(map, key).map(std::ptr::from_ref),
+                    false => None,
+                };
+                let start = self.current;
                 let mut temporaries = Vec::new();
                 let (slot, steps) = self.steps(map, &mut temporaries);
                 let new = match &value.kind {
@@ -598,9 +611,23 @@ impl<'a> Lowering<'a> {
                 };
                 let from = self.temporary(value.ty);
                 self.build(from, value);
+                self.needed = None;
+                let found = self.found.take().filter(|(_, block)| *block == start);
+                let after = found.map(|(to, _)| {
+                    let (missing, after) = (self.new_block(), self.new_block());
+                    self.when_there(to, missing);
+                    self.push(Instruction::Copy { to, from });
+                    self.end(End::Jump(after));
+                    self.current = missing;
+                    after
+                });
                 let map = self.reach(slot, steps);
                 let value = from;
                 self.push(Instruction::MapStore { map, key, value });
+                if let Some(after) = after {
+                    self.end(End::Jump(after));
+                    self.current = after;
+                }
                 self.moved_out(from);
                 self.done(temporaries);
             }
@@ -1413,6 +1440,9 @@ impl<'a> Lowering<'a> {
                 let key = self.key(key, &mut own);
                 let entry = self.entry(map, key);
                 self.done(own);
+                if self.needed == Some(std::ptr::from_ref(value)) {
+                    self.found = Some((entry, self.current));
+                }
                 entry
             }
             ExpressionKind::Inside(maybe) => {

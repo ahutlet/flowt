@@ -52,12 +52,17 @@ extern const int64_t flowt_nested_message_length;
 
 /* The system */
 
-/* Programs with parallel loops have some of what is below once for each
- * thread. The others don't pay for that. */
+/* Programs with parallel loops, and those with functions that C can call on
+ * its threads, have some of what is below once for each thread. The others
+ * don't pay for that. */
+#if defined(FLOWT_PARALLEL) || defined(FLOWT_GIVES_FUNCTIONS)
+#define EACH_THREAD _Thread_local
+#else
+#define EACH_THREAD
+#endif
 #ifdef FLOWT_PARALLEL
 #include <pthread.h>
 #include <unistd.h>
-#define EACH_THREAD _Thread_local
 
 /* What the rounds of a parallel loop print, until it is their turn. */
 typedef struct {
@@ -70,8 +75,6 @@ static EACH_THREAD Output *output;
 /* Whether the lines are shown right away instead, one at a time. */
 static EACH_THREAD bool shows_lines;
 static EACH_THREAD bool in_loop;
-#else
-#define EACH_THREAD
 #endif
 
 #ifdef FLOWT_GUARDED
@@ -295,12 +298,7 @@ static void release(void *memory) {
 /* Functions that call themselves compare their position on the stack with this
  * and stop before it is full. The stack grows down. On a thread that C made it
  * is NULL, because nothing says how large that one's stack is. */
-#ifdef FLOWT_GIVES_FUNCTIONS
-_Thread_local
-#else
-EACH_THREAD
-#endif
-char *flowt_stack_limit;
+EACH_THREAD char *flowt_stack_limit;
 
 enum {
     USUAL_STACK = 1 << 20,
@@ -961,19 +959,6 @@ void flowt_list_copy(List *to, const List *from, int64_t size, CopyItem *copy_it
     }
 }
 
-void flowt_list_free(List *list, int64_t size, FreeItem *free_item) {
-    if (list->room == 0) {
-        return;
-    }
-    if (free_item != NULL) {
-        check_depth();
-        for (int64_t at = 0; at < list->count; at++) {
-            free_item((char *)list->items + at * size);
-        }
-    }
-    release(list->items);
-}
-
 bool flowt_list_equal(const List *a, const List *b, int64_t size, EqualItems *equal_items) {
     if (a->count != b->count) {
         return false;
@@ -1023,15 +1008,24 @@ void flowt_list_close(List *list, void *gap, int64_t size) {
  * The entries are in one piece of memory, in the order in which they were
  * added. An entry is its hash, its key and its value, and the hash of one that
  * was taken out is 0. The table next to it finds an entry by its hash: each
- * place has the number of an entry plus one, or 0 if it was never used.
+ * place has the number of an entry plus one, or 0 if it was never used. The
+ * bits that this doesn't need have a part of the hash, so that most entries
+ * with another key don't have to be looked at. In a large map that takes a long
+ * time.
  */
+
+/* Where an entry has its key, if that is a number. */
+enum { NUMBER_KEY_AT = sizeof(int64_t) };
+
+/* A place in the table has 32 bits. */
+#define MOST_ENTRIES (INT64_C(1) << 31)
 
 typedef struct {
     char *entries;
     int64_t count; /* where a list has it too */
     int64_t used;  /* with the ones that were taken out */
     int64_t room;
-    int64_t *table; /* twice as many places as there is room for entries */
+    uint32_t *table; /* twice as many places as there is room for entries */
 } Map;
 
 typedef int64_t HashItem(const void *item);
@@ -1053,6 +1047,9 @@ typedef struct {
     CopyItem *copy_value;
     FreeItem *free_value;
     ShowItem *show_value;
+    /* Whether the keys are whole numbers of 8 bytes. Those are common, and need
+     * no calls to be compared. */
+    int64_t has_number_keys;
 } MapKind;
 
 /* Found for a key that isn't there. It reads as nothing, whatever the type of
@@ -1107,13 +1104,49 @@ static int64_t entry_hash(const char *entry) {
     return hash;
 }
 
+static int64_t number_at(const void *place) {
+    int64_t number;
+    memcpy(&number, place, sizeof number);
+    return number;
+}
+
+static inline bool same_key(const void *a, const void *b, const MapKind *kind) {
+    return kind->has_number_keys ? number_at(a) == number_at(b) : kind->equal_keys(a, b);
+}
+
+/* The bits of a place that have the number of an entry. The ones of the hash
+ * that say where to start looking are the same ones, and the others are above. */
+static inline uint32_t number_bits(const Map *map) {
+    return (uint32_t)(map->room * 2 - 1);
+}
+
+static inline int64_t entry_number(const Map *map, uint32_t found) {
+    return (int64_t)(found & number_bits(map)) - 1;
+}
+
+/* What the table has for an entry. */
+static inline uint32_t table_value(const Map *map, int64_t number, int64_t hash) {
+    return ((uint32_t)hash & ~number_bits(map)) | (uint32_t)(number + 1);
+}
+
+/* An empty table for this many entries. */
+static uint32_t *new_table(int64_t room) {
+    if (room > MOST_ENTRIES) {
+        flowt_stop(flowt_memory_message, flowt_memory_message_length);
+    }
+    uint32_t *table = list_memory(NULL, room * 2, sizeof *table);
+    return memset(table, 0, (size_t)(room * 2) * sizeof *table);
+}
+
 /* The place in the table for this key, or for a new entry with it. */
-static int64_t table_place(const Map *map, const void *key, int64_t hash, const MapKind *kind) {
+static inline int64_t table_place(const Map *map, const void *key, int64_t hash, const MapKind *kind) {
     int64_t mask = map->room * 2 - 1;
     int64_t place = hash & mask;
-    while (map->table[place] != 0) {
-        const char *entry = map->entries + (map->table[place] - 1) * kind->entry_size;
-        if (entry_hash(entry) == hash && kind->equal_keys(entry + kind->key_at, key)) {
+    uint32_t others = ~number_bits(map);
+    uint32_t found;
+    while ((found = map->table[place]) != 0) {
+        const char *entry = map->entries + entry_number(map, found) * kind->entry_size;
+        if (((found ^ (uint32_t)hash) & others) == 0 && entry_hash(entry) == hash && same_key(entry + kind->key_at, key, kind)) {
             break;
         }
         place = (place + 1) & mask;
@@ -1122,9 +1155,53 @@ static int64_t table_place(const Map *map, const void *key, int64_t hash, const 
 }
 
 /* 0 is for entries that were taken out. */
-static int64_t key_hash(const void *key, const MapKind *kind) {
+static inline int64_t number_hash(int64_t key) {
+    int64_t hash = flowt_hash_whole(key);
+    return hash == 0 ? 1 : hash;
+}
+
+static inline int64_t key_hash(const void *key, const MapKind *kind) {
+    if (kind->has_number_keys) {
+        return number_hash(number_at(key));
+    }
     int64_t hash = kind->hash(key);
     return hash == 0 ? 1 : hash;
+}
+
+/* The last entry that was found, by its number and the entries it is in. Many
+ * programs look something up and then store under the same key. It is only a
+ * hint: whoever uses it looks at the key. */
+static EACH_THREAD struct {
+    const char *entries;
+    int64_t number;
+} last_found;
+
+/* The same as below for a key that is a number. It is short because the
+ * processor can then work on several lookups while it waits for the memory. */
+static inline char *find_number(const Map *map, int64_t key, const MapKind *kind) {
+    int64_t entry_size = kind->entry_size;
+    char *entry = map->entries + last_found.number * entry_size;
+    if (last_found.entries == map->entries && last_found.number < map->used &&
+        number_at(entry + NUMBER_KEY_AT) == key && entry_hash(entry) != 0) {
+        return entry;
+    }
+    int64_t hash = number_hash(key);
+    uint32_t bits = number_bits(map);
+    uint32_t place = (uint32_t)hash & bits;
+    uint32_t found;
+    while ((found = map->table[place]) != 0) {
+        if (((found ^ (uint32_t)hash) & ~bits) == 0) {
+            int64_t number = (int64_t)(found & bits) - 1;
+            entry = map->entries + number * entry_size;
+            if (number_at(entry + NUMBER_KEY_AT) == key && entry_hash(entry) != 0) {
+                last_found.entries = map->entries;
+                last_found.number = number;
+                return entry;
+            }
+        }
+        place = (place + 1) & bits;
+    }
+    return NULL;
 }
 
 /* The entry with this key, or NULL. */
@@ -1132,8 +1209,22 @@ static char *find_entry(const Map *map, const void *key, const MapKind *kind) {
     if (map->count == 0) {
         return NULL;
     }
-    int64_t number = map->table[table_place(map, key, key_hash(key, kind), kind)];
-    return number == 0 ? NULL : map->entries + (number - 1) * kind->entry_size;
+    if (kind->has_number_keys) {
+        return find_number(map, number_at(key), kind);
+    }
+    if (last_found.entries == map->entries && last_found.number < map->used) {
+        char *entry = map->entries + last_found.number * kind->entry_size;
+        if (entry_hash(entry) != 0 && same_key(entry + kind->key_at, key, kind)) {
+            return entry;
+        }
+    }
+    uint32_t found = map->table[table_place(map, key, key_hash(key, kind), kind)];
+    if (found == 0) {
+        return NULL;
+    }
+    last_found.entries = map->entries;
+    last_found.number = entry_number(map, found);
+    return map->entries + last_found.number * kind->entry_size;
 }
 
 const void *flowt_map_find(const Map *map, const void *key, const MapKind *kind) {
@@ -1162,19 +1253,19 @@ static void grow_map(Map *map, const MapKind *kind) {
     if (map->count >= room / 2) {
         room = room == 0 ? 8 : room * 2;
     }
-    Map grown = {list_memory(NULL, room, kind->entry_size), map->count, 0, room,
-                 list_memory(NULL, room * 2, sizeof(int64_t))};
-    memset(grown.table, 0, (size_t)(room * 2) * sizeof(int64_t));
+    Map grown = {.count = map->count, .room = room, .table = new_table(room)};
+    grown.entries = list_memory(NULL, room, kind->entry_size);
     int64_t mask = room * 2 - 1;
     int64_t at = 0;
     const char *entry;
     while ((entry = flowt_map_next(map, &at, kind)) != NULL) {
         memcpy(grown.entries + grown.used * kind->entry_size, entry, (size_t)kind->entry_size);
-        int64_t place = entry_hash(entry) & mask;
+        int64_t hash = entry_hash(entry);
+        int64_t place = hash & mask;
         while (grown.table[place] != 0) {
             place = (place + 1) & mask;
         }
-        grown.table[place] = ++grown.used;
+        grown.table[place] = table_value(&grown, grown.used++, hash);
     }
     release(map->entries);
     release(map->table);
@@ -1198,7 +1289,7 @@ static char *new_entry(Map *map, const void *key, const MapKind *kind) {
     int64_t place = table_place(map, key, hash, kind);
     char *entry = map->entries + map->used * kind->entry_size;
     memcpy(entry, &hash, sizeof hash);
-    map->table[place] = ++map->used;
+    map->table[place] = table_value(map, map->used++, hash);
     map->count++;
     return entry;
 }
@@ -1238,7 +1329,12 @@ void flowt_map_store(Map *map, const void *key, const void *value, const MapKind
         entry = new_entry(map, key, kind);
         copy_item(entry + kind->key_at, key, kind->key_size, kind->copy_key);
     }
-    memcpy(entry + kind->value_at, value, (size_t)kind->value_size);
+    /* The size of a number that may be missing, which needs no call. */
+    if (kind->value_size == 16) {
+        memcpy(entry + kind->value_at, value, 16);
+    } else {
+        memcpy(entry + kind->value_at, value, (size_t)kind->value_size);
+    }
 }
 
 /* Moves the item in, or frees it if there is one like it. */
@@ -1264,8 +1360,7 @@ void flowt_map_copy(Map *to, const Map *from, const MapKind *kind) {
         room *= 2;
     }
     to->entries = list_memory(NULL, room, kind->entry_size);
-    to->table = list_memory(NULL, room * 2, sizeof(int64_t));
-    memset(to->table, 0, (size_t)(room * 2) * sizeof(int64_t));
+    to->table = new_table(room);
     to->room = room;
     int64_t at = 0;
     const char *entry;
@@ -1277,20 +1372,109 @@ void flowt_map_copy(Map *to, const Map *from, const MapKind *kind) {
     }
 }
 
+/* Giving back what is inside of lists and maps
+ *
+ * They can be inside each other more deeply than the stack has room for. This
+ * must not stop the program, so what comes too deep waits until there is room
+ * again. */
+
+typedef struct {
+    /* One of them has something in it, and `kind` is only there for a map. */
+    List list;
+    Map map;
+    int64_t size;
+    FreeItem *free_item;
+    const MapKind *kind;
+} Waiting;
+
+static EACH_THREAD Waiting *waiting;
+static EACH_THREAD int64_t waiting_count;
+static EACH_THREAD int64_t waiting_room;
+/* How many of these are inside each other at the moment. */
+static EACH_THREAD int64_t freeing;
+
+enum { DEEPEST_FREEING = 500 };
+
+static void free_items(const List *list, int64_t size, FreeItem *free_item) {
+    for (int64_t at = 0; at < list->count; at++) {
+        free_item((char *)list->items + at * size);
+    }
+    release(list->items);
+}
+
+static void free_entries(const Map *map, const MapKind *kind) {
+    int64_t at = 0;
+    const char *entry;
+    while ((entry = flowt_map_next(map, &at, kind)) != NULL) {
+        free_entry((char *)entry, kind);
+    }
+    release(map->entries);
+    release(map->table);
+}
+
+/* Goes on inside of a list or a map. The first one of all also takes care of
+ * those that have to wait. */
+static void free_inside(const Waiting *next) {
+    bool is_first = freeing == 0;
+    bool has_room = (char *)__builtin_frame_address(0) >= flowt_stack_limit;
+    if (!is_first && (freeing == DEEPEST_FREEING || !has_room)) {
+        if (waiting_count == waiting_room) {
+            int64_t room = waiting_room == 0 ? 16 : waiting_room * 2;
+            Waiting *larger = realloc(waiting, (size_t)room * sizeof *waiting);
+            if (larger == NULL) {
+                /* An answer of a web site can stop without the program. */
+                freeing = 0;
+                waiting_count = 0;
+                flowt_stop(flowt_memory_message, flowt_memory_message_length);
+            }
+            waiting = larger;
+            waiting_room = room;
+        }
+        waiting[waiting_count++] = *next;
+        return;
+    }
+    freeing++;
+    Waiting now = *next;
+    for (;;) {
+        if (now.kind == NULL) {
+            free_items(&now.list, now.size, now.free_item);
+        } else {
+            free_entries(&now.map, now.kind);
+        }
+        if (!is_first || waiting_count == 0) {
+            break;
+        }
+        now = waiting[--waiting_count];
+    }
+    freeing--;
+    if (is_first) {
+        free(waiting);
+        waiting = NULL;
+        waiting_room = 0;
+    }
+}
+
+void flowt_list_free(List *list, int64_t size, FreeItem *free_item) {
+    if (list->room == 0) {
+        return;
+    }
+    if (free_item == NULL) {
+        release(list->items);
+        return;
+    }
+    free_inside(&(Waiting){.list = *list, .size = size, .free_item = free_item});
+}
+
 void flowt_map_free(Map *map, const MapKind *kind) {
     if (map->room == 0) {
         return;
     }
-    if (kind->free_key != NULL || kind->free_value != NULL) {
-        check_depth();
-        int64_t at = 0;
-        const char *entry;
-        while ((entry = flowt_map_next(map, &at, kind)) != NULL) {
-            free_entry((char *)entry, kind);
-        }
+    if (kind->free_key == NULL && kind->free_value == NULL) {
+        release(map->entries);
+        release(map->table);
+        return;
     }
-    release(map->entries);
-    release(map->table);
+    free_inside(&(Waiting){.map = *map, .kind = kind});
 }
 
 /* The order doesn't matter. */

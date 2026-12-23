@@ -30,7 +30,7 @@ const RUNTIME: &str = "\
 %Text = type { ptr, i64, i64 }
 %List = type { ptr, i64, i64 }
 %Map = type { ptr, i64, i64, i64, ptr }
-%MapKind = type { i64, i64, i64, i64, i64, ptr, ptr, ptr, ptr, ptr, ptr, ptr, ptr, ptr }
+%MapKind = type { i64, i64, i64, i64, i64, ptr, ptr, ptr, ptr, ptr, ptr, ptr, ptr, ptr, i64 }
 
 
 declare void @flowt_stop(ptr nocapture, i64) cold noreturn nounwind
@@ -611,6 +611,8 @@ fn write_map_kind(ty: TypeId, types: &Types, helpers: &mut Helpers, out: &mut St
     for what in [Action::Equal, Action::Copy, Action::Free, Action::Show] {
         parts.push(value.map_or("ptr null".into(), |value| does(what, value)));
     }
+    let has_number_keys = matches!(types.get(key), Type::Whole { bits: 64, .. });
+    parts.push(format!("i64 {}", i32::from(has_number_keys)));
     let _ = writeln!(
         out,
         "\n{} = internal constant %MapKind {{ {} }}",
@@ -1497,6 +1499,24 @@ impl Writer<'_> {
                 self.intrinsics.insert(format!("{intrinsic}({ty_name})"));
                 let from = self.operand(from, *ty);
                 line!(self, "  %v{} = call {intrinsic}({ty_name} {from})", to.0);
+            }
+            Instruction::IsSmall { to, ty, number } => {
+                let number = self.operand(number, *ty);
+                let (low, _) = self.types.range(*ty).expect("it is a whole number");
+                let number_type = self.ty(*ty);
+                let (moved, most) = match low {
+                    0 => (number, SMALL),
+                    _ => {
+                        let moved = self.extra();
+                        line!(self, "  {moved} = add {number_type} {number}, {SMALL}");
+                        (moved, 2 * SMALL)
+                    }
+                };
+                line!(
+                    self,
+                    "  %v{} = icmp ule {number_type} {moved}, {most}",
+                    to.0
+                );
             }
             Instruction::StopIf { condition, stop } => {
                 let condition = self.operand(condition, Types::BOOL);

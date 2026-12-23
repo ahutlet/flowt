@@ -273,6 +273,78 @@ impl Piece {
 }
 
 impl Expression {
+    /// Whether this is the same name, number or part as another one. It only
+    /// says yes if that is easy to see.
+    fn is_same(&self, other: &Expression) -> bool {
+        match (&self.kind, &other.kind) {
+            (ExpressionKind::Whole(one), ExpressionKind::Whole(other)) => one == other,
+            (ExpressionKind::Local(one), ExpressionKind::Local(other)) => one == other,
+            (ExpressionKind::Field(one, field), ExpressionKind::Field(other, other_field)) => {
+                field == other_field && one.is_same(other)
+            }
+            (ExpressionKind::Item(one, at), ExpressionKind::Item(other, other_at))
+            | (ExpressionKind::Entry(one, at), ExpressionKind::Entry(other, other_at)) => {
+                one.is_same(other) && at.is_same(other_at)
+            }
+            (ExpressionKind::Inside(one), ExpressionKind::Inside(other)) => one.is_same(other),
+            _ => false,
+        }
+    }
+
+    /// Whether working this out changes nothing and calls nothing.
+    fn is_quiet(&self) -> bool {
+        match &self.kind {
+            ExpressionKind::Whole(_)
+            | ExpressionKind::Decimal(_)
+            | ExpressionKind::Bool(_)
+            | ExpressionKind::Local(_) => true,
+            ExpressionKind::Convert(inner)
+            | ExpressionKind::Negate(inner)
+            | ExpressionKind::Field(inner, _)
+            | ExpressionKind::There(inner)
+            | ExpressionKind::Inside(inner) => inner.is_quiet(),
+            ExpressionKind::Math(_, left, right)
+            | ExpressionKind::Item(left, right)
+            | ExpressionKind::Entry(left, right) => left.is_quiet() && right.is_quiet(),
+            ExpressionKind::Otherwise(otherwise) => {
+                let instead = match &otherwise.instead {
+                    Instead::Value(_, value) => value.is_quiet(),
+                    Instead::Block(_) => false,
+                };
+                instead && otherwise.value.is_quiet()
+            }
+            _ => false,
+        }
+    }
+
+    /// Where a value that will be stored in a map looks up what the map has
+    /// there now, as in `counts[name] = (counts[name] otherwise 0) + 1`.
+    pub fn looks_up(&self, map: &Expression, key: &Expression) -> Option<&Expression> {
+        fn find<'a>(
+            value: &'a Expression,
+            map: &Expression,
+            key: &Expression,
+        ) -> Option<&'a Expression> {
+            match &value.kind {
+                ExpressionKind::Entry(other, other_key)
+                    if other.is_same(map) && other_key.is_same(key) =>
+                {
+                    Some(value)
+                }
+                ExpressionKind::Convert(inner)
+                | ExpressionKind::Negate(inner)
+                | ExpressionKind::There(inner)
+                | ExpressionKind::Inside(inner) => find(inner, map, key),
+                ExpressionKind::Math(_, left, right) => {
+                    find(left, map, key).or_else(|| find(right, map, key))
+                }
+                ExpressionKind::Otherwise(otherwise) => find(&otherwise.value, map, key),
+                _ => None,
+            }
+        }
+        self.is_quiet().then(|| find(self, map, key)).flatten()
+    }
+
     /// Whether working this out can use what is in a name.
     fn uses(&self, local: Local) -> bool {
         use ExpressionKind::*;
