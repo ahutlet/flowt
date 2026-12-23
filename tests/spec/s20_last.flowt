@@ -1,0 +1,6 @@
+to last of list: List of any Item returns Item or nothing
+    if count of list is 0, return nothing
+    return copy of list[count of list - 1]
+
+print last of [1, 2, 3] otherwise 0
+print last of ["hen", "cow"] otherwise "none"

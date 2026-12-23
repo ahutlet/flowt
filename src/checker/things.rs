@@ -2,7 +2,9 @@
 
 use super::*;
 use crate::ast::{TypeName, TypeNameKind};
+use crate::headers;
 use crate::library::Part;
+use crate::token::Word;
 use crate::types::{Field, Shape, Type};
 
 /// The most bytes a thing can hold directly, counting 8 for a number and 24
@@ -17,93 +19,160 @@ enum Look {
     Done { size: u64 },
 }
 
+/// A thing or a choice whose fields are being worked out.
+pub(super) struct Making {
+    /// Which one it is in the program.
+    thing: usize,
+    fields: Vec<TypeId>,
+    look: Look,
+}
+
+/// How many things for any type can be made while making one.
+const DEEPEST_THING: usize = 40;
+
 impl<'a> Checker<'a> {
     pub(super) fn read_things(&mut self) {
+        self.reading_things = true;
         let things = &self.headers.things;
-        let ids: Vec<TypeId> = things
-            .iter()
-            .map(|thing| {
-                if thing.shapes.is_empty() {
-                    return self.types.add_thing(&thing.name.text);
-                }
-                let shapes = thing.shapes.iter().map(|shape| Shape {
-                    name: shape.name.text.clone(),
-                    fields: shape.fields.start as u32..shape.fields.end as u32,
-                });
-                self.types.add_choice(&thing.name.text, shapes.collect())
+        let is_plain = |(_, thing): &(usize, &headers::Thing)| thing.any.is_empty();
+        let plain: Vec<(usize, TypeId)> = (things.iter().enumerate())
+            .filter(is_plain)
+            .map(|(at, thing)| {
+                let id = match thing.shapes.is_empty() {
+                    true => self.types.add_thing(&thing.name.text),
+                    false => self.types.add_choice(&thing.name.text, shapes(thing)),
+                };
+                (at, id)
             })
             .collect();
-        let mut fields: Vec<Vec<TypeId>> = things
-            .iter()
-            .map(|thing| {
-                let written = thing.fields.iter();
-                written.map(|(_, ty)| self.written_type(ty)).collect()
-            })
-            .collect();
+        for (at, id) in &plain {
+            self.read_fields(*at, *id);
+        }
+        // Things for any type are checked by themselves too.
+        for (at, thing) in things.iter().enumerate() {
+            let any = thing.any.iter().map(|(_, name)| {
+                self.check_free(name);
+                self.types.add_any(&name.text, false)
+            });
+            let any: Vec<TypeId> = any.collect();
+            if !any.is_empty() {
+                self.make(at, any, thing.name.span);
+            }
+        }
+        let mut ids: Vec<TypeId> = self.making.keys().copied().collect();
+        ids.sort_unstable();
+        for id in ids {
+            self.finish(id, &mut Vec::new());
+        }
+        self.reading_things = false;
+    }
 
-        let numbers: HashMap<TypeId, usize> = ids.iter().copied().zip(0..).collect();
-        let mut looks = vec![Look::New; things.len()];
-        for start in 0..things.len() {
-            if looks[start] != Look::New {
-                continue;
-            }
-            // Finish the things inside a thing before the thing itself. Each
-            // entry is a thing and the field to look at next.
-            looks[start] = Look::Open;
-            let mut path = vec![(start, 0)];
-            while let Some((thing, field)) = path.last_mut() {
-                let (at, next) = (*thing, *field);
-                *field += 1;
-                let Some(&ty) = fields[at].get(next) else {
-                    path.pop();
-                    let size = self.finish_thing(at, ids[at], &fields[at], &looks, &numbers);
-                    looks[at] = Look::Done { size };
-                    continue;
-                };
-                let Some(&inner) = numbers.get(&self.types.present(ty)) else {
-                    continue;
-                };
-                match looks[inner] {
-                    Look::New => {
-                        looks[inner] = Look::Open;
-                        path.push((inner, 0));
-                    }
-                    Look::Open => {
-                        let inside: Vec<usize> = path.iter().map(|(thing, _)| *thing).collect();
-                        self.contains_itself(&inside, inner, next);
-                        fields[at][next] = Types::UNKNOWN;
-                    }
-                    Look::Done { .. } => {}
-                }
-            }
+    /// Reports a name for any type that is a thing already.
+    pub(super) fn check_free(&mut self, name: &ast::Name) {
+        if self.headers.thing(&name.text).is_some() {
+            let message = format!(
+                "There is a thing called {}, so it can't stand for any type.",
+                name.text
+            );
+            let error = Diagnostic::new(Code::E0138, name.span, message);
+            self.error(error.fix("use another name, such as \"any Item\"."));
         }
     }
 
-    /// Gives a thing its fields, and returns its size.
-    fn finish_thing(
-        &mut self,
-        at: usize,
-        id: TypeId,
-        fields: &[TypeId],
-        looks: &[Look],
-        numbers: &HashMap<TypeId, usize>,
-    ) -> u64 {
+    /// A thing or a choice of the program for these types.
+    pub(super) fn make(&mut self, at: usize, types: Vec<TypeId>, span: Span) -> TypeId {
         let thing = &self.headers.things[at];
-        let sizes: Vec<u64> = fields
+        let parts = thing
+            .any
             .iter()
-            .map(|ty| {
-                let present = self.types.present(*ty);
-                let size = match self.types.get(present) {
-                    Type::List(_) | Type::Text => 24,
-                    Type::Thing | Type::Choice => match looks[numbers[&present]] {
-                        Look::Done { size } => size,
-                        _ => 0,
-                    },
-                    _ => 8,
-                };
-                size + if present == *ty { 0 } else { 8 }
-            })
-            .collect();
+            .zip(&types)
+            .map(|((word, _), ty)| format!("{} {}", word.text(), self.types.name_inside(*ty)));
+        let parts = parts.collect::<Vec<_>>().join(" ");
+        let base = &thing.name.text;
+        let (id, is_new) = self.types.make((at, types), base, &parts, shapes(thing));
+        if !is_new {
+            return id;
+        }
+        self.making_depth += 1;
+        if self.making_depth > DEEPEST_THING {
+            let error = Diagnostic::new(
+                Code::E0118,
+                span,
+                format!("{base} needs a {base} of something larger each time, which never ends."),
+            );
+            self.error(error.fix(format!("use the same types for the {base} inside it.")));
+            self.making_depth -= 1;
+            return Types::UNKNOWN;
+        }
+        self.read_fields(at, id);
+        self.making_depth -= 1;
+        if !self.reading_things {
+            self.finish(id, &mut Vec::new());
+        }
+        id
+    }
+
+    /// Finds the types of the fields of a thing. They may not be finished yet.
+    fn read_fields(&mut self, at: usize, id: TypeId) {
+        let thing = &self.headers.things[at];
+        let types = self.types.made_from(id).map(|(_, types)| types.clone());
+        let names = thing.any.iter().map(|(_, name)| name.text.clone());
+        let names = names.zip(types.unwrap_or_default()).collect();
+        let outer = std::mem::replace(&mut self.frame.type_names, names);
+        let fields = thing.fields.iter();
+        let fields = fields.map(|(_, ty)| self.written_type(ty)).collect();
+        self.frame.type_names = outer;
+        let making = Making {
+            thing: at,
+            fields,
+            look: Look::New,
+        };
+        self.making.insert(id, making);
+    }
+
+    /// Finishes the things inside a thing, and then the thing itself. `path` is
+    /// the way here: things that aren't finished, and the field in each.
+    fn finish(&mut self, id: TypeId, path: &mut Vec<(TypeId, usize)>) -> u64 {
+        let Some(making) = self.making.get_mut(&id) else {
+            return 0;
+        };
+        if let Look::Done { size } = making.look {
+            return size;
+        }
+        making.look = Look::Open;
+        let (thing, mut fields) = (making.thing, making.fields.clone());
+        let mut sizes = Vec::new();
+        for (at, field) in fields.iter_mut().enumerate() {
+            let present = self.types.present(*field);
+            path.push((id, at));
+            let size = match self.types.get(present) {
+                Type::List(_) | Type::Text | Type::Any { .. } => 24,
+                Type::Thing | Type::Choice => {
+                    let is_open = |making: &Making| making.look == Look::Open;
+                    match self.making.get(&present).is_some_and(is_open) {
+                        true => {
+                            self.contains_itself(path, present);
+                            *field = Types::UNKNOWN;
+                            0
+                        }
+                        false => self.finish(present, path),
+                    }
+                }
+                _ => 8,
+            };
+            path.pop();
+            sizes.push(size + if present == *field { 0 } else { 8 });
+        }
+        let size = self.finish_fields(id, thing, &fields, &sizes);
+        if let Some(making) = self.making.get_mut(&id) {
+            making.look = Look::Done { size };
+        }
+        size
+    }
+
+    /// Gives a thing its fields, and returns its size.
+    fn finish_fields(&mut self, id: TypeId, at: usize, fields: &[TypeId], sizes: &[u64]) -> u64 {
+        let thing = &self.headers.things[at];
         // The shapes of a choice take the same place.
         let size = match &thing.shapes[..] {
             [] => sizes.iter().sum(),
@@ -128,7 +197,7 @@ impl<'a> Checker<'a> {
             thing.name.span,
             format!(
                 "{} holds {} KB directly, and a thing can hold up to {} KB.",
-                thing.name.text,
+                self.types.name(id),
                 size.div_ceil(1024),
                 LARGEST_THING >> 10
             ),
@@ -138,17 +207,18 @@ impl<'a> Checker<'a> {
         0
     }
 
-    /// `path` leads to the thing whose `field` is `inner` again.
-    fn contains_itself(&mut self, path: &[usize], inner: usize, field: usize) {
-        let things = &self.headers.things;
-        let start = path.iter().position(|thing| *thing == inner);
-        let between: Vec<&str> = path[start.expect("it is open") + 1..]
-            .iter()
-            .map(|thing| things[*thing].name.text.as_str())
+    /// `path` leads to the thing that is inside itself, whose last field is
+    /// `inner` again.
+    fn contains_itself(&mut self, path: &[(TypeId, usize)], inner: TypeId) {
+        let start = path.iter().position(|(thing, _)| *thing == inner);
+        let start = start.expect("it is open");
+        let between: Vec<&str> = (path[start + 1..].iter())
+            .map(|(thing, _)| self.types.name(*thing))
             .collect();
-        let outer = &things[*path.last().expect("it has a field")];
-        let (field_name, written) = &outer.fields[field];
-        let name = &things[inner].name.text;
+        let (outer, field) = path.last().expect("it has a field");
+        let outer = &self.headers.things[self.making[outer].thing];
+        let (field_name, written) = &outer.fields[*field];
+        let name = self.types.name(inner);
         let through = match between.is_empty() {
             true => String::new(),
             false => format!(" through {}", between.join(" and ")),
@@ -168,7 +238,20 @@ impl<'a> Checker<'a> {
 
     pub(super) fn written_type(&mut self, written: &TypeName) -> TypeId {
         match &written.kind {
-            TypeNameKind::Named(name) => self.find_type(name, written.span),
+            TypeNameKind::Named(name) => match self.frame.type_names.get(name) {
+                Some(ty) => *ty,
+                None => self.find_type(name, written.span),
+            },
+            TypeNameKind::Any(name) => match self.frame.type_names.get(name) {
+                Some(ty) => *ty,
+                None => {
+                    let message = "\"any\" only goes in the first line of a function or a thing.";
+                    let error = Diagnostic::new(Code::E0138, written.span, message);
+                    self.error(error.fix(format!("write only \"{name}\", or the type itself.")));
+                    Types::UNKNOWN
+                }
+            },
+            TypeNameKind::Made(name, parts) => self.made_type(name, parts, written.span),
             TypeNameKind::List(item) => {
                 let item = self.written_type(item);
                 self.types.list_of(item)
@@ -178,6 +261,45 @@ impl<'a> Checker<'a> {
                 self.types.maybe_of(inner)
             }
         }
+    }
+
+    /// `Stack of Int`
+    fn made_type(&mut self, name: &str, parts: &[(Word, TypeName)], span: Span) -> TypeId {
+        let types: Vec<TypeId> = parts.iter().map(|(_, ty)| self.written_type(ty)).collect();
+        let Some(at) = self.headers.thing_number(name) else {
+            let ty = match self.frame.type_names.get(name) {
+                Some(ty) => *ty,
+                None => self.find_type(name, span),
+            };
+            if ty != Types::UNKNOWN {
+                self.not_for_any(name, span);
+            }
+            return Types::UNKNOWN;
+        };
+        let any = &self.headers.things[at].any;
+        if any.is_empty() {
+            self.not_for_any(name, span);
+            return Types::UNKNOWN;
+        }
+        let words = parts.iter().map(|(word, _)| word);
+        if !words.eq(any.iter().map(|(word, _)| word)) {
+            let form = any.iter().map(|(word, _)| format!(" {} _", word.text()));
+            let form = form.collect::<String>();
+            let error = Diagnostic::new(
+                Code::E0265,
+                span,
+                format!("{name} is written \"{name}{form}\", with a type for each _."),
+            );
+            self.error(error);
+            return Types::UNKNOWN;
+        }
+        self.make(at, types, span)
+    }
+
+    fn not_for_any(&mut self, name: &str, span: Span) {
+        let message = format!("{name} isn't made for other types, so nothing goes after it.");
+        let error = Diagnostic::new(Code::E0265, span, message);
+        self.error(error.fix(format!("write only \"{name}\".")));
     }
 
     /// The type called `name`. Reports an error if there is none.
@@ -193,6 +315,18 @@ impl<'a> Checker<'a> {
             "array" | "vector" | "vec" => Some("a type such as List of Int"),
             _ => similar(name, self.types.names()),
         };
+        if let Some(thing) = self
+            .headers
+            .thing(name)
+            .filter(|thing| !thing.any.is_empty())
+        {
+            let form = (thing.any.iter()).map(|(word, _)| format!(" {} Int", word.text()));
+            let form = form.collect::<String>();
+            let message = format!("{name} can be for any type, so it has to say for which.");
+            let error = Diagnostic::new(Code::E0265, span, message);
+            self.error(error.fix(format!("write it like \"{name}{form}\".")));
+            return Types::UNKNOWN;
+        }
         if let Some(choice) = self.headers.choice_with(name) {
             let choice = &choice.name.text;
             let message = format!("{name} is a shape of {choice}, and not a type by itself.");
@@ -216,4 +350,13 @@ impl<'a> Checker<'a> {
         self.error(error.fix(fix));
         Types::UNKNOWN
     }
+}
+
+/// The shapes of a choice, as the types know them.
+fn shapes(thing: &headers::Thing) -> Vec<Shape> {
+    let shapes = thing.shapes.iter().map(|shape| Shape {
+        name: shape.name.text.clone(),
+        fields: shape.fields.start as u32..shape.fields.end as u32,
+    });
+    shapes.collect()
 }

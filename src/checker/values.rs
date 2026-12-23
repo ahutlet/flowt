@@ -44,7 +44,7 @@ impl<'a> Checker<'a> {
                     return self.unknown(span);
                 }
             },
-            Ast::Shape(name) => return self.lone_shape(name),
+            Ast::Shape(name) => return self.lone_shape(name, wanted),
             Ast::Negate(inner) => return self.negate(span, inner),
             Ast::Nothing => (ExpressionKind::Nothing, Types::NOTHING),
             Ast::Problem => return self.problem(span),
@@ -138,7 +138,7 @@ impl<'a> Checker<'a> {
             }
             Ast::Convert { to, value } => return self.convert(span, to, value),
             Ast::List(items) => return self.list(span, items, wanted),
-            Ast::Thing { name, fields } => return self.thing(span, name, fields),
+            Ast::Thing { name, fields } => return self.thing(span, name, fields, wanted),
             Ast::Field(inner, name) => return self.field(span, inner, name),
             Ast::Item(list, position) => return self.item(span, list, position),
         };
@@ -516,12 +516,26 @@ impl<'a> Checker<'a> {
         span: Span,
         name: &ast::Name,
         written: &'a [(ast::Name, ast::Expression)],
+        wanted: Option<TypeId>,
     ) -> Expression {
         let shape = self.shape_named(&name.text);
-        let ty = match shape {
-            Some((ty, _)) => ty,
+        let number = match shape {
+            Some((thing, _)) => Some(thing),
+            None => self.headers.thing_number(&name.text),
+        };
+        let thing = number.map(|at| (at, &self.headers.things[at]));
+        let ty = match thing {
+            Some((at, thing)) if !thing.any.is_empty() => {
+                let fields = match shape {
+                    Some((_, shape)) => thing.shapes[shape as usize].fields.clone(),
+                    None => 0..thing.fields.len(),
+                };
+                self.types_for(at, fields, name, written, wanted)
+            }
+            Some((_, thing)) => self.types.find(&thing.name.text).unwrap_or(Types::UNKNOWN),
             None => self.find_type(&name.text, name.span),
         };
+        let shape = shape.filter(|_| ty != Types::UNKNOWN);
         // Which fields it has, and what to call it.
         let (range, what) = match shape {
             Some((_, shape)) => (
@@ -536,9 +550,14 @@ impl<'a> Checker<'a> {
             self.error(error.fix(format!("write \"{}\".", name.text)));
         }
         if shape.is_none() && self.types.get(ty) != Type::Thing {
+            let errors = self.errors.len();
             for (_, value) in written {
                 self.expression(value);
             }
+            // That a list has no type yet is the same mistake again.
+            let later = self.errors.split_off(errors);
+            let others = later.into_iter().filter(|error| error.code != Code::E0239);
+            self.errors.extend(others);
             if ty != Types::UNKNOWN {
                 let error = Diagnostic::new(
                     Code::E0121,
@@ -1131,7 +1150,8 @@ impl<'a> Checker<'a> {
         };
         let known = left.ty != Types::UNKNOWN && right.ty != Types::UNKNOWN;
         let numbers = self.types.is_number(left.ty) && self.types.is_number(right.ty);
-        if known && !numbers {
+        let ordered = self.types.has_order(left.ty) && left.ty == right.ty;
+        if known && !numbers && !ordered {
             let equality = matches!(compare, Compare::Is | Compare::IsNot);
             if equality && !self.types.accepts(left.ty, right.ty) {
                 self.error(Diagnostic::new(
@@ -1144,7 +1164,8 @@ impl<'a> Checker<'a> {
                     ),
                 ));
             } else if !equality {
-                let wrong = match self.types.is_number(left.ty) {
+                let has_order = self.types.has_order(left.ty);
+                let wrong = match has_order {
                     true => &right,
                     false => &left,
                 };
@@ -1152,7 +1173,7 @@ impl<'a> Checker<'a> {
                     Code::E0208,
                     wrong.span,
                     format!(
-                        "{} compares numbers, but this is {}.",
+                        "{} compares two numbers or two texts, but this is {}.",
                         compare.symbol(),
                         self.types.described(wrong.ty)
                     ),

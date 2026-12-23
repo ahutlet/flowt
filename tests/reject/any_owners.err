@@ -1,0 +1,25 @@
+E0304 tests/reject/any_owners.flowt line 9
+            return item
+                   ^^^^
+item is part of a list, and part of a list can't be given away.
+Fix: write "return copy of item".
+E0302 tests/reject/any_owners.flowt line 12
+        y: Item = x
+                  ^
+Flowt doesn't copy values of any type unless you ask for it, so this can't store x in y.
+Fix: write "y = copy of x".
+E0302 tests/reject/any_owners.flowt line 13
+        return [y, x]
+                ^
+Flowt doesn't copy values of any type unless you ask for it, so y can't go in here.
+Fix: write "give y" to hand it over, or "copy of y" to keep both.
+E0302 tests/reject/any_owners.flowt line 13
+        return [y, x]
+                   ^
+Flowt doesn't copy values of any type unless you ask for it, so x can't go in here.
+Fix: write "copy of x".
+E0301 tests/reject/any_owners.flowt line 16
+        print x
+              ^
+You gave x away on line 15, so you can't use it here.
+Fix: use "y = copy of x" on line 15.

@@ -17,6 +17,7 @@ use crate::typed::*;
 use crate::types::{TypeId, Types};
 use facts::{Facts, Losses, meet};
 
+mod any;
 mod choices;
 mod facts;
 mod functions;
@@ -48,6 +49,9 @@ pub fn check<'a>(
         known_instances: HashMap::new(),
         checked: HashSet::new(),
         constants: HashMap::new(),
+        making: HashMap::new(),
+        making_depth: 0,
+        reading_things: false,
         frame: Frame::default(),
     };
     checker.read_things();
@@ -59,7 +63,7 @@ pub fn check<'a>(
     };
     let mut constants = Vec::new();
     let mut statements = checker.read_constants(&program.constants, &mut constants);
-    let (block, _) = checker.block(start, &program.block, None);
+    let (block, _) = checker.block(start, &program.block, Vec::new());
     statements.extend(block.statements);
     let block = Block {
         id: block.id,
@@ -129,6 +133,15 @@ impl Kind {
 
 type Scope = HashMap<String, Binding>;
 
+/// A name that a loop gives a value each time round.
+struct LoopName<'a> {
+    name: &'a ast::Name,
+    ty: TypeId,
+    /// What it goes through, and whether that is a text. A name that counts has
+    /// none.
+    through: Option<(Span, bool)>,
+}
+
 /// Why a name that existed earlier can't be used any more.
 #[derive(Clone)]
 enum Gone {
@@ -178,6 +191,11 @@ struct Checker<'a> {
     /// Functions with at least one instance.
     checked: HashSet<FunctionId>,
     constants: HashMap<String, choices::Constant<'a>>,
+    /// The things and choices whose fields were worked out.
+    making: HashMap<TypeId, things::Making>,
+    making_depth: usize,
+    /// Not all things have their fields yet.
+    reading_things: bool,
     frame: Frame<'a>,
 }
 
@@ -185,6 +203,8 @@ struct Checker<'a> {
 #[derive(Default)]
 struct Frame<'a> {
     function: Option<CurrentFunction<'a>>,
+    /// What the names after `any` stand for here.
+    type_names: any::TypeNames,
     locals: Vec<LocalInfo>,
     /// Names never hide each other, so one local serves every use of a name
     /// with the same type.
@@ -455,15 +475,15 @@ impl<'a> Checker<'a> {
     // Blocks and statements
 
     /// Checks a block in a new scope. `start` is the line it belongs to, and
-    /// `own_name` a name that comes with the block, such as a loop variable.
+    /// `own_names` are names that come with the block, such as loop variables.
     fn block(
         &mut self,
         start: Span,
         block: &'a ast::Block,
-        own_name: Option<(&str, Binding)>,
+        own_names: Vec<(&str, Binding)>,
     ) -> (Block, Branch) {
         self.frame.scopes.push(Scope::new());
-        if let Some((name, binding)) = own_name {
+        for (name, binding) in own_names {
             self.bind(name, binding);
         }
         self.frame.following.push(&[]);
@@ -539,13 +559,18 @@ impl<'a> Checker<'a> {
                 to,
                 body,
             } => self.for_statement(statement.span, name, from, to, body),
-            Ast::ForEach { name, list, body } => self.for_each(statement.span, name, list, body),
+            Ast::ForEach {
+                at,
+                name,
+                list,
+                body,
+            } => self.for_each(statement.span, at.as_ref(), name, list, body),
             Ast::While { condition, body } => {
                 self.before_loop(body);
                 let (condition, yes, no) = self.condition(condition, "while", Code::E0209);
                 self.frame.facts = yes;
                 self.frame.loops.push(None);
-                let (body, inside) = self.block(statement.span, body, None);
+                let (body, inside) = self.block(statement.span, body, Vec::new());
                 let breaks = self.frame.loops.pop().expect("pushed above");
                 self.leave_loop(statement.span, inside.scope);
                 let is_endless = matches!(condition.kind, ExpressionKind::Bool(true));
@@ -614,14 +639,14 @@ impl<'a> Checker<'a> {
         for branch in branches {
             let (condition, yes, no) = self.condition(&branch.condition, "if", Code::E0209);
             self.frame.facts = yes;
-            let (body, inside) = self.block(branch.start, &branch.body, None);
+            let (body, inside) = self.block(branch.start, &branch.body, Vec::new());
             let facts = std::mem::replace(&mut self.frame.facts, no);
             after = meet(after, (!inside.leaves).then_some(facts));
             typed.push((condition, body));
             checked.push(inside);
         }
         let typed_else = last_else.map(|last_else| {
-            let (body, inside) = self.block(last_else.start, &last_else.body, None);
+            let (body, inside) = self.block(last_else.start, &last_else.body, Vec::new());
             checked.push(inside);
             body
         });
@@ -702,7 +727,7 @@ impl<'a> Checker<'a> {
     fn for_statement(
         &mut self,
         span: Span,
-        name: &ast::Name,
+        name: &'a ast::Name,
         from: &'a ast::Expression,
         to: &'a ast::Expression,
         body: &'a ast::Block,
@@ -726,7 +751,13 @@ impl<'a> Checker<'a> {
             (Types::UNKNOWN, _) | (_, Types::UNKNOWN) => Types::UNKNOWN,
             (ty, _) => ty,
         };
-        let (local, body) = self.loop_body(span, name, ty, None, body);
+        let name = LoopName {
+            name,
+            ty,
+            through: None,
+        };
+        let (locals, body) = self.loop_body(span, vec![name], body);
+        let local = locals[0];
         StatementKind::For {
             local,
             from,
@@ -757,7 +788,8 @@ impl<'a> Checker<'a> {
     fn for_each(
         &mut self,
         span: Span,
-        name: &ast::Name,
+        at: Option<&'a ast::Name>,
+        name: &'a ast::Name,
         list: &'a ast::Expression,
         body: &'a ast::Block,
     ) -> StatementKind {
@@ -772,9 +804,21 @@ impl<'a> Checker<'a> {
                 Types::UNKNOWN
             }
         };
-        let (local, body) = self.loop_body(span, name, item, Some(&list), body);
+        let through = |name, ty| LoopName {
+            name,
+            ty,
+            through: Some((list.span, list.ty == Types::TEXT)),
+        };
+        let mut names = vec![through(name, item)];
+        names.extend(at.map(|name| LoopName {
+            name,
+            ty: Types::INT,
+            through: None,
+        }));
+        let (locals, body) = self.loop_body(span, names, body);
         StatementKind::ForEach {
-            local,
+            item: Some(locals[0]),
+            at: locals.get(1).copied(),
             holder: self.hold(&mut list),
             list,
             body,
@@ -820,50 +864,54 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// Checks what a `for` does with its variable, which goes through `list`
-    /// or counts.
+    /// Checks what a `for` does with its names.
     fn loop_body(
         &mut self,
         span: Span,
-        name: &ast::Name,
-        ty: TypeId,
-        list: Option<&Expression>,
+        names: Vec<LoopName<'a>>,
         body: &'a ast::Block,
-    ) -> (Local, Block) {
-        if let Some(existing) = self.binding(&name.text) {
-            let line = self.line(existing.span);
-            self.error(
-                Diagnostic::new(
-                    Code::E0212,
-                    name.span,
-                    format!("{} is already in use since line {line}.", name.text),
-                )
-                .fix("pick another name for the loop to use."),
-            );
+    ) -> (Vec<Local>, Block) {
+        let mut bindings: Vec<(&str, Binding)> = Vec::new();
+        for LoopName { name, ty, through } in names {
+            let twice = bindings.iter().find(|(other, _)| *other == name.text);
+            let twice = twice.map(|(_, binding)| binding.span);
+            let existing = self.binding(&name.text).map(|binding| binding.span);
+            if let Some(existing) = existing.or(twice) {
+                let line = self.line(existing);
+                self.error(
+                    Diagnostic::new(
+                        Code::E0212,
+                        name.span,
+                        format!("{} is already in use since line {line}.", name.text),
+                    )
+                    .fix("pick another name for the loop to use."),
+                );
+            }
+            self.check_not_constant(&name.text, name.span);
+            let binding = Binding {
+                local: self.local(&name.text, ty),
+                ty,
+                span: name.span,
+                kind: match through {
+                    Some((_, true)) => Kind::Letter,
+                    _ => Kind::LoopVariable,
+                },
+                type_written: false,
+                first_number: None,
+                list: through.map(|(list, _)| list),
+            };
+            bindings.push((&name.text, binding));
         }
-        self.check_not_constant(&name.text, name.span);
-        let local = self.local(&name.text, ty);
-        let binding = Binding {
-            local,
-            ty,
-            span: name.span,
-            kind: match list {
-                Some(list) if list.ty == Types::TEXT => Kind::Letter,
-                _ => Kind::LoopVariable,
-            },
-            type_written: false,
-            first_number: None,
-            list: list.map(|list| list.span),
-        };
+        let locals: Vec<Local> = bindings.iter().map(|(_, binding)| binding.local).collect();
         self.before_loop(body);
         let before = self.frame.facts.clone();
-        self.starts(local);
+        locals.iter().for_each(|local| self.starts(*local));
         self.frame.loops.push(None);
-        let (body, inside) = self.block(span, body, Some((&name.text, binding)));
+        let (body, inside) = self.block(span, body, bindings);
         let breaks = self.frame.loops.pop().expect("pushed above");
         self.frame.facts = meet(Some(before), breaks).unwrap_or_default();
         self.leave_loop(span, inside.scope);
-        (local, body)
+        (locals, body)
     }
 
     fn suggest_comparison(&self, error: Diagnostic, value: &Expression) -> Diagnostic {

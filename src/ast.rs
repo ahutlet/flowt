@@ -2,6 +2,7 @@
 
 use crate::headers::{Function, FunctionId};
 use crate::source::Span;
+use crate::token::Word;
 
 pub struct Program {
     pub functions: Vec<(FunctionId, Block)>,
@@ -53,8 +54,10 @@ pub enum StatementKind {
         to: Expression,
         body: Block,
     },
-    /// `for temp in temps`
+    /// `for temp in temps`, or `for i, temp in temps`
     ForEach {
+        /// The position or the key, if there are two names.
+        at: Option<Name>,
         name: Name,
         list: Expression,
         body: Block,
@@ -106,8 +109,12 @@ pub struct TypeName {
 
 pub enum TypeNameKind {
     Named(String),
+    /// `any Item`, which gives a type a name.
+    Any(String),
     /// `List of _`
     List(Box<TypeName>),
+    /// `Stack of _`, or `Pair of _ with _`
+    Made(String, Vec<(Word, TypeName)>),
     /// `_ or nothing`
     Maybe(Box<TypeName>),
 }

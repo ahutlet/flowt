@@ -502,7 +502,8 @@ impl Lowering<'_> {
                 body,
             } => self.for_loop(self.slot_of(*local), from, to, body),
             StatementKind::ForEach {
-                local,
+                at,
+                item,
                 holder,
                 list,
                 body,
@@ -510,7 +511,7 @@ impl Lowering<'_> {
                 if let Some((holder, value)) = holder {
                     self.build(self.slot_of(*holder), value);
                 }
-                self.for_each(*local, list, body);
+                self.for_each(*at, *item, list, body);
                 if let Some((holder, _)) = holder {
                     self.free(self.slot_of(*holder));
                 }
@@ -679,20 +680,32 @@ impl Lowering<'_> {
         });
     }
 
-    /// `for temp in temps`
-    fn for_each(&mut self, local: Local, list: &typed::Expression, body: &typed::Block) {
+    /// `for temp in temps`, or `for i, temp in temps`
+    fn for_each(
+        &mut self,
+        at: Option<Local>,
+        item: Option<Local>,
+        list: &typed::Expression,
+        body: &typed::Block,
+    ) {
+        let local = item.expect("lists and texts have items");
         let mut temporaries = Vec::new();
         let list = self.borrow(list, &mut temporaries);
         let next = self.new_block();
         let done = self.new_block();
         let after = self.new_block();
         if self.type_of(list) == Types::TEXT {
-            self.each_letter(local, list, body, [next, done, after]);
+            self.each_letter(at, local, list, body, [next, done, after]);
             self.loop_done(body, done, after);
             self.done(temporaries);
             return;
         }
-        self.each_item(list, 0, next, done, |lowering, item| {
+        self.each_item(list, 0, next, done, |lowering, item, position| {
+            if let Some(at) = at {
+                let to = lowering.slot_of(at);
+                let value = position;
+                lowering.push(Instruction::Store { to, value });
+            }
             if lowering.types.is_single(lowering.type_of(item)) {
                 let value = lowering.load(item);
                 let to = lowering.slot_of(local);
@@ -712,6 +725,7 @@ impl Lowering<'_> {
     /// text, and for after the loop.
     fn each_letter(
         &mut self,
+        counts: Option<Local>,
         local: Local,
         text: Slot,
         body: &typed::Block,
@@ -722,6 +736,11 @@ impl Lowering<'_> {
             to: at,
             value: Operand::Whole(0),
         });
+        let counter = counts.map(|counts| (counts, self.temporary(Types::INT)));
+        if let Some((_, counter)) = counter {
+            let value = Operand::Whole(0);
+            self.push(Instruction::Store { to: counter, value });
+        }
         let letter = self.temporary(Types::TEXT);
         self.places[local.0 as usize] = letter;
         let inside = self.new_block();
@@ -742,9 +761,18 @@ impl Lowering<'_> {
         });
 
         self.current = inside;
+        if let Some((counts, counter)) = counter {
+            let value = self.load(counter);
+            let to = self.slot_of(counts);
+            self.push(Instruction::Store { to, value });
+            self.count_up(counter, Types::INT, value);
+        }
         self.loop_body(body, next, after);
         self.end(End::Jump(next));
         self.current = done;
+        if let Some((_, counter)) = counter {
+            self.moved_out(counter);
+        }
         self.moved_out(letter);
         self.moved_out(at);
     }
@@ -757,7 +785,7 @@ impl Lowering<'_> {
         first: i128,
         next: BlockId,
         after: BlockId,
-        inner: impl FnOnce(&mut Self, Slot),
+        inner: impl FnOnce(&mut Self, Slot, Operand),
     ) {
         let count = self.count(list);
         let counter = self.temporary(Types::INT);
@@ -780,7 +808,7 @@ impl Lowering<'_> {
 
         self.current = inside;
         let item = self.item(list, position, Types::INT, None);
-        inner(self, item);
+        inner(self, item, position);
         self.end(End::Jump(next));
 
         self.current = next;
@@ -1432,7 +1460,7 @@ impl Lowering<'_> {
         });
         let next = self.new_block();
         let after = self.new_block();
-        self.each_item(list, i128::from(!adds), next, after, |lowering, item| {
+        self.each_item(list, i128::from(!adds), next, after, |lowering, item, _| {
             let item_ty = lowering.slots[item.0 as usize].ty;
             let mut value = lowering.load(item);
             let so_far = lowering.load(result);
@@ -1505,6 +1533,11 @@ impl Lowering<'_> {
         let left = self.borrow(left, &mut temporaries);
         let right = self.borrow(right, &mut temporaries);
         let to = self.value();
+        if !matches!(compare, Compare::Is | Compare::IsNot) {
+            self.push(Instruction::Order { to, left, right });
+            self.done(temporaries);
+            return self.compare(compare, Types::INT, Operand::Value(to), Operand::Whole(0));
+        }
         self.push(Instruction::Equal { to, left, right });
         self.done(temporaries);
         match compare {

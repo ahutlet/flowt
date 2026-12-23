@@ -1,0 +1,31 @@
+E0226 tests/reject/any_bodies.flowt line 10
+        return 5
+               ^
+a should return an Item, but this is an Int (a whole number).
+Fix: return the same kind of value every time.
+E0208 tests/reject/any_bodies.flowt line 12
+        return x < y
+               ^
+< compares two numbers or two texts, but this is an Item.
+E0206 tests/reject/any_bodies.flowt line 14
+        return x + 1
+               ^
++ works on numbers, but this is an Item.
+E0235 tests/reject/any_bodies.flowt line 16
+        print x.name
+                ^^^^
+Only a thing has fields, but x is an Item.
+E0203 tests/reject/any_bodies.flowt line 19
+        w: Text = copy of x
+                  ^^^^^^^^^
+w is written as Text, but this value is an Item.
+Fix: write "w: Item", or store another kind of value.
+E0207 tests/reject/any_bodies.flowt line 22
+        return x is y
+               ^^^^^^
+This compares a First with a Second, which can never be equal.
+E0266 tests/reject/any_bodies.flowt line 24
+        return larger of x with y
+               ^^^^^^^^^^^^^^^^^^
+larger has to compare values with <, and an Item has no order.
+Fix: write "needs Item to compare" at the end of the first line of this function.

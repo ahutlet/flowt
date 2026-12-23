@@ -1,0 +1,40 @@
+# error: E0122 line 14
+# error: E0138 line 16
+# error: E0138 line 18
+# error: E0138 line 20
+# error: E0138 line 22
+# error: E0138 line 24
+# error: E0138 line 26
+# error: E0138 line 28
+# error: E0138 line 30
+# error: E0138 line 32
+# error: E0138 line 34
+# error: E0138 line 36
+# error: E0138 line 38
+to a of list: List of any int
+    return 1
+to b of x: any Item by y: any Item
+    return 1
+to c of x: any Int
+    return 1
+to d of x: Int returns any Item
+    return x
+to e of x: any Item needs Other to compare
+    return 1
+to f of x: any Item needs Item to print
+    return 1
+to g of x: any Item needs Item
+    return 1
+to h of x: any Item needs
+    return 1
+to i of x needs x to compare
+    return 1
+thing Pair with any Item
+    x: Item
+thing Box of Item
+    x: Item
+thing Twice of any Item with any Item
+    x: Item
+thing Built of any Text
+    x: Text
+print 1

@@ -76,10 +76,8 @@ impl<'a> Checker<'a> {
 
     /// Whether this code runs for one set of types only.
     fn types_are_written(&self) -> bool {
-        self.frame.function.as_ref().is_none_or(|function| {
-            let mut parameters = function.header.parameters.iter();
-            parameters.all(|parameter| parameter.written_type.is_some())
-        })
+        let function = self.frame.function.as_ref();
+        function.is_none_or(|function| function.header.has_one_form())
     }
 
     /// A value that has to be there. Reports an error if it may be missing.
@@ -419,7 +417,8 @@ impl<'a> Checker<'a> {
             }
             ast::Instead::Block(block) => {
                 let ending = std::mem::take(&mut self.frame.ending);
-                let (block, inside) = self.block(written.word, block, binding);
+                let (block, inside) =
+                    self.block(written.word, block, binding.into_iter().collect());
                 self.frame.ending = ending;
                 let can_go_on = gives == Types::NOTHING && !needs_value;
                 if !inside.leaves && !can_go_on && is_needed {

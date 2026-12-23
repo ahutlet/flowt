@@ -572,11 +572,7 @@ bool flowt_file_append(Text *reason, const Text *line, const Text *path) {
 }
 
 static int compare_texts(const void *a, const void *b) {
-    const Text *left = a;
-    const Text *right = b;
-    int64_t shorter = left->length < right->length ? left->length : right->length;
-    int order = memcmp(left->letters, right->letters, (size_t)shorter);
-    return order != 0 ? order : (left->length > right->length) - (left->length < right->length);
+    return (int)flowt_text_order(a, b);
 }
 
 static void free_text(void *text) {

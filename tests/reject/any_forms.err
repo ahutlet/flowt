@@ -1,0 +1,65 @@
+E0122 tests/reject/any_forms.flowt line 14
+    to a of list: List of any int
+                          ^^^
+What the list holds should come here.
+Fix: write a type such as Int, Float, Bool or Text.
+E0138 tests/reject/any_forms.flowt line 16
+    to b of x: any Item by y: any Item
+                              ^^^^^^^^
+"any" goes only before the first Item.
+Fix: leave it out here, or use another name for another type.
+E0138 tests/reject/any_forms.flowt line 18
+    to c of x: any Int
+               ^^^^^^^
+Int is a type already, so it can't stand for any type.
+Fix: use another name, such as "any Item".
+E0138 tests/reject/any_forms.flowt line 20
+    to d of x: Int returns any Item
+                           ^^^^^^^^
+Nothing in a call says what Item is.
+Fix: use "any" in the type of a parameter.
+E0138 tests/reject/any_forms.flowt line 22
+    to e of x: any Item needs Other to compare
+                              ^^^^^
+Other isn't a type that can be anything here.
+Fix: write "any Other" where it first comes in the parameters.
+E0138 tests/reject/any_forms.flowt line 24
+    to f of x: any Item needs Item to print
+                                      ^^^^^
+The only thing to need from Item is "to compare".
+Fix: write it like "needs Item to compare".
+E0138 tests/reject/any_forms.flowt line 26
+    to g of x: any Item needs Item
+                              ^^^^
+The only thing to need from Item is "to compare".
+Fix: write it like "needs Item to compare".
+E0138 tests/reject/any_forms.flowt line 28
+    to h of x: any Item needs
+                        ^^^^^
+"needs" says which type has to have something.
+Fix: write it like "needs Item to compare".
+E0138 tests/reject/any_forms.flowt line 30
+    to i of x needs x to compare
+                    ^
+"needs" says which type has to have something.
+Fix: write it like "needs Item to compare".
+E0138 tests/reject/any_forms.flowt line 32
+    thing Pair with any Item
+               ^^^^
+The first of these words is "of".
+Fix: write it like "Pair of any Item".
+E0138 tests/reject/any_forms.flowt line 34
+    thing Box of Item
+                 ^^^^
+Here comes a name for a type that can be anything.
+Fix: write it like "Box of any Item".
+E0138 tests/reject/any_forms.flowt line 36
+    thing Twice of any Item with any Item
+                                     ^^^^
+"any" goes only before the first Item.
+Fix: leave it out here, or use another name for another type.
+E0138 tests/reject/any_forms.flowt line 38
+    thing Built of any Text
+                       ^^^^
+Text is a type already, so it can't stand for any type.
+Fix: use another name, such as "any Item".

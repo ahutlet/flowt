@@ -674,6 +674,7 @@ impl Machine<'_> {
             | Instruction::SetShape { .. }
             | Instruction::Constant { .. }
             | Instruction::IsIn { .. }
+            | Instruction::Order { .. }
             | Instruction::NextLetter { .. }
             | Instruction::TextAdd { .. }
             | Instruction::CallForeign { .. }

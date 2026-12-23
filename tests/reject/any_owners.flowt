@@ -1,0 +1,18 @@
+# error: E0304 line 9
+# error: E0302 line 12
+# error: E0302 line 13
+# error: E0302 line 13
+# error: E0301 line 16
+# A value of any type may hold memory, so nothing copies it silently.
+to a of list: List of any Item returns Item
+    for item in list
+        return item
+    return copy of list[0]
+to b of x: any Item returns List of Item
+    y: Item = x
+    return [y, x]
+to c take x: any Item returns Item
+    y = give x
+    print x
+    return y
+print c 5

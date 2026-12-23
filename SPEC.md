@@ -110,7 +110,7 @@ same = a is b
 - `is` on text compares the letters, not where they are stored. On lists and things it compares everything inside them.
 - Comparing an `Int` with a `Float` works the same way as math on them: the `Int` becomes a `Float` first.
 - Comparing two different kinds of value, such as a number and text, is an error.
-- `<` and its relatives work on numbers only. Text order needs a language to sort by, so it comes later as a library function.
+- `<` and its relatives compare two numbers or two texts. Texts go by the numbers of their letters, which isn't always the order in a dictionary (section 20).
 
 ## 6. Types
 
@@ -556,7 +556,7 @@ print "It has {count of (lines of report)} lines."
 ```
 
 - The `use` lines come first in a file, one part to a line. So the top of a program shows what it touches.
-- The parts are `files`, `input`, `random` (section 19), `text` and `time`. They hold functions, and `time` also a thing.
+- The parts are `files`, `input`, `lists` (section 20), `random` (section 19), `text` and `time`. They hold functions, and `time` also a thing.
 - A `use` that nothing in the file needs is an error.
 - Calling a library function without its `use` is an error that says which line to add.
 - Your own functions and things can't have the name of one that a `use` brings in.
@@ -718,3 +718,101 @@ print "Sunday" is in weekend
 | `random from 1 to 6` | a whole number that nobody can predict, from 1 to 6 |
 | `random_part` | a decimal number from 0 up to, but not including, 1 |
 | `seed_random with 42` | nothing, but the numbers after it are the same every time |
+
+## 20. Any type, maps and sets
+
+**`any`** gives a name to a type that can be anything. It stands where the name is written for the first time:
+
+```flowt
+to last of list: List of any Item returns Item or nothing
+    if count of list is 0, return nothing
+    return copy of list[count of list - 1]
+
+print last of [1, 2, 3] otherwise 0
+print last of ["hen", "cow"] otherwise "none"
+```
+
+- A function like this is checked once by itself, for every type it can get, so a mistake in it is found where it is written and not where it is called.
+- With a value of any type a function can do what works for all types: store, copy, give, print and compare with `is`.
+- For more, the header says what it needs: `needs Item to compare` at its end allows `<`, `>`, `<=` and `>=`. Then it can only be called with numbers and text.
+- `any` is for functions that say exactly what they take. Leaving a type out still works, and is shorter.
+
+**Things and choices for any type** name it after `of`:
+
+```flowt
+thing Stack of any Item
+    items: List of Item
+
+to push take item: any Item into changing stack: Stack of Item
+    add give item to changing stack.items
+
+to pop from changing stack: Stack of any Item returns Item or nothing
+    if count of stack.items is 0, return nothing
+    return remove at (count of stack.items - 1) from changing stack.items
+
+plates: Stack of Text = Stack(items: [])
+push "blue" into changing plates
+push "white" into changing plates
+print pop from changing plates otherwise "none"
+```
+
+- `Stack of Int` is a type, like `List of Int`.
+- With two of them, another connector comes before the second: `thing Pair of any First with any Second`, and `Pair of Int with Text`.
+
+**Comparing text.** `<`, `>`, `<=` and `>=` compare two texts letter by letter, by the numbers that Unicode gives the letters. So `"cow" < "hen"`, and all capital letters come before the small ones.
+
+**Two names in `for`.** The first is the position, or the key:
+
+```flowt
+animals = ["hen", "cow"]
+for i, animal in animals
+    print "{i}: {animal}"
+```
+
+**Maps** find a value by a key:
+
+```flowt
+prices = ["eggs": 0.4, "hay": 7.5]
+prices["milk"] = 1.5
+prices["hay"] = nothing
+
+print prices["eggs"] otherwise 0.0
+if prices["milk"] is not nothing
+    print prices["milk"] * 2
+if "hay" is not in prices, print "no hay"
+for name, price in prices
+    print "{name}: {price}"
+```
+
+- The type is `Map of Text to Float`. An empty one is `[]`, and needs its type written, like an empty list.
+- `prices["eggs"]` may be missing, so its type is `Float or nothing`, with the same rules as in section 17.
+- Storing a value adds the key or replaces what it had. Storing `nothing` takes the key out.
+- `for` goes through a map in the order in which the keys were added. It gives the keys, or the keys and the values.
+- `count of` counts the keys, and `is in` looks for a key.
+- Any type can be a key, except maps, sets and what has them inside.
+- Two maps are equal if they have the same keys with the same values, in any order.
+
+**Sets** hold every value once:
+
+```flowt
+seen: Set of Text = ["hen", "cow"]
+add "hen" to changing seen
+print count of seen                 # 2
+remove "cow" from changing seen
+print seen                          # ["hen"]
+```
+
+- `add`, `count of`, `is in` and `for` work as with lists. `remove` takes the value itself, and it is fine if it isn't there.
+
+**`lists`** is a part of the library, for `use lists`:
+
+| Function | Gives |
+|---|---|
+| `sorted of list` | a new list, from the smallest to the largest |
+| `sort changing list` | the same, without making a new list |
+| `reversed of list` | a new list, from the last to the first |
+| `position of "hen" in list` | where the first one is, or nothing |
+| `items of list from 0 to 2` | the items at these positions, as far as there are any |
+| `keys of map`, `values of map` | what is in a map, as a list |
+
+`random` also has `random_item of list`, which is nothing for an empty list, and `shuffle changing list`.

@@ -1,0 +1,27 @@
+# error: E0226 line 10
+# error: E0208 line 12
+# error: E0206 line 14
+# error: E0235 line 16
+# error: E0203 line 19
+# error: E0207 line 22
+# error: E0266 line 24
+# Mistakes are found where they are written, also if nothing calls it.
+to a of list: List of any Item returns Item
+    return 5
+to b of x: any Item with y: Item returns Bool
+    return x < y
+to c of x: any Item returns Int
+    return x + 1
+to d of x: any Item
+    print x.name
+    y: Item = copy of x
+    print [y]
+    w: Text = copy of x
+    print w
+to e of x: any First with y: any Second returns Bool
+    return x is y
+to f of x: any Item with y: Item returns Item
+    return larger of x with y
+to larger of a: any Item with b: Item returns Item needs Item to compare
+    if a > b, return copy of a
+    return copy of b

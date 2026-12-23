@@ -1,0 +1,32 @@
+# milestone: 9
+# Many keys, with many taken out again.
+squares: Map of Int to Int = []
+for n in 1 to 20000
+    squares[n] = n * n
+print count of squares
+for n in 1 to 20000
+    if n % 3 is not 0, squares[n] = nothing
+print count of squares
+sum = 0
+for n, square in squares
+    sum = sum + square // n
+print sum
+print squares[9999] otherwise 0
+print squares[10000] is nothing
+for n in 1 to 20000
+    squares[n] = 1
+print count of squares
+first = 0
+for n in squares
+    first = n
+    break
+print first
+words: Map of Text to Int = []
+for n in 1 to 5000
+    words["word {n % 1000}"] = (words["word {n % 1000}"] otherwise 0) + n
+print count of words
+print words["word 7"] otherwise 0
+for round in 1 to 200
+    words["same"] = round
+    words["same"] = nothing
+print count of words

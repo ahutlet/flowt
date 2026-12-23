@@ -119,8 +119,11 @@ pub enum StatementKind {
         body: Block,
     },
     ForEach {
-        /// Each item in turn. It borrows from the list.
-        local: Local,
+        /// The position of the item, or the key of the value.
+        at: Option<Local>,
+        /// Each item in turn. It borrows from the list. A loop over the keys of
+        /// a map has none.
+        item: Option<Local>,
         /// A place for a new value that only the loop uses, such as the
         /// result of a call.
         holder: Option<(Local, Expression)>,

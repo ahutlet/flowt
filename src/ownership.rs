@@ -107,8 +107,8 @@ struct Given {
 
 /// A loop over a list or a text that is going on.
 struct ListLoop {
-    /// Its variable, which borrows from the list.
-    variable: Local,
+    /// Its names, which borrow from the list.
+    variables: Vec<Local>,
     /// Missing in a function that nothing calls, when its type isn't known.
     list: Option<Place>,
     is_text: bool,
@@ -540,7 +540,8 @@ impl<'a> Checker<'a> {
                 self.loop_body(body);
             }
             StatementKind::ForEach {
-                local,
+                item,
+                at,
                 holder,
                 list,
                 body,
@@ -557,7 +558,7 @@ impl<'a> Checker<'a> {
                 }
                 self.look(list);
                 self.loops.push(ListLoop {
-                    variable: *local,
+                    variables: item.iter().chain(at).copied().collect(),
                     list: Place::of(list),
                     is_text: list.ty == Types::TEXT,
                     span: list.span,
@@ -1084,6 +1085,7 @@ impl<'a> Checker<'a> {
             Type::List(_) => "lists",
             Type::Thing => "things that hold text or lists",
             Type::Choice => "choices that hold text or lists",
+            Type::Any { .. } => "values of any type",
             _ => "text",
         }
     }
@@ -1184,7 +1186,9 @@ impl<'a> Checker<'a> {
 
     /// The loop over a list or a text that this is the variable of.
     fn loop_with(&self, variable: Local) -> Option<&ListLoop> {
-        self.loops.iter().find(|open| open.variable == variable)
+        self.loops
+            .iter()
+            .find(|open| open.variables.contains(&variable))
     }
 
     /// Why a place can't give its value away at this point, if it can't.

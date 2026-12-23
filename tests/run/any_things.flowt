@@ -1,0 +1,65 @@
+# Things and choices that can hold anything.
+thing Pair of any First with any Second
+    first: First
+    second: Second
+
+thing Box of any Item
+    item: Item or nothing
+    history: List of Item
+
+choice Tree of any Item
+    Leaf
+    Branch
+        item: Item
+        children: List of Tree of Item
+
+thing Shop
+    best: Pair of Text with Int
+    boxes: List of Box of Float
+
+to swapped of pair: Pair of any A with any B returns Pair of B with A
+    return Pair(first: copy of pair.second, second: copy of pair.first)
+
+to put take item: any Item into changing box: Box of Item
+    if box.item is not nothing
+        add (copy of box.item) to changing box.history
+    box.item = give item
+
+to size of tree: Tree of any Item returns Int
+    match tree
+        Leaf, return 0
+        Branch
+            total = 1
+            for child in tree.children
+                total = total + size of child
+            return total
+
+pair = Pair(first: 1, second: "one")
+print pair
+print swapped of pair
+print swapped of (swapped of pair) is pair
+box: Box of Text = Box(item: nothing, history: [])
+put "a" into changing box
+put "b{2}" into changing box
+put "c" into changing box
+print box
+numbers = Box(item: 5, history: [])
+put 6 into changing numbers
+print numbers.history
+tree = Branch(item: "top", children: [Branch(item: "x", children: []), Leaf])
+print size of tree
+print tree
+if tree is Branch, print tree.item
+none: Tree of Int = Leaf
+print size of none
+shop = Shop(best: Pair(first: "hay", second: 3), boxes: [Box(item: 2.5, history: [1])])
+shop.best.second = 4
+print shop
+pairs: List of Pair of Int with Int = []
+add Pair(first: 1, second: 2) to changing pairs
+for i, one in pairs
+    print "{i} {one.first + one.second}"
+deep: Box of Box of Int = Box(item: Box(item: 1, history: []), history: [])
+print deep
+moved = give deep
+print moved is moved

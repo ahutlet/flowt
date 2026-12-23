@@ -1,0 +1,23 @@
+# Texts have an order too, by the numbers of their letters.
+print "cow" < "hen"
+print "hen" < "cow"
+print "hen" < "hen"
+print "hen" <= "hen"
+print "hen" > "he"
+print "" < "a"
+print "Zebra" < "ant"
+print "é" > "z"
+print "日" > "é"
+print "🐓" > "日"
+name = "b{1}"
+if name >= "b1" and name <= "b1", print "same"
+words = ["pear", "apple", "fig"]
+first = copy of words[0]
+for word in words
+    if word < first, first = copy of word
+print first
+to larger of a by b
+    if a > b, return copy of a
+    return copy of b
+print larger of "x" by "y"
+print larger of 3 by 2

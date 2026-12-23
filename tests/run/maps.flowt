@@ -1,0 +1,97 @@
+# milestone: 9
+# Values that are found by a key.
+counts: Map of Text to Int = []
+for word in ["the", "cat", "and", "the", "hen", "the"]
+    counts[word] = (counts[word] otherwise 0) + 1
+print counts
+print count of counts
+print counts["the"] otherwise 0
+print counts["dog"] is nothing
+print "cat" is in counts
+print "dog" is in counts
+counts["cat"] = nothing
+counts["dog"] = nothing
+print counts
+counts["cat"] = 9
+print counts
+for word in counts
+    print word
+for word, times in counts
+    if times is 1, continue
+    print "{word} {times}"
+
+empty: Map of Int to Text = []
+print empty
+print count of empty
+print empty[0] otherwise "none"
+for key in empty
+    print "never"
+
+# Any value can be found, and changed where it is.
+farm: Map of Text to List of Int = ["a": [1, 2], "b": []]
+if farm["a"] is not nothing
+    add 3 to changing farm["a"]
+    farm["a"][0] = 10
+    print farm["a"]
+    print count of farm["a"]
+key = "b"
+if farm[key] is not nothing, add 5 to changing farm[key]
+print farm
+list = copy of farm["a"] otherwise []
+print list
+farm["c"] = give list
+print farm["c"] is farm["a"]
+
+# Keys of every kind.
+thing Point
+    x: Int
+    y: Int
+grid: Map of Point to Text = []
+grid[Point(x: 1, y: 2)] = "one"
+grid[Point(x: 1, y: 3)] = "two"
+grid[Point(x: 1, y: 2)] = "three"
+print grid
+print grid[Point(x: 1, y: 3)] otherwise "none"
+numbers = [3: "three", 1: "one"]
+numbers[2] = "two"
+print numbers
+flags = [true: 1, false: 0]
+print flags[false] otherwise 5
+lists = [[1, 2]: "a", [2, 1]: "b"]
+print lists[[2, 1]] otherwise "none"
+gaps: Map of (Int or nothing) to Int = [nothing: 1, 5: 2]
+print gaps[nothing] otherwise 0
+halves = [0.5: "half", 0.0: "zero"]
+print halves[-0.0] otherwise "none"
+
+# Two maps are the same in any order.
+print ["a": 1, "b": 2] is ["b": 2, "a": 1]
+print ["a": 1, "b": 2] is ["a": 1]
+print ["a": 1] is ["a": 2]
+print ["a": 1, "a": 2]
+
+copied = copy of counts
+copied["new"] = 1
+print count of counts
+print count of copied
+given = give copied
+print count of given
+
+to total of map: Map of Text to Int returns Int
+    sum = 0
+    for name, value in map
+        sum = sum + value
+    return sum
+print total of counts
+to add_one at name: Text in changing map: Map of Text to Int
+    map[name] = (map[name] otherwise 0) + 1
+add_one at "cat" in changing counts
+add_one at "cow" in changing counts
+print counts
+to keys_of map: Map of any Key to any Value returns List of Key
+    keys: List of Key = []
+    for key in map
+        add (copy of key) to changing keys
+    return keys
+print keys_of numbers
+print keys_of ["x": 1]

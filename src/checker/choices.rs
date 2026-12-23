@@ -18,19 +18,30 @@ impl<'a> Checker<'a> {
     // Choices
 
     /// The choice that has a shape with this name, and which one it is.
-    pub(super) fn shape_named(&self, name: &str) -> Option<(TypeId, u32)> {
+    pub(super) fn shape_named(&self, name: &str) -> Option<(usize, u32)> {
         let choice = self.headers.choice_with(name)?;
-        let ty = self.types.find(&choice.name.text)?;
-        let shapes = self.types.shapes(ty);
-        let at = shapes.iter().position(|shape| shape.name == name)?;
-        Some((ty, at as u32))
+        let shape = choice
+            .shapes
+            .iter()
+            .position(|shape| shape.name.text == name)?;
+        let choice = self.headers.thing_number(&choice.name.text)?;
+        Some((choice, shape as u32))
     }
 
     /// `Unpaid`, as a value.
-    pub(super) fn lone_shape(&mut self, name: &ast::Name) -> Expression {
-        let Some((ty, shape)) = self.shape_named(&name.text) else {
+    pub(super) fn lone_shape(&mut self, name: &ast::Name, wanted: Option<TypeId>) -> Expression {
+        let Some((choice, shape)) = self.shape_named(&name.text) else {
             return self.unknown(name.span);
         };
+        let choice_name = &self.headers.things[choice].name.text;
+        let ty = match self.types.find(choice_name) {
+            Some(ty) => ty,
+            // It is for any type.
+            None => self.types_for(choice, 0..0, name, &[], wanted),
+        };
+        if ty == Types::UNKNOWN {
+            return self.unknown(name.span);
+        }
         let info = &self.types.shapes(ty)[shape as usize];
         let fields = &self.types.fields(ty)[info.fields_range()];
         if !fields.is_empty() {
@@ -288,7 +299,7 @@ impl<'a> Checker<'a> {
             }
             let (yes, no) = self.outcomes_of(&condition);
             self.frame.facts = yes;
-            let (body, inside) = self.block(arm.start, &arm.body, None);
+            let (body, inside) = self.block(arm.start, &arm.body, Vec::new());
             let facts = std::mem::replace(&mut self.frame.facts, no);
             after = meet(after, (!inside.leaves).then_some(facts));
             checked.push(inside);
@@ -312,7 +323,7 @@ impl<'a> Checker<'a> {
                 );
                 self.error(error.fix("remove it."));
             }
-            let (body, inside) = self.block(last_else.start, &last_else.body, None);
+            let (body, inside) = self.block(last_else.start, &last_else.body, Vec::new());
             let facts = std::mem::take(&mut self.frame.facts);
             after = meet(after, (!inside.leaves).then_some(facts));
             checked.push(inside);

@@ -1,0 +1,10 @@
+E0240 tests/reject/any_inside_itself.flowt line 5
+        inner: Box of Item
+               ^^^^^^^^^^^
+This puts Box of Item inside itself, which would never end.
+Fix: use a list, which can be empty: "inner: List of Box of Item".
+E0118 tests/reject/any_inside_itself.flowt line 7
+        more: List of Growing of List of Item
+                      ^^^^^^^^^^^^^^^^^^^^^^^
+Growing needs a Growing of something larger each time, which never ends.
+Fix: use the same types for the Growing inside it.

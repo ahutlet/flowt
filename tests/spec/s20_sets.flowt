@@ -1,0 +1,6 @@
+# milestone: 9
+seen: Set of Text = ["hen", "cow"]
+add "hen" to changing seen
+print count of seen                 # 2
+remove "cow" from changing seen
+print seen                          # ["hen"]

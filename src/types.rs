@@ -35,6 +35,12 @@ pub enum Type {
     Choice,
     /// This type `or nothing`.
     Maybe(TypeId),
+    /// A type that can be anything, while a function for any type is checked by
+    /// itself. Programs that run have none.
+    Any {
+        /// Whether the function needs to compare it with `<`.
+        compares: bool,
+    },
     /// What a function without a result returns, and the type of `nothing`
     /// before it is known what is missing.
     Nothing,
@@ -64,6 +70,10 @@ impl Shape {
 struct Entry {
     kind: Type,
     name: String,
+    /// The name without what it is for: `Stack`, and not `Stack of Int`.
+    base: Option<String>,
+    /// Which thing of the program it is made from, and for which types.
+    made: Option<(usize, Vec<TypeId>)>,
     fields: Vec<Field>,
     shapes: Vec<Shape>,
     /// Whether it holds memory that has to be freed.
@@ -80,6 +90,8 @@ pub struct Types {
     lists: HashMap<TypeId, TypeId>,
     /// By the type of what may be missing.
     maybes: HashMap<TypeId, TypeId>,
+    /// Things for any type, by which one and for which types.
+    made: HashMap<(usize, Vec<TypeId>), TypeId>,
 }
 
 /// In the order of the constants below.
@@ -123,6 +135,7 @@ impl Types {
             by_name: HashMap::new(),
             lists: HashMap::new(),
             maybes: HashMap::new(),
+            made: HashMap::new(),
         };
         for (name, kind) in BUILT_IN {
             types.add_named(name, *kind);
@@ -139,6 +152,8 @@ impl Types {
         let id = self.add(Entry {
             kind,
             name: name.to_string(),
+            base: None,
+            made: None,
             fields: Vec::new(),
             shapes: Vec::new(),
             owns: kind == Type::Text,
@@ -160,6 +175,57 @@ impl Types {
         id
     }
 
+    /// The type of a thing or a choice for these types, and whether it is new.
+    /// Then it has no fields yet. `parts` is how the types are written after
+    /// its name.
+    pub fn make(
+        &mut self,
+        (thing, for_types): (usize, Vec<TypeId>),
+        base: &str,
+        parts: &str,
+        shapes: Vec<Shape>,
+    ) -> (TypeId, bool) {
+        let key = (thing, for_types);
+        if let Some(known) = self.made.get(&key) {
+            return (*known, false);
+        }
+        let id = self.add(Entry {
+            kind: match shapes.is_empty() {
+                true => Type::Thing,
+                false => Type::Choice,
+            },
+            name: format!("{base} {parts}"),
+            base: Some(base.into()),
+            made: Some(key.clone()),
+            fields: Vec::new(),
+            shapes,
+            owns: false,
+            depth: 0,
+        });
+        self.made.insert(key, id);
+        (id, true)
+    }
+
+    /// Which thing of the program this is made from, and for which types.
+    pub fn made_from(&self, id: TypeId) -> Option<&(usize, Vec<TypeId>)> {
+        self.entry(id).made.as_ref()
+    }
+
+    /// Adds a type that can be anything, with the name it has in one function.
+    pub fn add_any(&mut self, name: &str, compares: bool) -> TypeId {
+        self.add(Entry {
+            kind: Type::Any { compares },
+            name: name.into(),
+            base: None,
+            made: None,
+            fields: Vec::new(),
+            shapes: Vec::new(),
+            // It has to be right for types that own memory.
+            owns: true,
+            depth: 0,
+        })
+    }
+
     /// The things inside this one must have their fields already.
     pub fn set_fields(&mut self, thing: TypeId, fields: Vec<Field>) {
         let owns = fields.iter().any(|field| !self.copies_freely(field.ty));
@@ -173,13 +239,12 @@ impl Types {
         if let Some(known) = self.lists.get(&item) {
             return *known;
         }
-        let name = match self.get(item) {
-            Type::Maybe(_) => format!("List of ({})", self.name(item)),
-            _ => format!("List of {}", self.name(item)),
-        };
+        let name = format!("List of {}", self.name_inside(item));
         let list = self.add(Entry {
             kind: Type::List(item),
             name,
+            base: None,
+            made: None,
             fields: Vec::new(),
             shapes: Vec::new(),
             owns: true,
@@ -200,6 +265,8 @@ impl Types {
         let maybe = self.add(Entry {
             kind: Type::Maybe(inner),
             name: format!("{} or nothing", self.name(inner)),
+            base: None,
+            made: None,
             fields: Vec::new(),
             shapes: Vec::new(),
             // This follows the type inside, which may not have its fields yet.
@@ -242,6 +309,25 @@ impl Types {
 
     pub fn name(&self, id: TypeId) -> &str {
         &self.entry(id).name
+    }
+
+    /// The name of a thing as a program writes it to make one.
+    pub fn base_name(&self, id: TypeId) -> &str {
+        let entry = self.entry(id);
+        entry.base.as_ref().unwrap_or(&entry.name)
+    }
+
+    /// The name inside another type, in parentheses if it needs them.
+    pub fn name_inside(&self, id: TypeId) -> String {
+        match self.get(id) {
+            Type::Maybe(_) => format!("({})", self.name(id)),
+            _ => self.name(id).into(),
+        }
+    }
+
+    /// Whether two values of this type can be compared with `<`.
+    pub fn has_order(&self, id: TypeId) -> bool {
+        self.is_number(id) || matches!(self.get(id), Type::Text | Type::Any { compares: true })
     }
 
     /// The name with "a" or "an" before it.
@@ -334,10 +420,29 @@ impl Types {
         Some(at as u32)
     }
 
-    /// Every thing and every choice.
+    /// Every thing and every choice that a program can really have.
     pub fn things(&self) -> impl Iterator<Item = TypeId> {
         let ids = (0..self.entries.len() as u32).map(TypeId);
-        ids.filter(|id| matches!(self.get(*id), Type::Thing | Type::Choice))
+        let things = ids.filter(|id| matches!(self.get(*id), Type::Thing | Type::Choice));
+        things.filter(|id| !self.is_open(*id))
+    }
+
+    /// Whether part of the type can be anything.
+    pub fn is_open(&self, id: TypeId) -> bool {
+        match self.get(id) {
+            Type::Any { .. } | Type::Unknown => true,
+            Type::List(inner) | Type::Maybe(inner) => self.is_open(inner),
+            _ => (self.made_from(id))
+                .is_some_and(|(_, types)| types.iter().any(|ty| self.is_open(*ty))),
+        }
+    }
+
+    /// Whether it is a decimal number, or a list of them.
+    pub fn is_decimals(&self, id: TypeId) -> bool {
+        match self.get(id) {
+            Type::List(inner) => self.is_decimals(inner),
+            _ => self.is_decimal(id),
+        }
     }
 
     /// How many lists are inside each other.

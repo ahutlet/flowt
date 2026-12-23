@@ -14,7 +14,7 @@ E0210 tests/reject/choice_wrong_checks.flowt line 17
 E0208 tests/reject/choice_wrong_checks.flowt line 18
     print payment < Cash
           ^^^^^^^
-< compares numbers, but this is a Payment.
+< compares two numbers or two texts, but this is a Payment.
 E0259 tests/reject/choice_wrong_checks.flowt line 20
     print Circle is payment
           ^^^^^^

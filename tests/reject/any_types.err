@@ -1,0 +1,62 @@
+E0138 tests/reject/any_types.flowt line 22
+        other: any Item
+               ^^^^^^^^
+"any" only goes in the first line of a function or a thing.
+Fix: write only "Item", or the type itself.
+E0265 tests/reject/any_types.flowt line 23
+    x: Stack = Stack(items: [1])
+       ^^^^^
+Stack can be for any type, so it has to say for which.
+Fix: write it like "Stack of Int".
+E0265 tests/reject/any_types.flowt line 24
+    y: Stack of Int with Int = Stack(items: [1])
+       ^^^^^^^^^^^^^^^^^^^^^
+Stack is written "Stack of _", with a type for each _.
+E0265 tests/reject/any_types.flowt line 25
+    z: Pair of Int = Pair(first: 1, second: 2)
+       ^^^^^^^^^^^
+Pair is written "Pair of _ with _", with a type for each _.
+E0265 tests/reject/any_types.flowt line 26
+    w: Reading of Int = Reading(temp: 1.0)
+       ^^^^^^^^^^^^^^
+Reading isn't made for other types, so nothing goes after it.
+Fix: write only "Reading".
+E0265 tests/reject/any_types.flowt line 27
+    v: Int of Int = 5
+       ^^^^^^^^^^
+Int isn't made for other types, so nothing goes after it.
+Fix: write only "Int".
+E0214 tests/reject/any_types.flowt line 28
+    u: Nowhere of Int = 5
+       ^^^^^^^^^^^^^^
+There is no type called Nowhere.
+Fix: use a type such as Int, Float, Bool or Text, or define this one with "thing Nowhere".
+E0265 tests/reject/any_types.flowt line 29
+    t = Stack(items: [])
+        ^^^^^
+Nothing here says what Item is in this Stack.
+Fix: write its type where it is stored, like "name: Stack of Int = ...", with the right type in place of Int.
+E0203 tests/reject/any_types.flowt line 30
+    s: Stack of Int = Stack(items: ["a"])
+                                   ^^^^^
+items holds a List of Int, but this is a List of Text.
+E0203 tests/reject/any_types.flowt line 31
+    r: Stack of Int = Pair(first: 1, second: 2)
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^
+r is written as a Stack of Int, but this value is a Pair of Int with Int.
+Fix: write "r: Pair of Int with Int", or store another kind of value.
+E0138 tests/reject/any_types.flowt line 32
+    q: any Int = 5
+       ^^^^^^^
+"any" only goes in the first line of a function or a thing.
+Fix: write only "Int", or the type itself.
+E0138 tests/reject/any_types.flowt line 33
+    to f of x: any Reading
+               ^^^^^^^^^^^
+There is a thing called Reading, so it can't stand for any type.
+Fix: use another name, such as "any Item".
+E0214 tests/reject/any_types.flowt line 35
+    to g of x: Item
+               ^^^^
+There is no type called Item.
+Fix: use a type such as Int, Float, Bool or Text, or define this one with "thing Item".

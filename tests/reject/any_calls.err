@@ -1,0 +1,54 @@
+E0223 tests/reject/any_calls.flowt line 28
+    print first_of 5
+                   ^
+first_of needs a List of any Item for list, but this is an Int (a whole number).
+E0223 tests/reject/any_calls.flowt line 29
+    print first_of "abc"
+                   ^^^^^
+first_of needs a List of any Item for list, but this is Text.
+E0239 tests/reject/any_calls.flowt line 30
+    print first_of []
+                   ^^
+This list is empty, so Flowt can't tell what it will hold.
+Fix: write its type where it is first stored: "names: List of Text = []".
+E0223 tests/reject/any_calls.flowt line 31
+    print first_of nothing
+                   ^^^^^^^
+first_of needs a List of any Item for list, but this is nothing.
+E0223 tests/reject/any_calls.flowt line 32
+    print both of 1 with "a"
+                  ^
+both needs Text for a, but this is an Int (a whole number).
+E0223 tests/reject/any_calls.flowt line 33
+    print both of "a" with 1
+                           ^
+both needs Text for b, but this is an Int (a whole number).
+E0266 tests/reject/any_calls.flowt line 34
+    print larger of [1] with [2]
+          ^^^^^^^^^^^^^^^^^^^^^^
+larger has to compare values with <, and a List of Int has no order.
+Fix: use it with numbers or text.
+E0266 tests/reject/any_calls.flowt line 35
+    print larger of true with false
+          ^^^^^^^^^^^^^^^^^^^^^^^^^
+larger has to compare values with <, and a Bool has no order.
+Fix: use it with numbers or text.
+E0266 tests/reject/any_calls.flowt line 36
+    print larger of Reading(temp: 1.0) with Reading(temp: 2.0)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+larger has to compare values with <, and a Reading has no order.
+Fix: use it with numbers or text.
+E0246 tests/reject/any_calls.flowt line 38
+    print x + 1
+          ^
+x may be nothing, so it needs a check before this.
+Fix: put this under "if x is not nothing", or write what to use instead: "x otherwise 0".
+E0203 tests/reject/any_calls.flowt line 40
+    number: Int = first_of ["a"] otherwise "b"
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+number is written as an Int (a whole number), but this value is Text.
+Fix: write "number: Text", or store another kind of value.
+E0223 tests/reject/any_calls.flowt line 42
+    clear changing list
+                   ^^^^
+clear needs a Stack of any Item for stack, but this is a List of Int.

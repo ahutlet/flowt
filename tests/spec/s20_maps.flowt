@@ -1,0 +1,11 @@
+# milestone: 9
+prices = ["eggs": 0.4, "hay": 7.5]
+prices["milk"] = 1.5
+prices["hay"] = nothing
+
+print prices["eggs"] otherwise 0.0
+if prices["milk"] is not nothing
+    print prices["milk"] * 2
+if "hay" is not in prices, print "no hay"
+for name, price in prices
+    print "{name}: {price}"

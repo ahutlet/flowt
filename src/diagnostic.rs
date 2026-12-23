@@ -105,6 +105,8 @@ codes! {
     E0136,
     /// A `constant` that is written wrongly, or isn't at the top level.
     E0137,
+    /// `any` or `needs` written wrongly.
+    E0138,
     /// Part of Flowt, but not built yet.
     E0199,
 
@@ -236,6 +238,10 @@ codes! {
     E0263,
     /// A constant whose value needs the running program.
     E0264,
+    /// Nothing says which type a thing for any type is for.
+    E0265,
+    /// A type that lacks what a function needs, such as an order.
+    E0266,
 
     // Ownership.
     /// Using a value after giving it away.

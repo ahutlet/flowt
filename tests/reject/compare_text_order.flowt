@@ -1,4 +1,5 @@
-# error: E0208 line 3
 # error: E0208 line 4
-print "a" < "b"
+# error: E0208 line 5
+# Only numbers and texts have an order.
+print [1] < [2]
 print true > false

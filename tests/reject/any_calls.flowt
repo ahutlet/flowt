@@ -1,0 +1,42 @@
+# error: E0223 line 28
+# error: E0223 line 29
+# error: E0239 line 30
+# error: E0223 line 31
+# error: E0223 line 32
+# error: E0223 line 33
+# error: E0266 line 34
+# error: E0266 line 35
+# error: E0266 line 36
+# error: E0246 line 38
+# error: E0203 line 40
+# error: E0223 line 42
+thing Reading
+    temp: Float
+thing Stack of any Item
+    items: List of Item
+to first_of list: List of any Item returns Item or nothing
+    for item in list
+        return copy of item
+    return nothing
+to both of a: any Item with b: Item returns List of Item
+    return [copy of a, copy of b]
+to larger of a: any Item with b: Item returns Item needs Item to compare
+    if a > b, return copy of a
+    return copy of b
+to clear changing stack: Stack of any Item
+    stack.items = []
+print first_of 5
+print first_of "abc"
+print first_of []
+print first_of nothing
+print both of 1 with "a"
+print both of "a" with 1
+print larger of [1] with [2]
+print larger of true with false
+print larger of Reading(temp: 1.0) with Reading(temp: 2.0)
+x = first_of [1, 2]
+print x + 1
+name: Text = first_of ["a"] otherwise "b"
+number: Int = first_of ["a"] otherwise "b"
+list = [1]
+clear changing list

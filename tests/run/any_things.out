@@ -1,0 +1,13 @@
+Pair(first: 1, second: "one")
+Pair(first: "one", second: 1)
+true
+Box(item: "c", history: ["a", "b2"])
+[5]
+2
+Branch(item: "top", children: [Branch(item: "x", children: []), Leaf])
+top
+0
+Shop(best: Pair(first: "hay", second: 4), boxes: [Box(item: 2.5, history: [1.0])])
+0 3
+Box(item: Box(item: 1, history: []), history: [])
+true

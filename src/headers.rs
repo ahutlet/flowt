@@ -39,6 +39,10 @@ pub struct Header {
     pub name: String,
     pub parameters: Vec<Parameter>,
     pub written_result: Option<TypeName>,
+    /// The names it gives to types that can be anything.
+    pub any: Vec<Name>,
+    /// The ones that it needs to compare with `<`.
+    pub compares: Vec<Name>,
     /// Whether it says `or fails`. Without a written result it says
     /// `returns nothing or fails`.
     pub can_fail: bool,
@@ -73,6 +77,8 @@ impl Header {
             name: name.into(),
             parameters,
             written_result: None,
+            any: Vec::new(),
+            compares: Vec::new(),
             can_fail: false,
             is_public: false,
             function,
@@ -96,6 +102,11 @@ impl Header {
             true => format!("\"{} from\"", self.name),
             false => self.name.clone(),
         }
+    }
+
+    /// Whether it is only ever checked for one set of types.
+    pub fn has_one_form(&self) -> bool {
+        self.any.is_empty() && self.parameters.iter().all(|p| p.written_type.is_some())
     }
 
     /// How a call looks, such as `area of _ by _`.
@@ -135,6 +146,9 @@ impl Header {
 /// A thing or a choice, as it was written.
 pub struct Thing {
     pub name: Name,
+    /// The names it gives to types that can be anything, and the word before
+    /// each of them.
+    pub any: Vec<(Word, Name)>,
     /// For a choice, the fields of all its shapes, one shape after the other.
     pub fields: Vec<(Name, TypeName)>,
     /// Only a choice has these.
@@ -179,6 +193,11 @@ pub struct Headers {
 impl Headers {
     pub fn thing(&self, name: &str) -> Option<&Thing> {
         self.things_by_name.get(name).map(|&at| &self.things[at])
+    }
+
+    /// Where a thing or a choice is in `things`.
+    pub fn thing_number(&self, name: &str) -> Option<usize> {
+        self.things_by_name.get(name).copied()
     }
 
     /// The choice that has a shape with this name.
@@ -542,8 +561,9 @@ impl<'a> Reader<'a> {
         let name = self.thing_name(Word::Thing);
         self.skip_to_line_end();
         self.at += usize::from(*self.kind() == TokenKind::NewLine);
-        let mut thing = name.ok().map(|name| Thing {
+        let mut thing = name.ok().map(|(name, any)| Thing {
             name,
+            any,
             fields: Vec::new(),
             shapes: Vec::new(),
         });
@@ -615,18 +635,20 @@ impl<'a> Reader<'a> {
         const FORM: &str = "write each shape on its own line under it, like \"Cash\", and the fields of a shape under that.";
         headers.thing_starts.insert(start);
         let name = self.thing_name(Word::Choice).ok();
+        let has_name = name.is_some();
+        let (name, any) = name.unwrap_or_else(|| {
+            let text = String::new();
+            let span = self.tokens[start].span;
+            (Name { text, span }, Vec::new())
+        });
         self.skip_to_line_end();
         self.at += usize::from(*self.kind() == TokenKind::NewLine);
         let mut choice = Thing {
-            name: Name {
-                text: String::new(),
-                span: self.tokens[start].span,
-            },
+            name,
+            any,
             fields: Vec::new(),
             shapes: Vec::new(),
         };
-        let has_name = name.is_some();
-        choice.name = name.unwrap_or(choice.name);
         if *self.kind() != TokenKind::Indent {
             if has_name {
                 let message = format!(
@@ -724,8 +746,75 @@ impl<'a> Reader<'a> {
         )))
     }
 
-    /// The name after `thing` or `choice`.
-    fn thing_name(&mut self, word: Word) -> Result<Name, Reported> {
+    /// `with any Item`, after the name of a thing.
+    fn any_types(&mut self, thing: &str) -> Result<Vec<(Word, Name)>, Reported> {
+        let mut any: Vec<(Word, Name)> = Vec::new();
+        while let TokenKind::Word(word) = self.kind()
+            && word.is_connector()
+        {
+            let word = *word;
+            if any.is_empty() && word != Word::Of {
+                let error = Diagnostic::new(
+                    Code::E0138,
+                    self.span(),
+                    "The first of these words is \"of\".",
+                );
+                return self.error(error.fix(format!("write it like \"{thing} of any Item\".")));
+            }
+            self.at += 1;
+            if !is_any(self.tokens, self.at) {
+                let error = Diagnostic::new(
+                    Code::E0138,
+                    self.here_or_before(),
+                    "Here comes a name for a type that can be anything.",
+                );
+                return self.error(error.fix(format!("write it like \"{thing} of any Item\".")));
+            }
+            self.at += 1;
+            let span = self.span();
+            let TokenKind::TypeName(text) = self.kind() else {
+                unreachable!("is_any looked at it");
+            };
+            self.at += 1;
+            let name = Name {
+                text: text.clone(),
+                span,
+            };
+            self.check_any(&name, any.iter().map(|(_, other)| other))?;
+            any.push((word, name));
+        }
+        Ok(any)
+    }
+
+    /// Whether a type that can be anything can have this name.
+    fn check_any<'b>(
+        &mut self,
+        name: &Name,
+        mut before: impl Iterator<Item = &'b Name>,
+    ) -> Result<(), Reported> {
+        let text = &name.text;
+        let error = if types::is_built_in(text) {
+            Diagnostic::new(
+                Code::E0138,
+                name.span,
+                format!("{text} is a type already, so it can't stand for any type."),
+            )
+            .fix("use another name, such as \"any Item\".")
+        } else if before.any(|other| other.text == *text) {
+            Diagnostic::new(
+                Code::E0138,
+                name.span,
+                format!("\"any\" goes only before the first {text}."),
+            )
+            .fix("leave it out here, or use another name for another type.")
+        } else {
+            return Ok(());
+        };
+        self.error(error)
+    }
+
+    /// The name after `thing` or `choice`, with any `of any Item`.
+    fn thing_name(&mut self, word: Word) -> Result<(Name, Vec<(Word, Name)>), Reported> {
         let (code, kinds, own, example) = match word {
             Word::Choice => (Code::E0135, "Choices", "shape", "Cash"),
             _ => (Code::E0127, "Things", "field", "temp: Float"),
@@ -761,9 +850,10 @@ impl<'a> Reader<'a> {
             }
         };
         self.at += 1;
+        let any = self.any_types(&text)?;
         let span_after = self.span();
         match self.kind() {
-            TokenKind::NewLine | TokenKind::End => Ok(Name { text, span }),
+            TokenKind::NewLine | TokenKind::End => Ok((Name { text, span }, any)),
             TokenKind::Symbol(Symbol::Colon) => self.error(
                 Diagnostic::new(code, span_after, "This colon doesn't belong here.")
                     .fix("leave it out. Indentation alone marks a block."),
@@ -951,16 +1041,90 @@ impl<'a> Reader<'a> {
             true => self.result()?,
             false => (None, false),
         };
+        let mut any = Vec::new();
+        for written in parameters.iter().filter_map(|p| p.written_type.as_ref()) {
+            self.find_any(written, &mut any)?;
+        }
+        if let Some(result) = &written_result {
+            let known = any.len();
+            self.find_any(result, &mut any)?;
+            if let Some(name) = any.get(known) {
+                let message = format!("Nothing in a call says what {} is.", name.text);
+                let error = Diagnostic::new(Code::E0138, name.span, message);
+                return self.error(error.fix("use \"any\" in the type of a parameter."));
+            }
+        }
+        let compares = match self.eat_word(Word::Needs) {
+            true => self.needs(&any)?,
+            false => Vec::new(),
+        };
         self.end(&function_name)?;
         Ok(Header {
             name: function_name,
             parameters,
             written_result,
+            any,
+            compares,
             can_fail,
             is_public,
             function: Function::Defined(FunctionId(0)),
             span: Some(span),
         })
+    }
+
+    /// Collects the names that `any` gives to types.
+    fn find_any(&mut self, written: &TypeName, found: &mut Vec<Name>) -> Result<(), Reported> {
+        match &written.kind {
+            TypeNameKind::Named(_) => Ok(()),
+            TypeNameKind::Any(text) => {
+                let name = Name {
+                    text: text.clone(),
+                    span: written.span,
+                };
+                self.check_any(&name, found.iter())?;
+                found.push(name);
+                Ok(())
+            }
+            TypeNameKind::List(inner) | TypeNameKind::Maybe(inner) => self.find_any(inner, found),
+            TypeNameKind::Made(_, parts) => parts
+                .iter()
+                .try_for_each(|(_, part)| self.find_any(part, found)),
+        }
+    }
+
+    /// `needs Item to compare`
+    fn needs(&mut self, any: &[Name]) -> Result<Vec<Name>, Reported> {
+        const FORM: &str = "write it like \"needs Item to compare\".";
+        let mut compares = Vec::new();
+        loop {
+            let span = self.span();
+            let TokenKind::TypeName(text) = self.kind() else {
+                let message = "\"needs\" says which type has to have something.";
+                let error = Diagnostic::new(Code::E0138, self.here_or_before(), message);
+                return self.error(error.fix(FORM));
+            };
+            if !any.iter().any(|name| name.text == *text) {
+                let message = format!("{text} isn't a type that can be anything here.");
+                let error = Diagnostic::new(Code::E0138, span, message);
+                return self.error(error.fix(format!(
+                    "write \"any {text}\" where it first comes in the parameters."
+                )));
+            }
+            self.at += 1;
+            let compares_it =
+                self.eat_word(Word::To) && *self.kind() == TokenKind::Name("compare".into());
+            if !compares_it {
+                let message = format!("The only thing to need from {text} is \"to compare\".");
+                let error = Diagnostic::new(Code::E0138, self.here_or_before(), message);
+                return self.error(error.fix(FORM));
+            }
+            self.at += 1;
+            let text = text.clone();
+            compares.push(Name { text, span });
+            if !self.eat_word(Word::And) {
+                return Ok(compares);
+            }
+        }
     }
 
     /// What follows `returns`, and whether it says `or fails`.
@@ -1219,6 +1383,39 @@ fn read_maybe(
     })
 }
 
+/// Whether this is `any Item`.
+fn is_any(tokens: &[Token], at: usize) -> bool {
+    tokens[at].kind == TokenKind::Name("any".into())
+        && matches!(tokens[at + 1].kind, TokenKind::TypeName(_))
+}
+
+/// `of Int`, or `of Int with Text`, after the name of a thing for any type.
+fn read_parts(
+    tokens: &[Token],
+    at: &mut usize,
+    code: Code,
+    depth: u32,
+) -> Result<Vec<(Word, TypeName)>, Diagnostic> {
+    let mut parts = Vec::new();
+    while let TokenKind::Word(word) = tokens[*at].kind
+        && word.is_connector()
+    {
+        // `with b: Int` is the next parameter of a function.
+        let is_type = is_any(tokens, *at + 1)
+            || matches!(
+                tokens[*at + 1].kind,
+                TokenKind::TypeName(_) | TokenKind::Symbol(Symbol::Open)
+            );
+        if !parts.is_empty() && !is_type {
+            break;
+        }
+        *at += 1;
+        let after = format!("\"{}\"", word.text());
+        parts.push((word, read_lists(tokens, at, code, &after, depth)?));
+    }
+    Ok(parts)
+}
+
 /// A type with any `List of` before it.
 fn read_lists(
     tokens: &[Token],
@@ -1255,9 +1452,26 @@ fn read_lists(
             }
             TokenKind::TypeName(name) => {
                 *at += 1;
+                let mut parts = Vec::new();
+                if tokens[*at].kind == TokenKind::Word(Word::Of) {
+                    parts = read_parts(tokens, at, code, depth + lists.len() as u32 + 1)?;
+                }
                 TypeName {
-                    kind: TypeNameKind::Named(name.clone()),
-                    span,
+                    span: parts.last().map_or(span, |(_, last)| span.to(last.span)),
+                    kind: match parts.is_empty() {
+                        true => TypeNameKind::Named(name.clone()),
+                        false => TypeNameKind::Made(name.clone(), parts),
+                    },
+                }
+            }
+            TokenKind::Name(any) if is_any(tokens, *at) => {
+                let TokenKind::TypeName(name) = &tokens[*at + 1].kind else {
+                    unreachable!("is_any looked at {any}");
+                };
+                *at += 2;
+                TypeName {
+                    span: span.to(tokens[*at - 1].span),
+                    kind: TypeNameKind::Any(name.clone()),
                 }
             }
             TokenKind::Symbol(Symbol::Open) => {

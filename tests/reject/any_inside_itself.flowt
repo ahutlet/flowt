@@ -1,0 +1,8 @@
+# error: E0240 line 5
+# error: E0118 line 7
+thing Box of any Item
+    item: Item
+    inner: Box of Item
+thing Growing of any Item
+    more: List of Growing of List of Item
+print 1

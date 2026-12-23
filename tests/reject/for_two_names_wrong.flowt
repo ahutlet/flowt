@@ -1,0 +1,17 @@
+# error: E0212 line 8
+# error: E0212 line 10
+# error: E0241 line 12
+# error: E0211 line 15
+# error: E0211 line 16
+# error: E0202 line 17
+list = [1, 2]
+for i, i in list
+    print i
+for list, n in [1]
+    print n
+for i, n in 5
+    print n
+for i, n in list
+    i = 5
+    n = 6
+print i

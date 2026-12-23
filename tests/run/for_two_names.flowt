@@ -1,0 +1,27 @@
+# The position, and what is there.
+for i, n in [5, 6]
+    print i * n
+for i, letter in "aé日"
+    print "{i}{letter}"
+words = ["a{1}", "b", "c"]
+for i, word in words
+    if i is 1, continue
+    for j, letter in word
+        print "{i}.{j} {letter} {words[i]}"
+        if j is 0, break
+empty: List of Int = []
+for i, n in empty
+    print "never"
+to show_all of parts
+    for at_position, part in parts
+        print "{at_position} {part}"
+show_all of [1.5]
+show_all of "xy"
+thing Row
+    cells: List of Text
+rows = [Row(cells: ["p", "q"]), Row(cells: [])]
+for i, row in rows
+    for j, cell in row.cells
+        print "{i} {j} {cell}"
+i = "free again"
+print i

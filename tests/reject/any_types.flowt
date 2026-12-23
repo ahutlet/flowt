@@ -1,0 +1,36 @@
+# error: E0138 line 22
+# error: E0265 line 23
+# error: E0265 line 24
+# error: E0265 line 25
+# error: E0265 line 26
+# error: E0265 line 27
+# error: E0214 line 28
+# error: E0265 line 29
+# error: E0203 line 30
+# error: E0203 line 31
+# error: E0138 line 32
+# error: E0138 line 33
+# error: E0214 line 35
+thing Stack of any Item
+    items: List of Item
+thing Pair of any First with any Second
+    first: First
+    second: Second
+thing Reading
+    temp: Float
+thing Wrong
+    other: any Item
+x: Stack = Stack(items: [1])
+y: Stack of Int with Int = Stack(items: [1])
+z: Pair of Int = Pair(first: 1, second: 2)
+w: Reading of Int = Reading(temp: 1.0)
+v: Int of Int = 5
+u: Nowhere of Int = 5
+t = Stack(items: [])
+s: Stack of Int = Stack(items: ["a"])
+r: Stack of Int = Pair(first: 1, second: 2)
+q: any Int = 5
+to f of x: any Reading
+    return 1
+to g of x: Item
+    return 1

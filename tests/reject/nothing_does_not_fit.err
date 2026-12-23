@@ -40,7 +40,7 @@ E0206 tests/reject/nothing_does_not_fit.flowt line 30
 E0208 tests/reject/nothing_does_not_fit.flowt line 31
     print count < nothing
                   ^^^^^^^
-< compares numbers, but this is nothing.
+< compares two numbers or two texts, but this is nothing.
 E0209 tests/reject/nothing_does_not_fit.flowt line 32
     if nothing, print 1
        ^^^^^^^

@@ -593,6 +593,13 @@ bool flowt_text_equal(const Text *a, const Text *b) {
            memcmp(a->letters, b->letters, (size_t)a->length) == 0;
 }
 
+/* UTF-8 keeps the order of the letters' numbers. */
+int64_t flowt_text_order(const Text *a, const Text *b) {
+    int64_t shorter = a->length < b->length ? a->length : b->length;
+    int order = memcmp(a->letters, b->letters, (size_t)shorter);
+    return order != 0 ? order : (a->length > b->length) - (a->length < b->length);
+}
+
 /* How many bytes the letter that starts with this one takes. */
 static int64_t letter_size(char first) {
     unsigned char byte = (unsigned char)first;

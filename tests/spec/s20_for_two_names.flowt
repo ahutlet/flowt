@@ -1,0 +1,3 @@
+animals = ["hen", "cow"]
+for i, animal in animals
+    print "{i}: {animal}"

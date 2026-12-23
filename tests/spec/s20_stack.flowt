@@ -1,0 +1,15 @@
+thing Stack of any Item
+    items: List of Item
+
+to push take item: any Item into changing stack: Stack of Item
+    add give item to changing stack.items
+
+to pop from changing stack: Stack of any Item returns Item or nothing
+    if count of stack.items is 0, return nothing
+    return remove at (count of stack.items - 1) from changing stack.items
+
+plates: Stack of Text = Stack(items: [])
+push "blue" into changing plates
+push "white" into changing plates
+print pop from changing plates otherwise "none"
+print plates

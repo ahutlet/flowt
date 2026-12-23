@@ -1,0 +1,63 @@
+# One function for lists of anything.
+to first of list: List of any Item returns Item or nothing
+    for item in list
+        return copy of item
+    return nothing
+
+to position of wanted: any Item in list: List of Item returns Int or nothing
+    for i, item in list
+        if item is wanted, return i
+    return nothing
+
+to pair_up a: any First with b: any Second returns Text
+    return "{a} and {b}"
+
+to largest_item of list: List of any Item returns Item or nothing needs Item to compare
+    best: Item or nothing = nothing
+    for item in list
+        if best is nothing
+            best = copy of item
+        else if item > best
+            best = copy of item
+    return best
+
+to twice of value: any Item returns List of Item
+    return [copy of value, copy of value]
+
+to replace_all in changing list: List of any Item with take value: Item
+    kept: List of Item = []
+    for i in 1 to count of list
+        add (copy of value) to changing kept
+    list = give kept
+
+print first of [3, 4] otherwise 0
+print first of ["a{1}"] otherwise "none"
+print first of [[1, 2], [3]] otherwise []
+empty: List of Float = []
+print first of empty is nothing
+print position of 2.5 in [1, 2.5] otherwise -1
+print position of 1 in [1.0, 2.5] otherwise -1
+print position of "b" in ["a", "b"] otherwise -1
+print pair_up 1 with "x"
+print pair_up [true] with 2.5
+print largest_item of [3, 9, 4] otherwise 0
+print largest_item of ["pear", "fig"] otherwise ""
+print largest_item of [0.5] otherwise 1.0
+print twice of "ab"
+print twice of (twice of 7)
+names = ["x", "y", "z"]
+replace_all in changing names with "same{1}"
+print names
+gaps: List of (Int or nothing) = [nothing, 4]
+print position of 4 in gaps otherwise -1
+print first of gaps is nothing
+
+thing Reading
+    temp: Float
+print first of [Reading(temp: 1.5)] is Reading(temp: 1.5)
+
+# They can call each other, and themselves.
+to nested of value: any Item by times: Int returns Int
+    if times is 0, return 1
+    return count of (twice of value) * nested of value by (times - 1)
+print nested of "q" by 3

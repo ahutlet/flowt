@@ -257,6 +257,13 @@ pub enum Instruction {
         function: String,
         arguments: Vec<Argument>,
     },
+    /// Which of two texts comes first: below zero for the left one, above zero
+    /// for the right one, and zero if they are the same.
+    Order {
+        to: Value,
+        left: Slot,
+        right: Slot,
+    },
     Call {
         /// Where a result that is a value goes.
         to: Option<Value>,

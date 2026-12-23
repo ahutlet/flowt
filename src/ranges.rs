@@ -725,6 +725,7 @@ fn stores(instruction: &Instruction) -> Vec<Slot> {
         | Instruction::Inside { .. }
         | Instruction::Equal { .. }
         | Instruction::IsIn { .. }
+        | Instruction::Order { .. }
         | Instruction::CallForeign { .. }
         | Instruction::TextAdd { .. }
         | Instruction::TextLetters { .. }
@@ -762,7 +763,9 @@ fn made(
         | Instruction::IsIn { to, .. }
         | Instruction::NextLetter { to, .. } => Some((*to, Types::BOOL)),
         Instruction::CallForeign { to, .. } => *to,
-        Instruction::ListCount { to, .. } => Some((*to, Types::INT)),
+        Instruction::ListCount { to, .. } | Instruction::Order { to, .. } => {
+            Some((*to, Types::INT))
+        }
         Instruction::Call {
             to: Some(to),
             function,
@@ -831,6 +834,7 @@ fn uses(instruction: &Instruction, used: &mut Vec<Operand>) {
         | Instruction::Inside { .. }
         | Instruction::Equal { .. }
         | Instruction::IsIn { .. }
+        | Instruction::Order { .. }
         | Instruction::NextLetter { .. }
         | Instruction::TextLetters { .. }
         | Instruction::Field { .. }
@@ -1095,6 +1099,7 @@ impl<'a> Walk<'a> {
             | Instruction::Inside { .. }
             | Instruction::Equal { .. }
             | Instruction::IsIn { .. }
+            | Instruction::Order { .. }
             | Instruction::CallForeign { to: None, .. }
             | Instruction::TextAdd { .. }
             | Instruction::TextLetters { .. }

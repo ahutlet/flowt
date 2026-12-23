@@ -7,6 +7,14 @@ impl<'a> Checker<'a> {
     pub(super) fn read_signatures(&mut self) {
         for id in 0..self.headers.count_defined() {
             let header = self.headers.defined(FunctionId(id));
+            // Each name after `any` is a type of its own here, to check the
+            // function for every type at once.
+            for name in &header.any {
+                self.check_free(name);
+                let compares = header.compares.iter().any(|other| other.text == name.text);
+                let ty = self.types.add_any(&name.text, compares);
+                self.frame.type_names.insert(name.text.clone(), ty);
+            }
             let mut parameters = Vec::new();
             for parameter in &header.parameters {
                 let written = parameter.written_type.as_ref();
@@ -18,6 +26,7 @@ impl<'a> Checker<'a> {
                 None => header.can_fail.then_some(Types::NOTHING),
             };
             self.signatures.push(Signature { parameters, result });
+            self.frame.type_names.clear();
 
             let untyped = header.parameters.iter().find(|p| p.written_type.is_none());
             if let Some(parameter) = untyped.filter(|_| header.is_public) {
@@ -43,7 +52,8 @@ impl<'a> Checker<'a> {
         for id in (0..self.headers.count_defined()).map(FunctionId) {
             // The library has its own tests.
             let is_here = (self.headers.defined(id).span).is_some_and(|span| span.file == file);
-            if self.checked.contains(&id) || !is_here {
+            let is_any = !self.headers.defined(id).any.is_empty();
+            if self.checked.contains(&id) && !is_any || !is_here {
                 continue;
             }
             let written = &self.signatures[id.0 as usize].parameters;
@@ -65,10 +75,27 @@ impl<'a> Checker<'a> {
     ) -> Expression {
         let needs_value = !handles.no_value;
         let header = self.headers.defined(id);
-        let mut typed = Vec::new();
-        let mut types = Vec::new();
-        for (at, argument) in arguments.iter().enumerate() {
-            let written = self.signatures[id.0 as usize].parameters[at];
+        let mut known = any::TypeNames::new();
+        let mut checked: Vec<Option<(Argument, TypeId)>> = Vec::new();
+        checked.resize_with(arguments.len(), || None);
+        let mut order: Vec<usize> = (0..arguments.len()).collect();
+        if !header.any.is_empty() {
+            // What is only written, such as a number, adapts to the others, and
+            // whole numbers to decimal ones.
+            order.sort_by_key(|at| match self.natural(&arguments[*at]) {
+                None => 0,
+                Some(ty) if self.types.is_decimals(ty) => 1,
+                Some(_) => 2,
+            });
+        }
+        for at in order {
+            let argument = &arguments[at];
+            let written_type = header.parameters[at].written_type.as_ref();
+            let is_any = !header.any.is_empty() && written_type.is_some();
+            let written = match written_type {
+                Some(written) if is_any => self.known_type(written, &header.any, &known),
+                _ => self.signatures[id.0 as usize].parameters[at],
+            };
             let mode = header.parameters[at].mode;
             let mut argument = match written {
                 _ if mode == Mode::Change => match self.place(argument) {
@@ -82,6 +109,36 @@ impl<'a> Checker<'a> {
                 Some(written) => self.next_to(argument, written),
                 None => self.expression(argument),
             };
+            if written.is_none()
+                && let Some(written) = written_type
+            {
+                if !self.fits_any(written, argument.ty, &header.any, &mut known) {
+                    let error = Diagnostic::new(
+                        Code::E0223,
+                        argument.span,
+                        format!(
+                            "{} needs {} for {}, but this is {}.",
+                            header.shown(),
+                            match self.sources.text(written.span) {
+                                name if name.starts_with("any ") => name.to_string(),
+                                name => format!("a {name}"),
+                            },
+                            header.parameters[at].name,
+                            self.types.described(argument.ty)
+                        ),
+                    );
+                    self.error(error);
+                    argument = self.unknown(argument.span);
+                }
+                let ty = self.known_type(written, &header.any, &known);
+                let ty = ty.unwrap_or(Types::UNKNOWN);
+                if mode != Mode::Change {
+                    argument = self.fitted(argument, ty);
+                }
+                let value = argument;
+                checked[at] = Some((Argument { mode, value }, ty));
+                continue;
+            }
             if written.is_none() && argument.ty == Types::NOTHING {
                 let parameter = &header.parameters[at].name;
                 let error = Diagnostic::new(
@@ -132,11 +189,16 @@ impl<'a> Checker<'a> {
             if mode != Mode::Change {
                 argument = self.fitted(argument, ty);
             }
-            types.push(ty);
-            typed.push(Argument {
-                mode,
-                value: argument,
-            });
+            let value = argument;
+            checked[at] = Some((Argument { mode, value }, ty));
+        }
+        let (typed, types): (Vec<Argument>, Vec<TypeId>) = checked.into_iter().flatten().unzip();
+        let has_needs = self.check_needs(header, &known, span);
+        let is_unknown =
+            !header.any.is_empty() && types.iter().any(|ty| self.types.is_unknown(*ty));
+        if !has_needs || is_unknown {
+            // What is wrong is reported, and its lines would only repeat it.
+            return self.unknown(span);
         }
         for argument in typed
             .iter()
@@ -216,7 +278,8 @@ impl<'a> Checker<'a> {
         };
         let value = self.call(call.span, *id, arguments, handles);
         let ExpressionKind::Call(instance, _) = value.kind else {
-            unreachable!("a call stays one");
+            // Its mistakes are reported.
+            return None;
         };
         let state = &mut self.instances[instance.0 as usize];
         match state.result {
@@ -251,7 +314,21 @@ impl<'a> Checker<'a> {
         self.known_instances.insert(key, instance);
         self.checked.insert(id);
         let header = self.headers.defined(id);
-        let written_result = self.signatures[id.0 as usize].result;
+        let mut type_names = any::TypeNames::new();
+        for (parameter, ty) in header.parameters.iter().zip(&types) {
+            if let Some(written) = &parameter.written_type
+                && !header.any.is_empty()
+            {
+                self.fits_any(written, *ty, &header.any, &mut type_names);
+            }
+        }
+        let written_result = match &header.written_result {
+            Some(written) if !header.any.is_empty() => {
+                let result = self.known_type(written, &header.any, &type_names);
+                Some(result.unwrap_or(Types::UNKNOWN))
+            }
+            _ => self.signatures[id.0 as usize].result,
+        };
         self.instances.push(InstanceState {
             result: written_result,
             returned: None,
@@ -267,6 +344,7 @@ impl<'a> Checker<'a> {
                 origin,
             }),
             scopes: vec![Scope::new()],
+            type_names,
             ..Frame::default()
         };
         let outer = std::mem::replace(&mut self.frame, frame);
@@ -303,7 +381,7 @@ impl<'a> Checker<'a> {
             }
             _ => {
                 let errors = self.errors.len();
-                let (block, inside) = self.block(name, written, None);
+                let (block, inside) = self.block(name, written, Vec::new());
                 if self.errors.len() == errors {
                     self.check_seems_to_change(header, written, parameters.len());
                 }
@@ -325,7 +403,7 @@ impl<'a> Checker<'a> {
             name: Some(name),
             name_text: header.name.clone(),
             parameters,
-            types_written: header.parameters.iter().all(|p| p.written_type.is_some()),
+            types_written: header.has_one_form(),
             result,
             can_fail: header.can_fail,
             locals: frame.locals,
@@ -478,6 +556,7 @@ impl<'a> Checker<'a> {
     /// nothing` and `return` alone have the same type.
     fn returns_wrong(&self, expected: TypeId, ty: TypeId, has_value: bool) -> bool {
         match (expected, ty) {
+            (Types::UNKNOWN, _) => false,
             (Types::NOTHING, Types::NOTHING) => has_value,
             (Types::NOTHING, _) => true,
             (_, Types::NOTHING) => !has_value || self.types.inside(expected).is_none(),

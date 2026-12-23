@@ -50,6 +50,7 @@ declare void @flowt_text_copy(ptr nocapture, ptr nocapture) nounwind
 declare void @flowt_text_free(ptr nocapture) nounwind
 declare zeroext i1 @flowt_text_equal(ptr nocapture, ptr nocapture) nounwind
 declare void @flowt_text_show(ptr nocapture, ptr nocapture) nounwind
+declare i64 @flowt_text_order(ptr nocapture, ptr nocapture) nounwind
 declare zeroext i1 @flowt_text_has(ptr nocapture, ptr nocapture) nounwind
 declare zeroext i1 @flowt_text_next(ptr nocapture, ptr nocapture, ptr nocapture) nounwind
 declare noalias nonnull ptr @flowt_list_memory(i64, i64) nounwind
@@ -249,11 +250,14 @@ fn type_name(types: &Types, ty: TypeId) -> String {
         Type::Bool => "i1".into(),
         Type::Text => "%Text".into(),
         Type::List(_) => "%List".into(),
-        Type::Thing | Type::Choice => format!("%thing.{}", types.name(ty)),
+        Type::Thing | Type::Choice => {
+            let name = types.base_name(ty);
+            format!("%thing.{name}.{}", ty.number())
+        }
         // Whether it is there, and what it is.
         Type::Maybe(inner) => format!("{{ i1, {} }}", type_name(types, inner)),
         Type::Nothing => "void".into(),
-        Type::Unknown => unreachable!("programs with errors aren't built"),
+        Type::Unknown | Type::Any { .. } => unreachable!("programs that run have real types"),
     }
 }
 
@@ -314,7 +318,7 @@ fn layout(types: &Types, ty: TypeId) -> (u64, u64) {
             });
             (8 + sizes.max().unwrap_or(0).next_multiple_of(8), 8)
         }
-        Type::Nothing | Type::Unknown => unreachable!("values have a size"),
+        Type::Nothing | Type::Unknown | Type::Any { .. } => unreachable!("values have a size"),
     }
 }
 
@@ -718,7 +722,7 @@ fn show(ty: TypeId, types: &Types, helpers: &mut Helpers, out: &mut String) {
     }
     let all = 0..types.fields(ty).len() as u32;
     let number = ty.number().to_string();
-    show_parts(types.name(ty), &number, ty, all, types, helpers, out);
+    show_parts(types.base_name(ty), &number, ty, all, types, helpers, out);
 }
 
 /// Shows these fields after the name of their thing or shape. `number` is for
@@ -1274,6 +1278,13 @@ impl Writer<'_> {
             Instruction::TextAdd { to, pieces } => {
                 self.pieces(pieces, "text_add", &format!("ptr %s{}, ", to.0));
             }
+            Instruction::Order { to, left, right } => line!(
+                self,
+                "  %v{} = call i64 @flowt_text_order(ptr %s{}, ptr %s{})",
+                to.0,
+                left.0,
+                right.0
+            ),
             Instruction::NextLetter {
                 to,
                 text,

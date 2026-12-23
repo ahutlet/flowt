@@ -858,7 +858,19 @@ impl<'a> Parser<'a> {
 
     fn for_statement(&mut self) -> Result<StatementKind> {
         let start = self.advance();
-        let name = self.name("the loop's value")?;
+        let mut name = self.name("the loop's value")?;
+        let mut at = None;
+        if self.eat_symbol(Symbol::Comma) {
+            at = Some(name);
+            name = self.name("the loop's value")?;
+        }
+        if at.is_some() && self.is_symbol(Symbol::Comma) {
+            let span = self.span();
+            let error = Diagnostic::new(Code::E0111, span, "A loop has one name or two.");
+            return self.error(error.fix(
+                "leave out the others. With two, the first is the position and the second what is there.",
+            ));
+        }
         if !self.eat_word(Word::In) {
             let span = self.span();
             return self.error(
@@ -876,6 +888,7 @@ impl<'a> Parser<'a> {
             let body = self.block(start);
             self.loops -= 1;
             return Ok(StatementKind::ForEach {
+                at,
                 name,
                 list: from,
                 body: body?,
@@ -885,6 +898,12 @@ impl<'a> Parser<'a> {
         self.loops += 1;
         let body = self.block(start);
         self.loops -= 1;
+        if let Some(at) = at {
+            let message = "A range only gives one number at a time, so it needs one name.";
+            let error = Diagnostic::new(Code::E0111, at.span, message);
+            self.errors.push(error.fix("leave out the first name."));
+            return Err(Reported);
+        }
         Ok(StatementKind::For {
             name,
             from,
