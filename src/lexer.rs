@@ -299,7 +299,12 @@ impl<'a> Lexer<'a> {
             self.broken_layout = true;
             return self.error(tab_indentation(space));
         }
-        if text - start != width + deeper {
+        // The columns of a table of numbers line up on the right, so its lines can
+        // start farther in.
+        let is_table = &self.source[open.range()] == "["
+            && self.starts_number(text)
+            && text - start > width + deeper;
+        if text - start != width + deeper && !is_table {
             self.broken_layout = true;
             let rule = match closes {
                 true => "A closing bracket at the start of a line lines up with",
@@ -316,8 +321,14 @@ impl<'a> Lexer<'a> {
             });
         }
         self.at = text;
-        self.line_width = text - start;
+        self.line_width = width + deeper;
         Ok(true)
+    }
+
+    fn starts_number(&self, at: usize) -> bool {
+        let rest = &self.source[at..];
+        let digits = rest.strip_prefix('-').unwrap_or(rest);
+        digits.starts_with(|c: char| c.is_ascii_digit())
     }
 
     /// Skips the lines below a mistake that are still inside its brackets.

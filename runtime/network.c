@@ -575,6 +575,15 @@ bool flowt_net_guarded_with(void *result, Text *reason, StepWith *step, const In
     (void)functions;
     return guarded(result, reason, NULL, step, incoming, state, answer);
 }
+
+/* The same for something that no answer changes. */
+bool flowt_net_guarded_sharing(void *result, Text *reason, StepWith *step, const Incoming *incoming,
+                               const void *shared, const void *answer, int64_t size,
+                               const void *functions) {
+    (void)size;
+    (void)functions;
+    return guarded(result, reason, NULL, step, incoming, (void *)shared, answer);
+}
 #endif
 
 static const char *status_words(int64_t status) {

@@ -63,8 +63,8 @@ match command
 
 - Text: `length of w`, `letters of w`, `words of line`, `lines of page`, `parts of line by ","`, `joined from list with ", "`, `part of w from 0 to 2` (3 letters), `rest of w from 3`, `place of "x" in w` (or nothing), `starts w with "a"`, `replace "a" with "b" in w`, `trimmed of w`, `uppercase of w`, `lowercase of w`, `is_letter c`, `is_digit c`, `left_aligned w in 10`, `right_aligned w in 10`.
 - Input: `line = next_line otherwise ""`, because it is nothing at the end. So is `answer to "Name? "`. `arguments` is a list.
-- Files: `page = contents of path otherwise fail`, `save text to path otherwise fail`, `append text to path`, `files in folder`. These can fail. `is_file at path`.
-- Lists: `sorted of list`, `sort changing list`, `reversed of list`, `position of x in list` (or nothing), `ordered of list by weight_of`, `filtered of list by is_heavy`, `converted of list by name_of`, `items of list from 0 to 2`, `keys of map`, `values of map`, `root of x`.
+- Files: `page = contents of path otherwise fail`, `save text to path otherwise fail`, `append text to path`, `files in folder`. These can fail. `is_file at path`. `program_folder` is where the program's own files are.
+- Lists: `sorted of list`, `sort changing list`, `reversed of list`, `filled with 0 by 240`, `position of x in list` (or nothing), `ordered of list by weight_of`, `filtered of list by is_heavy`, `converted of list by name_of`, `items of list from 0 to 2`, `keys of map`, `values of map`, `root of x`.
 - Random: `random from 1 to 6`, `random_item of list`, `shuffle changing list`.
 - Time: `now`, `date of now`, `seconds_running`, `pause_seconds 0.5`.
-- Network: `serve at "localhost:8080" by respond`, `fetch from "http://..."`.
+- Network: `serve at "localhost:8080" by respond`, `serve_with changing farm at ...` for data that answers change, `fetch from "http://..."`.

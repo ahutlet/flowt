@@ -1,5 +1,10 @@
 # Files and folders. A path is a text, such as "photos/2026/hen.jpg".
 
+# Where the program itself is, for files that belong to it. With "flowt run" that
+# is the folder of its ".flowt" file, wherever it was started from.
+public to program_folder returns Text
+    foreign flowt_program_folder
+
 public to contents of path: Text returns Text or fails
     foreign flowt_file_contents
 

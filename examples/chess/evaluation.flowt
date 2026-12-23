@@ -4,6 +4,7 @@
 #
 # What everything is worth is in values.flowt.
 
+use lists
 use text
 use "board.flowt"
 use "values.flowt"
@@ -505,18 +506,12 @@ public to new_notes returns Notes or fails
         copy of rook_places_end, copy of queen_places_end, copy of king_places_end,
     ] otherwise fail
     return Notes(
-        looks: zeros by 240,
-        pawn_looks: zeros by 240,
-        pieces: zeros by 20,
+        looks: filled with 0 by 240,
+        pawn_looks: filled with 0 by 240,
+        pieces: filled with 0 by 20,
         middle_places: give middle_places,
         end_places: give end_places,
     )
-
-to zeros by size: Int returns List of Int
-    list: List of Int = []
-    for i in 1 to size
-        add 0 to changing list
-    return list
 
 to clear changing notes: Notes
     for i in 0 to 239
@@ -525,17 +520,14 @@ to clear changing notes: Notes
     for i in 0 to 19
         notes.pieces[i] = 0
 
-# Reads the tables from values.flowt, the first one for pawns.
-to places_from tables: List of List of Text returns List of Int or fails
-    places = zeros by (7 * 120)
+# Puts the tables from values.flowt on the grid of the board, the one for pawns
+# first.
+to places_from tables: List of List of Int returns List of Int or fails
+    places = filled with 0 by (7 * 120)
     for i, table in tables
-        if count of table is not 8
-            fail "Each table in values.flowt needs 8 ranks."
-        for line, rank in table
-            numbers = words of rank
-            if count of numbers is not 8
-                fail "Each rank in values.flowt needs 8 numbers, not \"{rank}\"."
-            for column, number in numbers
-                square = square_at column + 1 by (8 - line)
-                places[(i + 1) * 120 + square] = Int from number otherwise fail
+        if count of table is not 64
+            fail "Each table in values.flowt needs 64 numbers, and one has {count of table}."
+        for place, points in table
+            square = square_at place % 8 + 1 by (8 - place // 8)
+            places[(i + 1) * 120 + square] = points
     return places

@@ -8,10 +8,15 @@
 
 #include <dirent.h>
 #include <errno.h>
+#include <limits.h>
+#include <poll.h>
 #include <sys/random.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
 
 typedef struct {
     bool there;
@@ -865,14 +870,27 @@ static bool read_line(MaybeText *result) {
     return result->there;
 }
 
+/* Whether a whole line is here already. It only knows that where the system
+ * shows what it has read. */
+static bool has_line(void) {
+#if defined(__GLIBC__)
+    size_t length = (size_t)(stdin->_IO_read_end - stdin->_IO_read_ptr);
+    return length > 0 && memchr(stdin->_IO_read_ptr, '\n', length) != NULL;
+#elif defined(__APPLE__)
+    return stdin->_r > 0 && memchr(stdin->_p, '\n', (size_t)stdin->_r) != NULL;
+#else
+    return false;
+#endif
+}
+
 void flowt_next_line(MaybeText *result) {
-    /* A person at the keyboard should see everything that was printed. */
-    static EACH_THREAD int is_person = -1;
-    if (is_person < 0) {
-        is_person = isatty(fileno(stdin));
-    }
-    if (is_person) {
-        fflush(stdout);
+    /* Whoever sends the lines, a person or a program, may be waiting for what
+     * was printed. So that goes out before this waits. */
+    if (!has_line()) {
+        struct pollfd input = {.fd = fileno(stdin), .events = POLLIN};
+        if (poll(&input, 1, 0) == 0) {
+            fflush(stdout);
+        }
     }
     read_line(result);
 }
@@ -889,6 +907,33 @@ void flowt_arguments(List *result) {
         const char *word = flowt_arguments_given[at];
         add_to_list(result, "", 0);
         copy_outside((Text *)result->items + result->count - 1, word, (int64_t)strlen(word));
+    }
+}
+
+/* The folder of the file that the program is in. "flowt run" says which one it
+ * is, because the program itself is in a temporary folder then. */
+void flowt_program_folder(Text *result) {
+    const char *said = getenv("FLOWT_PROGRAM_FOLDER");
+    if (said != NULL && *said != '\0') {
+        copy_outside(result, said, (int64_t)strlen(said));
+        return;
+    }
+    char path[PATH_MAX + 1] = "";
+#if defined(__APPLE__)
+    char found[PATH_MAX + 1];
+    uint32_t size = sizeof found;
+    if (_NSGetExecutablePath(found, &size) != 0 || realpath(found, path) == NULL) {
+        path[0] = '\0';
+    }
+#elif defined(__linux__)
+    ssize_t length = readlink("/proc/self/exe", path, PATH_MAX);
+    path[length < 0 ? 0 : length] = '\0';
+#endif
+    char *slash = strrchr(path, '/');
+    if (slash == NULL) {
+        copy_letters(result, ".", 1);
+    } else {
+        copy_outside(result, path, slash == path ? 1 : slash - path);
     }
 }
 

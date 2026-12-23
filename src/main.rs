@@ -167,8 +167,14 @@ fn run(
     })?;
     let program = folder.path.join(name);
     compiler.build(path, &program, Speed::Quick)?;
+    // The program is in a temporary folder, and its files are beside its code.
+    let source = fs::canonicalize(path).unwrap_or_else(|_| path.into());
     let status = Command::new(&program)
         .args(arguments)
+        .env(
+            "FLOWT_PROGRAM_FOLDER",
+            source.parent().unwrap_or(Path::new("/")),
+        )
         .status()
         .map_err(|error| Failure::Other(format!("The program couldn't start: {error}.")))?;
     Ok(ExitCode::from(status_code(status)))

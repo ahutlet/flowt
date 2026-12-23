@@ -1,0 +1,24 @@
+# All of its answers look at the same tables, for tests/network.rs.
+use input
+use lists
+use network
+use text
+use time
+
+thing Tables
+    squares: List of Int
+    names: Map of Text to Int
+
+to respond to request: Request with tables: Tables returns Response
+    word = rest of request.path from 1
+    if word is "slow"
+        pause_seconds 0.3
+        return plain_page of "{count of tables.squares}" with 200
+    number = tables.names[word] otherwise Int from word otherwise 0
+    return plain_page of "{tables.squares[number]}" with 200
+
+squares: List of Int = []
+for n in 0 to 200000
+    add n * n to changing squares
+tables = Tables(squares: give squares, names: ["ten": 10, "last": 200000])
+serve_sharing tables at arguments[0] by respond otherwise fail

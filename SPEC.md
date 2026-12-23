@@ -1,4 +1,4 @@
-# Flowt language spec, v0.20
+# Flowt language spec, v0.21
 
 Files end in `.flowt`.
 
@@ -58,6 +58,16 @@ When a rule could be strict or loose, start strict. Loosening a rule later break
 prices = [
     1.25,
     3.5,
+]
+```
+
+- A list of numbers on several lines, with as many of them on each, is a table. Its columns line up on the right, so its lines can start farther in. `flowt fmt` does that by itself:
+
+```flowt
+centre = [
+    -20, -10,  -5,
+    -10,   5,  10,
+     -5,  10, 120,
 ]
 ```
 
@@ -625,10 +635,12 @@ age = Int from "42" otherwise 0
 | `copy_file from path to path`, `move_file from path to path` | does that, or fails |
 | `delete_file at path` | deletes a file, or fails |
 | `make_folder at path` | makes a folder and the ones it is in, or fails |
+| `program_folder` | gives the folder that the program itself is in, for files that belong to it |
 
 - A path is a text, such as `"notes.txt"` or `"photos/2026/hen.jpg"`.
 - Only `save` replaces what is in a file. `copy_file` and `move_file` fail if there is already something at the new place.
 - `contents` fails if what is in the file isn't UTF-8 text.
+- With `flowt run`, `program_folder` is the folder of the program's `.flowt` file. For a program made with `flowt build`, it is the folder where that is.
 
 **`input`**
 
@@ -639,6 +651,7 @@ age = Int from "42" otherwise 0
 | `arguments` | what was written after the program's name, as a list |
 
 - `nothing` means that the input is at its end, so `line = next_line otherwise break` goes through all of it.
+- What the program printed before goes out while it waits for a line, so a person or another program can answer it.
 - `flowt run tool.flowt a b` starts the program with `a` and `b`.
 
 **`time`**
@@ -894,6 +907,7 @@ print area of Box(width: 2.0, height: 3.0)
 
 | Function | Gives |
 |---|---|
+| `filled with 0 by 240` | a list with the same value 240 times |
 | `ordered of animals by weight_of` | a new list, in the order of what the function returns |
 | `order changing animals by weight_of` | the same, in the list itself |
 | `filtered of animals by is_heavy` | a new list of the items for which it returns true |
@@ -941,6 +955,7 @@ serve at "localhost:8080" by respond otherwise fail
 | Function | Does |
 |---|---|
 | `serve at address by respond` | answers everyone who asks, several at the same time. It only ends if it can't start |
+| `serve_sharing tables at address by respond` | the same as `serve` with something that all answers look at and none can change. It isn't copied for each answer |
 | `serve_with changing farm at address by respond` | the same with something that the answers can change. They come one after the other |
 | `fetch from "http://..."` | asks for a page and gives the `Response`, or a failure |
 | `web_page of html` | a `Response` with a web page |

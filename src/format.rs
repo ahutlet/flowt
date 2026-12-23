@@ -5,6 +5,9 @@
 //! tokens come out as they went in: before anything is written, the new text is
 //! read again and compared with the old one.
 
+use std::collections::HashMap;
+use std::ops::Range;
+
 use crate::diagnostic::Diagnostic;
 use crate::lexer;
 use crate::library::Part;
@@ -197,11 +200,34 @@ impl Format<'_> {
 
     fn code(&self, level: usize, first: usize, last: usize) -> Code {
         let mut text = String::new();
+        let tables = self.tables(first, last);
+        // How far in the lines start that have the open brackets, and this one.
+        let mut brackets = Vec::new();
+        let mut margin = level * 4;
         for at in first..=last {
             text += self.written(at);
-            if at < last {
-                self.space(first, at, &mut text);
+            if at == last {
+                break;
             }
+            match self.kind(at) {
+                TokenKind::Symbol(Symbol::Open | Symbol::OpenList) => brackets.push(margin),
+                TokenKind::Symbol(Symbol::Close | Symbol::CloseList) => {
+                    brackets.pop();
+                }
+                _ => {}
+            }
+            if self.between(at).contains('\n') {
+                let closes = matches!(
+                    self.kind(at + 1),
+                    TokenKind::Symbol(Symbol::Close | Symbol::CloseList)
+                );
+                margin = brackets.last().map_or(margin, |outer| outer + 4);
+                if closes {
+                    margin -= 4;
+                }
+            }
+            self.space(first, at, margin, &mut text);
+            text += &" ".repeat(tables.get(&(at + 1)).copied().unwrap_or(0));
         }
         let after = self.between(last);
         let written = after.trim_start();
@@ -219,24 +245,78 @@ impl Format<'_> {
         }
     }
 
+    /// Lists of numbers on several lines, with as many of them on each, are
+    /// tables. Their columns line up on the right. This has how many spaces more
+    /// each number in one gets before it.
+    fn tables(&self, first: usize, last: usize) -> HashMap<usize, usize> {
+        let mut spaces = HashMap::new();
+        for open in first..last {
+            if *self.kind(open) != TokenKind::Symbol(Symbol::OpenList) {
+                continue;
+            }
+            let Some(rows) = self.rows(open, last) else {
+                continue;
+            };
+            let width = |number: &Range<usize>| -> usize {
+                number.clone().map(|at| self.written(at).len()).sum()
+            };
+            for column in 0..rows[0].len() {
+                let numbers = || rows.iter().filter_map(|row| row.get(column));
+                let widest = numbers().map(width).max().unwrap_or(0);
+                spaces.extend(numbers().map(|number| (number.start, widest - width(number))));
+            }
+        }
+        spaces
+    }
+
+    /// The tokens of each number in a table, by its lines. Nothing if this
+    /// bracket doesn't open one.
+    fn rows(&self, open: usize, last: usize) -> Option<Vec<Vec<Range<usize>>>> {
+        let mut rows: Vec<Vec<Range<usize>>> = Vec::new();
+        let mut at = open + 1;
+        while *self.kind(at) != TokenKind::Symbol(Symbol::CloseList) {
+            if self.between(at - 1).contains('\n') {
+                rows.push(Vec::new());
+            }
+            let start = at;
+            at += usize::from(*self.kind(at) == TokenKind::Symbol(Symbol::Minus));
+            if at >= last || !matches!(self.kind(at), TokenKind::Whole(_) | TokenKind::Decimal(_)) {
+                return None;
+            }
+            at += 1;
+            rows.last_mut()?.push(start..at);
+            match self.kind(at) {
+                TokenKind::Symbol(Symbol::Comma) => at += 1,
+                TokenKind::Symbol(Symbol::CloseList) => {}
+                _ => return None,
+            }
+        }
+        let (final_row, others) = rows.split_last()?;
+        let columns = others.first()?.len();
+        let is_table = columns > 1
+            && final_row.len() <= columns
+            && others.iter().all(|row| row.len() == columns);
+        is_table.then_some(rows)
+    }
+
     /// Adds what goes between a token and the next one in the same statement.
-    fn space(&self, first: usize, at: usize, text: &mut String) {
+    fn space(&self, first: usize, at: usize, margin: usize, text: &mut String) {
         let between = self.between(at);
         if let Some((end, below)) = between.split_once('\n') {
-            // Between brackets. The spaces before the next line are right, or
-            // there would be a mistake.
-            let (above, spaces) = below.rsplit_once('\n').unwrap_or(("", below));
+            // Between brackets.
+            let above = below.rsplit_once('\n').map_or("", |(above, _)| above);
+            let spaces = " ".repeat(margin);
             if !end.trim().is_empty() {
                 *text += "  ";
                 *text += &comment(end);
             }
             text.push('\n');
             for line in above.lines().filter(|line| !line.trim().is_empty()) {
-                *text += spaces;
+                *text += &spaces;
                 *text += &comment(line);
                 text.push('\n');
             }
-            *text += spaces;
+            *text += &spaces;
             return;
         }
         if self.has_space(first, at, !between.is_empty()) {
@@ -249,7 +329,7 @@ impl Format<'_> {
         let next = self.kind(at + 1);
         match (self.kind(at), next) {
             // Together these would be a decimal number.
-            (TokenKind::Whole(_), TokenKind::Symbol(Dot))
+            (TokenKind::Whole(_) | TokenKind::Decimal(_), TokenKind::Symbol(Dot))
             | (TokenKind::Symbol(Dot), TokenKind::Whole(_) | TokenKind::Decimal(_)) => is_apart,
             (_, TokenKind::Symbol(Comma | Colon | Close | CloseList | Dot))
             | (TokenKind::Symbol(Open | OpenList | Dot), _)

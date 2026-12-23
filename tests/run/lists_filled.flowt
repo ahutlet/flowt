@@ -1,0 +1,21 @@
+# Lists with the same value many times.
+use lists
+
+print filled with 0 by 5
+print filled with 1.5 by 2
+print filled with "hen" by 3
+print filled with 7 by 0
+print filled with 7 by -3
+
+grid = filled with (filled with 0 by 3) by 2
+grid[0][1] = 5
+print grid
+
+many = filled with 3 by 100000
+many[99999] = 4
+print "{count of many} {sum of many}"
+
+name = "Bella"
+names = filled with name by 2
+names[0] = "Rosa"
+print "{name} {names}"

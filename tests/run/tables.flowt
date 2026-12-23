@@ -1,0 +1,12 @@
+# The columns of a table of numbers line up.
+constant places = [
+      0,   5, 10, -7,
+    -20, -10,  0,  3,
+      1,   2,
+]
+heights = [
+     1.5,  2.25,
+    10.0, 300.0,
+]
+print places
+print "{count of places} {places[4]} {heights}"

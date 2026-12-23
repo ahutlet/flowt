@@ -596,3 +596,64 @@ fn fix_leaves_the_rest_to_you() {
     let errors = text(&output.stderr);
     assert!(errors.contains("a.flowt line 4\n"), "{errors}");
 }
+
+/// A program finds the files that belong to it, wherever it is started from.
+#[test]
+fn a_program_knows_its_own_folder() {
+    let folder = folder("own folder é");
+    fs::create_dir_all(folder.join("app/data")).unwrap();
+    fs::write(folder.join("app/data/name.txt"), "Bella").unwrap();
+    let source =
+        "use files\n\nprint contents of \"{program_folder}/data/name.txt\" otherwise fail\n";
+    fs::write(folder.join("app/a.flowt"), source).unwrap();
+    for (from, path) in [
+        ("", "app/a.flowt"),
+        ("app", "a.flowt"),
+        ("app/data", "../a.flowt"),
+    ] {
+        let ran = flowt(&["run", path], &folder.join(from));
+        assert_eq!(text(&ran.stdout), "Bella\n", "{}", text(&ran.stderr));
+    }
+    let built = flowt(&["build", "a.flowt"], &folder.join("app"));
+    assert!(built.status.success(), "{}", text(&built.stderr));
+    let ran = Command::new(folder.join("app/a"))
+        .current_dir(&folder)
+        .output()
+        .unwrap();
+    assert_eq!(text(&ran.stdout), "Bella\n", "{}", text(&ran.stderr));
+}
+
+/// Two programs that talk to each other: each waits for what the other printed.
+#[test]
+fn what_was_printed_goes_out_before_waiting() {
+    let folder = folder("talk");
+    let source = "use input\n\nprint \"ready\"\nwhile true\n    line = next_line\n    if line is nothing, break\n    print \"you said {line}\"\n";
+    fs::write(folder.join("a.flowt"), source).unwrap();
+    let built = flowt(&["build", "a.flowt"], &folder);
+    assert!(built.status.success(), "{}", text(&built.stderr));
+    let mut child = Command::new(folder.join("a"))
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    let output = child.stdout.take().unwrap();
+    let (send, receive) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for line in std::io::BufRead::lines(std::io::BufReader::new(output)) {
+            send.send(line.unwrap()).unwrap();
+        }
+    });
+    let next = || {
+        receive
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("it answers")
+    };
+    assert_eq!(next(), "ready");
+    for word in ["hello", "again"] {
+        std::io::Write::write_all(&mut input, format!("{word}\n").as_bytes()).unwrap();
+        assert_eq!(next(), format!("you said {word}"));
+    }
+    drop(input);
+    assert!(child.wait().unwrap().success());
+}

@@ -9,6 +9,13 @@ public to sorted of list: List of any Item returns List of Item needs Item to co
 public to sort changing list: List of any Item needs Item to compare
     foreign flowt_list_sort
 
+# The same value many times, such as "filled with 0 by 240".
+public to filled with item: any Item by size: Int returns List of Item
+    new: List of Item = []
+    for i in 1 to size
+        add copy of item to changing new
+    return new
+
 public to reversed of list: List of any Item returns List of Item
     new: List of Item = []
     for i in 1 to count of list

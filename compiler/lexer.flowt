@@ -266,12 +266,21 @@ to goes_on in changing lexer: Lexer returns Bool or fails
     if has_tab from line.start to line.first in lexer
         lexer.is_broken = true
         report "E0102" from line.start to line.first in changing lexer otherwise fail
-    if width is not bracket.width + deeper
+    # The columns of a table of numbers line up on the right, so its lines can
+    # start farther in.
+    is_list = lexer.letters[bracket.start] is "["
+    is_table = is_list and width > bracket.width + deeper and starts_number at line.first in lexer
+    if width is not bracket.width + deeper and not is_table
         lexer.is_broken = true
         report "E0103" from line.start to line.first in changing lexer otherwise fail
     lexer.position = line.first
-    lexer.line_width = width
+    lexer.line_width = bracket.width + deeper
     return true
+
+to starts_number at place: Int in lexer: Lexer returns Bool
+    first = place
+    if lexer.letters[place] is "-", first = place + 1
+    return first < count of lexer.letters and is_digit lexer.letters[first]
 
 # Skips the lines below a mistake that are still inside its brackets.
 to skip_brackets in changing lexer: Lexer

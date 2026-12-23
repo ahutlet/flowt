@@ -1,0 +1,5 @@
+E0103 tests/reject/long_line_too_deep.flowt line 3
+            "a", "b"
+    ^^^^^^^^
+A line inside brackets is indented 4 spaces deeper than the line that opened the bracket.
+Fix: use 4 spaces.

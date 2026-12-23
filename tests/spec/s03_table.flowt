@@ -1,0 +1,7 @@
+# Section 3: a table of numbers.
+centre = [
+    -20, -10,  -5,
+    -10,   5,  10,
+     -5,  10, 120,
+]
+print centre

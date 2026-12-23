@@ -63,12 +63,10 @@ to respond to request: Request returns Response
 to json_page of answer: Text with status: Int returns Response
     return Response(status: status, headers: ["Content-Type": "application/json; charset=utf-8"], body: copy of answer)
 
-# The page itself. Its files are next to this one, but a program can't find out
-# where it is. So this looks from the folder where the program was started.
-constant page_folders = ["examples/chess/page", "chess/page", "page"]
-
+# The page itself. Its files are next to this one. A program that was made with
+# "flowt build" can also be started from the folder that has examples/chess in it.
 to page_folder returns Text or nothing
-    for folder in page_folders
+    for folder in ["{program_folder}/page", "examples/chess/page"]
         if is_file at "{folder}/index.html", return copy of folder
     return nothing
 

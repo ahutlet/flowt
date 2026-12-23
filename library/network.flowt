@@ -73,6 +73,19 @@ public to serve at address: Text by answer: (function of Request returns Respons
             response = guarded answered of incoming by answer otherwise went_wrong
             send_response response to incoming.connection
 
+# The same with something that all answers look at and none of them changes, such
+# as tables that take a while to make. It isn't copied for each answer.
+public to serve_sharing shared: any Shared at address: Text by answer: (function of Request with Shared returns Response) returns nothing or fails
+    server = opened at address otherwise fail
+    # C can only point at something that has a place, like an item of a list.
+    whole = [copy of shared]
+    parallel for worker in 1 to 16
+        show_lines_directly
+        while true
+            incoming = next_request of server
+            response = guarded_sharing answered_sharing of incoming with whole by answer otherwise went_wrong
+            send_response response to incoming.connection
+
 # The same with something that the answers can change. They come one after the
 # other, so that each sees what the one before it did. One that stops with an
 # error changes nothing: each works on a copy, which is only kept if all went well.
@@ -131,6 +144,9 @@ to answered_with incoming: Incoming with changing state: any State by answer: (f
     response = answer of (request_in incoming) with changing new
     return Done(response: give response, state: give new)
 
+to answered_sharing incoming: Incoming with whole: List of any Shared by answer: (function of Request with Shared returns Response) returns Response
+    return answer of (request_in incoming) with whole[0]
+
 to went_wrong returns Response
     return plain_page of "Something went wrong here." with 500
 
@@ -138,6 +154,9 @@ to went_wrong returns Response
 # that and goes on, and this fails.
 to guarded step: (function of Incoming by (function of Request returns Response) returns Response) of incoming: Incoming by answer: (function of Request returns Response) returns Response or fails
     foreign flowt_net_guarded
+
+to guarded_sharing step: (function of Incoming with List of Shared by (function of Request with Shared returns Response) returns Response) of incoming: Incoming with whole: List of any Shared by answer: (function of Request with Shared returns Response) returns Response or fails
+    foreign flowt_net_guarded_sharing
 
 to guarded_with step: (function of Incoming with changing State by (function of Request with changing State returns Response) returns Done of State) of incoming: Incoming with changing state: any State by answer: (function of Request with changing State returns Response) returns Done of State or fails
     foreign flowt_net_guarded_with

@@ -431,6 +431,52 @@ fn an_answer_that_stops_beside_others_with_checked_threads() {
     stop_beside_others("beside-threads", Some("threads"));
 }
 
+/// Many visitors who look at the same large tables.
+fn share_tables(test: &str, sanitizer: Option<&str>) {
+    let program = build(test, "tests/network/sharing_site.flowt", sanitizer);
+    let site = Site::start(&program);
+    let start = Instant::now();
+    std::thread::scope(|scope| {
+        for visitor in 0..12 {
+            let site = &site;
+            scope.spawn(move || {
+                assert_eq!(body(&site.get("/slow")), "200001");
+                for number in 0..10 {
+                    let number = visitor * 1000 + number;
+                    let answer = site.get(&format!("/{number}"));
+                    assert_eq!(body(&answer), (number * number).to_string());
+                }
+                // One that stops leaves the others alone.
+                assert_eq!(body(&site.get("/200001")), WENT_WRONG);
+                assert_eq!(body(&site.get("/last")), "40000000000");
+                assert_eq!(body(&site.get("/ten")), "100");
+            });
+        }
+    });
+    let took = start.elapsed();
+    assert!(took < Duration::from_secs(3), "{took:?} for 12 visitors");
+    let (_, errors) = site.stop();
+    assert_eq!(
+        errors.matches("while answering \"GET /200001\"").count(),
+        12
+    );
+}
+
+#[test]
+fn answers_can_share_tables() {
+    share_tables("sharing", None);
+}
+
+#[test]
+fn answers_can_share_tables_with_checked_memory() {
+    share_tables("sharing-memory", Some("1"));
+}
+
+#[test]
+fn answers_can_share_tables_with_checked_threads() {
+    share_tables("sharing-threads", Some("threads"));
+}
+
 /// The one in the spec always has the same address, so its text gets another.
 #[test]
 fn the_example_in_the_spec_works() {

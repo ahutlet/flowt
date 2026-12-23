@@ -53,10 +53,39 @@ fn spaces_are_even() {
     );
 }
 
+/// The columns of a table line up on the right. Other lists stay as they are.
+#[test]
+fn tables_line_up() {
+    check(
+        "places = [\n    0, 5, -10,\n  \n    # Far.\n    -20, 1000, 3, # x\n        7, 8\n]\n",
+        "places = [\n      0,    5, -10,\n    # Far.\n    -20, 1000,   3,  # x\n      7,    8\n]\n",
+    );
+    check(
+        "if a\n    b = f([\n        1.5, 2,\n            10.25, 3,\n    ])\n",
+        "if a\n    b = f([\n          1.5, 2,\n        10.25, 3,\n    ])\n",
+    );
+    for same in [
+        "a = [\n    1, 2, 3,\n    4,\n    5, 6,\n]\n",
+        "a = [\n    1,\n    200,\n]\n",
+        "a = [\n    1, b,\n    200, 3,\n]\n",
+        "a = [1, 2,\n    300, 4,\n]\n",
+        "a = [\n    1, 2, 3,\n]\n",
+    ] {
+        check(same, same);
+    }
+    // One line that starts too far in.
+    check("a = [\n          1, 2,\n]\n", "a = [\n    1, 2,\n]\n");
+}
+
 /// It isn't right either way, but it may not turn into another mistake.
 #[test]
 fn a_dot_before_a_number_stays_apart() {
-    for line in ["a = b(c:. 2.0)\n", "a = b(c:. 2)\n"] {
+    for line in [
+        "a = b(c:. 2.0)\n",
+        "a = b(c:. 2)\n",
+        "a = 1.0 ./ 3\n",
+        "a = 1 ./ 3\n",
+    ] {
         check(line, line);
     }
 }
