@@ -1,0 +1,25 @@
+# GitHub has few ARM Macs to lend, and most runs never get one. This has its own
+# file so that CI only fails when Flowt does.
+name: ARM Mac
+
+on:
+  schedule:
+    - cron: "23 7 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    name: macOS ARM
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Versions
+        run: rustc --version && clang --version
+      - run: cargo test

@@ -72,8 +72,8 @@ The same three programs in Flowt and in C, both built by clang 23.1.5 with
 
 | Program | Flowt | C | Flowt takes |
 |---|---|---|---|
-| n-body, 10 million steps | 0.35 s | 0.30 s | 16% longer |
-| spectral norm, size 3000 | 0.40 s | 0.35 s | 12% longer |
+| n-body, 10 million steps | 0.30 s | 0.30 s | the same time |
+| spectral norm, size 3000 | 0.39 s | 0.35 s | 12% longer |
 | quicksort, 10 million numbers | 0.87 s | 0.79 s | 10% longer |
 
 Flowt checks every list position and every whole number that could grow too
@@ -83,9 +83,10 @@ where the rest of the time goes. Run them with `cargo bench`.
 ## Building
 
 Flowt needs [Rust](https://rustup.rs) 1.88 or newer to build, and `clang` to
-make programs. It is tested on Linux (x86-64 and ARM) and macOS (ARM), with
-clang 18 and newer. Avoid clang 23.1.0 to 23.1.7, which can get a division by
-zero wrong in optimized programs.
+make programs. Every change is tested on Linux (x86-64 and ARM) and on an Intel
+Mac, with clang 18 and newer. An ARM Mac should work too, but is only tested now
+and then. Avoid clang 23.1.0 to 23.1.7, which can get a division by zero wrong
+in optimized programs.
 
 ```sh
 cargo build --release

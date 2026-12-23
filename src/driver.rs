@@ -16,6 +16,12 @@ use crate::{checker, headers, lexer, llvm, lower, ownership, parser, ranges};
 
 const RUNTIME: &str = include_str!("../runtime/flowt.c");
 
+/// How many steps of math in a row clang follows when it looks for work to do
+/// in pairs. By itself it stops at 12, where C counts a multiplication and an
+/// addition as one step. Flowt keeps them apart, so that decimals come out the
+/// same on every machine, and needs more steps for the same math.
+const LONGER_MATH: [&str; 2] = ["-mllvm", "-slp-recursion-max-depth=40"];
+
 /// Why there is no program.
 pub enum Failure {
     /// Mistakes in the program, in the order of its lines.
@@ -150,8 +156,25 @@ impl Compiler {
     }
 
     fn clang(&self, speed: Speed, inputs: &[&Path], output: &Path) -> Result<(), Failure> {
+        // A clang without this setting makes a program that is as good, and
+        // only a little slower.
+        if speed == Speed::Optimized && self.run_clang(speed, &LONGER_MATH, inputs, output).is_ok()
+        {
+            return Ok(());
+        }
+        self.run_clang(speed, &[], inputs, output)
+    }
+
+    fn run_clang(
+        &self,
+        speed: Speed,
+        settings: &[&str],
+        inputs: &[&Path],
+        output: &Path,
+    ) -> Result<(), Failure> {
         let mut clang = Command::new("clang");
         clang
+            .args(settings)
             .arg(match speed {
                 Speed::Quick => "-O1",
                 Speed::Optimized => "-O3",
