@@ -1,0 +1,8 @@
+# The example in section 22 of SPEC.md, for tests/network.rs.
+use network
+
+to respond to request: Request returns Response
+    if request.path is "/", return web_page of "<h1>Hello</h1>"
+    return plain_page of "There is no such page." with 404
+
+serve at "localhost:8080" by respond otherwise fail

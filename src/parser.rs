@@ -1293,6 +1293,9 @@ impl<'a> Parser<'a> {
                 | Symbol::SlashSlash
                 | Symbol::Percent,
             ) => error.fix("put ( ) around a value that has to be worked out first."),
+            TokenKind::Word(Word::Otherwise) => {
+                error.fix("put ( ) around the value together with its \"otherwise\".")
+            }
             _ => error,
         }
     }

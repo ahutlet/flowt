@@ -1,4 +1,4 @@
-# Flowt language spec, v0.17
+# Flowt language spec, v0.18
 
 Files end in `.flowt`.
 
@@ -242,6 +242,7 @@ The pattern is strict:
 - A call must use the same connectors in the same order.
 - Function names are unique. No overloading.
 - An argument is a single value, a `.field`/`[index]` access, or something in parentheses. A negative number such as `-3` is a single value. Nested calls need parentheses: `count of (lines of file)`. Only `copy of` doesn't, because it takes a single value and so ends where that does: `add copy of name to changing names`.
+- Math can come before another connector, which shows where it ends: `add n * 2 to changing list`. At the end of a call it would belong to the whole call, so there it needs parentheses: `area of 3 by (n - 1)`.
 - `print` and `return` are statements, not functions. They take a whole expression, so `print area of 3 by 4` needs no parentheses.
 - A function can have no parameters. Its name alone calls it.
 - Functions are defined at the top level, not inside other blocks.
@@ -463,7 +464,7 @@ Not part of milestones 1 to 14. Don't build these early, but don't make choices 
 - Keep list and text operations in a runtime library where possible, so they can later be rewritten in Flowt.
 - Don't assume a 64-bit desktop target outside the code generator.
 - The ownership checker records which value each borrow came from, so functions that lend can be added.
-- Reserve these words now: `parallel`, `unsafe`, `async`, `wait`, `share`, `try`, `as`, `needs`, `foreign`.
+- Reserve these words now: `unsafe`, `async`, `wait`, `share`, `try`, `as`, `needs`, `foreign`.
 - When a shortcut would block something listed here, stop and ask.
 
 ## 16. Testing
@@ -558,7 +559,7 @@ print "It has {count of (lines of report)} lines."
 ```
 
 - The `use` lines come first in a file, one part to a line. So the top of a program shows what it touches.
-- The parts are `files`, `input`, `lists` (sections 20 and 21), `random` (section 19), `text` and `time`. They hold functions, and `time` also a thing. A file of one's own can be used too (section 21).
+- The parts are `files`, `input`, `lists` (sections 20 and 21), `network` (section 22), `random` (section 19), `text` and `time`. They hold functions, and `time` also a thing. A file of one's own can be used too (section 21).
 - A `use` that nothing in the file needs does no harm. Writing the same one twice is an error.
 - Calling a library function without its `use` is an error that says which line to add.
 - Your own functions and things can't have the name of one that a `use` brings in.
@@ -644,6 +645,7 @@ age = Int from "42" otherwise 0
 | `clock of time` | the time of day as text, like `09:05:00` |
 | `seconds_since_1970` | the seconds since the start of 1970, for a time to store or compare |
 | `seconds_running` | how long the program has been running, for measuring |
+| `pause_seconds 0.5` | does nothing for that long |
 
 A `Time` has the fields `year`, `month`, `day`, `hour`, `minute` and `second`.
 
@@ -891,3 +893,61 @@ print area of Box(width: 2.0, height: 3.0)
 | `order changing animals by weight_of` | the same, in the list itself |
 | `filtered of animals by is_heavy` | a new list of the items for which it returns true |
 | `converted of animals by name_of` | a new list of what it returns for each item |
+
+## 22. Doing several things at once
+
+**`parallel for`** does the rounds of a loop at the same time, on several cores:
+
+```flowt
+to is_prime n: Int returns Bool
+    d = 2
+    while d * d <= n
+        if n % d is 0, return false
+        d = d + 1
+    return n > 1
+
+primes: List of Int = []
+parallel for n in 1 to 100000
+    if is_prime n, add n to changing primes
+print count of primes                   # 9592
+print primes[0]                         # 2
+```
+
+- It goes through a list or a range.
+- A round can look at everything outside of the loop, and change nothing there. That would depend on which round comes first, so it is an error.
+- A round can add to a list outside. What the rounds add is put there in the order of the rounds, when the loop is done. A round can't look at a list that the rounds add to.
+- What rounds print also comes out in their order, and each round has its own random numbers, which only depend on the seed. So a loop gives the same result with `parallel` as without it, and as every time before.
+- `continue` ends a round. `break`, `return` and `fail` would leave the loop, so they are errors. If a round stops the program, all of it stops.
+- A parallel loop inside a round does its own rounds one after the other.
+- There are at least 16 threads, and one for each core if there are more cores. So a loop also helps when its rounds wait for something slow, such as pages from the network. The environment variable `FLOWT_THREADS` can ask for another number.
+
+**`network`** is a part of the library for web pages:
+
+```flowt
+use network
+
+to respond to request: Request returns Response
+    if request.path is "/", return web_page of "<h1>Hello</h1>"
+    return plain_page of "There is no such page." with 404
+
+serve at "localhost:8080" by respond otherwise fail
+```
+
+| Function | Does |
+|---|---|
+| `serve at address by respond` | answers everyone who asks, several at the same time. It only ends if it can't start |
+| `serve_with changing farm at address by respond` | the same with something that the answers can change. They come one after the other |
+| `fetch from "http://..."` | asks for a page and gives the `Response`, or a failure |
+| `web_page of html` | a `Response` with a web page |
+| `plain_page of text with 404` | one with plain text and a status |
+| `redirect to "/"` | one that sends the browser to another page |
+| `escaped of text` | text that can go into a web page, whatever is in it |
+| `form of request` | the fields of a form that was sent |
+
+- A `Request` has `method`, `path`, `query`, `headers` and `body`. A `Response` has `status`, `headers` and `body`. The names of headers that come in are in small letters.
+- `"localhost:8080"` is only for this computer. `"0.0.0.0:8080"` is for everyone who can reach it.
+- A slow visitor never holds up the others. A request can be up to 16 MB, and has to be text.
+- Because `serve_with` gives its answers one after the other, nothing they change needs protection.
+- Only `http://` works so far. A site that everyone can use needs a program in front of it that does `https://`.
+
+`pause_seconds 0.5`, in `time`, does nothing for that long.

@@ -12,7 +12,8 @@
 //!
 //! A `.out` file next to it holds the expected output, and a `.err` file the
 //! exact error text. Programs that run are run three ways: `flowt run`, an
-//! optimized `flowt build`, and under AddressSanitizer.
+//! optimized `flowt build`, and under AddressSanitizer. Those with parallel
+//! loops also run under ThreadSanitizer.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -26,7 +27,7 @@ use std::time::Duration;
 use flowt::diagnostic::Code;
 
 /// The milestone the compiler has reached (SPEC.md section 14).
-const MILESTONE: u32 = 11;
+const MILESTONE: u32 = 13;
 
 /// How long one program may take before it counts as stuck.
 const TIME_LIMIT: Duration = Duration::from_secs(60);
@@ -41,6 +42,8 @@ struct Program {
     input: String,
     /// Where it runs: a folder in the repository, or `new` for an empty one.
     folder: String,
+    /// It has a parallel loop, so ThreadSanitizer looks at it too.
+    is_parallel: bool,
 }
 
 fn root() -> &'static Path {
@@ -77,6 +80,7 @@ fn read_program(path: &Path) -> Program {
         arguments: Vec::new(),
         input: String::new(),
         folder: ".".into(),
+        is_parallel: source.contains("parallel for "),
     };
     for line in source.lines() {
         if let Some(number) = line.strip_prefix("# milestone: ") {
@@ -274,7 +278,12 @@ fn test(program: &Program, scratch: &Path) -> Result<(), String> {
     check_run("build", program, &output)?;
 
     let output = start(flowt(&["run", path]).env("FLOWT_SANITIZE", "1"))?;
-    check_run("sanitizer", program, &output)
+    check_run("sanitizer", program, &output)?;
+    if !program.is_parallel {
+        return Ok(());
+    }
+    let output = start(flowt(&["run", path]).env("FLOWT_SANITIZE", "threads"))?;
+    check_run("threads", program, &output)
 }
 
 #[test]
@@ -327,11 +336,14 @@ fn the_readme_example_is_an_example_file() {
 #[test]
 fn every_spec_example_is_a_test() {
     let spec = fs::read_to_string(root().join("SPEC.md")).unwrap();
-    let tests: Vec<String> = programs()
+    let mut tests: Vec<String> = programs()
         .iter()
         .filter(|program| program.path.starts_with("tests/spec"))
         .map(|program| fs::read_to_string(root().join(&program.path)).unwrap())
         .collect();
+    // A server never ends by itself, so tests/network.rs runs this one.
+    let site = root().join("tests/network/hello_site.flowt");
+    tests.push(fs::read_to_string(site).unwrap());
     let examples: Vec<&str> = spec
         .split("```flowt\n")
         .skip(1)

@@ -126,7 +126,7 @@ fn work(
             None
         }
         Err(Failure::Changed) => {
-            wrong(&format!(
+            let _ = wrong(&format!(
                 "{path} can't be formatted without changing what it means. That is a bug in Flowt, not in your code. The file stays as it was."
             ));
             None

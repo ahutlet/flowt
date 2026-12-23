@@ -1,0 +1,5 @@
+E0121 tests/reject/otherwise_in_middle.flowt line 4
+    add ages["Bo"] otherwise 0 to changing list
+                   ^^^^^^^^^
+add is written "add _ to changing _", so "to" should come here.
+Fix: put ( ) around the value together with its "otherwise".

@@ -11,8 +11,8 @@
   <a href="https://github.com/ahutlet/flowt/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/ahutlet/flowt/ci.yml?branch=main&style=for-the-badge&label=CI" alt="CI status"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/ahutlet/flowt?style=for-the-badge" alt="Licence"></a>
   <br>
-  <a href="SPEC.md"><img src="https://img.shields.io/badge/spec-v0.17-blue?style=for-the-badge" alt="Spec version"></a>
-  <a href="SPEC.md#14-milestones"><img src="https://img.shields.io/badge/milestone-12%20of%2014-blue?style=for-the-badge" alt="Milestone 12 of 14"></a>
+  <a href="SPEC.md"><img src="https://img.shields.io/badge/spec-v0.18-blue?style=for-the-badge" alt="Spec version"></a>
+  <a href="SPEC.md#14-milestones"><img src="https://img.shields.io/badge/milestone-13%20of%2014-blue?style=for-the-badge" alt="Milestone 13 of 14"></a>
   <a href="https://github.com/ahutlet/flowt/commits/main"><img src="https://img.shields.io/github/last-commit/ahutlet/flowt?style=for-the-badge" alt="Last commit"></a>
 </p>
 
@@ -43,15 +43,16 @@ There is more in [examples](examples), and the whole language is described in
 
 ## Status
 
-Flowt is at an early stage and isn't ready for real work. Milestones 1 to 12
+Flowt is at an early stage and isn't ready for real work. Milestones 1 to 13
 are done: numbers, text, loops, your own functions, lists, maps, sets, things,
 memory that is checked when the program is built, speed close to C, values that
 may be missing, values that have one of several shapes, functions for any type,
-and a library for text, files, input, sorting and the clock. That is enough for
-small tools and games, such as
+loops on several cores, and a library for text, files, input, sorting, web
+pages and the clock. That is enough for small tools and games, such as
 [one that searches files](examples/find_text.flowt),
-[one in a dark cellar](examples/dark_cellar.flowt) and
-[a small database](examples/farm_records.flowt).
+[one in a dark cellar](examples/dark_cellar.flowt),
+[a small database](examples/farm_records.flowt) and
+[a web site](examples/web/farm_site.flowt).
 
 The first stage of the compiler, the lexer, is also written
 [in Flowt](compiler/lexer.flowt). It gives the same tokens as the one in Rust
@@ -71,8 +72,8 @@ for every program here.
 | 10. Agent benchmark | the same tasks in Flowt, Python and C | done |
 | 11. Larger programs | functions as values, several files, libraries | done |
 | 12. Tools | formatter, outline, editor support | done |
-| 13. Several things at once | threads, waiting, the network | next |
-| 14. Calling C | using existing C libraries | |
+| 13. Several things at once | parallel loops, the network | done |
+| 14. Calling C | using existing C libraries | next |
 
 ## Speed
 
@@ -166,7 +167,9 @@ cargo test
 
 Every example in the spec is a test, and so is every rule about what must be
 rejected. Each program in `tests/` that runs is run three ways: as `flowt run`
-does it, optimized, and under AddressSanitizer.
+does it, optimized, and under AddressSanitizer. Those with parallel loops also
+run under ThreadSanitizer, and every loop that could be parallel has to print
+the same when it is.
 
 Other tests make their own programs. Some are full of lists and things that
 move around, and have to give the same answers as a separate interpreter. Some

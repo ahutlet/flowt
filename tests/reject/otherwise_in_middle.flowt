@@ -1,0 +1,4 @@
+# error: E0121 line 4
+ages = ["Ann": 41]
+list: List of Int = []
+add ages["Bo"] otherwise 0 to changing list

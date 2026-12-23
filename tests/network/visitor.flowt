@@ -1,0 +1,9 @@
+# Asks for the pages it is started with, for tests/network.rs.
+use input
+use network
+
+for address in arguments
+    response = fetch from address otherwise
+        print "failed: {problem}"
+        continue
+    print "{response.status} {response.headers["x-kind"] otherwise "-"} {response.body}"

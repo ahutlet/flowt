@@ -1,0 +1,13 @@
+# milestone: 13
+to is_prime n: Int returns Bool
+    d = 2
+    while d * d <= n
+        if n % d is 0, return false
+        d = d + 1
+    return n > 1
+
+primes: List of Int = []
+parallel for n in 1 to 100000
+    if is_prime n, add n to changing primes
+print count of primes                   # 9592
+print primes[0]                         # 2
