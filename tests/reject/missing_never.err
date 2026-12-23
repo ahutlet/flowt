@@ -1,0 +1,50 @@
+E0247 tests/reject/missing_never.flowt line 19
+        if word is nothing, print 1
+           ^^^^^^^^^^^^^^^
+word is Text, so it is never nothing.
+Fix: leave out this check, or write "Text or nothing" where word gets its type.
+E0247 tests/reject/missing_never.flowt line 22
+    if count is nothing, print 1
+       ^^^^^^^^^^^^^^^^
+count is an Int (a whole number), so it is never nothing.
+Fix: leave out this check, or write "Int or nothing" where count gets its type.
+E0247 tests/reject/missing_never.flowt line 23
+    print count is not nothing
+          ^^^^^^^^^^^^^^^^^^^^
+count is an Int (a whole number), so it is never nothing.
+Fix: leave out this check, or write "Int or nothing" where count gets its type.
+E0247 tests/reject/missing_never.flowt line 24
+    print nothing is count
+          ^^^^^^^^^^^^^^^^
+count is an Int (a whole number), so it is never nothing.
+Fix: leave out this check, or write "Int or nothing" where count gets its type.
+E0247 tests/reject/missing_never.flowt line 25
+    print number_one is nothing
+          ^^^^^^^^^^^^^^^^^^^^^
+This is an Int (a whole number), so it is never nothing.
+Fix: leave out this check.
+E0247 tests/reject/missing_never.flowt line 26
+    print "a" is nothing
+          ^^^^^^^^^^^^^^
+This is Text, so it is never nothing.
+Fix: leave out this check.
+E0247 tests/reject/missing_never.flowt line 27
+    print [1] is nothing
+          ^^^^^^^^^^^^^^
+This is a List of Int, so it is never nothing.
+Fix: leave out this check.
+E0247 tests/reject/missing_never.flowt line 28
+    print Point(x: 1) is nothing
+          ^^^^^^^^^^^^^^^^^^^^^^
+This is a Point, so it is never nothing.
+Fix: leave out this check.
+E0247 tests/reject/missing_never.flowt line 29
+    print nothing is nothing
+          ^^^^^^^^^^^^^^^^^^
+This compares nothing with itself.
+Fix: leave out this check.
+E0247 tests/reject/missing_never.flowt line 30
+    if count is 3 and count is not nothing, print 1
+                      ^^^^^^^^^^^^^^^^^^^^
+count is an Int (a whole number), so it is never nothing.
+Fix: leave out this check, or write "Int or nothing" where count gets its type.

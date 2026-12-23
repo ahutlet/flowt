@@ -1,0 +1,10 @@
+E0310 tests/reject/otherwise_change_hidden.flowt line 10
+    y = 1 + (take_one from changing list otherwise 0)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+This call changes something, so it can't be in the middle of a line, where that is easy to miss.
+Fix: store what it returns first, on a line like "result = take_one from changing list".
+E0310 tests/reject/otherwise_change_hidden.flowt line 11
+    z = take_one from changing list otherwise take_one from changing list otherwise 0
+                                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+This call changes something, so it can't be in the middle of a line, where that is easy to miss.
+Fix: store what it returns first, on a line like "result = take_one from changing list".

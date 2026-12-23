@@ -1,0 +1,91 @@
+# error: E0246 line 47
+# error: E0246 line 48
+# error: E0246 line 49
+# error: E0246 line 50
+# error: E0246 line 51
+# error: E0246 line 52
+# error: E0246 line 53
+# error: E0246 line 54
+# error: E0246 line 55
+# error: E0246 line 56
+# error: E0246 line 57
+# error: E0246 line 58
+# error: E0246 line 59
+# error: E0246 line 61
+# error: E0246 line 62
+# error: E0246 line 64
+# error: E0246 line 65
+# error: E0246 line 66
+# error: E0246 line 67
+# error: E0246 line 68
+# error: E0246 line 74
+# error: E0246 line 75
+# error: E0246 line 76
+# error: E0246 line 80
+# error: E0246 line 82
+# error: E0246 line 83
+# error: E0246 line 84
+# error: E0246 line 85
+# error: E0246 line 88
+# error: E0246 line 89
+# error: E0246 line 90
+# Each of these needs the value to be there.
+thing Point
+    x: Int
+
+to find of n: Int returns Int or nothing
+    if n > 0, return n
+    return nothing
+
+to twice of n: Int returns Int
+    return n * 2
+
+to bump changing n: Int
+    n = n + 1
+
+found = find of 3
+print found + 1
+print -found
+print found
+print "{found}"
+print "{found with 1 decimal}"
+print found > 2
+print 2 < found
+print found is 2.5
+print twice of found
+print find of 3
+print (find of 3) + 1
+print Float of found
+print root of found
+total = 0
+total = found
+total = find of 2
+numbers = [1]
+numbers[0] = found
+add found to changing numbers
+print numbers[found]
+bump changing found
+for i in 0 to found
+    print i
+
+point: Point or nothing = nothing
+point = [Point(x: 1), Point(x: 2)][0]
+points: List of (Point or nothing) = [nothing]
+print points[0].x
+points[0].x = 3
+print Point(x: found)
+
+list: List of Int or nothing = nothing
+lists = [list]
+for n in lists[0]
+    print n
+print count of lists[0]
+print sum of lists[0]
+print lists[0][0]
+add 1 to changing lists[0]
+
+flags: List of (Bool or nothing) = [true]
+if flags[0], print 1
+print flags[0] and true
+while flags[0]
+    print 1

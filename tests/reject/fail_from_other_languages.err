@@ -1,0 +1,15 @@
+E0111 tests/reject/fail_from_other_languages.flowt line 5
+    raise "a"
+    ^^^^^
+Flowt has no "raise".
+Fix: write "fail" and then the reason, as text.
+E0111 tests/reject/fail_from_other_languages.flowt line 6
+    throw "b"
+    ^^^^^
+Flowt has no "throw".
+Fix: write "fail" and then the reason, as text.
+E0111 tests/reject/fail_from_other_languages.flowt line 7
+    try
+    ^^^
+Flowt has no "try".
+Fix: write "otherwise" after the call that can fail, and then what to do instead.

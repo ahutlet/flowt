@@ -48,19 +48,26 @@ fn function(body: &Body, frees: &Frees, types: &Types, shared: &mut Shared) -> F
         slots,
         places: (0..body.locals.len() as u32).map(Slot).collect(),
         spare: Vec::new(),
-        result_slot: None,
+        result_slots: Vec::new(),
+        can_fail: body.can_fail,
         values: 0,
         blocks: vec![Open::default()],
         current: BlockId(0),
         loops: Vec::new(),
     };
-    if body.result != Types::NOTHING && !types.is_single(body.result) {
-        lowering.result_slot = Some(lowering.view(body.result));
+    let is_value = !body.can_fail && types.is_single(body.result);
+    if body.result != Types::NOTHING && !is_value {
+        let slot = lowering.view(body.result);
+        lowering.result_slots.push(slot);
+    }
+    if body.can_fail {
+        let slot = lowering.view(Types::TEXT);
+        lowering.result_slots.push(slot);
     }
     lowering.block(&body.block);
     // The type checker made sure that a function with a result never gets here.
     lowering.end(match body.result {
-        Types::NOTHING => End::Return(None),
+        Types::NOTHING => End::Return(body.can_fail.then_some(Operand::Bool(false))),
         _ => End::Unreachable,
     });
     Function {
@@ -70,8 +77,12 @@ fn function(body: &Body, frees: &Frees, types: &Types, shared: &mut Shared) -> F
             .iter()
             .map(|parameter| (Slot(parameter.local.0), parameter.mode))
             .collect(),
-        result: body.result,
-        result_slot: lowering.result_slot,
+        result: match is_value {
+            true => body.result,
+            false if body.can_fail => Types::BOOL,
+            false => Types::NOTHING,
+        },
+        result_slots: lowering.result_slots,
         slots: lowering.slots,
         values: lowering.values,
         blocks: lowering
@@ -163,11 +174,33 @@ struct Loop {
 /// A step into a value whose position, if it has one, is worked out.
 enum Step {
     Field(u32),
+    /// What is in a place that may have nothing.
+    Inside,
     Item {
         position: Operand,
         position_ty: TypeId,
         span: Span,
     },
+}
+
+/// A value that is only needed for a moment.
+struct Temporary {
+    slot: Slot,
+    /// The slot that says whether the value is a new one. If it isn't, it still
+    /// belongs to a name. Without this slot it always is.
+    is_new: Option<Slot>,
+}
+
+/// How a value gets to its slot.
+#[derive(Clone, Copy)]
+enum How {
+    /// As a new value. What is in a name is copied.
+    New,
+    /// What is in a name moves out of it.
+    Move,
+    /// What is in a name still belongs to it. This slot says whether the value
+    /// is a new one instead.
+    Lend(Slot),
 }
 
 struct Lowering<'a> {
@@ -180,7 +213,8 @@ struct Lowering<'a> {
     places: Vec<Slot>,
     /// Temporary slots that are free to use again.
     spare: Vec<Slot>,
-    result_slot: Option<Slot>,
+    result_slots: Vec<Slot>,
+    can_fail: bool,
     values: u32,
     blocks: Vec<Open>,
     current: BlockId,
@@ -235,9 +269,26 @@ impl Lowering<'_> {
     }
 
     /// Frees temporary values after their use.
-    fn done(&mut self, temporaries: Vec<Slot>) {
-        for slot in temporaries {
-            self.free(slot);
+    fn done(&mut self, temporaries: Vec<Temporary>) {
+        for Temporary { slot, is_new } in temporaries {
+            match is_new {
+                Some(is_new) => {
+                    let yes = self.new_block();
+                    let after = self.new_block();
+                    let condition = self.load(is_new);
+                    self.end(End::Branch {
+                        condition,
+                        yes,
+                        no: after,
+                    });
+                    self.current = yes;
+                    self.free(slot);
+                    self.end(End::Jump(after));
+                    self.current = after;
+                    self.moved_out(is_new);
+                }
+                None => self.free(slot),
+            }
             self.moved_out(slot);
         }
     }
@@ -267,7 +318,7 @@ impl Lowering<'_> {
 
     fn block(&mut self, block: &typed::Block) {
         for statement in &block.statements {
-            self.statement(&statement.kind);
+            self.statement(statement);
         }
         self.free_places(&self.frees.at_end[&block.id]);
     }
@@ -281,18 +332,45 @@ impl Lowering<'_> {
     fn free_places(&mut self, places: &[ownership::Place]) {
         for place in places {
             let mut slot = self.slot_of(place.local);
+            let mut after = None;
             for step in &place.steps {
                 let ownership::Step::Field(field) = step else {
                     unreachable!("an item is only freed with its list");
                 };
+                if self.types.inside(self.type_of(slot)).is_some() {
+                    // What isn't there has no parts to free.
+                    let after = *after.get_or_insert_with(|| self.new_block());
+                    self.when_there(slot, after);
+                    slot = self.inside(slot);
+                }
                 slot = self.field(slot, *field);
             }
             self.free(slot);
+            if let Some(after) = after {
+                self.end(End::Jump(after));
+                self.current = after;
+            }
         }
     }
 
-    fn statement(&mut self, statement: &StatementKind) {
-        match statement {
+    fn type_of(&self, slot: Slot) -> TypeId {
+        self.slots[slot.0 as usize].ty
+    }
+
+    /// Goes on only if there is a value in the slot, and to `missing` if not.
+    fn when_there(&mut self, maybe: Slot, missing: BlockId) {
+        let there = self.new_block();
+        let condition = self.is_there(maybe);
+        self.end(End::Branch {
+            condition,
+            yes: there,
+            no: missing,
+        });
+        self.current = there;
+    }
+
+    fn statement(&mut self, statement: &typed::Statement) {
+        match &statement.kind {
             StatementKind::Store {
                 local,
                 creates: true,
@@ -318,7 +396,7 @@ impl Lowering<'_> {
             }
             StatementKind::If {
                 branches,
-                otherwise,
+                last_else,
                 ..
             } => {
                 let after = self.new_block();
@@ -331,7 +409,7 @@ impl Lowering<'_> {
                     self.end(End::Jump(after));
                     self.current = no;
                 }
-                match otherwise {
+                match last_else {
                     Some(body) => self.block(body),
                     None => self.free_places(&self.frees.at_skip[&branches[0].1.id]),
                 }
@@ -381,18 +459,39 @@ impl Lowering<'_> {
             }
             StatementKind::Return(id, value) => {
                 let result = value.as_ref().and_then(|value| self.returned(value));
+                let result = result.or(self.can_fail.then_some(Operand::Bool(false)));
                 self.free_places(&self.frees.on_leave[id]);
                 self.end(End::Return(result));
                 self.current = self.new_block();
             }
+            StatementKind::Fail(id, reason) => {
+                // Only the top level has nobody to tell.
+                let caller = match self.can_fail {
+                    true => self.result_slots.last().copied(),
+                    false => None,
+                };
+                let slot = caller.unwrap_or_else(|| self.temporary(Types::TEXT));
+                self.put(slot, reason, How::Move);
+                self.free_places(&self.frees.on_leave[id]);
+                if caller.is_some() {
+                    self.end(End::Return(Some(Operand::Bool(true))));
+                } else {
+                    let stop = self.stop(StopReason::Failed, statement.span);
+                    self.push(Instruction::StopWith { stop, reason: slot });
+                    self.end(End::Unreachable);
+                    self.moved_out(slot);
+                }
+                self.current = self.new_block();
+            }
             StatementKind::Call(call) => match &call.kind {
+                ExpressionKind::Otherwise(otherwise) => self.otherwise(None, otherwise, How::New),
                 ExpressionKind::Remove(item) => {
                     let (list, item) = self.found(item);
                     self.free(item);
                     self.push(Instruction::ListClose { list, item });
                 }
                 _ => {
-                    self.call(call, None);
+                    self.call(call, Vec::new(), false);
                 }
             },
         }
@@ -400,13 +499,10 @@ impl Lowering<'_> {
 
     /// Puts the result of the function where the caller expects it.
     fn returned(&mut self, value: &typed::Expression) -> Option<Operand> {
-        let Some(to) = self.result_slot else {
+        let Some(to) = self.result_slots.first() else {
             return Some(self.expression(value));
         };
-        match value.is_place() && !self.types.copies_freely(value.ty) {
-            true => self.move_out(to, value),
-            false => self.build(to, value),
-        }
+        self.put(*to, value, How::Move);
         None
     }
 
@@ -512,7 +608,7 @@ impl Lowering<'_> {
         let done = self.new_block();
         let after = self.new_block();
         self.each_item(list, 0, next, done, |lowering, item| {
-            if lowering.types.is_single(lowering.slots[item.0 as usize].ty) {
+            if lowering.types.is_single(lowering.type_of(item)) {
                 let value = lowering.load(item);
                 let to = lowering.slot_of(local);
                 lowering.push(Instruction::Store { to, value });
@@ -629,6 +725,32 @@ impl Lowering<'_> {
 
     // Places
 
+    fn is_there(&mut self, maybe: Slot) -> Operand {
+        let to = self.value();
+        self.push(Instruction::IsThere { to, maybe });
+        Operand::Value(to)
+    }
+
+    fn inside(&mut self, maybe: Slot) -> Slot {
+        let ty = self.types.inside(self.type_of(maybe));
+        let to = self.view(ty.expect("only this may be missing"));
+        self.push(Instruction::Inside { to, maybe });
+        to
+    }
+
+    /// Where a value of type `ty` goes in a slot that has none yet. The slot can
+    /// be for a value of that type that may be missing.
+    fn room_for(&mut self, ty: TypeId, slot: Slot) -> Slot {
+        if self.types.inside(self.type_of(slot)) != Some(ty) {
+            return slot;
+        }
+        self.push(Instruction::SetThere {
+            maybe: slot,
+            there: true,
+        });
+        self.inside(slot)
+    }
+
     fn field(&mut self, thing: Slot, field: u32) -> Slot {
         let ty = self.types.fields(self.slots[thing.0 as usize].ty)[field as usize].ty;
         let to = self.view(ty);
@@ -682,6 +804,11 @@ impl Lowering<'_> {
                 steps.push(Step::Field(*field));
                 (slot, steps)
             }
+            ExpressionKind::Inside(inner) => {
+                let (slot, mut steps) = self.steps(inner);
+                steps.push(Step::Inside);
+                (slot, steps)
+            }
             ExpressionKind::Item(inner, position) => {
                 let (slot, mut steps) = self.steps(inner);
                 steps.push(Step::Item {
@@ -698,6 +825,7 @@ impl Lowering<'_> {
     fn reach(&mut self, slot: Slot, steps: Vec<Step>) -> Slot {
         steps.into_iter().fold(slot, |slot, step| match step {
             Step::Field(field) => self.field(slot, field),
+            Step::Inside => self.inside(slot),
             Step::Item {
                 position,
                 position_ty,
@@ -708,7 +836,7 @@ impl Lowering<'_> {
 
     /// Where a value is, to look at it. A new value goes in one of the
     /// `temporaries`, which are freed after the use.
-    fn borrow(&mut self, value: &typed::Expression, temporaries: &mut Vec<Slot>) -> Slot {
+    fn borrow(&mut self, value: &typed::Expression, temporaries: &mut Vec<Temporary>) -> Slot {
         match &value.kind {
             ExpressionKind::Local(local) => self.slot_of(*local),
             ExpressionKind::Field(thing, field) => {
@@ -720,13 +848,31 @@ impl Lowering<'_> {
                 let at = self.expression(position);
                 self.checked_item(list, at, position.ty, value.span)
             }
-            _ => {
+            ExpressionKind::Inside(maybe) => {
+                let maybe = self.borrow(maybe, temporaries);
+                self.inside(maybe)
+            }
+            ExpressionKind::There(_) | ExpressionKind::Otherwise(_)
+                if !self.types.copies_freely(value.ty) =>
+            {
                 let slot = self.temporary(value.ty);
-                self.build(slot, value);
-                temporaries.push(slot);
+                let is_new = self.temporary(Types::BOOL);
+                self.put(slot, value, How::Lend(is_new));
+                temporaries.push(Temporary {
+                    slot,
+                    is_new: Some(is_new),
+                });
                 slot
             }
+            _ => self.new_value(value, temporaries),
         }
+    }
+
+    fn new_value(&mut self, value: &typed::Expression, temporaries: &mut Vec<Temporary>) -> Slot {
+        let slot = self.temporary(value.ty);
+        self.build(slot, value);
+        temporaries.push(Temporary { slot, is_new: None });
+        slot
     }
 
     // Values
@@ -773,7 +919,10 @@ impl Lowering<'_> {
             ExpressionKind::Whole(n) => Operand::Whole(*n),
             ExpressionKind::Decimal(n) => Operand::Decimal(*n),
             ExpressionKind::Bool(value) => Operand::Bool(*value),
-            ExpressionKind::Local(_) | ExpressionKind::Field(..) | ExpressionKind::Item(..) => {
+            ExpressionKind::Local(_)
+            | ExpressionKind::Field(..)
+            | ExpressionKind::Item(..)
+            | ExpressionKind::Inside(_) => {
                 let mut temporaries = Vec::new();
                 let slot = self.borrow(expression, &mut temporaries);
                 let value = self.load(slot);
@@ -843,9 +992,34 @@ impl Lowering<'_> {
                 value
             }
             ExpressionKind::Call(..) => self
-                .call(expression, None)
+                .call(expression, Vec::new(), false)
                 .expect("the type checker made sure there is a result"),
+            ExpressionKind::Otherwise(otherwise) => {
+                let slot = self.temporary(ty);
+                self.otherwise(Some(slot), otherwise, How::New);
+                let value = self.load(slot);
+                self.moved_out(slot);
+                value
+            }
+            ExpressionKind::IsThere(value) if self.types.is_single(value.ty) => {
+                self.expression(value);
+                Operand::Bool(true)
+            }
+            ExpressionKind::IsThere(value) => {
+                let mut temporaries = Vec::new();
+                let slot = self.borrow(value, &mut temporaries);
+                // The same code can run with a value that is always there.
+                let is_there = match self.types.inside(value.ty) {
+                    Some(_) => self.is_there(slot),
+                    None => Operand::Bool(true),
+                };
+                self.done(temporaries);
+                is_there
+            }
             ExpressionKind::Text(_)
+            | ExpressionKind::Nothing
+            | ExpressionKind::There(_)
+            | ExpressionKind::HandOver(_)
             | ExpressionKind::List(_)
             | ExpressionKind::Thing(_)
             | ExpressionKind::Unknown => {
@@ -879,8 +1053,85 @@ impl Lowering<'_> {
         Operand::Value(to)
     }
 
-    /// Calls a function. A result that isn't a single value goes `into` a slot.
-    fn call(&mut self, call: &typed::Expression, into: Option<Slot>) -> Option<Operand> {
+    /// `value otherwise instead`, in a slot unless there is no value.
+    fn otherwise(&mut self, to: Option<Slot>, otherwise: &typed::Otherwise, how: How) {
+        let value = &otherwise.value;
+        let missing = self.new_block();
+        let after = self.new_block();
+        if let Some(problem) = otherwise.problem {
+            let mut into: Vec<Slot> = to.into_iter().collect();
+            if let Some(slot) = into.first_mut() {
+                *slot = self.room_for(value.ty, *slot);
+            }
+            into.push(self.slot_of(problem));
+            let failed = self.call(value, into, true);
+            let there = self.new_block();
+            self.end(End::Branch {
+                condition: failed.expect("it says whether it failed"),
+                yes: missing,
+                no: there,
+            });
+            self.current = there;
+            self.lent(how, false);
+        } else {
+            let to = to.expect("a value that may be missing has a place to go");
+            let inner = self.types.present(value.ty);
+            let is_name = value.is_place() && root(value).is_some();
+            let (from, temporary) = match &value.kind {
+                ExpressionKind::Give(given) => (self.given(given), None),
+                _ if is_name => (self.given(value), None),
+                _ => {
+                    let slot = self.temporary(value.ty);
+                    self.put(slot, value, how);
+                    (slot, Some(slot))
+                }
+            };
+            self.when_there(from, missing);
+            if temporary.is_none() {
+                self.lent(how, is_name);
+            }
+            let from = self.inside(from);
+            let to = self.room_for(inner, to);
+            self.push(match how {
+                How::New if is_name => Instruction::Copy { to, from },
+                _ => Instruction::Move { to, from },
+            });
+            temporary.into_iter().for_each(|slot| self.moved_out(slot));
+        }
+        let (typed::Instead::Value(id, _) | typed::Instead::Block(typed::Block { id, .. })) =
+            &otherwise.instead;
+        self.free_places(&self.frees.at_skip[id]);
+        self.end(End::Jump(after));
+
+        self.current = missing;
+        match &otherwise.instead {
+            typed::Instead::Value(id, value) => {
+                self.put(to.expect("there is a value"), value, how);
+                self.free_places(&self.frees.at_end[id]);
+            }
+            typed::Instead::Block(block) => self.block(block),
+        }
+        self.end(End::Jump(after));
+        self.current = after;
+    }
+
+    /// Remembers whether a value that is lent still belongs to a name.
+    fn lent(&mut self, how: How, is_name: bool) {
+        if let How::Lend(is_new) = how {
+            self.push(Instruction::Store {
+                to: is_new,
+                value: Operand::Bool(!is_name),
+            });
+        }
+    }
+
+    /// Calls a function. What it doesn't return as a value goes `into` slots.
+    fn call(
+        &mut self,
+        call: &typed::Expression,
+        into: Vec<Slot>,
+        can_fail: bool,
+    ) -> Option<Operand> {
         let ExpressionKind::Call(instance, arguments) = &call.kind else {
             unreachable!("only calls are passed here");
         };
@@ -914,13 +1165,13 @@ impl Lowering<'_> {
                 {
                     let slot = self.temporary(value.ty);
                     self.build(slot, value);
-                    temporaries.push(slot);
+                    temporaries.push(Temporary { slot, is_new: None });
                     slot
                 }
                 _ => self.borrow(value, &mut temporaries),
             }));
         }
-        let has_value = into.is_none() && call.ty != Types::NOTHING;
+        let has_value = can_fail || (into.is_empty() && call.ty != Types::NOTHING);
         let to = has_value.then(|| self.value());
         self.push(Instruction::Call {
             to,
@@ -1107,6 +1358,27 @@ impl Lowering<'_> {
         }
     }
 
+    /// Brings a value to a slot that has none yet.
+    fn put(&mut self, to: Slot, value: &typed::Expression, how: How) {
+        let is_name =
+            value.is_place() && root(value).is_some() && !self.types.copies_freely(value.ty);
+        match (&value.kind, how) {
+            (ExpressionKind::There(inner), _) => {
+                let to = self.room_for(inner.ty, to);
+                self.put(to, inner, how);
+            }
+            (ExpressionKind::Otherwise(otherwise), _) => self.otherwise(Some(to), otherwise, how),
+            (_, How::Move | How::Lend(_)) if is_name => {
+                self.move_out(to, value);
+                self.lent(how, true);
+            }
+            _ => {
+                self.build(to, value);
+                self.lent(how, false);
+            }
+        }
+    }
+
     /// Makes a value in a slot that has none yet.
     fn build(&mut self, to: Slot, value: &typed::Expression) {
         if self.types.is_single(value.ty) {
@@ -1119,14 +1391,28 @@ impl Lowering<'_> {
             // A new value needs no copy.
             ExpressionKind::Copy(value) => self.build(to, value),
             ExpressionKind::Give(given) => self.move_out(to, given),
-            ExpressionKind::Local(_) | ExpressionKind::Field(..) | ExpressionKind::Item(..) => {
+            ExpressionKind::HandOver(local) => {
+                let from = self.slot_of(*local);
+                self.push(Instruction::Move { to, from });
+            }
+            ExpressionKind::Nothing => self.push(Instruction::SetThere {
+                maybe: to,
+                there: false,
+            }),
+            ExpressionKind::There(_) | ExpressionKind::Otherwise(_) => {
+                self.put(to, value, How::New);
+            }
+            ExpressionKind::Local(_)
+            | ExpressionKind::Field(..)
+            | ExpressionKind::Item(..)
+            | ExpressionKind::Inside(_) => {
                 let mut temporaries = Vec::new();
                 let from = self.borrow(value, &mut temporaries);
                 self.push(Instruction::Copy { to, from });
                 self.done(temporaries);
             }
             ExpressionKind::Call(..) => {
-                self.call(value, Some(to));
+                self.call(value, vec![to], false);
             }
             ExpressionKind::Remove(item) => {
                 let (list, from) = self.found(item);
@@ -1172,7 +1458,7 @@ impl Lowering<'_> {
 
     /// Works out every piece before any of them is written, so a line that
     /// stops the program prints nothing.
-    fn pieces(&mut self, pieces: &[typed::Piece], temporaries: &mut Vec<Slot>) -> Vec<Piece> {
+    fn pieces(&mut self, pieces: &[typed::Piece], temporaries: &mut Vec<Temporary>) -> Vec<Piece> {
         let mut lowered = Vec::new();
         for piece in pieces {
             let last = match piece {
@@ -1197,7 +1483,10 @@ impl Lowering<'_> {
                     let to = self.temporary(Types::TEXT);
                     let pieces = vec![parts];
                     self.push(Instruction::TextBuild { to, pieces });
-                    temporaries.push(to);
+                    temporaries.push(Temporary {
+                        slot: to,
+                        is_new: None,
+                    });
                     Piece::Text(to)
                 }
             };
@@ -1211,7 +1500,9 @@ impl Lowering<'_> {
 fn root(value: &typed::Expression) -> Option<Local> {
     match &value.kind {
         ExpressionKind::Local(local) => Some(*local),
-        ExpressionKind::Field(inner, _) | ExpressionKind::Item(inner, _) => root(inner),
+        ExpressionKind::Field(inner, _)
+        | ExpressionKind::Item(inner, _)
+        | ExpressionKind::Inside(inner) => root(inner),
         _ => None,
     }
 }

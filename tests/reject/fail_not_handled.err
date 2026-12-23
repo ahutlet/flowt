@@ -1,0 +1,65 @@
+E0249 tests/reject/fail_not_handled.flowt line 23
+        return split of n by 2
+               ^^^^^^^^^^^^^^^
+split can fail, so this line has to say what happens then.
+Fix: write "otherwise" after the call, and then a value or an action such as "fail".
+E0249 tests/reject/fail_not_handled.flowt line 25
+    each = split of 12 by 3
+           ^^^^^^^^^^^^^^^^
+split can fail, so this line has to say what happens then.
+Fix: write "otherwise" after the call, and then a value or an action such as "fail".
+E0249 tests/reject/fail_not_handled.flowt line 26
+    print split of 12 by 3
+          ^^^^^^^^^^^^^^^^
+split can fail, so this line has to say what happens then.
+Fix: write "otherwise" after the call, and then a value or an action such as "fail".
+E0249 tests/reject/fail_not_handled.flowt line 27
+    print "{split of 12 by 3}"
+            ^^^^^^^^^^^^^^^^
+split can fail, so this line has to say what happens then.
+Fix: write "otherwise" after the call, and then a value or an action such as "fail".
+E0249 tests/reject/fail_not_handled.flowt line 28
+    check of 3
+    ^^^^^^^^^^
+check can fail, so this line has to say what happens then.
+Fix: write "otherwise" after the call, and then a value or an action such as "fail".
+E0249 tests/reject/fail_not_handled.flowt line 29
+    split of 12 by 3
+    ^^^^^^^^^^^^^^^^
+split can fail, so this line has to say what happens then.
+Fix: write "otherwise" after the call, and then a value or an action such as "fail".
+E0249 tests/reject/fail_not_handled.flowt line 30
+    if split of 12 by 3 is 4, print 1
+       ^^^^^^^^^^^^^^^^
+split can fail, so this line has to say what happens then.
+Fix: write "otherwise" after the call, and then a value or an action such as "fail".
+E0249 tests/reject/fail_not_handled.flowt line 31
+    total = 1 + (split of 12 by 3)
+                ^^^^^^^^^^^^^^^^^^
+split can fail, so this line has to say what happens then.
+Fix: write "otherwise" after the call, and then a value or an action such as "fail".
+E0249 tests/reject/fail_not_handled.flowt line 32
+    total = 1 + (split of 12 by 3) otherwise 0
+                ^^^^^^^^^^^^^^^^^^
+split can fail, and it needs an "otherwise" right after it.
+Fix: store what it returns in a name first, or put ( ) around it and its own "otherwise".
+E0249 tests/reject/fail_not_handled.flowt line 33
+    print "{split of 12 by 3} each" otherwise "nobody"
+            ^^^^^^^^^^^^^^^^
+split can fail, and it needs an "otherwise" right after it.
+Fix: store what it returns in a name first, or put ( ) around it and its own "otherwise".
+E0249 tests/reject/fail_not_handled.flowt line 34
+    print count of [split of 1 by 1]
+                    ^^^^^^^^^^^^^^^
+split can fail, so this line has to say what happens then.
+Fix: write "otherwise" after the call, and then a value or an action such as "fail".
+E0249 tests/reject/fail_not_handled.flowt line 35
+    for i in 1 to (split of 12 by 3)
+                  ^^^^^^^^^^^^^^^^^^
+split can fail, so this line has to say what happens then.
+Fix: write "otherwise" after the call, and then a value or an action such as "fail".
+E0249 tests/reject/fail_not_handled.flowt line 37
+    total = split of (split of 12 by 3) by 2 otherwise 0
+                     ^^^^^^^^^^^^^^^^^^
+split can fail, so this line has to say what happens then.
+Fix: write "otherwise" after the call, and then a value or an action such as "fail".

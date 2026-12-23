@@ -1,0 +1,13 @@
+# "otherwise" goes with any value whose type says that it may be missing, also
+# where a check already found that it is there.
+word: Text or nothing = "hen {1}"
+if word is not nothing
+    print word otherwise "none"
+    other = copy of word otherwise "none"
+    print other
+    print (copy of word) is nothing
+    last = give word otherwise "none"
+    print last
+number: Int or nothing = 3
+print number otherwise 4
+print (copy of number) otherwise 4

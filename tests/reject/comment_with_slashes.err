@@ -1,0 +1,20 @@
+E0111 tests/reject/comment_with_slashes.flowt line 6
+    x = 1 // the first one
+          ^^
+// divides whole numbers, and what follows isn't a number to divide by.
+Fix: start a comment with #.
+E0111 tests/reject/comment_with_slashes.flowt line 7
+    y = 2 // half of it
+          ^^
+// divides whole numbers, and what follows isn't a number to divide by.
+Fix: start a comment with #.
+E0111 tests/reject/comment_with_slashes.flowt line 8
+    print x // show it
+            ^^
+// divides whole numbers, and what follows isn't a number to divide by.
+Fix: start a comment with #.
+E0111 tests/reject/comment_with_slashes.flowt line 9
+    z = x // y w
+          ^^
+// divides whole numbers, and what follows isn't a number to divide by.
+Fix: start a comment with #.

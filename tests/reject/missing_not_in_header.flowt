@@ -1,0 +1,48 @@
+# error: E0252 line 16
+# error: E0252 line 19
+# error: E0252 line 23
+# error: E0252 line 31
+# error: E0226 line 34
+# error: E0246 line 35
+# error: E0226 line 38
+# error: E0226 line 39
+# error: E0227 line 42
+# error: E0226 line 46
+# error: E0226 line 47
+# A function that can return nothing says so in its first line.
+to find of word: Text in words: List of Text
+    for i in 0 to count of words - 1
+        if words[i] is word, return i
+    return nothing
+
+to first of n: Int
+    if n is 0, return nothing
+    return n
+
+to stop of n: Int
+    if n is 0, return nothing
+    print n
+
+to pick of n: Int returns Int or nothing
+    if n is 0, return nothing
+    return n
+
+to again of n: Int
+    return pick of n
+
+to wrong of n: Int returns Int
+    if n is 0, return nothing
+    return pick of n
+
+to right of n: Int returns Int or nothing
+    if n is 1, return "one"
+    if n is 2, return
+    return n
+
+to open of n: Int returns Int or nothing
+    print n
+
+to clear of n: Int returns nothing or fails
+    if n is 0, return nothing
+    if n is 1, return 1
+    print n

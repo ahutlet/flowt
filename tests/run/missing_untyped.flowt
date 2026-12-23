@@ -1,0 +1,19 @@
+# A function without written types works with what it is given.
+to show of value
+    print value is nothing
+
+to twice of value
+    if value is nothing
+        return 0
+    else
+        return value * 2
+
+found: Int or nothing = 4
+list: List of (Text or nothing) = ["a", nothing]
+show of list[1]
+show of list[0]
+print twice of found + 1
+gap: Int or nothing = nothing
+print twice of gap
+word: Text or nothing = "w"
+show of word

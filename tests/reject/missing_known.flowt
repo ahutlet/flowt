@@ -1,0 +1,16 @@
+# error: E0246 line 10
+# error: E0246 line 16
+# The compiler knows that it is missing here.
+to find of n: Int returns Int or nothing
+    if n > 0, return n
+    return nothing
+
+found = find of 3
+if found is nothing
+    print found + 1
+else
+    print found + 1
+if found is not nothing, print found
+else_part = 1
+found = nothing
+print found * 2

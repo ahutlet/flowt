@@ -1,0 +1,46 @@
+# A block after "otherwise" does something else, and then leaves.
+to split of total: Int by people: Int returns Int or fails
+    if people is 0, fail "There is nobody."
+    return total // people
+
+to name of n: Int returns Text or nothing
+    if n is 0, return nothing
+    return "name {n}"
+
+to check of n: Int returns nothing or fails
+    print "checking {n}"
+    if n < 0, fail "{n} is below zero."
+
+to describe of n: Int returns Text
+    word = name of n otherwise
+        note = "no name"
+        print note
+        return "{note} for {n}"
+    return "{word}!"
+
+to first_good of numbers: List of Int returns Int or fails
+    for n in numbers
+        good = split of 12 by n otherwise
+            print "Skipped {n}: {problem}"
+            continue
+        return good
+    fail "None of {count of numbers} was good."
+
+print describe of 0
+print describe of 1
+print first_good of [0, 0, 4] otherwise 0
+print first_good of [0] otherwise -1
+
+# A call without a value has nothing to replace, so the line after it can run.
+check of 1 otherwise
+    print "not here"
+check of -1 otherwise
+    print "Trouble: {problem}"
+print "after"
+for n in -1 to 1
+    check of n otherwise
+        print problem
+        if n < 0, continue
+    check of n otherwise break
+    print "fine {n}"
+check of 5 otherwise fail

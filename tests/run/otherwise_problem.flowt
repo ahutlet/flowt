@@ -1,0 +1,50 @@
+# The problem belongs to the "otherwise" it came with.
+to check of n: Int returns nothing or fails
+    if n > 2, fail "{n} is too large."
+
+to read of n: Int returns Text or fails
+    check of n otherwise fail
+    return "read {n}"
+
+to either of a: Int with b: Int returns Text or fails
+    first = read of a otherwise
+        second = read of b otherwise
+            fail "Neither worked: {problem}"
+        return "{second}, because {problem}"
+    return first
+
+to reason of n: Int returns Text
+    word = read of n otherwise return problem
+    return word
+
+to keep take word: Text
+    print "kept {word}"
+
+print either of 1 with 2 otherwise problem
+print either of 3 with 2 otherwise problem
+print either of 3 with 4 otherwise problem
+print "{reason of 2} / {reason of 5}"
+
+word = read of 6 otherwise problem
+print word
+word = read of 1 otherwise problem
+print word
+problems: List of Text = []
+for n in 1 to 4
+    check of n otherwise
+        add (copy of problem) to changing problems
+        add give problem to changing problems
+print problems
+check of 7 otherwise
+    keep give problem
+    problems = []
+check of 8 otherwise
+    saved = give problem
+    print saved
+print count of problems
+print read of 9 otherwise read of 10 otherwise problem
+missing: Text or nothing = nothing
+print read of 9 otherwise (missing otherwise problem)
+missing = "there"
+print read of 9 otherwise (missing otherwise problem)
+print read of 2 otherwise (missing otherwise problem)

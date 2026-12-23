@@ -403,11 +403,18 @@ impl<'a> Lexer<'a> {
             }
         }
         self.at += c.len_utf8();
-        self.error(Diagnostic::new(
+        let error = Diagnostic::new(
             Code::E0101,
             self.span(start),
             format!("Flowt doesn't use the symbol {}.", c.escape_debug()),
-        ))
+        );
+        self.error(match c {
+            '?' if self.rest().starts_with('?') => {
+                error.fix("write \"otherwise\" before the value to use instead.")
+            }
+            '?' => error.fix("write \"or nothing\" after the type of a value that may be missing."),
+            _ => error,
+        })
     }
 
     /// `total += 5` and the like, which Flowt writes out in full.

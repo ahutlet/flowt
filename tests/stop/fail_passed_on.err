@@ -1,0 +1,4 @@
+E0910 tests/stop/fail_passed_on.flowt line 11
+    print half of 9 by 0 otherwise fail
+                                   ^^^^
+The program stopped: There is nobody to split 9 with.

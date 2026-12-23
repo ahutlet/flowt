@@ -1,0 +1,29 @@
+# A value that may be missing can be compared with "is" before any check.
+thing Seat
+    row: Int or nothing
+
+to pick of n: Int returns Int or nothing
+    if n < 0, return nothing
+    return n
+
+five = pick of 5
+other = pick of 5
+none = pick of -1
+print "{five is 5} {five is 6} {none is 5} {none is not 5}"
+print "{five is other} {five is none} {none is none} {five is not none}"
+print "{5 is five} {nothing is none} {nothing is not none}"
+
+name: Text or nothing = "hen"
+same = "hen"
+print "{name is same} {name is "cow"} {name is nothing}"
+name = nothing
+print "{name is same} {name is ""}"
+
+a = Seat(row: 3)
+b = Seat(row: nothing)
+c = Seat(row: nothing)
+print "{a is b} {b is c} {a is Seat(row: 3)}"
+
+some: List of (Int or nothing) = [1, nothing]
+more: List of (Int or nothing) = [1, 2]
+print "{some is more} {some is [1, nothing]} {some[1] is nothing} {some[0] is 1}"

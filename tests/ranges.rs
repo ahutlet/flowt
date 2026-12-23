@@ -63,9 +63,20 @@ const NUMBERS: &[&str] = &[
 const SMALL: usize = 12;
 const FUNCTIONS: usize = 3;
 
+/// What a function can do in place of returning a number.
+#[derive(Clone, Copy, PartialEq)]
+enum Ends {
+    Always,
+    Missing,
+    Fails,
+}
+
 struct Generator {
     random: Random,
     out: String,
+    functions: Vec<Ends>,
+    /// The function that is being written.
+    current: Option<Ends>,
     /// The loops around this place, each with its own name.
     loops: Vec<String>,
     names: usize,
@@ -78,31 +89,51 @@ impl Generator {
         let mut generator = Generator {
             random: Random(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1),
             out: String::new(),
+            functions: Vec::new(),
+            current: None,
             loops: Vec::new(),
             names: 0,
             calm: seed.is_multiple_of(2),
         };
+        for _ in 0..FUNCTIONS {
+            let ends = [Ends::Always, Ends::Missing, Ends::Fails];
+            let ends = ends[generator.random.below(ends.len())];
+            generator.functions.push(ends);
+        }
         for at in 0..FUNCTIONS {
+            let ends = generator.functions[at];
+            generator.current = Some(ends);
+            let or = match ends {
+                Ends::Always => "",
+                Ends::Missing => " or nothing",
+                Ends::Fails => " or fails",
+            };
             generator.line(
                 0,
-                &format!("to f{at} of a: Int by b: Int into changing c: Int returns Int"),
+                &format!("to f{at} of a: Int by b: Int into changing c: Int returns Int{or}"),
             );
             generator.line(1, "d = 0");
             generator.line(1, "e = [a, b, 3]");
             generator.line(1, "u: UInt8 = 200");
+            generator.line(1, "m: Int or nothing = b");
             generator.statements(1, 3);
-            generator.line(1, "print \"{d} {u} {e[0]}\"");
-            let result = generator.number(2);
+            generator.line(1, "print \"{d} {u} {e[0]} {m otherwise 0}\"");
+            let result = match ends {
+                Ends::Missing if generator.random.below(3) == 0 => "m".into(),
+                _ => generator.number(2),
+            };
             generator.line(1, &format!("return {result}"));
         }
+        generator.current = None;
         for (name, value) in [("a", None), ("b", None), ("c", None), ("d", Some("0"))] {
             let value = value.unwrap_or_else(|| generator.written());
             generator.line(0, &format!("{name} = {value}"));
         }
         generator.line(0, "e = [a, b, 3]");
         generator.line(0, "u: UInt8 = 7");
+        generator.line(0, "m: Int or nothing = nothing");
         generator.statements(0, 3);
-        generator.line(0, "print \"{a} {b} {c} {d} {u} {e[1]}\"");
+        generator.line(0, "print \"{a} {b} {c} {d} {u} {e[1]} {m otherwise 0}\"");
         generator.out
     }
 
@@ -120,12 +151,12 @@ impl Generator {
 
     fn statement(&mut self, depth: usize, room: usize) {
         // Parameters that aren't `changing` can't be stored into.
-        let names: &[&str] = if depth > 0 && self.in_function() {
+        let names: &[&str] = if self.current.is_some() {
             &["c", "d", "d"]
         } else {
             &["a", "b", "c", "d"]
         };
-        let kind = if room == 0 { 0 } else { self.random.below(12) };
+        let kind = if room == 0 { 0 } else { self.random.below(16) };
         match kind {
             0..=1 => {
                 let to = self.random.pick(names);
@@ -191,13 +222,77 @@ impl Generator {
                 self.statements(depth + 1, room - 1);
                 self.loops.pop();
             }
-            _ => {
+            11 | 12 => {
                 let function = self.random.below(FUNCTIONS);
                 let (first, second) = (self.number(1), self.number(1));
-                self.line(
-                    depth,
-                    &format!("d = f{function} of ({first}) by ({second}) into changing c"),
-                );
+                let call = format!("f{function} of ({first}) by ({second}) into changing c");
+                match self.functions[function] {
+                    Ends::Always => self.line(depth, &format!("d = {call}")),
+                    Ends::Missing if self.random.below(2) == 0 => {
+                        self.line(depth, &format!("m = {call}"));
+                    }
+                    _ => {
+                        let to = self.random.pick(&["d", "d", "m"]);
+                        self.otherwise(depth, room, &format!("{to} = {call}"));
+                    }
+                }
+            }
+            13 => {
+                let value = match self.random.below(3) {
+                    0 => "nothing".into(),
+                    _ => self.number(1),
+                };
+                self.line(depth, &format!("m = {value}"));
+            }
+            14 => self.otherwise(depth, room, "d = m"),
+            _ => {
+                let value = self.number(1);
+                let condition = match self.random.below(4) {
+                    0 => format!("m is {value}"),
+                    1 => format!("m is not nothing and m < {value}"),
+                    2 => format!("not (m is nothing or {value} >= m)"),
+                    _ => "m is not nothing".into(),
+                };
+                let word = match self.random.below(4) {
+                    0 => "while",
+                    _ => "if",
+                };
+                self.line(depth, &format!("{word} {condition}"));
+                self.line(depth + 1, "d = d + m");
+                if word == "while" {
+                    self.loops.push("d".into());
+                }
+                self.statements(depth + 1, room - 1);
+                if word == "while" {
+                    self.loops.pop();
+                }
+            }
+        }
+    }
+
+    /// Ends a line with `otherwise` and something that fits there.
+    fn otherwise(&mut self, depth: usize, room: usize, line: &str) {
+        let mut ways = vec!["fail \"no number\""];
+        match self.current {
+            Some(Ends::Always) => ways = vec!["return d"],
+            Some(Ends::Missing) => ways = vec!["return d", "return nothing"],
+            Some(Ends::Fails) => ways.push("return d"),
+            None => {}
+        }
+        if !self.loops.is_empty() {
+            ways.extend(["break", "continue", "break", "continue"]);
+        }
+        let leave = self.random.pick(&ways);
+        match self.random.below(4) {
+            0 => self.line(depth, &format!("{line} otherwise {leave}")),
+            1 => {
+                self.line(depth, &format!("{line} otherwise"));
+                self.statements(depth + 1, room - 1);
+                self.line(depth + 1, leave);
+            }
+            _ => {
+                let value = self.number(1);
+                self.line(depth, &format!("{line} otherwise {value}"));
             }
         }
     }
@@ -214,10 +309,6 @@ impl Generator {
             0 => "d".into(),
             count => self.loops[self.random.below(count)].clone(),
         }
-    }
-
-    fn in_function(&self) -> bool {
-        !self.out.contains("\na = ")
     }
 
     fn number(&mut self, room: usize) -> String {
@@ -273,8 +364,13 @@ type Items = Rc<RefCell<Vec<i128>>>;
 /// What a slot holds.
 #[derive(Clone)]
 enum Holds {
+    /// No value yet, or a text, which doesn't matter here.
     Nothing,
     Number(i128),
+    /// A value that may be missing, and whether it is there.
+    Maybe(bool, Option<i128>),
+    /// What is in a slot that may have nothing.
+    Inside(Rc<RefCell<Holds>>),
     List(Items),
     Item(Items, usize),
     /// A slot of the caller.
@@ -296,6 +392,10 @@ fn read(place: &Place) -> Holds {
     match &*place.borrow() {
         Holds::Shared(place) => read(place),
         Holds::Item(items, at) => Holds::Number(items.borrow()[*at]),
+        Holds::Inside(place) => match read(place) {
+            Holds::Maybe(true, Some(number)) => Holds::Number(number),
+            _ => panic!("nothing is there"),
+        },
         other => other.clone(),
     }
 }
@@ -317,6 +417,14 @@ fn list(place: &Place) -> Items {
 fn write(place: &Place, value: Holds) {
     let shared = match (&*place.borrow(), &value) {
         (Holds::Shared(place), _) => Some(place.clone()),
+        (Holds::Inside(place), value) => {
+            let number = match value {
+                Holds::Number(number) => Some(*number),
+                _ => None,
+            };
+            write(place, Holds::Maybe(true, number));
+            return;
+        }
         (Holds::Item(items, at), Holds::Number(number)) => {
             items.borrow_mut()[*at] = *number;
             return;
@@ -330,7 +438,14 @@ fn write(place: &Place, value: Holds) {
 }
 
 impl Machine<'_> {
-    fn call(&mut self, at: usize, given: Vec<Holds>, depth: usize) -> Result<i128, End> {
+    /// `into` are the places for results that aren't values.
+    fn call(
+        &mut self,
+        at: usize,
+        into: Vec<Place>,
+        given: Vec<Holds>,
+        depth: usize,
+    ) -> Result<i128, End> {
         if depth > 60 {
             return Err(End::Enough);
         }
@@ -342,6 +457,9 @@ impl Machine<'_> {
             .collect();
         for ((slot, _), given) in function.parameters.iter().zip(given) {
             *slots[slot.0 as usize].borrow_mut() = given;
+        }
+        for (slot, place) in function.result_slots.iter().zip(&into) {
+            *slots[slot.0 as usize].borrow_mut() = Holds::Shared(place.clone());
         }
         let mut values = vec![0; function.values as usize];
         let mut block = 0;
@@ -359,7 +477,14 @@ impl Machine<'_> {
                     0 => no.0 as usize,
                     _ => yes.0 as usize,
                 },
-                flowt::ir::End::Return(Some(value)) => return Ok(get(value, &values)),
+                flowt::ir::End::Return(Some(value)) => {
+                    let value = get(value, &values);
+                    if value != 0 && into.len() == 2 {
+                        // It failed, so nobody may use the result.
+                        write(&into[0], Holds::Nothing);
+                    }
+                    return Ok(value);
+                }
                 flowt::ir::End::Return(None) => return Ok(0),
                 flowt::ir::End::Unreachable => panic!("this should never run"),
             };
@@ -467,18 +592,40 @@ impl Machine<'_> {
                     return Err(End::Stopped);
                 }
             }
+            Instruction::StopWith { .. } => return Err(End::Stopped),
+            Instruction::IsThere { to, maybe } => {
+                let Holds::Maybe(is_there, _) = read(slot(maybe)) else {
+                    panic!("a slot should say whether its value is there");
+                };
+                values[to.0 as usize] = i128::from(is_there);
+            }
+            Instruction::SetThere { maybe, there } => {
+                write(slot(maybe), Holds::Maybe(*there, None));
+            }
+            Instruction::Inside { to, maybe } => {
+                *slot(to).borrow_mut() = Holds::Inside(slot(maybe).clone());
+            }
+            Instruction::Equal { to, left, right } => {
+                let sides = [left, right].map(|side| match read(slot(side)) {
+                    Holds::Maybe(true, number) => number,
+                    Holds::Maybe(false, _) => None,
+                    _ => panic!("only what may be missing is compared like this"),
+                });
+                values[to.0 as usize] = i128::from(sides[0] == sides[1]);
+            }
             Instruction::Call {
                 to,
+                into,
                 function,
                 arguments,
-                ..
             } => {
+                let into = into.iter().map(|place| slot(place).clone()).collect();
                 let given = arguments.iter().map(|argument| match argument {
                     Argument::Value(value, _) => Holds::Number(get(value, values)),
                     Argument::Place(place) => Holds::Shared(slot(place).clone()),
                 });
                 let given = given.collect();
-                let result = self.call(function.0 as usize, given, depth + 1)?;
+                let result = self.call(function.0 as usize, into, given, depth + 1)?;
                 if let Some(to) = to {
                     values[to.0 as usize] = result;
                 }
@@ -512,17 +659,18 @@ impl Machine<'_> {
                 let last = items.borrow().len() - 1;
                 *slot(to).borrow_mut() = Holds::Item(items, last);
             }
-            Instruction::Move { to, from } => write(slot(to), read(slot(from))),
-            Instruction::Free { .. } | Instruction::Print { .. } => {}
+            Instruction::Move { to, from } | Instruction::Copy { to, from } => {
+                write(slot(to), read(slot(from)));
+            }
+            Instruction::Free { .. }
+            | Instruction::Print { .. }
+            | Instruction::TextLetters { .. }
+            | Instruction::TextBuild { .. } => {}
             Instruction::DecimalMath { .. }
             | Instruction::Negate { .. }
             | Instruction::Root { .. }
-            | Instruction::Equal { .. }
-            | Instruction::TextLetters { .. }
-            | Instruction::TextBuild { .. }
             | Instruction::Field { .. }
-            | Instruction::ListClose { .. }
-            | Instruction::Copy { .. } => panic!("these programs don't have this"),
+            | Instruction::ListClose { .. } => panic!("these programs don't have this"),
         }
         Ok(())
     }
@@ -574,7 +722,7 @@ fn removed_checks_were_not_needed() {
             removed: 0,
             kept: 0,
         };
-        match machine.call(0, Vec::new(), 0) {
+        match machine.call(0, Vec::new(), Vec::new(), 0) {
             Ok(_) => finished += 1,
             Err(End::Stopped) => stopped += 1,
             Err(End::Enough) => enough += 1,

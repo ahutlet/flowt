@@ -1,0 +1,17 @@
+# error: E0256 line 11
+# error: E0256 line 13
+# error: E0256 line 17
+# "problem" is only there when something failed.
+to check of n: Int returns nothing or fails
+    if n > 3, fail "too large"
+
+to find of n: Int returns Int or nothing
+    return nothing
+
+print problem
+x = find of 1 otherwise
+    print problem
+    fail "no x"
+check of 1 otherwise
+    print problem
+print problem

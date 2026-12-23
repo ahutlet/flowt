@@ -1,0 +1,8 @@
+E0246 tests/reject/missing_known.flowt line 10
+        print found + 1
+              ^^^^^
+found is nothing here. Line 9 makes sure of that.
+E0246 tests/reject/missing_known.flowt line 16
+    print found * 2
+          ^^^^^
+found is nothing here. Line 15 makes sure of that.

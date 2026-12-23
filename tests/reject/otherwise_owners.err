@@ -1,0 +1,50 @@
+E0302 tests/reject/otherwise_owners.flowt line 28
+    two = one otherwise "x"
+          ^^^
+Flowt doesn't copy text unless you ask for it, so one can't go in here.
+Fix: write "give one" to hand it over, or "copy of one" to keep both.
+E0302 tests/reject/otherwise_owners.flowt line 29
+    two = name of 0 otherwise fallback
+                              ^^^^^^^^
+Flowt doesn't copy text unless you ask for it, so fallback can't go in here.
+Fix: write "give fallback" to hand it over, or "copy of fallback" to keep both.
+E0301 tests/reject/otherwise_owners.flowt line 31
+    print one is nothing
+          ^^^
+You gave one away on line 30, so you can't use it here.
+Fix: use "three = copy of one otherwise "x"" on line 30.
+E0301 tests/reject/otherwise_owners.flowt line 33
+    print fallback
+          ^^^^^^^^
+You gave fallback away on line 32, so you can't use it here.
+Fix: use "four = name of 0 otherwise (copy of fallback)" on line 32.
+E0302 tests/reject/otherwise_owners.flowt line 35
+    five = name of 0 otherwise list[0]
+                               ^^^^^^^
+Flowt doesn't copy text unless you ask for it, so list[0] can't go in here.
+Fix: write "copy of list[0]".
+E0302 tests/reject/otherwise_owners.flowt line 36
+    keep (name of 0 otherwise four)
+                              ^^^^
+Flowt doesn't copy text unless you ask for it, so four can't go in here.
+Fix: write "give four" to hand it over, or "copy of four" to keep both.
+E0301 tests/reject/otherwise_owners.flowt line 39
+        fail
+        ^^^^
+You gave problem away on line 38, so you can't use it here.
+Fix: use "keep (copy of problem)" on line 38.
+E0301 tests/reject/otherwise_owners.flowt line 43
+    print seven is nothing
+          ^^^^^
+You gave seven away on line 42, so you can't use it here.
+Fix: use "keep (copy of seven)" on line 42.
+E0302 tests/reject/otherwise_owners.flowt line 45
+    nine: Text or nothing = eight
+                            ^^^^^
+Flowt doesn't copy text unless you ask for it, so this can't store eight in nine.
+Fix: write "nine = give eight" to hand it over, or "nine = copy of eight" to keep both.
+E0302 tests/reject/otherwise_owners.flowt line 46
+    nine = pass eight
+                ^^^^^
+Flowt doesn't copy text unless you ask for it, so eight can't go in here.
+Fix: write "give eight" to hand it over, or "(copy of eight)" to keep both.

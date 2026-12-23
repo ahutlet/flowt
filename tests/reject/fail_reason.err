@@ -1,0 +1,25 @@
+E0256 tests/reject/fail_reason.flowt line 8
+        if n is 0, fail
+                   ^^^^
+Nothing failed before this, so there is no reason to pass on.
+Fix: write one after it, such as: fail "There is no goat."
+E0253 tests/reject/fail_reason.flowt line 9
+        if n is 1, fail 5
+                        ^
+The reason after "fail" is a text, but this is an Int (a whole number).
+Fix: write what went wrong in words, between quotes.
+E0119 tests/reject/fail_reason.flowt line 12
+            print n
+            ^^^^^^^
+This line can never run, because the "fail" on line 11 always leaves first.
+Fix: remove it, or move it above line 11.
+E0256 tests/reject/fail_reason.flowt line 17
+    x = find of 1 otherwise fail
+                            ^^^^
+A missing value comes without a reason, so there is none to pass on.
+Fix: write one after it, such as: fail "There is no goat."
+E0246 tests/reject/fail_reason.flowt line 20
+    fail word
+         ^^^^
+word may be nothing, so it needs a check before this.
+Fix: put this under "if word is not nothing", or write what to use instead: "word otherwise "none"".

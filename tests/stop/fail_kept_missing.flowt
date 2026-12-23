@@ -1,0 +1,10 @@
+# error: E0901 line 10
+# A number that may be missing can be any number too.
+to any of n: Int returns Int or nothing
+    if n < 0, return nothing
+    return n
+
+x = any of 9223372036854775807
+if x is nothing, x = 0
+print x
+print x + 1

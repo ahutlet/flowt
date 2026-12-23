@@ -716,3 +716,37 @@ _Noreturn void flowt_stop_item(const char *message, int64_t length, int64_t posi
     flowt_text_add_letters(&text, message + count_at, length - count_at);
     flowt_stop(text.letters, text.length);
 }
+
+/* Adds a text the way it is written inside a JSON string. */
+static void add_json(Text *text, const Text *added) {
+    static const char digits[] = "0123456789abcdef";
+    int64_t start = 0;
+    for (int64_t at = 0; at < added->length; at++) {
+        unsigned char letter = (unsigned char)added->letters[at];
+        if (letter >= 0x20 && letter != '"' && letter != '\\') {
+            continue;
+        }
+        char written[] = {'\\', 'u', '0', '0', digits[letter >> 4], digits[letter & 15]};
+        flowt_text_add_letters(text, added->letters + start, at - start);
+        flowt_text_add_letters(text, written, sizeof written);
+        start = at + 1;
+    }
+    flowt_text_add_letters(text, added->letters + start, added->length - start);
+}
+
+/* Stops with the reason that the program gives. It goes in the message at
+ * `reason_at`, which is inside a JSON string if `json` is set. */
+_Noreturn void flowt_stop_reason(const char *message, int64_t length, int64_t reason_at,
+                                 Text *reason, bool json) {
+    Text text;
+    flowt_text_start(&text);
+    flowt_text_add_letters(&text, message, reason_at);
+    if (json) {
+        add_json(&text, reason);
+    } else {
+        flowt_text_add_text(&text, reason);
+    }
+    flowt_text_add_letters(&text, message + reason_at, length - reason_at);
+    flowt_text_free(reason);
+    flowt_stop(text.letters, text.length);
+}

@@ -31,13 +31,14 @@ spelled! {
         And "and", Or "or", Not "not", Is "is", True "true", False "false",
         Thing "thing", Public "public", Returns "returns",
         Changing "changing", Take "take", Give "give",
+        Nothing "nothing", Fail "fail", Fails "fails", Otherwise "otherwise", Problem "problem",
         // Connectors. `to` also starts a function, and `in` and `to` are used by `for`.
         Of "of", About "about", To "to", From "from", With "with", In "in", By "by",
         Into "into", At "at",
         // Kept for later (SPEC.md section 15).
         Use "use", Match "match", Choice "choice", Parallel "parallel", Unsafe "unsafe",
-        Async "async", Wait "wait", Share "share", Nothing "nothing", Try "try", As "as",
-        Fail "fail", Needs "needs", Foreign "foreign",
+        Async "async", Wait "wait", Share "share", Try "try", As "as", Needs "needs",
+        Foreign "foreign",
     }
 }
 
@@ -53,7 +54,7 @@ impl Word {
         matches!(
             self,
             Use | Match | Choice | Parallel | Unsafe | Async | Wait
-        ) || matches!(self, Share | Try | Fail | Foreign)
+        ) || matches!(self, Share | Foreign)
     }
 }
 

@@ -1,0 +1,46 @@
+# error: E0302 line 28
+# error: E0302 line 29
+# error: E0301 line 31
+# error: E0301 line 33
+# error: E0302 line 35
+# error: E0302 line 36
+# error: E0301 line 39
+# error: E0301 line 43
+# error: E0302 line 45
+# error: E0302 line 46
+# "otherwise" doesn't copy anything by itself.
+to name of n: Int returns Text or nothing
+    if n is 0, return nothing
+    return "name {n}"
+
+to read of n: Int returns Text or fails
+    if n is 0, fail "zero"
+    return "read {n}"
+
+to keep take word: Text
+    print word
+
+to pass take word: Text or nothing returns Text or nothing
+    return word
+
+one = name of 1
+fallback = "none"
+two = one otherwise "x"
+two = name of 0 otherwise fallback
+three = give one otherwise "x"
+print one is nothing
+four = name of 0 otherwise give fallback
+print fallback
+list = ["a"]
+five = name of 0 otherwise list[0]
+keep (name of 0 otherwise four)
+six = read of 0 otherwise
+    keep give problem
+    fail
+seven = name of 2
+if seven is not nothing
+    keep give seven
+print seven is nothing
+eight = "a"
+nine: Text or nothing = eight
+nine = pass eight

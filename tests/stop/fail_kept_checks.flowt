@@ -1,0 +1,11 @@
+# error: E0901 line 11
+# What a function that can fail gives back can be any number, so the checks
+# on it stay.
+to any of n: Int returns Int or fails
+    if n < 0, fail "below"
+    return n
+
+x = 1
+x = any of 9223372036854775807 otherwise 0
+print x
+print x + 1

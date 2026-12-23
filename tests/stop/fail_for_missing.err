@@ -1,0 +1,4 @@
+E0910 tests/stop/fail_for_missing.flowt line 9
+    word = find of 0 otherwise fail "There is no {count of words}."
+                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+The program stopped: There is no 1.

@@ -50,7 +50,7 @@ impl<'a> Checker<'a> {
                     looks[at] = Look::Done { size };
                     continue;
                 };
-                let Some(&inner) = numbers.get(&ty) else {
+                let Some(&inner) = numbers.get(&self.types.present(ty)) else {
                     continue;
                 };
                 match looks[inner] {
@@ -81,13 +81,17 @@ impl<'a> Checker<'a> {
         let thing = &self.headers.things[at];
         let size = fields
             .iter()
-            .map(|ty| match self.types.get(*ty) {
-                Type::List(_) | Type::Text => 24,
-                Type::Thing => match looks[numbers[ty]] {
-                    Look::Done { size } => size,
-                    _ => 0,
-                },
-                _ => 8,
+            .map(|ty| {
+                let present = self.types.present(*ty);
+                let size = match self.types.get(present) {
+                    Type::List(_) | Type::Text => 24,
+                    Type::Thing => match looks[numbers[&present]] {
+                        Look::Done { size } => size,
+                        _ => 0,
+                    },
+                    _ => 8,
+                };
+                size + if present == *ty { 0 } else { 8 }
             })
             .sum();
         let names = thing.fields.iter().map(|(name, _)| name.text.clone());
@@ -129,11 +133,13 @@ impl<'a> Checker<'a> {
             true => String::new(),
             false => format!(" through {}", between.join(" and ")),
         };
-        let error = Diagnostic::new(
-            Code::E0240,
-            written.span,
-            format!("This puts {name} inside itself{through}, which would never end."),
-        );
+        let message = match written.kind {
+            TypeNameKind::Maybe(_) => format!(
+                "This puts {name} inside itself{through}. A field is part of its thing, even when it may be missing, so that would never end."
+            ),
+            _ => format!("This puts {name} inside itself{through}, which would never end."),
+        };
+        let error = Diagnostic::new(Code::E0240, written.span, message);
         self.error(error.fix(format!(
             "use a list, which can be empty: \"{}: List of {name}\".",
             field_name.text
@@ -146,6 +152,10 @@ impl<'a> Checker<'a> {
             TypeNameKind::List(item) => {
                 let item = self.written_type(item);
                 self.types.list_of(item)
+            }
+            TypeNameKind::Maybe(inner) => {
+                let inner = self.written_type(inner);
+                self.types.maybe_of(inner)
             }
         }
     }

@@ -11,8 +11,8 @@
   <a href="https://github.com/ahutlet/flowt/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/ahutlet/flowt/ci.yml?branch=main&style=for-the-badge&label=CI" alt="CI status"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/ahutlet/flowt?style=for-the-badge" alt="Licence"></a>
   <br>
-  <a href="SPEC.md"><img src="https://img.shields.io/badge/spec-v0.10-blue?style=for-the-badge" alt="Spec version"></a>
-  <a href="SPEC.md#14-milestones"><img src="https://img.shields.io/badge/milestone-5%20of%2014-blue?style=for-the-badge" alt="Milestone 5 of 14"></a>
+  <a href="SPEC.md"><img src="https://img.shields.io/badge/spec-v0.11-blue?style=for-the-badge" alt="Spec version"></a>
+  <a href="SPEC.md#14-milestones"><img src="https://img.shields.io/badge/milestone-6%20of%2014-blue?style=for-the-badge" alt="Milestone 6 of 14"></a>
   <a href="https://github.com/ahutlet/flowt/commits/main"><img src="https://img.shields.io/github/last-commit/ahutlet/flowt?style=for-the-badge" alt="Last commit"></a>
 </p>
 
@@ -43,10 +43,10 @@ There is more in [examples](examples), and the whole language is described in
 
 ## Status
 
-Flowt is at an early stage and isn't ready for real work. Milestones 1 to 5
+Flowt is at an early stage and isn't ready for real work. Milestones 1 to 6
 are done: numbers, text, `print`, `if`, loops, your own functions, lists,
-things, memory that is checked when the program is built, and speed close to
-C. There is no way to read input or files yet.
+things, memory that is checked when the program is built, speed close to C,
+and values that may be missing. There is no way to read input or files yet.
 
 | Milestone | Adds | |
 |---|---|---|
@@ -55,8 +55,8 @@ C. There is no way to read input or files yet.
 | 3. Data | lists, things, number sizes | done |
 | 4. Memory | borrowing, `changing`, `take` and `give` | done |
 | 5. Speed | benchmarks against C | done |
-| 6. Missing values and errors | values that may not be there, functions that can fail | next |
-| 7. Text, input and files | the first library functions | |
+| 6. Missing values and errors | values that may not be there, functions that can fail | done |
+| 7. Text, input and files | the first library functions | next |
 | 8. Choice types | a value that is one of several shapes, `match` | |
 | 9. Maps and any type | maps, sets, things and functions for any type | |
 | 10. Agent benchmark | the same tasks in Flowt, Python and C | |

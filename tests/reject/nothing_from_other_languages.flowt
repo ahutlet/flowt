@@ -1,0 +1,8 @@
+# error: E0201 line 6
+# error: E0201 line 7
+# error: E0201 line 8
+# What other languages call it.
+x: Int or nothing = nothing
+if x is null, print 1
+if x is nil, print 1
+x = none

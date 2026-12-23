@@ -1,0 +1,55 @@
+E0252 tests/reject/missing_not_in_header.flowt line 16
+        return nothing
+               ^^^^^^^
+find can return nothing here, and its first line doesn't say so.
+Fix: write "returns Int or nothing" at its end.
+E0252 tests/reject/missing_not_in_header.flowt line 19
+        if n is 0, return nothing
+                          ^^^^^^^
+first can return nothing here, and its first line doesn't say so.
+Fix: write what it returns at its end, such as "returns Int or nothing". If it never returns a value, write "return" alone here.
+E0252 tests/reject/missing_not_in_header.flowt line 23
+        if n is 0, return nothing
+                          ^^^^^^^
+stop can return nothing here, and its first line doesn't say so.
+Fix: write what it returns at its end, such as "returns Int or nothing". If it never returns a value, write "return" alone here.
+E0252 tests/reject/missing_not_in_header.flowt line 31
+        return pick of n
+               ^^^^^^^^^
+again can return nothing here, and its first line doesn't say so.
+Fix: write "returns Int or nothing" at its end.
+E0226 tests/reject/missing_not_in_header.flowt line 34
+        if n is 0, return nothing
+                          ^^^^^^^
+wrong should return an Int (a whole number), but this returns nothing.
+Fix: return a value, or write "returns Int or nothing" at the end of its first line.
+E0246 tests/reject/missing_not_in_header.flowt line 35
+        return pick of n
+               ^^^^^^^^^
+This may be nothing, so it needs a check before it is used.
+Fix: store it in a name and check that with "is nothing", or write what to use instead: "pick of n otherwise 0".
+E0226 tests/reject/missing_not_in_header.flowt line 38
+        if n is 1, return "one"
+                          ^^^^^
+right should return an Int (a whole number) or nothing, but this is Text.
+Fix: return the same kind of value every time.
+E0226 tests/reject/missing_not_in_header.flowt line 39
+        if n is 2, return
+                   ^^^^^^
+right should return an Int (a whole number) or nothing, but this returns nothing.
+Fix: write "return nothing".
+E0227 tests/reject/missing_not_in_header.flowt line 42
+    to open of n: Int returns Int or nothing
+       ^^^^
+open should return an Int (a whole number) or nothing, but it can also reach its end without returning anything.
+Fix: add "return nothing" as its last line.
+E0226 tests/reject/missing_not_in_header.flowt line 46
+        if n is 0, return nothing
+                          ^^^^^^^
+clear never returns a value.
+Fix: write "return" alone.
+E0226 tests/reject/missing_not_in_header.flowt line 47
+        if n is 1, return 1
+                          ^
+clear should return nothing, but this is an Int (a whole number).
+Fix: write "returns Int or fails" at the end of its first line.

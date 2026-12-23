@@ -1,0 +1,72 @@
+# A value after "otherwise" takes the place of one that is missing.
+to find of word: Text in words: List of Text returns Int or nothing
+    for i in 0 to count of words - 1
+        if words[i] is word, return i
+    return nothing
+
+to name of n: Int returns Text or nothing
+    if n is 0, return nothing
+    return "name {n}"
+
+to split of total: Int by people: Int returns Int or fails
+    if people is 0, fail "nobody"
+    return total // people
+
+to loud of n: Int returns Int
+    print "asked for {n}"
+    return n
+
+words = ["cow", "hen"]
+print find of "hen" in words otherwise 9
+print find of "pig" in words otherwise 9
+print split of 9 by 2 otherwise 0
+print split of 9 by 0 otherwise -1
+total = 10 + (split of 9 by 3 otherwise 0) * 2
+print total
+print "{split of 9 by 0 otherwise 7} and {find of "pig" in words otherwise 8}"
+
+# It only runs when it is needed.
+print find of "cow" in words otherwise loud of 1
+print find of "pig" in words otherwise loud of 2
+
+# One after the other.
+print find of "a" in words otherwise find of "hen" in words otherwise 5
+print find of "a" in words otherwise find of "b" in words otherwise 5
+print split of 1 by 0 otherwise split of 8 by 2 otherwise 5
+print split of 1 by 0 otherwise split of 8 by 0 otherwise 5
+either = find of "a" in words otherwise find of "cow" in words
+print either is 0
+gone = split of 1 by 0 otherwise nothing
+print gone is nothing
+kept = split of 6 by 2 otherwise nothing
+print kept is 3
+
+# Numbers written in the code take the type that is needed.
+part: Float or nothing = nothing
+print part otherwise 1
+small: UInt8 or nothing = nothing
+print small otherwise 255
+
+# With text, lists and things.
+fallback = "none"
+one = name of 1
+none = name of 0
+print one otherwise fallback
+print none otherwise fallback
+print name of 2 otherwise fallback
+print name of 0 otherwise "{fallback}!"
+print "[{one otherwise fallback}] [{none otherwise fallback}]"
+chosen = name of 0 otherwise copy of fallback
+print chosen
+chosen = name of 3 otherwise copy of fallback
+print chosen
+chosen = copy of one otherwise "x"
+print chosen
+chosen = give one otherwise "x"
+print chosen
+empty: List of Int or nothing = nothing
+for n in copy of empty otherwise [4, 5]
+    print n
+print count of (empty otherwise [1])
+print [split of 4 by 2 otherwise 0, split of 4 by 0 otherwise 0]
+if (split of 4 by 0 otherwise 1) is 1, print "compared"

@@ -1,0 +1,85 @@
+# error: E0246 line 33
+# error: E0246 line 35
+# error: E0246 line 39
+# error: E0246 line 43
+# error: E0246 line 47
+# error: E0246 line 51
+# error: E0246 line 52
+# error: E0246 line 54
+# error: E0246 line 60
+# error: E0246 line 63
+# error: E0246 line 68
+# error: E0246 line 72
+# error: E0246 line 78
+# error: E0246 line 84
+# A check doesn't count any more once something new is stored.
+thing Order
+    limit: Int or nothing
+    name: Text
+
+to find of n: Int returns Int or nothing
+    if n > 0, return n
+    return nothing
+
+to clear changing slot: Int or nothing
+    slot = nothing
+
+to reset changing order: Order
+    order.limit = nothing
+
+found = find of 3
+if found is not nothing
+    found = find of 2
+    print found + 1
+    if found is nothing, continue_here = 1
+    print found + 2
+
+if found is not nothing
+    clear changing found
+    print found + 3
+
+if found is not nothing
+    for i in 1 to 3
+        print found + 4
+        found = find of i
+
+if found is not nothing
+    while found > 2
+        found = find of 1
+
+if found is nothing or found > 2
+    print found + 5
+if found is not nothing or found > 2
+    print 1
+if found > 2 and found is not nothing
+    print 1
+
+order = Order(limit: 3, name: "eggs")
+if order.limit is not nothing
+    order = Order(limit: nothing, name: "milk")
+    print order.limit + 6
+if order.limit is not nothing
+    reset changing order
+    print order.limit + 7
+
+while true
+    if found is not nothing, break
+    if found is nothing, break
+print found + 8
+
+list: List of (Int or nothing) = [1]
+if list[0] is not nothing
+    print list[0] + 9
+
+maybe_order: Order or nothing = Order(limit: 3, name: "hay")
+if maybe_order is not nothing and maybe_order.limit is not nothing
+    reset changing maybe_order
+    print maybe_order.name
+    print maybe_order.limit + 10
+
+if maybe_order is not nothing and maybe_order.limit is not nothing
+    for i in 1 to 2
+        print maybe_order.name
+        # The next round comes after the change below.
+        print maybe_order.limit + 11
+        reset changing maybe_order

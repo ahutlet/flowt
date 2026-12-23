@@ -1,11 +1,12 @@
 //! Checks values: what type each one has, and whether they work together.
 
+use super::missing::Handles;
 use super::*;
 use crate::headers::DEEPEST_TYPE;
 use crate::types::Type;
 
 impl<'a> Checker<'a> {
-    pub(super) fn expression(&mut self, value: &ast::Expression) -> Expression {
+    pub(super) fn expression(&mut self, value: &'a ast::Expression) -> Expression {
         self.expression_for(value, None)
     }
 
@@ -13,11 +14,13 @@ impl<'a> Checker<'a> {
     /// the code, and lists of them, adapt to it (SPEC.md section 6).
     pub(super) fn expression_for(
         &mut self,
-        value: &ast::Expression,
+        value: &'a ast::Expression,
         wanted: Option<TypeId>,
     ) -> Expression {
         use ast::ExpressionKind as Ast;
         let span = value.span;
+        // A number doesn't change because it is allowed to be missing.
+        let wanted = wanted.map(|wanted| self.types.present(wanted));
         let (kind, ty) = match &value.kind {
             Ast::Whole(n) => return self.whole(*n, span, wanted),
             Ast::Decimal(n) => return self.decimal(*n, span, wanted),
@@ -27,7 +30,8 @@ impl<'a> Checker<'a> {
                 Some(binding) => {
                     let (local, ty) = (binding.local, binding.ty);
                     self.frame.used.insert(name.clone());
-                    (ExpressionKind::Local(local), ty)
+                    let kind = ExpressionKind::Local(local);
+                    return self.narrowed(Expression { kind, ty, span });
                 }
                 None => {
                     let error = self.missing_name(name, span);
@@ -36,26 +40,25 @@ impl<'a> Checker<'a> {
                 }
             },
             Ast::Negate(inner) => return self.negate(span, inner),
-            Ast::Not(inner) => {
-                let inner = self.true_or_false(inner, "not");
-                (ExpressionKind::Not(Box::new(inner)), Types::BOOL)
-            }
+            Ast::Nothing => (ExpressionKind::Nothing, Types::NOTHING),
+            Ast::Problem => return self.problem(span),
+            Ast::Otherwise(otherwise) => return self.otherwise(span, otherwise, wanted, true),
+            Ast::Not(_) => return self.reasoned(value).0,
             Ast::Binary {
                 operator,
                 left,
                 right,
             } => match operator {
-                Operator::And => {
-                    let left = self.true_or_false(left, "and");
-                    let right = self.true_or_false(right, "and");
-                    let kind = ExpressionKind::And(Box::new(left), Box::new(right));
-                    (kind, Types::BOOL)
+                Operator::And | Operator::Or => return self.reasoned(value).0,
+                Operator::Compare(compare @ (Compare::Is | Compare::IsNot))
+                    if matches!(right.kind, Ast::Nothing) =>
+                {
+                    return self.check_for_nothing(span, *compare, left);
                 }
-                Operator::Or => {
-                    let left = self.true_or_false(left, "or");
-                    let right = self.true_or_false(right, "or");
-                    let kind = ExpressionKind::Or(Box::new(left), Box::new(right));
-                    (kind, Types::BOOL)
+                Operator::Compare(compare @ (Compare::Is | Compare::IsNot))
+                    if matches!(left.kind, Ast::Nothing) =>
+                {
+                    return self.check_for_nothing(span, *compare, right);
                 }
                 Operator::Compare(compare) => {
                     let (left, right) = self.pair(left, right);
@@ -73,6 +76,7 @@ impl<'a> Checker<'a> {
             } => match function {
                 Function::Copy => {
                     let inner = self.expression_for(&arguments[0], wanted);
+                    let inner = self.not_nothing(inner);
                     let ty = inner.ty;
                     (ExpressionKind::Copy(Box::new(inner)), ty)
                 }
@@ -91,11 +95,14 @@ impl<'a> Checker<'a> {
                     return self.unknown(span);
                 }
                 Function::Remove => return self.remove(span, arguments),
-                Function::Defined(id) => return self.call(span, *id, arguments, true),
+                Function::Defined(id) => {
+                    return self.call(span, *id, arguments, Handles::default());
+                }
                 Function::Broken => unreachable!("the parser rejects these calls"),
             },
             Ast::Give(inner) => {
                 let inner = self.expression_for(inner, wanted);
+                let inner = self.not_nothing(inner);
                 let ty = inner.ty;
                 (ExpressionKind::Give(Box::new(inner)), ty)
             }
@@ -165,11 +172,12 @@ impl<'a> Checker<'a> {
     }
 
     /// The type a value has by itself, if it can still take another one:
-    /// numbers written in the code, and lists of them.
-    pub(super) fn natural(&mut self, value: &ast::Expression) -> Option<TypeId> {
+    /// numbers written in the code, `nothing`, and lists of them.
+    pub(super) fn natural(&mut self, value: &'a ast::Expression) -> Option<TypeId> {
         match &value.kind {
             ast::ExpressionKind::Whole(_) => Some(Types::INT),
             ast::ExpressionKind::Decimal(_) => Some(Types::FLOAT),
+            ast::ExpressionKind::Nothing => Some(Types::NOTHING),
             ast::ExpressionKind::Call {
                 function: Function::Copy,
                 arguments,
@@ -190,8 +198,8 @@ impl<'a> Checker<'a> {
     fn common(&mut self, a: TypeId, b: TypeId) -> Option<TypeId> {
         match (self.types.get(a), self.types.get(b)) {
             _ if a == b => Some(a),
-            (Type::Unknown, _) => Some(b),
-            (_, Type::Unknown) => Some(a),
+            (Type::Unknown | Type::Nothing, _) => Some(b),
+            (_, Type::Unknown | Type::Nothing) => Some(a),
             (Type::List(a), Type::List(b)) => {
                 let item = self.common(a, b)?;
                 Some(self.types.list_of(item))
@@ -203,8 +211,9 @@ impl<'a> Checker<'a> {
 
     /// Whether a written value of type `natural` can become a `wanted`.
     fn adapts(&self, natural: TypeId, wanted: TypeId) -> bool {
+        let wanted = self.types.present(wanted);
         match (self.types.get(natural), self.types.get(wanted)) {
-            (Type::Unknown, _) | (_, Type::Unknown) => true,
+            (Type::Unknown | Type::Nothing, _) | (_, Type::Unknown) => true,
             (Type::List(natural), Type::List(wanted)) => self.adapts(natural, wanted),
             (Type::Whole { .. }, _) => self.types.is_number(wanted),
             (Type::Decimal { .. }, _) => self.types.is_decimal(wanted),
@@ -213,7 +222,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Checks a value next to one of type `other`, which it adapts to if it can.
-    pub(super) fn next_to(&mut self, value: &ast::Expression, other: TypeId) -> Expression {
+    pub(super) fn next_to(&mut self, value: &'a ast::Expression, other: TypeId) -> Expression {
         let natural = self.natural(value);
         let adapts = natural.is_none_or(|natural| self.adapts(natural, other));
         self.expression_for(value, adapts.then_some(other))
@@ -222,8 +231,8 @@ impl<'a> Checker<'a> {
     /// Checks both sides of an operator. A written side adapts to the other.
     pub(super) fn pair(
         &mut self,
-        left: &ast::Expression,
-        right: &ast::Expression,
+        left: &'a ast::Expression,
+        right: &'a ast::Expression,
     ) -> (Expression, Expression) {
         if self.natural(left).is_some() && self.natural(right).is_none() {
             let right = self.expression(right);
@@ -239,7 +248,7 @@ impl<'a> Checker<'a> {
     fn list(
         &mut self,
         span: Span,
-        items: &[ast::Expression],
+        items: &'a [ast::Expression],
         wanted: Option<TypeId>,
     ) -> Expression {
         let mut checked: Vec<Option<Expression>> = items.iter().map(|_| None).collect();
@@ -278,7 +287,7 @@ impl<'a> Checker<'a> {
             }
         }
         for value in &items {
-            if self.types.accepts(item, value.ty) {
+            if self.types.accepts(item, value.ty) || self.only_unchecked(item, value) {
                 continue;
             }
             let error = Diagnostic::new(
@@ -290,6 +299,14 @@ impl<'a> Checker<'a> {
                     self.types.described(value.ty)
                 ),
             );
+            if value.ty == Types::NOTHING {
+                let name = self.frame.storing.as_deref().unwrap_or("names");
+                self.error(error.fix(format!(
+                    "write its type where it is first stored, if items may be missing: \"{name}: List of ({} or nothing) = ...\".",
+                    self.types.name(item)
+                )));
+                continue;
+            }
             self.error_with_conversion(error, item, value);
         }
         if self.types.depth(item) >= DEEPEST_TYPE {
@@ -303,21 +320,22 @@ impl<'a> Checker<'a> {
             );
             return self.unknown(span);
         }
+        let fitted = items.into_iter().map(|value| self.fitted(value, item));
         Expression {
-            kind: ExpressionKind::List(items),
+            kind: ExpressionKind::List(fitted.collect()),
             ty: self.types.list_of(item),
             span,
         }
     }
 
     /// The first item whose type can't change.
-    fn deciding_item(&mut self, items: &[ast::Expression]) -> Option<usize> {
+    fn deciding_item(&mut self, items: &'a [ast::Expression]) -> Option<usize> {
         items.iter().position(|item| self.natural(item).is_none())
     }
 
     /// The type of the items when all of them are written numbers, or lists of
     /// them. One decimal number makes all of them decimal.
-    fn item_of_written(&mut self, span: Span, items: &[ast::Expression]) -> TypeId {
+    fn item_of_written(&mut self, span: Span, items: &'a [ast::Expression]) -> TypeId {
         let mut item = Types::UNKNOWN;
         for value in items {
             let ty = self.natural(value).expect("no item decides the type");
@@ -341,16 +359,31 @@ impl<'a> Checker<'a> {
             let fix = format!("write its type where it is first stored: \"{name}: {written}\".");
             self.error(error.fix(fix));
         }
+        if self.types.is_nothing(item) {
+            let error = Diagnostic::new(
+                Code::E0248,
+                span,
+                "This list only has nothing in it, so Flowt can't tell what else it will hold.",
+            );
+            let name = self.frame.storing.as_deref().unwrap_or("names");
+            self.error(error.fix(format!(
+                "write its type where it is first stored: \"{name}: List of (Text or nothing) = ...\"."
+            )));
+            // The lists inside it don't need the same error.
+            let depth = self.types.depth(item);
+            item = (0..depth).fold(Types::UNKNOWN, |item, _| self.types.list_of(item));
+        }
         item
     }
 
     fn item(
         &mut self,
         span: Span,
-        list: &ast::Expression,
-        position: &ast::Expression,
+        list: &'a ast::Expression,
+        position: &'a ast::Expression,
     ) -> Expression {
         let list = self.expression(list);
+        let list = self.present(list);
         let position = self.expression(position);
         if !matches!(self.types.get(list.ty), Type::List(_) | Type::Unknown) {
             let described = self.types.described(list.ty);
@@ -367,11 +400,13 @@ impl<'a> Checker<'a> {
     }
 
     /// `remove at 0 from changing jobs`
-    pub(super) fn remove(&mut self, span: Span, arguments: &[ast::Expression]) -> Expression {
+    pub(super) fn remove(&mut self, span: Span, arguments: &'a [ast::Expression]) -> Expression {
         let position = self.expression(&arguments[0]);
         let Some(list) = self.place(&arguments[1]) else {
             return self.unknown(span);
         };
+        let list = self.present(list);
+        self.changed(&list);
         if !matches!(self.types.get(list.ty), Type::List(_) | Type::Unknown) {
             let described = self.types.described(list.ty);
             self.error(Diagnostic::new(
@@ -404,6 +439,7 @@ impl<'a> Checker<'a> {
         from_end: impl Fn(i128) -> String,
     ) -> Expression {
         let item = self.types.item(list.ty).unwrap_or(Types::UNKNOWN);
+        let position = self.present(position);
         if !self.types.is_whole(position.ty) && position.ty != Types::UNKNOWN {
             self.error(Diagnostic::new(
                 Code::E0237,
@@ -441,7 +477,7 @@ impl<'a> Checker<'a> {
         &mut self,
         span: Span,
         name: &ast::Name,
-        written: &[(ast::Name, ast::Expression)],
+        written: &'a [(ast::Name, ast::Expression)],
     ) -> Expression {
         let ty = self.find_type(&name.text, name.span);
         if self.types.get(ty) != Type::Thing {
@@ -483,7 +519,7 @@ impl<'a> Checker<'a> {
                 );
             }
             self.check_field(&field.text, holds, &value);
-            values.push((at as u32, value));
+            values.push((at as u32, self.fitted(value, holds)));
         }
 
         let missing: Vec<&str> = (0..)
@@ -514,7 +550,7 @@ impl<'a> Checker<'a> {
     }
 
     pub(super) fn check_field(&mut self, name: &str, holds: TypeId, value: &Expression) {
-        if !self.types.accepts(holds, value.ty) {
+        if !self.types.accepts(holds, value.ty) && !self.only_unchecked(holds, value) {
             let error = Diagnostic::new(
                 Code::E0203,
                 value.span,
@@ -524,6 +560,13 @@ impl<'a> Checker<'a> {
                     self.types.described(value.ty)
                 ),
             );
+            if value.ty == Types::NOTHING {
+                let ty = self.types.name(holds);
+                self.error(error.fix(format!(
+                    "write \"{ty} or nothing\" where {name} gets its type, if it may be missing."
+                )));
+                return;
+            }
             self.error_with_conversion(error, holds, value);
         }
     }
@@ -551,8 +594,9 @@ impl<'a> Checker<'a> {
         })
     }
 
-    fn field(&mut self, span: Span, inner: &ast::Expression, name: &ast::Name) -> Expression {
+    fn field(&mut self, span: Span, inner: &'a ast::Expression, name: &ast::Name) -> Expression {
         let inner = self.expression(inner);
+        let inner = self.present(inner);
         match self.types.get(inner.ty) {
             Type::Thing => {}
             Type::Unknown => return self.unknown(span),
@@ -584,11 +628,11 @@ impl<'a> Checker<'a> {
             self.error(error);
             return self.unknown(span);
         };
-        Expression {
+        self.narrowed(Expression {
             ty: fields[at].ty,
             kind: ExpressionKind::Field(Box::new(inner), at as u32),
             span,
-        }
+        })
     }
 
     // Built-in functions and conversions
@@ -597,13 +641,14 @@ impl<'a> Checker<'a> {
         &mut self,
         span: Span,
         function: BuiltIn,
-        argument: &ast::Expression,
+        argument: &'a ast::Expression,
         wanted: Option<TypeId>,
     ) -> Expression {
         let name = function.name();
         if function == BuiltIn::Root {
             let wanted = wanted.filter(|wanted| self.types.is_decimal(*wanted));
             let number = self.expression_for(argument, wanted);
+            let number = self.present(number);
             if !self.types.is_number(number.ty) {
                 self.wrong_built_in(name, "a number", &number);
                 return self.unknown(span);
@@ -617,6 +662,7 @@ impl<'a> Checker<'a> {
         }
 
         let list = self.expression(argument);
+        let list = self.present(list);
         let item = match self.types.get(list.ty) {
             Type::List(item) => item,
             Type::Unknown => Types::UNKNOWN,
@@ -654,7 +700,7 @@ impl<'a> Checker<'a> {
     }
 
     /// `Float of n`
-    fn convert(&mut self, span: Span, to: &ast::Name, value: &ast::Expression) -> Expression {
+    fn convert(&mut self, span: Span, to: &ast::Name, value: &'a ast::Expression) -> Expression {
         let ty = match &to.text[..] {
             "List" => None,
             name => Some(self.find_type(name, to.span)),
@@ -689,6 +735,7 @@ impl<'a> Checker<'a> {
             }
         };
         let value = self.expression_for(value, Some(ty));
+        let value = self.present(value);
         if !self.types.is_number(value.ty) {
             if value.ty != Types::UNKNOWN {
                 let described = self.types.described(value.ty);
@@ -716,15 +763,17 @@ impl<'a> Checker<'a> {
     // Text
 
     /// The parts of a text, or of any value on its way into one.
-    pub(super) fn pieces_of(&mut self, value: &ast::Expression) -> Vec<Piece> {
+    pub(super) fn pieces_of(&mut self, value: &'a ast::Expression) -> Vec<Piece> {
         let ast::ExpressionKind::Text(written) = &value.kind else {
-            return vec![Piece::Value(self.expression(value))];
+            let value = self.expression(value);
+            return vec![Piece::Value(self.something(value))];
         };
         let mut pieces = Vec::new();
         for piece in written {
             match piece {
                 ast::TextPiece::Rounded(value, decimals) => {
                     let value = self.expression(value);
+                    let value = self.present(value);
                     if self.expect_number(&value, "\"with decimals\"") {
                         pieces.push(Piece::Rounded(value, *decimals));
                     }
@@ -737,21 +786,6 @@ impl<'a> Checker<'a> {
     }
 
     // Operators
-
-    fn true_or_false(&mut self, value: &ast::Expression, word: &str) -> Expression {
-        let value = self.expression(value);
-        if value.ty != Types::BOOL && value.ty != Types::UNKNOWN {
-            let described = self.types.described(value.ty);
-            let error = Diagnostic::new(
-                Code::E0210,
-                value.span,
-                format!("\"{word}\" works on true and false, but this is {described}."),
-            );
-            let error = self.suggest_comparison(error, &value);
-            self.error(error);
-        }
-        value
-    }
 
     /// Whether `value` can be used in math. Reports an error if it can't.
     fn expect_number(&mut self, value: &Expression, symbol: &str) -> bool {
@@ -769,8 +803,9 @@ impl<'a> Checker<'a> {
         false
     }
 
-    fn negate(&mut self, span: Span, inner: &ast::Expression) -> Expression {
+    fn negate(&mut self, span: Span, inner: &'a ast::Expression) -> Expression {
         let inner = self.expression(inner);
+        let inner = self.present(inner);
         if !self.expect_number(&inner, "-") {
             return self.unknown(span);
         }
@@ -798,7 +833,7 @@ impl<'a> Checker<'a> {
 
     /// Everything joined by `+`, checked together so that a mistake with text
     /// gets one error and one fix for the whole line.
-    fn sum(&mut self, value: &ast::Expression) -> Expression {
+    fn sum(&mut self, value: &'a ast::Expression) -> Expression {
         let mut operands = Vec::new();
         let mut rest = value;
         while let ast::ExpressionKind::Binary {
@@ -866,6 +901,7 @@ impl<'a> Checker<'a> {
     fn math(&mut self, math: Math, left: Expression, right: Expression) -> Expression {
         let span = left.span.to(right.span);
         let symbol = math.symbol();
+        let (left, right) = (self.present(left), self.present(right));
         if !self.expect_number(&left, symbol) || !self.expect_number(&right, symbol) {
             return self.unknown(span);
         }
@@ -959,6 +995,10 @@ impl<'a> Checker<'a> {
         left: Expression,
         right: Expression,
     ) -> Expression {
+        let (left, right) = match compare {
+            Compare::Is | Compare::IsNot => self.fit_each_other(left, right),
+            _ => (self.present(left), self.present(right)),
+        };
         let known = left.ty != Types::UNKNOWN && right.ty != Types::UNKNOWN;
         let numbers = self.types.is_number(left.ty) && self.types.is_number(right.ty);
         if known && !numbers {
@@ -1060,7 +1100,7 @@ fn joined(names: &[&str]) -> String {
 }
 
 /// The message with a capital letter at its start.
-fn capitalized(mut error: Diagnostic) -> Diagnostic {
+pub(super) fn capitalized(mut error: Diagnostic) -> Diagnostic {
     error.message = error.message[..1].to_uppercase() + &error.message[1..];
     error
 }

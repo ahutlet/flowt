@@ -1,0 +1,12 @@
+# error: E0310 line 10
+# error: E0310 line 11
+# A call that changes something stays easy to see.
+to take_one from changing list: List of Int returns Int or nothing
+    if count of list is 0, return nothing
+    return remove at 0 from changing list
+
+list = [1, 2]
+x = take_one from changing list otherwise 0
+y = 1 + (take_one from changing list otherwise 0)
+z = take_one from changing list otherwise take_one from changing list otherwise 0
+print x + z

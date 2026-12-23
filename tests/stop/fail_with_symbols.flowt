@@ -1,0 +1,5 @@
+# error: E0910 line 5
+# The reason is shown as it is.
+reason = "It is {1 + 1}, {{\"quoted\"}}\nand on two lines \\ here."
+if count of [1, 2] is 2
+    fail reason

@@ -1,0 +1,25 @@
+# error: E0306 line 21
+# error: E0306 line 22
+# error: E0306 line 23
+# error: E0306 line 24
+# While a call uses a value, nothing else in the call can change it or give it
+# away. That goes for both sides of an "otherwise".
+to name of n: Int returns Text or nothing
+    if n is 0, return nothing
+    return "name {n}"
+
+to join first: Text to changing second: Text
+    second = "{second}{first}"
+
+to move first: Text into take second: Text
+    print "{first}{second}"
+
+word = "a"
+other = "b"
+maybe: Text or nothing = name of 2
+
+join (name of 0 otherwise word) to changing word
+join (maybe otherwise word) to changing word
+move (name of 0 otherwise word) into give word
+move (name of 0 otherwise (name of 0 otherwise other)) into give other
+join (maybe otherwise "c") to changing other

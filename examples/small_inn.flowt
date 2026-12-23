@@ -1,0 +1,58 @@
+# One night at a small inn: who gets which room, and what they pay.
+
+thing Room
+    number: Int
+    beds: Int
+    price: Float
+    guest: Text or nothing
+
+thing Booking
+    name: Text
+    people: Int
+    discount: Int or nothing
+
+# The cheapest free room that is large enough.
+to best_room in rooms: List of Room with beds: Int returns Int or nothing
+    best: Int or nothing = nothing
+    for i in 0 to count of rooms - 1
+        if rooms[i].guest is not nothing, continue
+        if rooms[i].beds < beds, continue
+        if best is nothing or rooms[i].price < rooms[best].price, best = i
+    return best
+
+# Puts the guests in a room and returns what they pay.
+to book booking: Booking in changing rooms: List of Room returns Float or fails
+    if booking.people < 1, fail "a booking needs at least one person."
+    place = best_room in rooms with booking.people otherwise fail "no free room for {booking.people}."
+    rooms[place].guest = copy of booking.name
+    discount = booking.discount otherwise 0
+    return rooms[place].price * (100 - discount) / 100
+
+rooms = [
+    Room(number: 1, beds: 2, price: 80.0, guest: nothing),
+    Room(number: 2, beds: 4, price: 130.0, guest: nothing),
+    Room(number: 3, beds: 2, price: 72.5, guest: "Mr. Oates"),
+    Room(number: 4, beds: 1, price: 55.0, guest: nothing),
+]
+bookings = [
+    Booking(name: "The Bakers", people: 3, discount: nothing),
+    Booking(name: "Ines", people: 1, discount: 10),
+    Booking(name: "The Larsens", people: 5, discount: nothing),
+    Booking(name: "Nobody", people: 0, discount: nothing),
+    Booking(name: "Tom and Ada", people: 2, discount: nothing),
+    Booking(name: "Wren", people: 1, discount: nothing),
+]
+
+earned = 0.0
+for booking in bookings
+    price = book booking in changing rooms otherwise
+        print "{booking.name}: {problem}"
+        continue
+    earned = earned + price
+    print "{booking.name}: ${price with 2 decimals}"
+
+print ""
+for room in rooms
+    guest = copy of room.guest otherwise "empty"
+    print "Room {room.number}: {guest}"
+print "Earned tonight: ${earned with 2 decimals}"

@@ -37,6 +37,9 @@ pub struct Header {
     pub name: String,
     pub parameters: Vec<Parameter>,
     pub written_result: Option<TypeName>,
+    /// Whether it says `or fails`. Without a written result it says
+    /// `returns nothing or fails`.
+    pub can_fail: bool,
     pub is_public: bool,
     pub function: Function,
     /// Where the name is written. Built-in functions have no place.
@@ -68,6 +71,7 @@ impl Header {
             name: name.into(),
             parameters,
             written_result: None,
+            can_fail: false,
             is_public: false,
             function,
             span: None,
@@ -654,19 +658,78 @@ impl<'a> Reader<'a> {
             }
             parameters.push(parameter);
         }
-        let written_result = match self.eat_word(Word::Returns) {
-            true => Some(self.type_name(Code::E0122, "\"returns\"")?),
-            false => None,
+        let (written_result, can_fail) = match self.eat_word(Word::Returns) {
+            true => self.result()?,
+            false => (None, false),
         };
         self.end(&function_name)?;
         Ok(Header {
             name: function_name,
             parameters,
             written_result,
+            can_fail,
             is_public,
             function: Function::Defined(FunctionId(0)),
             span: Some(span),
         })
+    }
+
+    /// What follows `returns`, and whether it says `or fails`.
+    fn result(&mut self) -> Result<(Option<TypeName>, bool), Reported> {
+        const NOTHING_OR_FAILS: &str = "write \"returns nothing or fails\".";
+        let start = self.span();
+        let mut written = None;
+        match self.kind() {
+            TokenKind::Word(Word::Nothing) => {
+                self.at += 1;
+                if !self.is_or(Word::Fails) {
+                    let is_or = matches!(self.kind(), TokenKind::Word(Word::Or));
+                    let message = match is_or {
+                        true => "The type comes first, and then \"or nothing\".",
+                        false => "A function that returns nothing just leaves out \"returns\".",
+                    };
+                    let error = Diagnostic::new(Code::E0131, start, message);
+                    return self.error(match self.kind() {
+                        TokenKind::Word(Word::Or) => {
+                            error.fix("write it like \"returns Int or nothing\".")
+                        }
+                        _ => error.fix(
+                            "leave it out, or write \"returns nothing or fails\" if it can fail.",
+                        ),
+                    });
+                }
+            }
+            TokenKind::Word(Word::Fails) => {
+                let error = Diagnostic::new(
+                    Code::E0131,
+                    start,
+                    "What the function returns when it doesn't fail is missing here.",
+                );
+                return self.error(error.fix(NOTHING_OR_FAILS));
+            }
+            _ => {
+                let result = read_maybe(self.tokens, &mut self.at, Code::E0122, "\"returns\"", 0);
+                written = Some(result.or_else(|error| self.error(error))?);
+            }
+        }
+        let can_fail = self.is_or(Word::Fails);
+        if !can_fail {
+            return Ok((written, false));
+        }
+        let or = self.span();
+        self.at += 2;
+        let is_maybe = written
+            .as_ref()
+            .is_some_and(|written| matches!(written.kind, TypeNameKind::Maybe(_)));
+        if is_maybe || self.is_or(Word::Nothing) {
+            return self.error(both(or));
+        }
+        Ok((written, true))
+    }
+
+    /// Whether this is `or` with this word after it.
+    fn is_or(&self, word: Word) -> bool {
+        is_or(self.tokens, self.at, word)
     }
 
     fn parameter(&mut self, connector: Option<Word>) -> Result<Parameter, Reported> {
@@ -788,52 +851,97 @@ fn here_or_before(tokens: &[Token], at: usize) -> Span {
     }
 }
 
-/// Reads a type such as `Int` or `List of Text`, and moves `at` past it.
+fn is_or(tokens: &[Token], at: usize, word: Word) -> bool {
+    tokens[at].kind == TokenKind::Word(Word::Or) && tokens[at + 1].kind == TokenKind::Word(word)
+}
+
+/// The error for `or nothing` together with `or fails`.
+fn both(span: Span) -> Diagnostic {
+    Diagnostic::new(
+        Code::E0131,
+        span,
+        "A function says \"or nothing\" or \"or fails\", and not both.",
+    )
+    .fix("use \"or fails\" with a reason for what is missing too.")
+}
+
+/// Reads the type of a value, such as `Int`, `List of Text` or
+/// `Int or nothing`, and moves `at` past it.
 pub fn read_type(
     tokens: &[Token],
     at: &mut usize,
     code: Code,
     after: &str,
 ) -> Result<TypeName, Diagnostic> {
+    let ty = read_maybe(tokens, at, code, after, 0)?;
+    no_fails(tokens, *at)?;
+    Ok(ty)
+}
+
+/// Only the result of a function can say `or fails`.
+fn no_fails(tokens: &[Token], at: usize) -> Result<(), Diagnostic> {
+    if !is_or(tokens, at, Word::Fails) {
+        return Ok(());
+    }
+    Err(Diagnostic::new(
+        Code::E0131,
+        tokens[at].span.to(tokens[at + 1].span),
+        "Only a function can fail, so \"or fails\" goes at the end of its first line.",
+    )
+    .fix("write \"or nothing\" for a value that may be missing."))
+}
+
+/// A type with any `or nothing` after it. `depth` counts what it is inside.
+fn read_maybe(
+    tokens: &[Token],
+    at: &mut usize,
+    code: Code,
+    after: &str,
+    depth: u32,
+) -> Result<TypeName, Diagnostic> {
+    let ty = read_lists(tokens, at, code, after, depth)?;
+    let or = tokens[*at].span;
+    if tokens[*at].kind != TokenKind::Word(Word::Or) || is_or(tokens, *at, Word::Fails) {
+        return Ok(ty);
+    }
+    if !is_or(tokens, *at, Word::Nothing) {
+        let error = Diagnostic::new(Code::E0131, or, "This can't come after a type.");
+        return Err(error.fix(
+            "write \"or nothing\" if the value may be missing, or \"or fails\" at the end of the first line of a function that can fail.",
+        ));
+    }
+    let nothing = tokens[*at + 1].span;
+    *at += 2;
+    if is_or(tokens, *at, Word::Fails) {
+        return Err(both(tokens[*at].span));
+    }
+    let again = tokens[*at].kind == TokenKind::Word(Word::Or);
+    if again || matches!(ty.kind, TypeNameKind::Maybe(_)) {
+        return Err(Diagnostic::new(
+            Code::E0131,
+            if again { tokens[*at].span } else { or },
+            "This type already says \"or nothing\".",
+        )
+        .fix("say it once."));
+    }
+    Ok(TypeName {
+        span: ty.span.to(nothing),
+        kind: TypeNameKind::Maybe(Box::new(ty)),
+    })
+}
+
+/// A type with any `List of` before it.
+fn read_lists(
+    tokens: &[Token],
+    at: &mut usize,
+    code: Code,
+    after: &str,
+    depth: u32,
+) -> Result<TypeName, Diagnostic> {
     let mut lists = Vec::new();
     loop {
         let span = tokens[*at].span;
-        let TokenKind::TypeName(name) = &tokens[*at].kind else {
-            let span = here_or_before(tokens, *at);
-            let error = match lists.is_empty() {
-                true => Diagnostic::new(code, span, format!("A type should follow {after}.")),
-                false => Diagnostic::new(code, span, "What the list holds should come here."),
-            };
-            return Err(match tokens[*at].kind {
-                TokenKind::Symbol(Symbol::OpenList) => {
-                    error.fix("write a type for lists like \"List of Int\".")
-                }
-                _ => error.fix("write a type such as Int, Float, Bool or Text."),
-            });
-        };
-        *at += 1;
-        if name != "List" {
-            let named = TypeName {
-                kind: TypeNameKind::Named(name.clone()),
-                span,
-            };
-            return Ok(lists
-                .into_iter()
-                .rev()
-                .fold(named, |item, list: Span| TypeName {
-                    span: list.to(item.span),
-                    kind: TypeNameKind::List(Box::new(item)),
-                }));
-        }
-        if tokens[*at].kind != TokenKind::Word(Word::Of) {
-            return Err(
-                Diagnostic::new(code, span, "This list doesn't say what it holds.")
-                    .fix("write what is in it, like \"List of Int\"."),
-            );
-        }
-        *at += 1;
-        lists.push(span);
-        if lists.len() as u32 > DEEPEST_TYPE {
+        if depth + lists.len() as u32 > DEEPEST_TYPE {
             return Err(Diagnostic::new(
                 Code::E0118,
                 span,
@@ -841,5 +949,91 @@ pub fn read_type(
             )
             .fix("put the inner lists in a thing."));
         }
+        let ty = match &tokens[*at].kind {
+            TokenKind::TypeName(name) if name == "List" => {
+                *at += 1;
+                if tokens[*at].kind != TokenKind::Word(Word::Of) {
+                    return Err(Diagnostic::new(
+                        code,
+                        span,
+                        "This list doesn't say what it holds.",
+                    )
+                    .fix("write what is in it, like \"List of Int\"."));
+                }
+                *at += 1;
+                lists.push(span);
+                continue;
+            }
+            TokenKind::TypeName(name) => {
+                *at += 1;
+                TypeName {
+                    kind: TypeNameKind::Named(name.clone()),
+                    span,
+                }
+            }
+            TokenKind::Symbol(Symbol::Open) => {
+                let depth = depth + lists.len() as u32 + 1;
+                read_in_parentheses(tokens, at, code, depth)?
+            }
+            TokenKind::Word(Word::Nothing) => {
+                return Err(Diagnostic::new(
+                    Code::E0131,
+                    span,
+                    "\"nothing\" isn't a type by itself.",
+                )
+                .fix("write the type of what may be missing first, like \"Int or nothing\"."));
+            }
+            kind => {
+                let span = here_or_before(tokens, *at);
+                let error = match lists.is_empty() {
+                    true => Diagnostic::new(code, span, format!("A type should follow {after}.")),
+                    false => Diagnostic::new(code, span, "What the list holds should come here."),
+                };
+                return Err(match kind {
+                    TokenKind::Symbol(Symbol::OpenList) => {
+                        error.fix("write a type for lists like \"List of Int\".")
+                    }
+                    _ => error.fix("write a type such as Int, Float, Bool or Text."),
+                });
+            }
+        };
+        let lists = lists.into_iter().rev();
+        return Ok(lists.fold(ty, |item, list: Span| TypeName {
+            span: list.to(item.span),
+            kind: TypeNameKind::List(Box::new(item)),
+        }));
     }
+}
+
+/// `(Int or nothing)`, as what a list holds.
+fn read_in_parentheses(
+    tokens: &[Token],
+    at: &mut usize,
+    code: Code,
+    depth: u32,
+) -> Result<TypeName, Diagnostic> {
+    let open = tokens[*at].span;
+    *at += 1;
+    let ty = read_maybe(tokens, at, code, "this (", depth)?;
+    no_fails(tokens, *at)?;
+    let close = tokens[*at].span;
+    if tokens[*at].kind != TokenKind::Symbol(Symbol::Close) {
+        return Err(
+            Diagnostic::new(Code::E0131, open, "This ( is never closed.")
+                .fix("add ) after the type."),
+        );
+    }
+    *at += 1;
+    if !matches!(ty.kind, TypeNameKind::Maybe(_)) {
+        return Err(Diagnostic::new(
+            Code::E0131,
+            open.to(close),
+            "These parentheses change nothing. They only go around \"or nothing\" in a list.",
+        )
+        .fix("leave them out."));
+    }
+    Ok(TypeName {
+        kind: ty.kind,
+        span: open.to(close),
+    })
 }

@@ -1,0 +1,18 @@
+# error: E0248 line 12
+# error: E0248 line 13
+# error: E0248 line 14
+# error: E0248 line 15
+# error: E0248 line 16
+# error: E0248 line 17
+# error: E0248 line 18
+# "nothing" says what isn't there, so its type has to be known.
+to show of value
+    print value is nothing
+
+x = nothing
+print nothing
+print "{nothing}"
+list = [nothing]
+lists = [[nothing]]
+show of nothing
+y = copy of nothing

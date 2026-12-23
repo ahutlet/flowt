@@ -1,0 +1,48 @@
+# What a check finds out holds until the value changes.
+thing Order
+    limit: Int or nothing
+    name: Text
+
+to find of word: Text in words: List of Text returns Int or nothing
+    for i in 0 to count of words - 1
+        if words[i] is word, return i
+    return nothing
+
+to after of word: Text in words: List of Text returns Int
+    spot = find of word in words
+    if spot is nothing, return -1
+    return spot + 1
+
+to both of a: Int or nothing with b: Int or nothing returns Int
+    if a is nothing or b is nothing, return 0
+    return a + b
+
+to either of a: Int or nothing with b: Int or nothing returns Int
+    if a is not nothing
+        return a
+    else if b is not nothing
+        return b
+    return 0
+
+words = ["cow", "hen"]
+print "{after of "cow" in words} {after of "pig" in words}"
+print "{both of 1 with 2} {both of 1 with nothing} {both of nothing with 2}"
+print "{either of 1 with 2} {either of nothing with 2} {either of nothing with nothing}"
+
+spot = find of "hen" in words
+if spot is not nothing and spot > 0, print "after the first"
+if spot is nothing or spot < 0, print "never"
+if not (spot is nothing), print spot * 10
+if not (spot is nothing or spot is 0), print spot * 100
+print spot is not nothing and spot is 1
+
+order = Order(limit: 5, name: "eggs")
+if order.limit is not nothing
+    order.name = "milk"
+    print order.limit + 1
+    order.limit = nothing
+    print order.limit is nothing
+
+if order.limit is nothing
+    order.limit = 7
+print order.limit + 1

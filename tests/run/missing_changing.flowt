@@ -1,0 +1,50 @@
+# "changing" can hand on a value that may be missing, or what is in it.
+thing Counter
+    count: Int or nothing
+
+to fill changing slot: Int or nothing
+    if slot is nothing
+        slot = 1
+    else
+        slot = slot + 1
+
+to clear changing slot: Int or nothing
+    slot = nothing
+
+to double changing n: Int
+    n = n * 2
+
+to extend changing words: List of Text
+    add "more" to changing words
+
+to rename changing name: Text or nothing
+    if name is nothing
+        name = "new"
+    else
+        name = "{name} again"
+
+slot: Int or nothing = nothing
+fill changing slot
+fill changing slot
+if slot is not nothing
+    double changing slot
+    print slot + 1
+clear changing slot
+print slot is nothing
+
+counter = Counter(count: nothing)
+fill changing counter.count
+if counter.count is not nothing
+    double changing counter.count
+    print counter.count
+print counter
+
+words: List of Text or nothing = ["some"]
+if words is not nothing
+    extend changing words
+    print words
+
+name: Text or nothing = nothing
+rename changing name
+rename changing name
+print name is "new again"

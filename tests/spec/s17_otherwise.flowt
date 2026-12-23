@@ -4,15 +4,15 @@ to place of word: Text in words: List of Text returns Int or nothing
         if words[i] is word, return i
     return nothing
 
-to share of total: Int by people: Int returns Int or fails
-    if people is 0, fail "There is nobody to share with."
+to split of total: Int by people: Int returns Int or fails
+    if people is 0, fail "There is nobody to split it with."
     return total // people
 
 animals = ["cow", "hen", "pig"]
 seat = place of "goat" in animals otherwise 0       # use another value
-half = share of 10 by 2 otherwise fail              # fail too, for the same reason
+half = split of 10 by 2 otherwise fail              # fail too, for the same reason
 for people in 0 to 2
-    each = share of 12 by people otherwise          # do something else
+    each = split of 12 by people otherwise          # do something else
         print "Skipped: {problem}"
         continue
     print "{people} get {each} each."

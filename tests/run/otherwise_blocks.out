@@ -1,0 +1,21 @@
+no name
+no name for 0
+name 1!
+Skipped 0: There is nobody.
+Skipped 0: There is nobody.
+3
+Skipped 0: There is nobody.
+-1
+checking 1
+checking -1
+Trouble: -1 is below zero.
+after
+checking -1
+-1 is below zero.
+checking 0
+checking 0
+fine 0
+checking 1
+checking 1
+fine 1
+checking 5

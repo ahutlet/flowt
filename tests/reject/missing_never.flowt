@@ -1,0 +1,30 @@
+# error: E0247 line 19
+# error: E0247 line 22
+# error: E0247 line 23
+# error: E0247 line 24
+# error: E0247 line 25
+# error: E0247 line 26
+# error: E0247 line 27
+# error: E0247 line 28
+# error: E0247 line 29
+# error: E0247 line 30
+# A check for nothing on what is always there.
+thing Point
+    x: Int
+
+to number_one returns Int
+    return 1
+
+to check of word: Text
+    if word is nothing, print 1
+
+count = 3
+if count is nothing, print 1
+print count is not nothing
+print nothing is count
+print number_one is nothing
+print "a" is nothing
+print [1] is nothing
+print Point(x: 1) is nothing
+print nothing is nothing
+if count is 3 and count is not nothing, print 1

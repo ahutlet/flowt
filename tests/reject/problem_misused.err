@@ -1,0 +1,12 @@
+E0256 tests/reject/problem_misused.flowt line 11
+    print problem
+          ^^^^^^^
+There is no problem here. It only exists after the "otherwise" of a call that failed.
+E0256 tests/reject/problem_misused.flowt line 13
+        print problem
+              ^^^^^^^
+There is no problem here. It only exists after the "otherwise" of a call that failed.
+E0256 tests/reject/problem_misused.flowt line 17
+    print problem
+          ^^^^^^^
+There is no problem here. It only exists after the "otherwise" of a call that failed.

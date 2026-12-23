@@ -1,0 +1,15 @@
+E0201 tests/reject/nothing_from_other_languages.flowt line 6
+    if x is null, print 1
+            ^^^^
+There is no value called null.
+Fix: write "nothing" for what isn't there.
+E0201 tests/reject/nothing_from_other_languages.flowt line 7
+    if x is nil, print 1
+            ^^^
+There is no value called nil.
+Fix: write "nothing" for what isn't there.
+E0201 tests/reject/nothing_from_other_languages.flowt line 8
+    x = none
+        ^^^^
+There is no value called none.
+Fix: write "nothing" for what isn't there.

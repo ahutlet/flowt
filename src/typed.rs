@@ -37,6 +37,8 @@ pub struct Body {
     /// only ever checked for these types.
     pub types_written: bool,
     pub result: TypeId,
+    /// Whether it can end with a reason in place of its result.
+    pub can_fail: bool,
     pub locals: Vec<LocalInfo>,
     pub block: Block,
 }
@@ -48,7 +50,7 @@ pub struct Parameter {
 }
 
 /// Numbers that let later stages attach facts to blocks, to stores, and to
-/// `break`, `continue` and `return`. Each body counts its own.
+/// `break`, `continue`, `return` and `fail`. Each body counts its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct BlockId(pub u32);
 
@@ -90,7 +92,7 @@ pub enum StatementKind {
     Print(Vec<Piece>),
     If {
         branches: Vec<(Expression, Block)>,
-        otherwise: Option<Block>,
+        last_else: Option<Block>,
         /// Names created in every branch, which live on in the block around it.
         keeps: Vec<Local>,
     },
@@ -117,7 +119,9 @@ pub enum StatementKind {
     Break(LeaveId),
     Continue(LeaveId),
     Return(LeaveId, Option<Expression>),
-    /// A call to a function that returns nothing.
+    /// Ends the function with this text as the reason.
+    Fail(LeaveId, Expression),
+    /// A call to a function that returns nothing, with any `otherwise`.
     Call(Expression),
 }
 
@@ -156,8 +160,33 @@ pub enum ExpressionKind {
     Field(Box<Expression>, u32),
     /// A list, and a position in it.
     Item(Box<Expression>, Box<Expression>),
+    /// `nothing`, where a value may be missing.
+    Nothing,
+    /// A value that is there, where one may be missing.
+    There(Box<Expression>),
+    /// What is in a place that may have nothing, where it is known to be there.
+    Inside(Box<Expression>),
+    /// Whether a value that may be missing is there.
+    IsThere(Box<Expression>),
+    Otherwise(Box<Otherwise>),
+    /// The reason of a failure, on its way out of the `otherwise` it ends with.
+    HandOver(Local),
     /// A value with an error in it. Later stages never see one.
     Unknown,
+}
+
+pub struct Otherwise {
+    /// A value that may be missing, or a call that can fail.
+    pub value: Expression,
+    /// Where the reason goes, for a call that can fail.
+    pub problem: Option<Local>,
+    pub instead: Instead,
+}
+
+pub enum Instead {
+    /// The block is only a place for facts about when this value is used.
+    Value(BlockId, Expression),
+    Block(Block),
 }
 
 /// A value in a call. To be changed, it has to be a name or part of one.
@@ -176,10 +205,21 @@ pub enum Piece {
 
 impl Expression {
     /// Whether it is an existing value, or part of one, and not a new one.
+    /// The value itself, if this only says that it is there.
+    pub fn bare(&self) -> &Expression {
+        match &self.kind {
+            ExpressionKind::There(inner) => inner.bare(),
+            _ => self,
+        }
+    }
+
     pub fn is_place(&self) -> bool {
         matches!(
             self.kind,
-            ExpressionKind::Local(_) | ExpressionKind::Field(..) | ExpressionKind::Item(..)
+            ExpressionKind::Local(_)
+                | ExpressionKind::Field(..)
+                | ExpressionKind::Item(..)
+                | ExpressionKind::Inside(_)
         )
     }
 }

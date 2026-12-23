@@ -1,0 +1,8 @@
+Person(name: "Ann", address: nothing)
+Person(name: "Ann", address: Address(street: "Main", door: nothing))
+5
+6
+Ann lives on Second.
+Ann has no address.
+Ann
+Person(name: "Ann", address: nothing)

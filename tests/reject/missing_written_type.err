@@ -1,0 +1,110 @@
+E0131 tests/reject/missing_written_type.flowt line 24
+    to a of n: Int or Text
+                   ^^
+This can't come after a type.
+Fix: write "or nothing" if the value may be missing, or "or fails" at the end of the first line of a function that can fail.
+E0131 tests/reject/missing_written_type.flowt line 27
+    to b of n: Int or fails
+                   ^^^^^^^^
+Only a function can fail, so "or fails" goes at the end of its first line.
+Fix: write "or nothing" for a value that may be missing.
+E0131 tests/reject/missing_written_type.flowt line 30
+    to c of n: Int returns Int or nothing or fails
+                                          ^^
+A function says "or nothing" or "or fails", and not both.
+Fix: use "or fails" with a reason for what is missing too.
+E0131 tests/reject/missing_written_type.flowt line 33
+    to d of n: Int returns Int or fails or nothing
+                               ^^
+A function says "or nothing" or "or fails", and not both.
+Fix: use "or fails" with a reason for what is missing too.
+E0131 tests/reject/missing_written_type.flowt line 36
+    to e of n: Int returns nothing
+                           ^^^^^^^
+A function that returns nothing just leaves out "returns".
+Fix: leave it out, or write "returns nothing or fails" if it can fail.
+E0131 tests/reject/missing_written_type.flowt line 39
+    to f of n: Int returns fails
+                           ^^^^^
+What the function returns when it doesn't fail is missing here.
+Fix: write "returns nothing or fails".
+E0131 tests/reject/missing_written_type.flowt line 42
+    to g of n: Int returns nothing or Int
+                           ^^^^^^^
+The type comes first, and then "or nothing".
+Fix: write it like "returns Int or nothing".
+E0131 tests/reject/missing_written_type.flowt line 45
+    to h of n: Int returns (Int or nothing) or fails
+                                            ^^
+A function says "or nothing" or "or fails", and not both.
+Fix: use "or fails" with a reason for what is missing too.
+E0131 tests/reject/missing_written_type.flowt line 48
+    to i of n: Int returns (Int or fails)
+                                ^^^^^^^^
+Only a function can fail, so "or fails" goes at the end of its first line.
+Fix: write "or nothing" for a value that may be missing.
+E0131 tests/reject/missing_written_type.flowt line 51
+    to j of n: nothing
+               ^^^^^^^
+"nothing" isn't a type by itself.
+Fix: write the type of what may be missing first, like "Int or nothing".
+E0131 tests/reject/missing_written_type.flowt line 55
+        x: Int or
+               ^^
+This can't come after a type.
+Fix: write "or nothing" if the value may be missing, or "or fails" at the end of the first line of a function that can fail.
+E0131 tests/reject/missing_written_type.flowt line 56
+        y: Int or fails
+               ^^^^^^^^
+Only a function can fail, so "or fails" goes at the end of its first line.
+Fix: write "or nothing" for a value that may be missing.
+E0127 tests/reject/missing_written_type.flowt line 57
+        z: Int or nothing = 3
+                          ^
+A field only has a type here. It gets its value when the thing is made.
+Fix: write it like "temp: Float".
+E0131 tests/reject/missing_written_type.flowt line 58
+        w: (Int or nothing
+           ^
+This ( is never closed.
+Fix: add ) after the type.
+E0131 tests/reject/missing_written_type.flowt line 59
+        v: List of (Int)
+                   ^^^^^
+These parentheses change nothing. They only go around "or nothing" in a list.
+Fix: leave them out.
+E0131 tests/reject/missing_written_type.flowt line 60
+        u: nothing
+           ^^^^^^^
+"nothing" isn't a type by itself.
+Fix: write the type of what may be missing first, like "Int or nothing".
+E0131 tests/reject/missing_written_type.flowt line 62
+    k: Int or nothing or nothing = 1
+                      ^^
+This type already says "or nothing".
+Fix: say it once.
+E0131 tests/reject/missing_written_type.flowt line 63
+    l: (Int or nothing) or nothing = 1
+                        ^^
+This type already says "or nothing".
+Fix: say it once.
+E0131 tests/reject/missing_written_type.flowt line 64
+    m: (Int) = 1
+       ^^^^^
+These parentheses change nothing. They only go around "or nothing" in a list.
+Fix: leave them out.
+E0101 tests/reject/missing_written_type.flowt line 65
+    n: Int? = 1
+          ^
+Flowt doesn't use the symbol ?.
+Fix: write "or nothing" after the type of a value that may be missing.
+E0131 tests/reject/missing_written_type.flowt line 66
+    to o of n: Int returns Int or error
+                               ^^
+This can't come after a type.
+Fix: write "or nothing" if the value may be missing, or "or fails" at the end of the first line of a function that can fail.
+E0101 tests/reject/missing_written_type.flowt line 70
+    print p ?? 3
+            ^
+Flowt doesn't use the symbol ?.
+Fix: write "otherwise" before the value to use instead.

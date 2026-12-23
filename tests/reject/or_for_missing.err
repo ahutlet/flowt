@@ -1,0 +1,10 @@
+E0210 tests/reject/or_for_missing.flowt line 7
+    x = find of 1 or 3
+        ^^^^^^^^^
+"or" works on true and false, and doesn't replace what is missing.
+Fix: write "otherwise" in place of "or".
+E0210 tests/reject/or_for_missing.flowt line 9
+    y = find of 1 or y
+        ^^^^^^^^^
+"or" works on true and false, and doesn't replace what is missing.
+Fix: write "otherwise" in place of "or".

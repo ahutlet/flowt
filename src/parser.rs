@@ -28,6 +28,8 @@ pub fn parse(tokens: &[Token], headers: &Headers, sources: &Sources) -> (Program
         loops: 0,
         functions: Vec::new(),
         in_function: false,
+        after_comma: false,
+        block_word: None,
     };
     let block = parser.statements();
     let program = Program {
@@ -52,6 +54,10 @@ struct Parser<'a> {
     loops: usize,
     functions: Vec<(FunctionId, Block)>,
     in_function: bool,
+    /// Whether this is the action after the comma of an `if`.
+    after_comma: bool,
+    /// The last `otherwise` that a block ended for.
+    block_word: Option<Span>,
 }
 
 impl<'a> Parser<'a> {
@@ -138,15 +144,60 @@ impl<'a> Parser<'a> {
         let mut statements: Vec<Statement> = Vec::new();
         while !matches!(self.kind(), TokenKind::End | TokenKind::Outdent) {
             let start = self.at;
+            let errors = self.errors.len();
             let is_if = self.is_word(Word::If);
             let after_comma_if = self.is_word(Word::Else) && self.follows_comma_if(start);
             match self.statement(after_comma_if) {
                 Ok(Some(statement)) => statements.push(statement),
                 Ok(None) => {}
-                Err(Reported) => self.recover(start, is_if),
+                Err(Reported) => {
+                    self.explain_slashes(start, errors);
+                    self.recover(start, is_if);
+                }
             }
         }
         Block { statements }
+    }
+
+    /// In a line like `x = 1 // the first one`, the mistake isn't in the words
+    /// after the slashes.
+    fn explain_slashes(&mut self, start: usize, errors: usize) {
+        let mut line = self.tokens[start..]
+            .split(|token| matches!(token.kind, TokenKind::NewLine | TokenKind::End));
+        let line = line.next().unwrap_or_default();
+        let is_slashes = |token: &Token| token.kind == TokenKind::Symbol(Symbol::SlashSlash);
+        let Some(at) = line.iter().position(is_slashes) else {
+            return;
+        };
+        let is_word = |token: &Token| {
+            matches!(
+                token.kind,
+                TokenKind::Name(_) | TokenKind::TypeName(_) | TokenKind::Word(_)
+            )
+        };
+        let is_comment = match &line[at + 1..] {
+            [first, second, ..] => {
+                let calls = match &first.kind {
+                    TokenKind::Name(name) => self.headers.get(name).is_some(),
+                    kind => *kind == TokenKind::Word(Word::Give),
+                };
+                !calls && is_word(first) && is_word(second)
+            }
+            _ => false,
+        };
+        let slashes = line[at].span;
+        let after = |error: &Diagnostic| error.span.start > slashes.start;
+        if is_comment && self.errors.get(errors).is_some_and(after) {
+            self.errors.truncate(errors);
+            self.errors.push(
+                Diagnostic::new(
+                    Code::E0111,
+                    slashes,
+                    "// divides whole numbers, and what follows isn't a number to divide by.",
+                )
+                .fix("start a comment with #."),
+            );
+        }
     }
 
     /// Whether the line before this one is `if condition, action`.
@@ -277,6 +328,24 @@ impl<'a> Parser<'a> {
                 self.skip_definition();
                 return result;
             }
+            TokenKind::Word(Word::Try) if !self.next_is_store() => {
+                let error = Diagnostic::new(Code::E0111, start, "Flowt has no \"try\".");
+                let result = self.error(error.fix(
+                    "write \"otherwise\" after the call that can fail, and then what to do instead.",
+                ));
+                self.skip_definition();
+                return result;
+            }
+            TokenKind::Word(Word::Otherwise) if !self.next_is_store() => {
+                return self.error(
+                    Diagnostic::new(
+                        Code::E0130,
+                        start,
+                        "This \"otherwise\" has no value before it on the same line.",
+                    )
+                    .fix("put it after a value, or write \"else\" for the rest of an \"if\"."),
+                );
+            }
             TokenKind::Word(word) if word.is_planned() && !self.next_is_store() => {
                 let result = self.error(Diagnostic::new(
                     Code::E0199,
@@ -291,7 +360,7 @@ impl<'a> Parser<'a> {
             }
             _ => {
                 let kind = self.action()?;
-                let span = start.to(self.before());
+                let span = start.to(self.end_of_action());
                 self.end_of_line()?;
                 return Ok(Some(Statement { kind, span }));
             }
@@ -339,7 +408,7 @@ impl<'a> Parser<'a> {
         match self.kind() {
             TokenKind::Word(Word::Print) => {
                 self.advance();
-                Ok(StatementKind::Print(self.expression()?))
+                Ok(StatementKind::Print(self.line_value()?))
             }
             TokenKind::Word(word @ (Word::Break | Word::Continue)) => {
                 self.advance();
@@ -356,6 +425,13 @@ impl<'a> Parser<'a> {
                 })
             }
             TokenKind::Word(Word::Return) if !self.next_is_store() => self.return_value(),
+            TokenKind::Word(Word::Fail) if !self.next_is_store() => {
+                self.advance();
+                Ok(StatementKind::Fail(match self.kind() {
+                    TokenKind::NewLine => None,
+                    _ => Some(self.expression()?),
+                }))
+            }
             TokenKind::Name(name) => match self.next_kind() {
                 TokenKind::Symbol(Symbol::Equal | Symbol::Colon) => self.store(),
                 _ => self.other_name(name),
@@ -379,7 +455,7 @@ impl<'a> Parser<'a> {
         }
         Ok(StatementKind::Return(match self.kind() {
             TokenKind::NewLine => None,
-            _ => Some(self.expression()?),
+            _ => Some(self.line_value()?),
         }))
     }
 
@@ -408,7 +484,7 @@ impl<'a> Parser<'a> {
         Ok(StatementKind::Store {
             name,
             written_type,
-            value: self.expression()?,
+            value: self.line_value()?,
         })
     }
 
@@ -431,6 +507,17 @@ impl<'a> Parser<'a> {
                     format!("Storing a value doesn't need \"{name}\"."),
                 )
                 .fix("leave it out: \"x = 5\"."),
+            );
+        }
+        if matches!(name, "raise" | "throw")
+            && !matches!(
+                self.next_kind(),
+                TokenKind::NewLine | TokenKind::Symbol(_) | TokenKind::Word(_)
+            )
+        {
+            return self.error(
+                Diagnostic::new(Code::E0111, start, format!("Flowt has no \"{name}\"."))
+                    .fix("write \"fail\" and then the reason, as text."),
             );
         }
         if matches!(name, "def" | "function" | "func" | "fn" | "fun" | "sub")
@@ -470,7 +557,7 @@ impl<'a> Parser<'a> {
     fn unused_value(&mut self) -> Result<StatementKind> {
         let errors = self.errors.len();
         let is_name = matches!(self.kind(), TokenKind::Name(_));
-        let value = self.expression()?;
+        let value = self.line_value()?;
         if let ExpressionKind::Give(given) = &value.kind {
             let given = self.sources.text(given.span);
             let error = Diagnostic::new(
@@ -489,11 +576,15 @@ impl<'a> Parser<'a> {
         if is_place && self.eat_symbol(Symbol::Equal) {
             return Ok(StatementKind::StoreInto {
                 place: value,
-                value: self.expression()?,
+                value: self.line_value()?,
             });
         }
+        let called = match &value.kind {
+            ExpressionKind::Otherwise(otherwise) => &otherwise.value,
+            _ => &value,
+        };
         let is_call = matches!(
-            value.kind,
+            called.kind,
             ExpressionKind::Call {
                 function: Function::Defined(_) | Function::Add | Function::Remove,
                 ..
@@ -523,7 +614,7 @@ impl<'a> Parser<'a> {
                 });
                 return Ok(StatementKind::If {
                     branches,
-                    otherwise: None,
+                    last_else: None,
                 });
             }
             let body = self.block(start)?;
@@ -535,7 +626,7 @@ impl<'a> Parser<'a> {
             if !self.is_word(Word::Else) {
                 return Ok(StatementKind::If {
                     branches,
-                    otherwise: None,
+                    last_else: None,
                 });
             }
             start = self.advance();
@@ -546,7 +637,7 @@ impl<'a> Parser<'a> {
         let body = self.block(start)?;
         Ok(StatementKind::If {
             branches,
-            otherwise: Some(Otherwise { start, body }),
+            last_else: Some(Else { start, body }),
         })
     }
 
@@ -578,7 +669,10 @@ impl<'a> Parser<'a> {
             }
             _ => {}
         }
-        let kind = self.action()?;
+        self.after_comma = true;
+        let kind = self.action();
+        self.after_comma = false;
+        let kind = kind?;
         let span = start.to(self.before());
         self.end_of_line()?;
         Ok(Block {
@@ -670,7 +764,23 @@ impl<'a> Parser<'a> {
         Ok(body)
     }
 
+    /// Whether the line ended with a block after `otherwise`.
+    fn ended_with_block(&self) -> bool {
+        self.at > 0 && self.tokens[self.at - 1].kind == TokenKind::Outdent
+    }
+
+    /// The last token of an action, without any block under it.
+    fn end_of_action(&self) -> Span {
+        match self.block_word {
+            Some(word) if self.ended_with_block() => word,
+            _ => self.before(),
+        }
+    }
+
     fn end_of_line(&mut self) -> Result<()> {
+        if self.ended_with_block() {
+            return Ok(());
+        }
         let span = self.span();
         let error = match self.kind() {
             TokenKind::NewLine => {
@@ -688,6 +798,10 @@ impl<'a> Parser<'a> {
                 "= only stores a value, so it can't be used to compare.",
             )
             .fix("write \"is\" to compare."),
+            TokenKind::Word(Word::Else) => {
+                Diagnostic::new(Code::E0130, span, "\"else\" only goes with \"if\".")
+                    .fix("write \"otherwise\" for a value to use instead.")
+            }
             TokenKind::Name(name) if name == "then" => {
                 Diagnostic::new(Code::E0111, span, "Flowt has no \"then\".").fix("leave it out.")
             }
@@ -823,10 +937,96 @@ impl<'a> Parser<'a> {
     // Expressions, loosest operator first
 
     fn expression(&mut self) -> Result<Expression> {
-        self.nested(|parser| {
-            parser.chain(Self::and, |parser| {
-                parser.eat_word(Word::Or).then_some(Operator::Or)
-            })
+        self.nested(|parser| parser.otherwise(false))
+    }
+
+    /// What a line stores, prints, returns or calls. Only there can the line
+    /// leave after `otherwise`.
+    fn line_value(&mut self) -> Result<Expression> {
+        self.nested(|parser| parser.otherwise(true))
+    }
+
+    fn otherwise(&mut self, can_leave: bool) -> Result<Expression> {
+        let value = self.or()?;
+        if !self.is_word(Word::Otherwise) {
+            return Ok(value);
+        }
+        let word = self.advance();
+        let start = self.span();
+        let is_block = *self.kind() == TokenKind::NewLine;
+        let leaves = matches!(
+            self.kind(),
+            TokenKind::Word(Word::Return | Word::Break | Word::Continue | Word::Fail)
+        );
+        if (is_block || leaves) && !can_leave {
+            return self.error(
+                Diagnostic::new(
+                    Code::E0130,
+                    if is_block { word } else { start },
+                    "Only a value can come after \"otherwise\" here.",
+                )
+                .fix("store this in a name on a line of its own first. That line can leave."),
+            );
+        }
+        if is_block && self.after_comma {
+            return self.error(
+                Diagnostic::new(
+                    Code::E0116,
+                    word,
+                    "Only one simple action fits after the comma, and this \"otherwise\" starts a block.",
+                )
+                .fix("remove the comma and indent the rest under this line."),
+            );
+        }
+        let (instead, end) = if is_block {
+            let block = self.block(word)?;
+            self.block_word = Some(word);
+            (Instead::Block(block), word)
+        } else if leaves {
+            let kind = self.action()?;
+            let end = self.end_of_action();
+            let span = start.to(end);
+            let statements = vec![Statement { kind, span }];
+            (Instead::Block(Block { statements }), end)
+        } else {
+            self.check_instead(start)?;
+            let value = self.nested(|parser| parser.otherwise(can_leave))?;
+            let end = value.span;
+            (Instead::Value(value), end)
+        };
+        Ok(Expression {
+            span: value.span.to(end),
+            kind: ExpressionKind::Otherwise(Box::new(Otherwise {
+                value,
+                word,
+                instead,
+            })),
+        })
+    }
+
+    /// Rejects an action after `otherwise` that doesn't leave.
+    fn check_instead(&mut self, start: Span) -> Result<()> {
+        let is_action = match self.kind() {
+            TokenKind::Word(Word::Print | Word::If | Word::For | Word::While) => true,
+            TokenKind::Name(_) => self.next_is_store(),
+            _ => false,
+        };
+        if !is_action {
+            return Ok(());
+        }
+        self.error(
+            Diagnostic::new(
+                Code::E0130,
+                start,
+                "On the same line, only a value or one of \"return\", \"break\", \"continue\" and \"fail\" can come after \"otherwise\".",
+            )
+            .fix("put this on its own line under it, indented by 4 spaces."),
+        )
+    }
+
+    fn or(&mut self) -> Result<Expression> {
+        self.chain(Self::and, |parser| {
+            parser.eat_word(Word::Or).then_some(Operator::Or)
         })
     }
 
@@ -1154,6 +1354,8 @@ impl<'a> Parser<'a> {
             TokenKind::Decimal(n) => ExpressionKind::Decimal(*n),
             TokenKind::Word(Word::True) => ExpressionKind::Bool(true),
             TokenKind::Word(Word::False) => ExpressionKind::Bool(false),
+            TokenKind::Word(Word::Nothing) => ExpressionKind::Nothing,
+            TokenKind::Word(Word::Problem) => ExpressionKind::Problem,
             TokenKind::Text(pieces) => ExpressionKind::Text(self.text(pieces)?),
             TokenKind::Name(name) => {
                 if *self.next_kind() == TokenKind::Symbol(Symbol::Open) {
@@ -1450,7 +1652,8 @@ impl<'a> Parser<'a> {
                 | Word::And
                 | Word::Or
                 | Word::Not
-                | Word::Else),
+                | Word::Else
+                | Word::Otherwise),
             ) => {
                 let word = word.text();
                 self.error(Diagnostic::new(
@@ -1460,6 +1663,14 @@ impl<'a> Parser<'a> {
                 ))
             }
             TokenKind::Word(word) => self.error(headers::reserved(*word, span, "a value")),
+            TokenKind::TypeName(name) if matches!(&name[..], "None" | "Null" | "Nil") => self.error(
+                Diagnostic::new(
+                    Code::E0110,
+                    span,
+                    format!("Flowt has no {name}. What isn't there is \"nothing\"."),
+                )
+                .fix("write \"nothing\"."),
+            ),
             TokenKind::TypeName(name) => {
                 let known = match &name[..] {
                     "True" => Some("true"),

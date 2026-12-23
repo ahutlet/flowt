@@ -1,4 +1,4 @@
-# Flowt language spec, v0.10
+# Flowt language spec, v0.11
 
 Files end in `.flowt`.
 
@@ -92,7 +92,7 @@ else
 print label
 ```
 
-A branch that leaves with `break`, `continue` or `return` doesn't count, since nothing after the `if` runs in that case. Using a name that some branch missed is an error that says where it was missed.
+A branch that leaves with `break`, `continue`, `return` or `fail` doesn't count, since nothing after the `if` runs in that case. Using a name that some branch missed is an error that says where it was missed.
 
 A new name can't hide an existing one, so a loop variable needs a name that isn't in use.
 
@@ -458,7 +458,7 @@ Not part of milestones 1 to 14. Don't build these early, but don't make choices 
 - Keep list and text operations in a runtime library where possible, so they can later be rewritten in Flowt.
 - Don't assume a 64-bit desktop target outside the code generator.
 - The ownership checker records which value each borrow came from, so functions that lend can be added.
-- Reserve these words now: `use`, `match`, `choice`, `parallel`, `unsafe`, `async`, `wait`, `share`, `nothing`, `try`, `as`, `fail`, `needs`, `foreign`.
+- Reserve these words now: `use`, `match`, `choice`, `parallel`, `unsafe`, `async`, `wait`, `share`, `try`, `as`, `needs`, `foreign`.
 - When a shortcut would block something listed here, stop and ask.
 
 ## 16. Testing
@@ -469,8 +469,6 @@ Not part of milestones 1 to 14. Don't build these early, but don't make choices 
 - Never weaken a test or a safety rule to make something pass.
 
 ## 17. Missing values and failures
-
-Arrives with milestone 6.
 
 Two different things can go wrong, and they look different:
 
@@ -495,15 +493,18 @@ else
 
 - A value that may be missing can be stored, passed on and compared with `is`. Everything else needs a check first, such as math, `{}` or `<`.
 - After a check with `is nothing` or `is not nothing`, the compiler knows which one it is. That holds for a name, or a field of one, until something is stored in it. It also works after `if found is nothing, return` and on the right of `and` and `or`.
+- Storing a value that is there counts as a check: after `found = 3`, `found + 1` works.
+- An item of a list can't be checked in place, because a position can mean another item a line later. Store it in a name first.
 - An `Int` can go wherever an `Int or nothing` is expected.
 - `or nothing` belongs to everything before it. A list with gaps in it is a `List of (Int or nothing)`.
-- Checking a value that can't be missing is an error.
+- A function that can return `nothing` has to say so in its first line.
+- Checking a value that can't be missing is an error. In a function without written types it is allowed, since another call may pass a value that can be missing.
 
 **Functions that can fail.** `fail` ends the function with a reason, written for a person:
 
 ```flowt
-to share of total: Int by people: Int returns Int or fails
-    if people is 0, fail "There is nobody to share with."
+to split of total: Int by people: Int returns Int or fails
+    if people is 0, fail "There is nobody to split it with."
     return total // people
 ```
 
@@ -516,21 +517,24 @@ to share of total: Int by people: Int returns Int or fails
 
 ```flowt
 seat = place of "goat" in animals otherwise 0       # use another value
-half = share of 10 by 2 otherwise fail              # fail too, for the same reason
+half = split of 10 by 2 otherwise fail              # fail too, for the same reason
 for people in 0 to 2
-    each = share of 12 by people otherwise          # do something else
+    each = split of 12 by people otherwise          # do something else
         print "Skipped: {problem}"
         continue
     print "{people} get {each} each."
 ```
 
-- After it comes a value, or an action that leaves: `return`, `break`, `continue` or `fail`. A block after it has to end by leaving.
+- It comes right after the value or the call it is about. A call in the middle of a longer line gets parentheses and its own `otherwise`, or a line of its own before it.
+- After it comes a value, or an action that leaves: `return`, `break`, `continue` or `fail`. A block after it has to end by leaving. When the call returns no value, the block may also just end, and the program goes on.
+- An action or a block only goes on a line that stores, prints, returns or calls. Inside a longer line, or after `if`, `while` and `for`, only a value fits.
 - What comes after it only runs when it is needed.
 - `problem` is the reason of the failure. It only exists after an `otherwise`.
+- `otherwise nothing` after a call that can fail turns the failure into a missing value.
 - `otherwise fail` passes on the same reason. A missing value has none, so there it needs one: `otherwise fail "There is no goat."`
-- It is worked out after everything else in the line, so it needs no parentheses before it.
+- It is worked out after everything else in the line, so `find of 3 otherwise 0` needs no parentheses.
 - `fail` at the top level stops the program and shows the reason.
 
 A number that is too large or a list position that isn't there still stops the program. Those are mistakes in the program, and not something to plan for.
 
-`fails`, `otherwise` and `problem` are reserved words from now on.
+`nothing`, `fail`, `fails`, `otherwise` and `problem` are reserved words.

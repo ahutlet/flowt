@@ -1,0 +1,12 @@
+# error: E0109 line 7
+# error: E0109 line 8
+# error: E0109 line 10
+# error: E0109 line 11
+# error: E0109 line 12
+# These words are reserved.
+problem = "a"
+for problem in ["a"]
+    print 1
+otherwise = 1
+fails = 1
+print fails

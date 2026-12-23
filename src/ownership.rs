@@ -28,12 +28,13 @@ use crate::types::{Type, TypeId, Types};
 pub struct Frees {
     /// When a block reaches its end.
     pub at_end: HashMap<BlockId, Vec<Place>>,
-    /// When an `if` without `else` runs none of its branches. This goes by the
-    /// first branch.
+    /// When an `if` without `else` runs none of its branches, or what is after
+    /// an `otherwise` doesn't run. This goes by the first branch, or by what is
+    /// after the `otherwise`.
     pub at_skip: HashMap<BlockId, Vec<Place>>,
     /// When a loop ends without `break`. This goes by its body.
     pub at_done: HashMap<BlockId, Vec<Place>>,
-    /// When `break`, `continue` or `return` leaves the blocks it is in.
+    /// When `break`, `continue`, `return` or `fail` leaves the blocks it is in.
     pub on_leave: HashMap<LeaveId, Vec<Place>>,
     /// What a store replaces, for a place that gave away all or some of it.
     /// Every other store frees the whole old value.
@@ -54,6 +55,7 @@ pub fn check(body: &Body, types: &Types, sources: &Sources) -> (Frees, Vec<Diagn
         in_use: Vec::new(),
         after: None,
         around: None,
+        leaving: "return",
     };
     let taken = body.parameters.iter().filter(|p| p.mode == Mode::Take);
     let open = OpenBlock {
@@ -120,6 +122,7 @@ struct InUse {
 }
 
 /// Where a value is kept, for the words of an error.
+#[derive(Clone, Copy)]
 enum Into<'a> {
     Name(&'a str),
     /// A value of a call.
@@ -172,6 +175,7 @@ impl Place {
                     steps.push(Step::Item);
                     inner
                 }
+                ExpressionKind::Inside(inner) => inner,
                 _ => return None,
             };
         }
@@ -214,6 +218,8 @@ struct Checker<'a> {
     after: Option<&'static str>,
     /// The call or line being checked.
     around: Option<Span>,
+    /// How this line leaves the function: "return" or "fail".
+    leaving: &'static str,
 }
 
 impl<'a> Checker<'a> {
@@ -303,7 +309,7 @@ impl<'a> Checker<'a> {
                 let Step::Field(field) = step else {
                     unreachable!("an item of a list is never empty");
                 };
-                ty = self.types.fields(ty)[*field as usize].ty;
+                ty = self.types.fields(self.types.present(ty))[*field as usize].ty;
             }
             self.add_full(place.clone(), ty, empty, &mut full);
         }
@@ -318,7 +324,7 @@ impl<'a> Checker<'a> {
             full.push(place);
             return;
         }
-        for (field, info) in (0..).zip(self.types.fields(ty)) {
+        for (field, info) in (0..).zip(self.types.fields(self.types.present(ty))) {
             let mut part = place.clone();
             part.steps.push(Step::Field(field));
             self.add_full(part, info.ty, empty, full);
@@ -423,7 +429,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// Brings the paths of an `if` together. A value given away on one of them
+    /// Brings the paths of an `if` or `otherwise` together. A value given away on one of them
     /// counts as given away, so the others free it.
     fn join(&mut self, first: BlockId, paths: Vec<(Option<BlockId>, State)>) {
         let mut joined = State {
@@ -495,7 +501,7 @@ impl<'a> Checker<'a> {
             StatementKind::Call(call) => self.whole(call),
             StatementKind::If {
                 branches,
-                otherwise,
+                last_else,
                 keeps,
             } => {
                 let mut paths = Vec::new();
@@ -507,10 +513,10 @@ impl<'a> Checker<'a> {
                     let end = std::mem::replace(&mut self.state, start);
                     paths.push((Some(body.id), end));
                 }
-                if let Some(body) = otherwise {
+                if let Some(body) = last_else {
                     self.block(body, OpenBlock::default(), keeps);
                 }
-                let last = otherwise.as_ref().map(|body| body.id);
+                let last = last_else.as_ref().map(|body| body.id);
                 paths.push((last, std::mem::take(&mut self.state)));
                 self.join(branches[0].1.id, paths);
                 let block = self.open.last_mut().expect("a block is open");
@@ -530,7 +536,11 @@ impl<'a> Checker<'a> {
                 // The holder belongs to the loop, but `continue` keeps it.
                 self.open.push(OpenBlock::default());
                 if let Some((holder, value)) = holder {
-                    self.look(value);
+                    match &value.kind {
+                        // The holder owns whichever of the two it gets.
+                        ExpressionKind::Otherwise(_) => self.keep(value, Into::Part),
+                        _ => self.look(value),
+                    }
                     self.create(*holder);
                 }
                 self.look(list);
@@ -580,12 +590,62 @@ impl<'a> Checker<'a> {
                 if let Some(value) = value {
                     self.check_return(value);
                 }
-                self.check_filled();
-                let frees = self.owned(false);
-                self.frees.on_leave.insert(*id, frees);
-                self.state.ended = true;
+                self.leave_function(*id);
+            }
+            StatementKind::Fail(id, reason) => {
+                let outer = std::mem::replace(&mut self.leaving, "fail");
+                self.check_return(reason);
+                self.leaving = outer;
+                self.leave_function(*id);
             }
         }
+    }
+
+    fn leave_function(&mut self, id: LeaveId) {
+        self.check_filled();
+        let frees = self.owned(false);
+        self.frees.on_leave.insert(id, frees);
+        self.state.ended = true;
+    }
+
+    /// Checks both sides of an `otherwise`. What comes after the word is a path
+    /// of its own, which has the reason of a failure for itself.
+    fn otherwise(
+        &mut self,
+        otherwise: &Otherwise,
+        is_whole: bool,
+        check: fn(&mut Self, &Expression),
+    ) {
+        match otherwise.value.kind {
+            ExpressionKind::Call(..) | ExpressionKind::Remove(_) if is_whole => {
+                self.whole(&otherwise.value);
+            }
+            _ => check(self, &otherwise.value),
+        }
+        let start = self.state.clone();
+        let around = self.around;
+        let open = OpenBlock {
+            locals: otherwise.problem.into_iter().collect(),
+            ..OpenBlock::default()
+        };
+        let id = match &otherwise.instead {
+            Instead::Value(id, value) => {
+                self.open.push(open);
+                check(self, value);
+                let locals = self.open.pop().expect("pushed above").locals;
+                let frees = self.full_locals(&locals);
+                self.frees.at_end.insert(*id, frees);
+                self.forget(&locals);
+                *id
+            }
+            Instead::Block(block) => {
+                self.block(block, open, &[]);
+                block.id
+            }
+        };
+        self.around = around;
+        let end = std::mem::take(&mut self.state);
+        self.join(id, vec![(Some(id), end), (None, start)]);
     }
 
     // Values
@@ -601,7 +661,9 @@ impl<'a> Checker<'a> {
     /// Checks everything a line works out. Only here can a call change
     /// something, so a change is never hidden inside a longer line.
     fn whole(&mut self, value: &Expression) {
+        let value = value.bare();
         match &value.kind {
+            ExpressionKind::Otherwise(otherwise) => self.otherwise(otherwise, true, Self::look),
             ExpressionKind::Call(_, arguments) => self.call(value.span, arguments),
             ExpressionKind::Remove(item) => self.remove(item),
             _ => self.look(value),
@@ -623,6 +685,7 @@ impl<'a> Checker<'a> {
 
     /// Checks a value that is only looked at.
     fn look(&mut self, value: &Expression) {
+        let value = value.bare();
         if let Some(place) = Place::of(value) {
             self.check_full(value, &place, |_| true);
             let start = self.in_use.len();
@@ -640,13 +703,26 @@ impl<'a> Checker<'a> {
             | ExpressionKind::Decimal(_)
             | ExpressionKind::Bool(_)
             | ExpressionKind::Local(_)
+            | ExpressionKind::Nothing
             | ExpressionKind::Unknown => {}
+            ExpressionKind::HandOver(local) => {
+                let given = Given {
+                    span: value.span,
+                    value: value.span,
+                    around: value.span,
+                };
+                add_empty(&mut self.state.given, &Place::all_of(*local), given);
+            }
+            ExpressionKind::Otherwise(otherwise) => self.otherwise(otherwise, false, Self::look),
             ExpressionKind::Text(pieces) => self.pieces(pieces),
             ExpressionKind::Convert(inner)
             | ExpressionKind::Negate(inner)
             | ExpressionKind::Not(inner)
             | ExpressionKind::Copy(inner)
             | ExpressionKind::BuiltIn(_, inner)
+            | ExpressionKind::There(inner)
+            | ExpressionKind::Inside(inner)
+            | ExpressionKind::IsThere(inner)
             | ExpressionKind::Field(inner, _) => self.look(inner),
             ExpressionKind::Give(inner) => {
                 self.look(inner);
@@ -722,6 +798,12 @@ impl<'a> Checker<'a> {
         if self.types.copies_freely(value.ty) {
             return;
         }
+        self.lend(value);
+    }
+
+    /// Marks every place that a value may still be in.
+    fn lend(&mut self, value: &Expression) {
+        let value = value.bare();
         if let Some(place) = Place::of(value) {
             self.in_use.push(InUse {
                 place,
@@ -729,12 +811,19 @@ impl<'a> Checker<'a> {
                 is_change: false,
             });
         }
+        if let ExpressionKind::Otherwise(otherwise) = &value.kind {
+            self.lend(&otherwise.value);
+            if let Instead::Value(_, instead) = &otherwise.instead {
+                self.lend(instead);
+            }
+        }
     }
 
     fn call(&mut self, span: Span, arguments: &[Argument]) {
         let start = self.in_use.len();
         let around = self.around.replace(span);
         for Argument { mode, value } in arguments {
+            let value = value.bare();
             let before = self.in_use.len();
             let errors = self.errors.len();
             let used = match (mode, &value.kind) {
@@ -763,18 +852,20 @@ impl<'a> Checker<'a> {
                     is_change: *mode == Mode::Change,
                 })
             }));
-            if self.in_use.len() > before && self.errors.len() == errors {
-                self.check_together(start);
+            for last in before..self.in_use.len() {
+                if self.errors.len() == errors {
+                    self.check_together(start, last);
+                }
             }
         }
         self.around = around;
         self.in_use.truncate(start);
     }
 
-    /// The last value of a call against the ones before it, which begin at
-    /// `start`. Nothing else can use a value while it changes.
-    fn check_together(&mut self, start: usize) {
-        let (last, others) = self.in_use[start..]
+    /// The value of a call at `last` in `in_use` against the ones before it,
+    /// which begin at `start`. Nothing else can use a value while it changes.
+    fn check_together(&mut self, start: usize, last: usize) {
+        let (last, others) = self.in_use[start..=last]
             .split_last()
             .expect("the call has a value");
         let other = others.iter().find(|other| {
@@ -822,10 +913,16 @@ impl<'a> Checker<'a> {
 
         // Mark the name that is empty, and not the item or field after it.
         let mut value = value;
-        for _ in empty.steps.len()..place.steps.len() {
-            if let ExpressionKind::Field(inner, _) | ExpressionKind::Item(inner, _) = &value.kind {
-                value = inner;
-            }
+        let mut after = place.steps.len().saturating_sub(empty.steps.len());
+        while after > 0 {
+            value = match &value.kind {
+                ExpressionKind::Field(inner, _) | ExpressionKind::Item(inner, _) => {
+                    after -= 1;
+                    inner
+                }
+                ExpressionKind::Inside(inner) => inner,
+                _ => break,
+            };
         }
         let what = self.sources.text(given.value);
         let line = self.sources.line(given.span);
@@ -887,14 +984,27 @@ impl<'a> Checker<'a> {
 
     /// Like [`Self::keep`], for everything after an `=`.
     fn keep_whole(&mut self, value: &Expression, into: Into) {
-        match value.kind {
+        let value = value.bare();
+        match &value.kind {
+            ExpressionKind::Otherwise(otherwise) => {
+                self.otherwise(otherwise, true, Self::keep_part);
+            }
             ExpressionKind::Call(..) | ExpressionKind::Remove(_) => self.whole(value),
             _ => self.keep(value, into),
         }
     }
 
+    fn keep_part(&mut self, value: &Expression) {
+        self.keep(value, Into::Part);
+    }
+
     /// Checks a value that is stored somewhere, which then owns it.
     fn keep(&mut self, value: &Expression, into: Into) {
+        let value = value.bare();
+        if let ExpressionKind::Otherwise(otherwise) = &value.kind {
+            self.otherwise(otherwise, false, Self::keep_part);
+            return;
+        }
         let given = match &value.kind {
             ExpressionKind::Give(inner) => Some(inner),
             _ => None,
@@ -954,7 +1064,7 @@ impl<'a> Checker<'a> {
 
     /// What a value is called in a sentence about all values like it.
     fn kind_of(&self, ty: TypeId) -> &'static str {
-        match self.types.get(ty) {
+        match self.types.get(self.types.present(ty)) {
             Type::List(_) => "lists",
             Type::Thing => "things that hold text or lists",
             _ => "text",
@@ -1137,17 +1247,13 @@ impl<'a> Checker<'a> {
 
     /// A function can only return what is its own. It moves to the caller.
     fn check_return(&mut self, value: &Expression) {
-        if let ExpressionKind::Give(inner) = &value.kind {
-            self.look(inner);
-            let error = Diagnostic::new(
-                Code::E0307,
-                value.span,
-                "\"return\" already hands the value over.",
-            );
-            let source = self.source(inner);
-            self.errors
-                .push(error.fix(format!("write \"return {source}\".")));
-            return;
+        let value = value.bare();
+        match &value.kind {
+            ExpressionKind::Give(inner) => return self.already_gives(value, inner),
+            ExpressionKind::Otherwise(otherwise) => {
+                return self.otherwise(otherwise, true, Self::check_return);
+            }
+            _ => {}
         }
         self.whole(value);
         if !value.is_place() || self.types.copies_freely(value.ty) {
@@ -1156,7 +1262,7 @@ impl<'a> Checker<'a> {
         if let Some(error) = self.not_own(value, value.span, true) {
             let source = self.source(value);
             self.errors
-                .push(error.fix(format!("write \"return copy of {source}\".")));
+                .push(error.fix(format!("write \"{} copy of {source}\".", self.leaving)));
         } else if let Some(place) = Place::of(value) {
             let given = Given {
                 span: value.span,
@@ -1167,12 +1273,28 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// The error for `give` after a word that hands the value over by itself.
+    fn already_gives(&mut self, value: &Expression, inner: &Expression) {
+        let word = self.leaving;
+        self.look(inner);
+        let error = Diagnostic::new(
+            Code::E0307,
+            value.span,
+            format!("\"{word}\" already hands the value over."),
+        );
+        let source = self.source(inner);
+        self.errors
+            .push(error.fix(format!("write \"{word} {source}\".")));
+    }
+
     // Changes
 
     /// The positions in a place, which are worked out before anything else.
     fn positions(&mut self, place: &Expression) {
         match &place.kind {
-            ExpressionKind::Field(inner, _) => self.positions(inner),
+            ExpressionKind::Field(inner, _) | ExpressionKind::Inside(inner) => {
+                self.positions(inner);
+            }
             ExpressionKind::Item(inner, position) => {
                 self.positions(inner);
                 self.look(position);

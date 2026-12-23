@@ -1,0 +1,53 @@
+# After "otherwise" the line can leave instead.
+to find of word: Text in words: List of Text returns Int or nothing
+    for i in 0 to count of words - 1
+        if words[i] is word, return i
+    return nothing
+
+to split of total: Int by people: Int returns Int or fails
+    if people is 0, fail "There is nobody to split {total} with."
+    return total // people
+
+to after of word: Text in words: List of Text returns Int
+    spot = find of word in words otherwise return -1
+    return spot + 1
+
+to twice of total: Int by people: Int returns Int or fails
+    part = split of total by people otherwise fail
+    return part * 2
+
+to name_twice of total: Int by people: Int returns Int or fails
+    part = split of total by people otherwise fail "Twice didn't work: {problem}"
+    return part * 2
+
+to seat of word: Text returns Int or fails
+    return find of word in ["cow", "hen"] otherwise fail "There is no {word}."
+
+to both of total: Int by people: Int returns Int or fails
+    return twice of total by people otherwise fail
+
+to try_all returns Text
+    print seat of "hen" otherwise return "early"
+    print seat of "pig" otherwise return "late"
+    return "never"
+
+words = ["cow", "hen"]
+print "{after of "hen" in words} {after of "pig" in words}"
+for people in 0 to 3
+    each = split of 12 by people otherwise continue
+    print each
+for people in [3, 0, 2]
+    each = split of 12 by people otherwise break
+    print each
+sum = 0
+for people in 0 to 3
+    sum = split of 12 by people otherwise continue
+print sum
+print twice of 9 by 3 otherwise 0
+print twice of 9 by 0 otherwise 0
+print name_twice of 9 by 0 otherwise 0
+print both of 9 by 1 otherwise 0
+print try_all
+if words[0] is "cow", spot = find of "hen" in words otherwise 5
+half = split of 12 by 2 otherwise fail
+print half

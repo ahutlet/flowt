@@ -61,6 +61,23 @@ fn json_covers_a_program_that_stops() {
     assert!(error.ends_with("\"fix\":null}\n"), "{error}");
 }
 
+/// The reason comes from the program, so it can hold anything.
+#[test]
+fn json_covers_a_reason_with_symbols() {
+    let output = flowt(
+        &["run", "--json", "tests/stop/fail_with_symbols.flowt"],
+        root(),
+    );
+    assert_eq!(output.status.code(), Some(2));
+    let expected = concat!(
+        r#"{"code":"E0910","file":"tests/stop/fail_with_symbols.flowt","line":5,"column":5,"length":11,"#,
+        r#""message":"The program stopped: It is 2, {\u0022quoted\u0022}\u000aand on two lines \u005c here.","#,
+        r#""fix":null}"#,
+        "\n",
+    );
+    assert_eq!(text(&output.stderr), expected);
+}
+
 #[test]
 fn columns_count_characters() {
     let folder = folder("columns");

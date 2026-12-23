@@ -1,0 +1,10 @@
+used label 2
+used note 2
+missing
+used label 1
+missing
+false
+used label 1
+Parcel(label: "again 1", items: ["item 1"], note: "note 1")
+true
+no label, label 3

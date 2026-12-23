@@ -1,0 +1,41 @@
+# A loop starts each round with only what holds on every round.
+to next of n: Int returns Int or nothing
+    if n >= 3, return nothing
+    return n + 1
+
+spot: Int or nothing = 0
+while spot is not nothing
+    print spot
+    spot = next of spot
+print spot is nothing
+
+found: Int or nothing = nothing
+tries = 0
+while found is nothing
+    tries = tries + 1
+    if tries * tries > 20, found = tries
+print found + 1
+
+while true
+    found = next of 1
+    if found is not nothing, break
+print found
+
+limit: Int or nothing = 2
+if limit is not nothing
+    for i in 1 to 3
+        if i > limit, continue
+        print "{i} of {limit}"
+    print limit + 10
+
+temps: List of (Int or nothing) = [20, nothing, 22]
+total = 0
+for temp in temps
+    if temp is nothing, continue
+    total = total + temp
+for temp in temps
+    if temp is not nothing
+        print temp
+    else
+        print "missing"
+print total

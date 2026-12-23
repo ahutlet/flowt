@@ -14,8 +14,10 @@ use crate::similar::similar;
 use crate::source::{FileId, Sources, Span};
 use crate::typed::*;
 use crate::types::{TypeId, Types};
+use missing::{Facts, Lost, meet};
 
 mod functions;
+mod missing;
 mod things;
 mod values;
 
@@ -58,6 +60,7 @@ pub fn check<'a>(
         parameters: Vec::new(),
         types_written: true,
         result: Types::NOTHING,
+        can_fail: false,
         locals: std::mem::take(&mut checker.frame).locals,
         block,
     };
@@ -119,6 +122,8 @@ enum Gone {
     Loop { start: Span },
     /// It was the loop's own variable.
     LoopVariable { start: Span },
+    /// It was stored in the lines under an `otherwise`.
+    Otherwise { start: Span },
 }
 
 /// The types written in a function's header.
@@ -171,8 +176,18 @@ struct Frame<'a> {
     used: HashSet<String>,
     /// The name being given its first value.
     storing: Option<String>,
-    /// For each open loop, whether a `break` leaves it.
-    loops: Vec<bool>,
+    /// For each open loop, what is known at every `break` that leaves it.
+    loops: Vec<Option<Facts>>,
+    /// What is known here about values that may be missing.
+    facts: Facts,
+    /// The checks that don't count any more.
+    lost: HashMap<(Local, Vec<u32>), Lost>,
+    /// The reasons that end with an `otherwise` in this line.
+    ending: Vec<Local>,
+    /// Inside the value before an `otherwise`.
+    before_otherwise: bool,
+    /// After the `otherwise` of a missing value, which has no reason.
+    after_missing: bool,
     /// How many blocks, stores and leaving statements have been numbered.
     blocks: u32,
     stores: u32,
@@ -219,6 +234,11 @@ impl<'a> Checker<'a> {
                 | Code::E0241
                 | Code::E0242
                 | Code::E0244
+                | Code::E0246
+                | Code::E0247
+                | Code::E0250
+                | Code::E0253
+                | Code::E0254
         );
         if depends_on_types
             && let Some(function) = &self.frame.function
@@ -325,6 +345,10 @@ impl<'a> Checker<'a> {
             span,
             format!("There is no value called {name}."),
         );
+        // What other languages call it.
+        if matches!(name, "null" | "none" | "nil" | "undefined") {
+            return error.fix("write \"nothing\" for what isn't there.");
+        }
         error.fix(match self.similar_name(name) {
             Some(similar) => format!("did you mean {similar}?"),
             None => format!("store something in {name} before this line."),
@@ -386,6 +410,13 @@ impl<'a> Checker<'a> {
                 "store it in another name inside the loop, and give that name a value before the loop."
                     .to_string(),
             ),
+            Gone::Otherwise { start } => {
+                let line = self.line(*start);
+                (
+                    format!("{name} only exists in the lines under the \"otherwise\" on line {line}."),
+                    format!("store a starting value in {name} before line {line}."),
+                )
+            }
         };
         Diagnostic::new(Code::E0202, span, message).fix(fix)
     }
@@ -397,15 +428,16 @@ impl<'a> Checker<'a> {
 
     // Blocks and statements
 
-    /// Checks a block in a new scope. `start` is the line it belongs to.
+    /// Checks a block in a new scope. `start` is the line it belongs to, and
+    /// `own_name` a name that comes with the block, such as a loop variable.
     fn block(
         &mut self,
         start: Span,
         block: &'a ast::Block,
-        loop_variable: Option<(&str, Binding)>,
+        own_name: Option<(&str, Binding)>,
     ) -> (Block, Branch) {
         self.frame.scopes.push(Scope::new());
-        if let Some((name, binding)) = loop_variable {
+        if let Some((name, binding)) = own_name {
             self.bind(name, binding);
         }
         self.frame.following.push(&[]);
@@ -429,8 +461,7 @@ impl<'a> Checker<'a> {
         }
         self.frame.following.pop();
         let scope = self.frame.scopes.pop().expect("pushed above");
-        self.frame.blocks += 1;
-        let id = BlockId(self.frame.blocks);
+        let id = self.block_id();
         (
             Block { id, statements },
             Branch {
@@ -469,8 +500,8 @@ impl<'a> Checker<'a> {
             Ast::Print(value) => StatementKind::Print(self.pieces_of(value)),
             Ast::If {
                 branches,
-                otherwise,
-            } => return self.if_statement(branches, otherwise.as_ref()),
+                last_else,
+            } => return self.if_statement(branches, last_else.as_ref()),
             Ast::For {
                 name,
                 from,
@@ -479,16 +510,23 @@ impl<'a> Checker<'a> {
             } => self.for_statement(statement.span, name, from, to, body),
             Ast::ForEach { name, list, body } => self.for_each(statement.span, name, list, body),
             Ast::While { condition, body } => {
-                let condition = self.condition(condition, "while");
-                self.frame.loops.push(false);
+                self.before_loop(body);
+                let (condition, yes, no) = self.condition(condition, "while", Code::E0209);
+                self.frame.facts = yes;
+                self.frame.loops.push(None);
                 let (body, inside) = self.block(statement.span, body, None);
-                let can_end = self.frame.loops.pop().expect("pushed above");
+                let breaks = self.frame.loops.pop().expect("pushed above");
                 self.leave_loop(statement.span, inside.scope);
-                let never_ends = !can_end && matches!(condition.kind, ExpressionKind::Bool(true));
+                let is_endless = matches!(condition.kind, ExpressionKind::Bool(true));
+                let never_ends = breaks.is_none() && is_endless;
+                let done = (!is_endless).then_some(no);
+                self.frame.facts = meet(done, breaks).unwrap_or_default();
                 return (Some(StatementKind::While { condition, body }), never_ends);
             }
             Ast::Break => {
-                *self.frame.loops.last_mut().expect("inside a loop") = true;
+                let facts = Some(self.frame.facts.clone());
+                let breaks = self.frame.loops.last_mut().expect("inside a loop");
+                *breaks = meet(breaks.take(), facts);
                 return (Some(StatementKind::Break(self.leave())), true);
             }
             Ast::Continue => return (Some(StatementKind::Continue(self.leave())), true),
@@ -498,9 +536,17 @@ impl<'a> Checker<'a> {
                     true,
                 );
             }
+            Ast::Fail(reason) => {
+                return (Some(self.fail(statement.span, reason.as_ref())), true);
+            }
             Ast::Call(call) => return (self.call_statement(call), false),
         };
         (Some(kind), false)
+    }
+
+    fn block_id(&mut self) -> BlockId {
+        self.frame.blocks += 1;
+        BlockId(self.frame.blocks)
     }
 
     fn leave(&mut self) -> LeaveId {
@@ -526,27 +572,36 @@ impl<'a> Checker<'a> {
     fn if_statement(
         &mut self,
         branches: &'a [ast::Branch],
-        otherwise: Option<&'a ast::Otherwise>,
+        last_else: Option<&'a ast::Else>,
     ) -> (Option<StatementKind>, bool) {
         let start = branches[0].start;
         let mut checked = Vec::new();
         let mut typed = Vec::new();
+        // What is known on every path that goes on after it.
+        let mut after = None;
         for branch in branches {
-            let condition = self.condition(&branch.condition, "if");
+            let (condition, yes, no) = self.condition(&branch.condition, "if", Code::E0209);
+            self.frame.facts = yes;
             let (body, inside) = self.block(branch.start, &branch.body, None);
+            let facts = std::mem::replace(&mut self.frame.facts, no);
+            after = meet(after, (!inside.leaves).then_some(facts));
             typed.push((condition, body));
             checked.push(inside);
         }
-        let typed_otherwise = otherwise.map(|otherwise| {
-            let (body, inside) = self.block(otherwise.start, &otherwise.body, None);
+        let typed_else = last_else.map(|last_else| {
+            let (body, inside) = self.block(last_else.start, &last_else.body, None);
             checked.push(inside);
             body
         });
-        let leaves = otherwise.is_some() && checked.iter().all(|branch| branch.leaves);
-        let keeps = self.join(start, &checked, otherwise.is_some());
+        let last_leaves = last_else.is_some() && checked.last().is_some_and(|last| last.leaves);
+        let facts = std::mem::take(&mut self.frame.facts);
+        after = meet(after, (!last_leaves).then_some(facts));
+        self.frame.facts = after.unwrap_or_default();
+        let leaves = last_else.is_some() && checked.iter().all(|branch| branch.leaves);
+        let keeps = self.join(start, &checked, last_else.is_some());
         let kind = StatementKind::If {
             branches: typed,
-            otherwise: typed_otherwise,
+            last_else: typed_else,
             keeps,
         };
         (Some(kind), leaves)
@@ -583,7 +638,7 @@ impl<'a> Checker<'a> {
                         break;
                     }
                     (Some(binding), None) => first = Some(binding),
-                    (Some(second), Some(known)) if !self.types.accepts(known.ty, second.ty) => {
+                    (Some(second), Some(known)) if !self.types.same(known.ty, second.ty) => {
                         gone = Some(Gone::Differs {
                             first: known.clone(),
                             second: second.clone(),
@@ -616,16 +671,17 @@ impl<'a> Checker<'a> {
         &mut self,
         span: Span,
         name: &ast::Name,
-        from: &ast::Expression,
-        to: &ast::Expression,
+        from: &'a ast::Expression,
+        to: &'a ast::Expression,
         body: &'a ast::Block,
     ) -> StatementKind {
         // A written end takes the type of the other one, if that is whole.
         let (from, to) = if self.natural(from) == Some(Types::INT) {
-            let to = self.next_to(to, Types::INT);
+            let to = self.next_to_whole(to, Types::INT);
             (self.next_to_whole(from, to.ty), to)
         } else {
             let from = self.expression(from);
+            let from = self.present(from);
             let to = self.next_to_whole(to, from.ty);
             (from, to)
         };
@@ -647,9 +703,10 @@ impl<'a> Checker<'a> {
         }
     }
 
-    fn next_to_whole(&mut self, value: &ast::Expression, other: TypeId) -> Expression {
+    fn next_to_whole(&mut self, value: &'a ast::Expression, other: TypeId) -> Expression {
         let whole = self.types.is_whole(other);
-        self.next_to(value, if whole { other } else { Types::INT })
+        let value = self.next_to(value, if whole { other } else { Types::INT });
+        self.present(value)
     }
 
     fn is_range_end(&mut self, value: &Expression) -> bool {
@@ -669,10 +726,11 @@ impl<'a> Checker<'a> {
         &mut self,
         span: Span,
         name: &ast::Name,
-        list: &ast::Expression,
+        list: &'a ast::Expression,
         body: &'a ast::Block,
     ) -> StatementKind {
-        let mut list = self.expression(list);
+        let list = self.expression(list);
+        let mut list = self.present(list);
         let item = match self.types.item(list.ty) {
             Some(item) => item,
             None => {
@@ -711,7 +769,9 @@ impl<'a> Checker<'a> {
     fn hold(&mut self, value: &mut Expression) -> Option<(Local, Expression)> {
         match &mut value.kind {
             ExpressionKind::Local(_) | ExpressionKind::Unknown => None,
-            ExpressionKind::Field(inner, _) | ExpressionKind::Item(inner, _) => self.hold(inner),
+            ExpressionKind::Field(inner, _)
+            | ExpressionKind::Item(inner, _)
+            | ExpressionKind::Inside(inner) => self.hold(inner),
             _ => {
                 let local = Local(self.frame.locals.len() as u32);
                 self.frame.locals.push(LocalInfo {
@@ -757,26 +817,15 @@ impl<'a> Checker<'a> {
             first_number: None,
             list,
         };
-        self.frame.loops.push(false);
+        self.before_loop(body);
+        let before = self.frame.facts.clone();
+        self.starts(local);
+        self.frame.loops.push(None);
         let (body, inside) = self.block(span, body, Some((&name.text, binding)));
-        self.frame.loops.pop();
+        let breaks = self.frame.loops.pop().expect("pushed above");
+        self.frame.facts = meet(Some(before), breaks).unwrap_or_default();
         self.leave_loop(span, inside.scope);
         (local, body)
-    }
-
-    fn condition(&mut self, value: &ast::Expression, word: &str) -> Expression {
-        let value = self.expression(value);
-        if value.ty != Types::BOOL && value.ty != Types::UNKNOWN {
-            let described = self.types.described(value.ty);
-            let error = Diagnostic::new(
-                Code::E0209,
-                value.span,
-                format!("\"{word}\" needs something true or false, but this is {described}."),
-            );
-            let error = self.suggest_comparison(error, &value);
-            self.error(error);
-        }
-        value
     }
 
     fn suggest_comparison(&self, error: Diagnostic, value: &Expression) -> Diagnostic {
@@ -794,7 +843,7 @@ impl<'a> Checker<'a> {
         &mut self,
         name: &ast::Name,
         written_type: Option<&ast::TypeName>,
-        value: &ast::Expression,
+        value: &'a ast::Expression,
     ) -> Option<StatementKind> {
         let existing = self.binding(&name.text).cloned();
         let written = written_type.map(|written| self.written_type(written));
@@ -807,13 +856,28 @@ impl<'a> Checker<'a> {
             _ => None,
         };
         let outer = self.frame.storing.replace(name.text.clone());
-        let value = match written {
+        let mut value = match written {
             Some(written) => self.next_to(value, written),
             None => self.expression(value),
         };
         self.frame.storing = outer;
+        if value.ty == Types::NOTHING && written.is_none() {
+            let error = Diagnostic::new(
+                Code::E0248,
+                value.span,
+                format!(
+                    "This says that {} is missing, but not what it is when it is there.",
+                    name.text
+                ),
+            );
+            self.error(error.fix(format!(
+                "write its type: \"{}: Int or nothing = nothing\", with the right type in place of Int.",
+                name.text
+            )));
+            value = self.unknown(value.span);
+        }
         let ty = written.unwrap_or(value.ty);
-        if !self.types.accepts(ty, value.ty) {
+        if !self.types.accepts(ty, value.ty) && !self.only_unchecked(ty, &value) {
             let error = Diagnostic::new(
                 Code::E0203,
                 value.span,
@@ -826,6 +890,11 @@ impl<'a> Checker<'a> {
             );
             let error = match self.conversion(ty, &value) {
                 Some(fix) => error.fix(fix),
+                None if value.ty == Types::NOTHING => error.fix(format!(
+                    "write \"{}: {} or nothing\" if it may be missing.",
+                    name.text,
+                    self.types.name(ty)
+                )),
                 None => error.fix(format!(
                     "write \"{}: {}\", or store another kind of value.",
                     name.text,
@@ -834,7 +903,10 @@ impl<'a> Checker<'a> {
             };
             self.error(error);
         }
+        let value = self.fitted(value, ty);
         let local = self.local(&name.text, ty);
+        self.starts(local);
+        self.store_in_name(local, ty, name.span, &value);
         self.bind(
             &name.text,
             Binding {
@@ -855,12 +927,17 @@ impl<'a> Checker<'a> {
         })
     }
 
+    fn store_in_name(&mut self, local: Local, ty: TypeId, span: Span, value: &Expression) {
+        let kind = ExpressionKind::Local(local);
+        self.stored(&Expression { kind, ty, span }, value);
+    }
+
     fn store_again(
         &mut self,
         name: &ast::Name,
         written_type: Option<&ast::TypeName>,
         existing: &Binding,
-        value: &ast::Expression,
+        value: &'a ast::Expression,
     ) -> Option<StatementKind> {
         let line = self.line(existing.span);
         if !existing.kind.can_change() {
@@ -881,7 +958,8 @@ impl<'a> Checker<'a> {
             );
         }
         let value = self.next_to(value, existing.ty);
-        if !self.types.accepts(existing.ty, value.ty) {
+        let accepts = self.types.accepts(existing.ty, value.ty);
+        if !accepts && !self.only_unchecked(existing.ty, &value) {
             let error = Diagnostic::new(
                 Code::E0203,
                 value.span,
@@ -899,12 +977,19 @@ impl<'a> Checker<'a> {
                     "start it as a decimal number on line {line}: \"{} = {n}.0\".",
                     name.text
                 ),
+                _ if value.ty == Types::NOTHING => format!(
+                    "write \"{}: {} or nothing\" on line {line} if it may be missing.",
+                    name.text,
+                    self.types.name(existing.ty)
+                ),
                 _ => self
                     .conversion(existing.ty, &value)
                     .unwrap_or_else(|| "use a new name for this value.".to_string()),
             };
             self.error(error.fix(fix));
         }
+        let value = self.fitted(value, existing.ty);
+        self.store_in_name(existing.local, existing.ty, name.span, &value);
         Some(StatementKind::Store {
             id: self.store_id(),
             local: existing.local,
@@ -967,7 +1052,7 @@ impl<'a> Checker<'a> {
     }
 
     /// A name, or part of one, that is about to change.
-    fn place(&mut self, place: &ast::Expression) -> Option<Expression> {
+    fn place(&mut self, place: &'a ast::Expression) -> Option<Expression> {
         let mut root = place;
         while let ast::ExpressionKind::Field(inner, _) | ast::ExpressionKind::Item(inner, _) =
             &root.kind
@@ -1001,26 +1086,30 @@ impl<'a> Checker<'a> {
 
     fn store_into(
         &mut self,
-        place: &ast::Expression,
-        value: &ast::Expression,
+        place: &'a ast::Expression,
+        value: &'a ast::Expression,
     ) -> Option<StatementKind> {
         let source = self.sources.text(place.span);
         let Some(place) = self.place(place) else {
             self.expression(value);
             return None;
         };
+        let place = Self::whole_place(place);
         let value = self.next_to(value, place.ty);
         self.check_field(source, place.ty, &value);
+        let value = self.fitted(value, place.ty);
+        self.stored(&place, &value);
         let id = self.store_id();
         Some(StatementKind::StoreInto { id, place, value })
     }
 
     /// `add 21.5 to changing temps`
-    fn add(&mut self, arguments: &[ast::Expression]) -> Option<StatementKind> {
+    fn add(&mut self, arguments: &'a [ast::Expression]) -> Option<StatementKind> {
         let Some(list) = self.place(&arguments[1]) else {
             self.expression(&arguments[0]);
             return None;
         };
+        let list = self.present(list);
         let item = self.types.item(list.ty).unwrap_or(Types::UNKNOWN);
         let value = self.next_to(&arguments[0], item);
         if item == Types::UNKNOWN && self.types.item(list.ty).is_none() {
@@ -1034,7 +1123,7 @@ impl<'a> Checker<'a> {
             }
             return None;
         }
-        if !self.types.accepts(item, value.ty) {
+        if !self.types.accepts(item, value.ty) && !self.only_unchecked(item, &value) {
             let error = Diagnostic::new(
                 Code::E0223,
                 value.span,
@@ -1047,6 +1136,8 @@ impl<'a> Checker<'a> {
             );
             self.error_with_conversion(error, item, &value);
         }
+        let value = self.fitted(value, item);
+        self.changed(&list);
         Some(StatementKind::Add { list, value })
     }
 }
@@ -1066,6 +1157,7 @@ fn find_store(statements: &[ast::Statement], name: &str) -> Option<FoundStore> {
             ..store
         })
     };
+    let under = |value: &ast::Expression| block_under(value).and_then(nested);
     statements
         .iter()
         .find_map(|statement| match &statement.kind {
@@ -1075,15 +1167,31 @@ fn find_store(statements: &[ast::Statement], name: &str) -> Option<FoundStore> {
             }),
             Ast::If {
                 branches,
-                otherwise,
+                last_else,
             } => branches
                 .iter()
                 .map(|branch| &branch.body)
-                .chain(otherwise.iter().map(|otherwise| &otherwise.body))
+                .chain(last_else.iter().map(|last_else| &last_else.body))
                 .find_map(nested),
             Ast::For { body, .. } | Ast::ForEach { body, .. } | Ast::While { body, .. } => {
                 nested(body)
             }
-            _ => None,
+            Ast::Store { value, .. }
+            | Ast::StoreInto { value, .. }
+            | Ast::Print(value)
+            | Ast::Return(Some(value))
+            | Ast::Call(value) => under(value),
+            Ast::Return(None) | Ast::Fail(_) | Ast::Break | Ast::Continue => None,
         })
+}
+
+/// The lines under an `otherwise` at the end of a line.
+fn block_under(value: &ast::Expression) -> Option<&ast::Block> {
+    let ast::ExpressionKind::Otherwise(otherwise) = &value.kind else {
+        return None;
+    };
+    match &otherwise.instead {
+        ast::Instead::Value(value) => block_under(value),
+        ast::Instead::Block(block) => Some(block),
+    }
 }

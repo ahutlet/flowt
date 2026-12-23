@@ -695,12 +695,14 @@ fn stores(instruction: &Instruction) -> Vec<Slot> {
         Instruction::Store { to, .. }
         | Instruction::Copy { to, .. }
         | Instruction::Move { to, .. } => vec![*to],
-        Instruction::Call { arguments, .. } => {
+        Instruction::Call {
+            arguments, into, ..
+        } => {
             let places = arguments.iter().filter_map(|argument| match argument {
                 Argument::Place(slot) => Some(*slot),
                 Argument::Value(..) => None,
             });
-            places.collect()
+            places.chain(into.iter().copied()).collect()
         }
         // These only write to slots with text, lists and things.
         Instruction::Load { .. }
@@ -713,6 +715,10 @@ fn stores(instruction: &Instruction) -> Vec<Slot> {
         | Instruction::Root { .. }
         | Instruction::Compare { .. }
         | Instruction::StopIf { .. }
+        | Instruction::StopWith { .. }
+        | Instruction::IsThere { .. }
+        | Instruction::SetThere { .. }
+        | Instruction::Inside { .. }
         | Instruction::Equal { .. }
         | Instruction::TextLetters { .. }
         | Instruction::TextBuild { .. }
@@ -743,6 +749,7 @@ fn made(
         | Instruction::Root { to, ty, .. } => Some((*to, *ty)),
         Instruction::Not { to, .. }
         | Instruction::Compare { to, .. }
+        | Instruction::IsThere { to, .. }
         | Instruction::Equal { to, .. } => Some((*to, Types::BOOL)),
         Instruction::ListCount { to, .. } => Some((*to, Types::INT)),
         Instruction::Call {
@@ -753,6 +760,9 @@ fn made(
         Instruction::Call { to: None, .. }
         | Instruction::Store { .. }
         | Instruction::StopIf { .. }
+        | Instruction::StopWith { .. }
+        | Instruction::SetThere { .. }
+        | Instruction::Inside { .. }
         | Instruction::TextLetters { .. }
         | Instruction::TextBuild { .. }
         | Instruction::Field { .. }
@@ -796,6 +806,10 @@ fn uses(instruction: &Instruction, used: &mut Vec<Operand>) {
             }));
         }
         Instruction::Load { .. }
+        | Instruction::StopWith { .. }
+        | Instruction::IsThere { .. }
+        | Instruction::SetThere { .. }
+        | Instruction::Inside { .. }
         | Instruction::Equal { .. }
         | Instruction::TextLetters { .. }
         | Instruction::Field { .. }
@@ -1011,6 +1025,7 @@ impl<'a> Walk<'a> {
                 true
             }
             Instruction::StopIf { condition, .. } => self.learn_answer(condition, false),
+            Instruction::StopWith { .. } => false,
             Instruction::Item { position, .. } => {
                 self.learn(position, Range::new((0, MOST_ITEMS - 1)))
             }
@@ -1046,6 +1061,9 @@ impl<'a> Walk<'a> {
             Instruction::DecimalMath { .. }
             | Instruction::Negate { .. }
             | Instruction::Root { .. }
+            | Instruction::IsThere { .. }
+            | Instruction::SetThere { .. }
+            | Instruction::Inside { .. }
             | Instruction::Equal { .. }
             | Instruction::TextLetters { .. }
             | Instruction::TextBuild { .. }

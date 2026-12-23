@@ -27,6 +27,8 @@ enum Type {
     Text,
     List(Box<Type>),
     Thing(usize),
+    /// This type `or nothing`.
+    Maybe(Box<Type>),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -46,6 +48,9 @@ enum At {
 enum Step {
     Field(usize),
     Item(At),
+    /// Into a value that may be missing, where it is known to be there. The
+    /// code doesn't show it.
+    Inside,
 }
 
 #[derive(Clone)]
@@ -72,6 +77,17 @@ enum Expression {
     Thing(usize, Vec<Expression>),
     Call(usize, Vec<Expression>),
     Remove(At, Place),
+    Nothing,
+    IsNothing(Place, bool),
+    /// A value that may be missing or a call that can fail, and what to do
+    /// instead.
+    Otherwise(Box<Expression>, Instead),
+}
+
+enum Instead {
+    Value(Box<Expression>),
+    /// Only at the end of a line.
+    Block(Vec<Statement>),
 }
 
 enum Statement {
@@ -88,11 +104,13 @@ enum Statement {
     Break,
     Continue,
     Return(Option<Expression>),
+    Fail(Expression),
 }
 
 struct Function {
     parameters: Vec<(String, Type, Mode)>,
     result: Option<Type>,
+    can_fail: bool,
     body: Vec<Statement>,
 }
 
@@ -112,6 +130,7 @@ impl Program {
         match ty {
             Type::Text | Type::List(_) => false,
             Type::Thing(thing) => self.things[*thing].iter().all(|ty| self.copies_freely(ty)),
+            Type::Maybe(inner) => self.copies_freely(inner),
             _ => true,
         }
     }
@@ -135,8 +154,15 @@ impl Program {
                 };
                 let _ = write!(out, " {word} {mode}{name}: {}", type_name(ty));
             }
-            if let Some(ty) = &function.result {
-                let _ = write!(out, " returns {}", type_name(ty));
+            match (&function.result, function.can_fail) {
+                (Some(ty), false) => {
+                    let _ = write!(out, " returns {}", type_name(ty));
+                }
+                (Some(ty), true) => {
+                    let _ = write!(out, " returns {} or fails", type_name(ty));
+                }
+                (None, true) => out.push_str(" returns nothing or fails"),
+                (None, false) => {}
             }
             out.push('\n');
             write_block(&function.body, 1, &mut out);
@@ -154,8 +180,43 @@ fn type_name(ty: &Type) -> String {
         Type::Float => "Float".into(),
         Type::Bool => "Bool".into(),
         Type::Text => "Text".into(),
-        Type::List(item) => format!("List of {}", type_name(item)),
+        Type::List(item) => match **item {
+            Type::Maybe(_) => format!("List of ({})", type_name(item)),
+            _ => format!("List of {}", type_name(item)),
+        },
         Type::Thing(thing) => format!("Thing{thing}"),
+        Type::Maybe(inner) => format!("{} or nothing", type_name(inner)),
+    }
+}
+
+/// A line that can end with a block after `otherwise`.
+fn write_line(before: &str, value: &Expression, depth: usize, out: &mut String) {
+    let indent = "    ".repeat(depth);
+    let Expression::Otherwise(left, Instead::Block(block)) = value else {
+        let _ = writeln!(out, "{indent}{before}{}", source(value));
+        return;
+    };
+    let _ = write!(out, "{indent}{before}{} otherwise", before_otherwise(left));
+    let mut inner = String::new();
+    write_block(block, depth + 1, &mut inner);
+    let leaves = matches!(
+        block[0],
+        Statement::Break | Statement::Continue | Statement::Return(_) | Statement::Fail(_)
+    );
+    match leaves && inner.lines().count() == 1 {
+        true => {
+            let _ = writeln!(out, " {}", inner.trim());
+        }
+        false => {
+            let _ = write!(out, "\n{inner}");
+        }
+    }
+}
+
+fn before_otherwise(value: &Expression) -> String {
+    match value {
+        Expression::Otherwise(..) => argument(value),
+        _ => source(value),
     }
 }
 
@@ -164,18 +225,26 @@ fn write_block(block: &[Statement], depth: usize, out: &mut String) {
     for statement in block {
         let _ = match statement {
             Statement::Store(place, None, value) => {
-                writeln!(out, "{indent}{} = {}", written(place), source(value))
+                write_line(&format!("{} = ", written(place)), value, depth, out);
+                Ok(())
             }
             Statement::Store(place, Some(ty), value) => {
                 let (name, ty) = (&place.name, type_name(ty));
-                writeln!(out, "{indent}{name}: {ty} = {}", source(value))
+                write_line(&format!("{name}: {ty} = "), value, depth, out);
+                Ok(())
             }
             Statement::Add(value, list) => {
                 let (value, list) = (argument(value), written(list));
                 writeln!(out, "{indent}add {value} to changing {list}")
             }
-            Statement::Print(value) => writeln!(out, "{indent}print {}", source(value)),
-            Statement::Do(value) => writeln!(out, "{indent}{}", source(value)),
+            Statement::Print(value) => {
+                write_line("print ", value, depth, out);
+                Ok(())
+            }
+            Statement::Do(value) => {
+                write_line("", value, depth, out);
+                Ok(())
+            }
             Statement::If(condition, yes, no) => {
                 let _ = writeln!(out, "{indent}if {}", source(condition));
                 write_block(yes, depth + 1, out);
@@ -205,7 +274,11 @@ fn write_block(block: &[Statement], depth: usize, out: &mut String) {
             Statement::Break => writeln!(out, "{indent}break"),
             Statement::Continue => writeln!(out, "{indent}continue"),
             Statement::Return(None) => writeln!(out, "{indent}return"),
-            Statement::Return(Some(value)) => writeln!(out, "{indent}return {}", source(value)),
+            Statement::Return(Some(value)) => {
+                write_line("return ", value, depth, out);
+                Ok(())
+            }
+            Statement::Fail(reason) => writeln!(out, "{indent}fail {}", source(reason)),
         };
     }
 }
@@ -214,6 +287,7 @@ fn written(place: &Place) -> String {
     let mut out = place.name.clone();
     for step in &place.steps {
         out = match step {
+            Step::Inside => out,
             Step::Field(field) => format!("{out}.f{field}"),
             Step::Item(At::Position(n)) => format!("{out}[{n}]"),
             Step::Item(At::Last) => format!("{out}[count of {out} - 1]"),
@@ -263,6 +337,15 @@ fn source(value: &Expression) -> String {
             };
             format!("remove at {at} from changing {list}")
         }
+        Expression::Nothing => "nothing".into(),
+        Expression::IsNothing(place, true) => format!("{} is nothing", written(place)),
+        Expression::IsNothing(place, false) => format!("{} is not nothing", written(place)),
+        Expression::Otherwise(left, Instead::Value(right)) => {
+            format!("{} otherwise {}", before_otherwise(left), source(right))
+        }
+        Expression::Otherwise(_, Instead::Block(_)) => {
+            unreachable!("a block only comes at the end of a line")
+        }
     }
 }
 
@@ -276,6 +359,8 @@ fn argument(value: &Expression) -> String {
         | Expression::Is(..)
         | Expression::Count(_)
         | Expression::Call(..)
+        | Expression::IsNothing(..)
+        | Expression::Otherwise(..)
         | Expression::Remove(..) => format!("({source})"),
         _ => source,
     }
@@ -319,6 +404,8 @@ enum Value {
     Text(String),
     List(Vec<Value>),
     Thing(usize, Vec<Value>),
+    /// A value that may be missing, and is. When it is there, it is that value.
+    Nothing,
     /// It was given away.
     Empty,
 }
@@ -342,6 +429,7 @@ impl Value {
                     .collect();
                 format!("Thing{thing}({})", fields.join(", "))
             }
+            Value::Nothing => "nothing".into(),
             Value::Empty => unreachable!("checked when it was read"),
         }
     }
@@ -370,6 +458,8 @@ enum Exit {
     Break,
     Continue,
     Return(Option<Value>),
+    /// `fail`, with its reason.
+    Fail(String),
     /// It used something that was given away.
     Unsound(String),
     /// It would run for too long.
@@ -413,6 +503,15 @@ impl Machine<'_> {
         let mut known = Vec::new();
         for step in &place.steps {
             known.push(match step {
+                Step::Inside => match reach(names, &place.name, &known)? {
+                    Value::Nothing => {
+                        return Err(Exit::Unsound(format!(
+                            "{}, which is nothing",
+                            written(place)
+                        )));
+                    }
+                    _ => continue,
+                },
                 Step::Field(field) => Known::Field(*field),
                 Step::Item(At::Position(n)) => Known::Item(Some(*n)),
                 Step::Item(At::Last) => {
@@ -505,6 +604,37 @@ impl Machine<'_> {
                 }
                 removed
             }
+            Expression::Nothing => Value::Nothing,
+            Expression::IsNothing(place, is_nothing) => {
+                let is_missing = matches!(self.read(names, place)?, Value::Nothing);
+                Value::Bool(is_missing == *is_nothing)
+            }
+            Expression::Otherwise(left, instead) => {
+                let reason = match self.value(names, left) {
+                    Ok(Value::Nothing) => None,
+                    Err(Exit::Fail(reason)) => Some(Value::Text(reason)),
+                    other => return other,
+                };
+                let is_failure = reason.is_some();
+                let outer = names.remove(PROBLEM);
+                names.extend(reason.map(|reason| (PROBLEM.to_string(), reason)));
+                if !is_failure && let Some(outer) = &outer {
+                    // A missing value has no reason of its own.
+                    names.insert(PROBLEM.into(), outer.clone());
+                }
+                let value = match instead {
+                    Instead::Value(value) => self.value(names, value)?,
+                    Instead::Block(block) => {
+                        self.block(names, block)?;
+                        Value::Empty
+                    }
+                };
+                if is_failure {
+                    names.remove(PROBLEM);
+                    names.extend(outer.map(|outer| (PROBLEM.to_string(), outer)));
+                }
+                value
+            }
         })
     }
 
@@ -530,8 +660,9 @@ impl Machine<'_> {
             inner.insert(name.clone(), value);
         }
         let result = match self.block(&mut inner, &function.body) {
-            Ok(()) => None,
-            Err(Exit::Return(value)) => value,
+            Ok(()) => Ok(None),
+            Err(Exit::Return(value)) => Ok(value),
+            Err(Exit::Fail(reason)) => Err(Exit::Fail(reason)),
             Err(other) => return Err(other),
         };
         for (parameter, name, known) in changed {
@@ -541,7 +672,7 @@ impl Machine<'_> {
             }
             *reach(names, name, &known)? = value;
         }
-        Ok(result)
+        result
     }
 
     fn block(&mut self, names: &mut Names, block: &[Statement]) -> Run<()> {
@@ -621,6 +752,9 @@ impl Machine<'_> {
                 let value = value.as_ref().map(|value| self.value(names, value));
                 return Err(Exit::Return(value.transpose()?));
             }
+            Statement::Fail(reason) => {
+                return Err(Exit::Fail(self.value(names, reason)?.print()));
+            }
         }
         Ok(())
     }
@@ -668,6 +802,18 @@ enum Kind {
     Lent,
     /// Only to look at: other parameters, and what a loop counts with.
     Fixed,
+    /// `problem`, which can be given away but not stored into.
+    Reason,
+}
+
+const PROBLEM: &str = "problem";
+
+/// Whether it is a value that may be missing, or a list of those.
+fn has_gaps(ty: &Type) -> bool {
+    match ty {
+        Type::List(item) => has_gaps(item),
+        _ => matches!(ty, Type::Maybe(_)),
+    }
 }
 
 #[derive(Clone)]
@@ -681,9 +827,11 @@ struct Name {
 type Fields = (String, Vec<usize>);
 
 fn fields_of(place: &Place) -> Fields {
-    let fields = place.steps.iter().map_while(|step| match step {
+    let steps = place.steps.iter();
+    let steps = steps.filter(|step| !matches!(step, Step::Inside));
+    let fields = steps.map_while(|step| match step {
         Step::Field(field) => Some(*field),
-        Step::Item(_) => None,
+        _ => None,
     });
     (place.name.clone(), fields.collect())
 }
@@ -722,6 +870,13 @@ struct Generator {
     empty: Vec<Fields>,
     /// The lists that loops are going through.
     looped: Vec<Fields>,
+    /// What may be missing in general, but is there now. The compiler may know
+    /// about more.
+    there: Vec<Fields>,
+    /// How many `otherwise` are around this place, and how many loops there
+    /// were outside the innermost one that has a `problem`.
+    handlers: usize,
+    reason_loops: usize,
     /// What this line has used so far.
     line: Vec<Fields>,
     /// What this line changes.
@@ -729,6 +884,7 @@ struct Generator {
     loops: Vec<Loop>,
     /// Inside a function, what it returns.
     result: Option<Option<Type>>,
+    can_fail: bool,
     gives: bool,
     ended: bool,
 }
@@ -745,10 +901,14 @@ impl Generator {
             scopes: Vec::new(),
             empty: Vec::new(),
             looped: Vec::new(),
+            there: Vec::new(),
+            handlers: 0,
+            reason_loops: 0,
             line: Vec::new(),
             changing: Vec::new(),
             loops: Vec::new(),
             result: None,
+            can_fail: false,
             gives: true,
             ended: false,
         };
@@ -761,9 +921,11 @@ impl Generator {
             generator.function();
         }
         generator.result = None;
+        generator.can_fail = true;
+        generator.there.clear();
         generator.scopes = vec![Vec::new()];
         let mut main = generator.block(3);
-        while main.len() < 8 {
+        while main.len() < 8 && !generator.ended {
             main.extend(generator.block(3));
         }
         // Show everything that is left.
@@ -773,15 +935,32 @@ impl Generator {
                 steps: Vec::new(),
             };
             let fields = fields_of(&place);
-            if !generator.empty.iter().any(|empty| overlap(empty, &fields)) {
-                main.push(Statement::Print(Expression::Place(place)));
+            if generator.ended || generator.empty.iter().any(|empty| overlap(empty, &fields)) {
+                continue;
             }
+            main.push(match &name.ty {
+                Type::Maybe(_) => {
+                    let condition = Expression::IsNothing(place.clone(), false);
+                    let show = Statement::Print(Expression::Place(place));
+                    Statement::If(condition, vec![show], None)
+                }
+                _ => Statement::Print(Expression::Place(place)),
+            });
         }
         generator.program.main = main;
         (generator.program, careless)
     }
 
     fn any_type(&mut self, depth: usize) -> Type {
+        let ty = self.present_type(depth);
+        match self.random.chance(20) {
+            true => Type::Maybe(Box::new(ty)),
+            false => ty,
+        }
+    }
+
+    /// A type whose values are always there.
+    fn present_type(&mut self, depth: usize) -> Type {
         let single = [Type::Int, Type::Byte, Type::Float, Type::Bool, Type::Text];
         match self.random.below(10) {
             0..=1 => single[self.random.below(5)].clone(),
@@ -825,23 +1004,26 @@ impl Generator {
         }
         let result = self.random.chance(70).then(|| self.any_type(2));
         self.result = Some(result.clone());
+        self.can_fail = !matches!(result, Some(Type::Maybe(_))) && self.random.chance(40);
         self.scopes = vec![scope];
+        self.there.clear();
         self.empty.clear();
         self.ended = false;
         let mut body = self.block(2);
         if !self.ended {
-            body.extend(self.returning(result.is_some()));
+            body.extend(self.returning(result.is_some(), false));
         }
         self.ended = false;
         self.program.functions.push(Function {
             parameters,
             result,
+            can_fail: self.can_fail,
             body,
         });
     }
 
     /// Ends the function, after filling what was lent to it.
-    fn returning(&mut self, writes_return: bool) -> Vec<Statement> {
+    fn returning(&mut self, writes_return: bool, fails: bool) -> Vec<Statement> {
         let lent = self.scopes[0].clone();
         let is_lent = |empty: &Fields| {
             (lent.iter()).any(|name| name.kind == Kind::Lent && name.name == empty.0)
@@ -850,25 +1032,35 @@ impl Generator {
         if !writes_return {
             return statements;
         }
-        let result = self.result.clone().expect("only functions return");
+        let result = match fails {
+            true => Some(Type::Text),
+            false => self.result.clone().expect("only functions return"),
+        };
         let value = result.map(|ty| {
             let own = self.places(&ty, Use::Give);
             let own = own.into_iter().filter(|place| {
                 let mut names = self.scopes.iter().flatten();
-                names.any(|name| name.name == place.name && name.kind == Kind::Own)
+                let owns = [Kind::Own, Kind::Reason];
+                names.any(|name| name.name == place.name && owns.contains(&name.kind))
             });
             let own = own.collect();
             match self.random.pick(own) {
                 Some(place) if self.random.chance(60) => Expression::Place(place),
                 _ => {
-                    self.gives = false;
-                    let value = self.whole_or_own(&ty);
-                    self.gives = true;
+                    let gives = std::mem::replace(&mut self.gives, false);
+                    let value = match fails {
+                        true => self.new_value(&ty, 1),
+                        false => self.whole_or_own(&ty),
+                    };
+                    self.gives = gives;
                     value
                 }
             }
         });
-        statements.push(Statement::Return(value));
+        statements.push(match value {
+            Some(reason) if fails => Statement::Fail(reason),
+            value => Statement::Return(value),
+        });
         self.ended = true;
         statements
     }
@@ -878,6 +1070,24 @@ impl Generator {
         let (mut fill, rest): (Vec<Fields>, _) =
             self.empty.drain(..).partition(|empty| counts(empty));
         self.empty = rest;
+        for (name, fields) in &mut fill {
+            let mut ty = self.find(name).ty.clone();
+            for at in 0..fields.len() {
+                if let Type::Maybe(inner) = ty {
+                    // Outside the check, only all of it can get a new value.
+                    let around = (name.clone(), fields[..at].to_vec());
+                    if !self.there.contains(&around) {
+                        fields.truncate(at);
+                        break;
+                    }
+                    ty = *inner;
+                }
+                let Type::Thing(thing) = ty else {
+                    unreachable!("only things have fields");
+                };
+                ty = self.program.things[thing][fields[at]].clone();
+            }
+        }
         // A new value for a whole thing fills its fields too.
         fill.sort();
         fill.dedup_by(|inner, outer| contains(outer, inner));
@@ -892,6 +1102,9 @@ impl Generator {
             self.empty.extend_from_slice(&fill[at..]);
             let mut ty = self.find(name).ty.clone();
             for field in fields {
+                if let Type::Maybe(inner) = ty {
+                    ty = *inner;
+                }
                 let Type::Thing(thing) = ty else {
                     unreachable!("only things have fields");
                 };
@@ -902,6 +1115,7 @@ impl Generator {
                 steps: fields.iter().map(|field| Step::Field(*field)).collect(),
             };
             let value = self.own(&ty, 1);
+            self.changed(&place.name);
             statements.push(Statement::Store(place, None, value));
             self.empty.truncate(known);
         }
@@ -984,9 +1198,10 @@ impl Generator {
                     return None;
                 }
                 let fields = fields_of(&place);
-                let is_whole = fields.1.len() == place.steps.len();
+                let is_whole = !place.steps.iter().any(|step| matches!(step, Step::Item(_)));
                 self.empty
                     .retain(|empty| !(is_whole && contains(&fields, empty)));
+                self.changed(&place.name);
                 vec![Statement::Store(place, None, value)]
             }
             9..=11 => {
@@ -997,34 +1212,147 @@ impl Generator {
                 if !self.allows(&place, Use::Change) {
                     return None;
                 }
+                self.changed(&place.name);
                 vec![Statement::Add(value, place)]
             }
             12..=13 => {
                 let list = Type::List(Box::new(ty));
                 let places = self.places(&list, Use::Change);
                 let place = self.random.pick(places)?;
+                self.changed(&place.name);
                 vec![Statement::Do(Expression::Remove(self.position(), place))]
             }
-            14..=15 => match self.whole_or_own(&ty) {
-                // Nothing takes it here.
-                Expression::Give(_) => return None,
-                value => vec![Statement::Print(value)],
-            },
+            14..=15 => vec![Statement::Print(self.printed(&ty)?)],
             16 => {
                 let functions = self.functions(|result| result.is_none());
                 let function = self.random.pick(functions)?;
-                vec![Statement::Do(self.call(function, 2, true)?)]
+                let call = self.call(function, 2, true)?;
+                let call = match self.program.functions[function].can_fail {
+                    true => {
+                        let goes_on = self.random.chance(50);
+                        let block = self.handler(true, goes_on);
+                        Expression::Otherwise(Box::new(call), Instead::Block(block))
+                    }
+                    false => call,
+                };
+                vec![Statement::Do(call)]
             }
             17..=19 if depth > 0 => return self.if_statement(depth),
             20..=22 if depth > 0 => self.loop_statement(depth, ty),
             23 if depth < 3 => match (&self.result, self.loops.is_empty()) {
-                (Some(_), true) => self.returning(true),
+                (Some(_), true) => {
+                    let fails = self.can_fail && self.random.chance(40);
+                    self.returning(true, fails)
+                }
+                (None, true) if self.random.chance(10) => self.returning(true, true),
                 (None, true) => return None,
-                (Some(_), _) if self.random.chance(30) => self.returning(true),
+                (Some(_), _) if self.random.chance(30) => {
+                    let fails = self.can_fail && self.random.chance(40);
+                    self.returning(true, fails)
+                }
                 _ => self.leave_loop(),
             },
-            _ => vec![Statement::Print(self.look(&ty, 2))],
+            _ => vec![Statement::Print(self.printed(&ty)?)],
         })
+    }
+
+    /// Something in this name got a new value.
+    fn changed(&mut self, name: &str) {
+        self.there.retain(|there| there.0 != name);
+    }
+
+    /// A value whose type is clear without its place. That isn't so for a list
+    /// with gaps that is written out.
+    fn clear(&mut self, ty: &Type, depth: usize) -> Option<Expression> {
+        if !has_gaps(ty) {
+            return Some(self.look(ty, depth));
+        }
+        let places = self.places(ty, Use::Look);
+        let place = self.random.pick(places)?;
+        self.used(&place, ty);
+        Some(Expression::Place(place))
+    }
+
+    fn printed(&mut self, ty: &Type) -> Option<Expression> {
+        if let Type::Maybe(inner) = ty {
+            let value = self.maybe(inner, false, true)?;
+            return Some(self.or_instead(value, inner, false, true));
+        }
+        if self.random.chance(50) {
+            return self.clear(ty, 2);
+        }
+        // The new parts of a value can be handed over, but not all of it.
+        match self.whole_or_own(ty) {
+            Expression::Give(_) | Expression::Otherwise(..) => None,
+            Expression::List(_) if has_gaps(ty) => None,
+            value => Some(value),
+        }
+    }
+
+    /// What is after an `otherwise`. It leaves, unless it `goes_on`.
+    fn handler(&mut self, is_failure: bool, goes_on: bool) -> Vec<Statement> {
+        let (empty, there) = (self.empty.clone(), self.there.clone());
+        let (line, changing) = (self.line.clone(), self.changing.clone());
+        let gives = std::mem::replace(&mut self.gives, true);
+        let reason = self.start_handler(is_failure);
+        let mut block = Vec::new();
+        if goes_on || self.random.chance(40) {
+            block = self.block(0);
+        }
+        if !goes_on && !self.ended {
+            self.line.clear();
+            self.changing.clear();
+            block.extend(match (&self.result, self.loops.is_empty()) {
+                (_, false) if self.random.chance(60) => self.leave_loop(),
+                (Some(_), _) => {
+                    let fails = self.can_fail && self.random.chance(50);
+                    self.returning(true, fails)
+                }
+                (None, _) => self.returning(true, true),
+            });
+        }
+        self.end_handler(reason);
+        (self.line, self.changing) = (line, changing);
+        self.gives = gives;
+        match std::mem::take(&mut self.ended) {
+            true => (self.empty, self.there) = (empty, there),
+            false => {
+                self.empty.extend(empty);
+                self.there.retain(|known| there.contains(known));
+            }
+        }
+        block
+    }
+
+    /// Opens a scope that has `problem`, and hides the one from outside.
+    fn start_handler(&mut self, is_failure: bool) -> (Vec<Vec<Name>>, Vec<Fields>, usize) {
+        self.handlers += 1;
+        let outer = (self.scopes.clone(), self.empty.clone(), self.reason_loops);
+        self.scopes.push(Vec::new());
+        if is_failure {
+            for scope in &mut self.scopes {
+                scope.retain(|name| name.name != PROBLEM);
+            }
+            self.empty.retain(|empty| empty.0 != PROBLEM);
+            self.create(PROBLEM, Type::Text, Kind::Reason);
+            self.reason_loops = self.loops.len();
+        }
+        outer
+    }
+
+    fn end_handler(&mut self, (scopes, empty, loops): (Vec<Vec<Name>>, Vec<Fields>, usize)) {
+        self.handlers -= 1;
+        let had_own = self
+            .scopes
+            .last()
+            .is_some_and(|scope| scope.iter().any(|name| name.name == PROBLEM));
+        self.close();
+        self.scopes = scopes;
+        if had_own {
+            let hidden = empty.into_iter().filter(|empty| empty.0 == PROBLEM);
+            self.empty.extend(hidden);
+        }
+        self.reason_loops = loops;
     }
 
     fn leave_loop(&mut self) -> Vec<Statement> {
@@ -1082,8 +1410,23 @@ impl Generator {
     }
 
     fn if_statement(&mut self, depth: usize) -> Option<Vec<Statement>> {
-        let condition = self.look(&Type::Bool, 2);
+        let mut condition = self.look(&Type::Bool, 2);
+        // What is known to be there if it is true, and if it is false.
+        let mut known = [None, None];
+        if self.random.chance(50) {
+            let ty = Type::Maybe(Box::new(self.present_type(2)));
+            let places = self.places(&ty, Use::Look);
+            if let Some(place) = self.random.pick(places) {
+                let is_nothing = self.random.chance(40);
+                if !place.steps.iter().any(|step| matches!(step, Step::Item(_))) {
+                    known[usize::from(is_nothing)] = Some(fields_of(&place));
+                }
+                condition = Expression::IsNothing(place, is_nothing);
+            }
+        }
         let before = self.empty.clone();
+        let there_before = self.there.clone();
+        let mut ways_there = Vec::new();
         // Sometimes both branches create the same name, which then lives on.
         let shared = self.random.chance(25).then(|| {
             let (name, ty) = (self.new_name(), self.any_type(2));
@@ -1092,9 +1435,11 @@ impl Generator {
         let branches = 1 + usize::from(shared.is_some() || self.random.chance(60));
         let mut ways_out = Vec::new();
         let mut blocks = Vec::new();
-        for _ in 0..branches {
+        for branch in 0..branches {
             self.line.clear();
             self.changing.clear();
+            self.there = there_before.clone();
+            self.learn(&known, branch);
             let mut block = Vec::new();
             if let Some((name, ty)) = &shared {
                 let value = self.own(ty, 1);
@@ -1112,6 +1457,7 @@ impl Generator {
             }
             if !self.ended {
                 ways_out.push(self.empty.clone());
+                ways_there.push(self.there.clone());
             }
             blocks.push(block);
             self.empty = before.clone();
@@ -1119,7 +1465,13 @@ impl Generator {
         }
         if branches == 1 {
             ways_out.push(before);
+            self.there = there_before;
+            self.learn(&known, 1);
+            ways_there.push(self.there.clone());
         }
+        self.there = ways_there.pop().unwrap_or_default();
+        self.there
+            .retain(|known| ways_there.iter().all(|way| way.contains(known)));
         self.ended = ways_out.is_empty();
         self.empty = ways_out.concat();
         if let Some((name, ty)) = shared
@@ -1132,11 +1484,27 @@ impl Generator {
         Some(vec![Statement::If(condition, yes, no)])
     }
 
+    /// What a check says on one of its two paths. On the other one the value is
+    /// missing, whatever was known before.
+    fn learn(&mut self, known: &[Option<Fields>; 2], path: usize) {
+        self.there.extend(known[path].clone());
+        if let Some(missing) = &known[1 - path] {
+            self.there.retain(|there| !contains(missing, there));
+        }
+    }
+
     fn loop_statement(&mut self, depth: usize, ty: Type) -> Vec<Statement> {
         let name = self.new_name();
         let looped = self.looped.len();
-        let kind = self.random.below(3);
+        let mut kind = self.random.below(3);
         let mut list = None;
+        if has_gaps(&ty) {
+            // Written out, the list wouldn't say what is missing.
+            let of = Type::List(Box::new(ty.clone()));
+            if self.places(&of, Use::Look).is_empty() {
+                kind = 2;
+            }
+        }
         if kind == 0 {
             let of = Type::List(Box::new(ty.clone()));
             let places = self.places(&of, Use::Look);
@@ -1157,6 +1525,7 @@ impl Generator {
             empty_before: empty_before.clone(),
             empty_at_breaks: Vec::new(),
         });
+        self.there.clear();
         self.scopes.push(Vec::new());
         match kind {
             0 => self.create(&name, ty, Kind::Fixed),
@@ -1172,6 +1541,7 @@ impl Generator {
         self.looped.truncate(looped);
         self.empty = empty_before;
         self.empty.extend(ended.empty_at_breaks);
+        self.there.clear();
         self.ended = false;
         let times = self.random.below(4);
         vec![match (kind, list) {
@@ -1195,7 +1565,15 @@ impl Generator {
     fn places(&mut self, ty: &Type, for_use: Use) -> Vec<Place> {
         let mut found = Vec::new();
         for name in self.scopes.concat() {
-            if name.kind == Kind::Fixed && for_use != Use::Look {
+            let can = match (name.kind, for_use) {
+                (_, Use::Look) => true,
+                (Kind::Fixed, _) => false,
+                // The next round of a loop would have none to give.
+                (Kind::Reason, Use::Give) => self.loops.len() == self.reason_loops,
+                (Kind::Reason, _) => false,
+                _ => true,
+            };
+            if !can {
                 continue;
             }
             let place = Place {
@@ -1223,6 +1601,14 @@ impl Generator {
             return;
         }
         match ty {
+            Type::Maybe(inner) if self.there.contains(&fields_of(&place)) => {
+                let is_in_list = place.steps.iter().any(|step| matches!(step, Step::Item(_)));
+                if !is_in_list {
+                    let mut part = place;
+                    part.steps.push(Step::Inside);
+                    self.parts(part, inner, wanted, for_use, depth, found);
+                }
+            }
             Type::List(item) if for_use != Use::Give => {
                 let mut part = place;
                 part.steps.push(Step::Item(self.position()));
@@ -1244,7 +1630,7 @@ impl Generator {
             return true;
         }
         let fields = fields_of(place);
-        let is_part_of_list = fields.1.len() < place.steps.len();
+        let is_part_of_list = place.steps.iter().any(|step| matches!(step, Step::Item(_)));
         let is_empty = self.empty.iter().any(|empty| match for_use {
             // What is in it may be empty, but not what is around it.
             Use::Fill if !is_part_of_list => overlap(empty, &fields) && !contains(&fields, empty),
@@ -1278,22 +1664,120 @@ impl Generator {
             if let Some(list) = self.random.pick(places)
                 && self.random.chance(40)
             {
+                self.changed(&list.name);
                 return Expression::Remove(self.position(), list);
             }
             let functions = self.functions(|result| result == Some(ty));
             if let Some(function) = self.random.pick(functions)
                 && let Some(call) = self.call(function, 2, true)
             {
-                return call;
+                return match self.program.functions[function].can_fail {
+                    true => self.or_instead(call, ty, true, true),
+                    false => call,
+                };
             }
         }
+        if self.random.chance(15)
+            && !matches!(ty, Type::Maybe(_))
+            && let Some(value) = self.maybe(ty, true, true)
+        {
+            return self.or_instead(value, ty, true, true);
+        }
         self.own(ty, 2)
+    }
+
+    /// A value that may be missing, and is that type by itself. If it `keeps`
+    /// the value, something new owns it.
+    fn maybe(&mut self, inner: &Type, keeps: bool, whole: bool) -> Option<Expression> {
+        let ty = Type::Maybe(Box::new(inner.clone()));
+        let functions = self.functions(|result| result == Some(&ty));
+        if self.random.chance(40)
+            && let Some(function) = self.random.pick(functions)
+            && let Some(call) = self.call(function, 1, whole)
+        {
+            return Some(call);
+        }
+        let list = Type::List(Box::new(ty.clone()));
+        let lists = self.places(&list, Use::Change);
+        if whole
+            && self.random.chance(20)
+            && let Some(list) = self.random.pick(lists)
+        {
+            self.changed(&list.name);
+            return Some(Expression::Remove(self.position(), list));
+        }
+        if keeps && self.gives && self.random.chance(40) && !self.program.copies_freely(&ty) {
+            let places = self.places(&ty, Use::Give);
+            if let Some(place) = self.random.pick(places) {
+                let fields = fields_of(&place);
+                self.line.push(fields.clone());
+                self.empty.push(fields);
+                return Some(Expression::Give(place));
+            }
+        }
+        let places = self.places(&ty, Use::Look);
+        let place = self.random.pick(places)?;
+        if keeps && !self.program.copies_freely(&ty) {
+            return Some(Expression::Copy(place));
+        }
+        self.used(&place, &ty);
+        Some(Expression::Place(place))
+    }
+
+    /// Adds an `otherwise` to a value that may be missing, or to a call that
+    /// can fail.
+    fn or_instead(&mut self, value: Expression, ty: &Type, keeps: bool, whole: bool) -> Expression {
+        let is_failure = match &value {
+            Expression::Call(function, _) => self.program.functions[*function].can_fail,
+            _ => false,
+        };
+        // After "otherwise" it is missing.
+        let there = self.there.clone();
+        if let Expression::Place(place) | Expression::Copy(place) | Expression::Give(place) = &value
+        {
+            let missing = Some(fields_of(place));
+            self.learn(&[None, missing], 0);
+        }
+        let can_leave = self.handlers < 2 && (!self.loops.is_empty() || self.result.is_some());
+        if whole && self.random.chance(50) && (can_leave || self.random.chance(20)) {
+            let block = self.handler(is_failure, false);
+            self.there = there;
+            return Expression::Otherwise(Box::new(value), Instead::Block(block));
+        }
+        let empty = self.empty.clone();
+        let reason = self.start_handler(is_failure);
+        let instead = match keeps {
+            _ if is_failure && *ty == Type::Text && self.random.chance(40) => {
+                Expression::Place(Place {
+                    name: PROBLEM.into(),
+                    steps: Vec::new(),
+                })
+            }
+            true => self.own(ty, 1),
+            false => self.look(ty, 1),
+        };
+        self.end_handler(reason);
+        self.empty.extend(empty);
+        self.there = there;
+        Expression::Otherwise(Box::new(value), Instead::Value(Box::new(instead)))
     }
 
     /// A value that something can keep.
     fn own(&mut self, ty: &Type, depth: usize) -> Expression {
         if self.program.copies_freely(ty) {
             return self.look(ty, depth);
+        }
+        if let Type::Maybe(inner) = ty
+            && self.random.chance(40)
+        {
+            return self.own(inner, depth);
+        }
+        if depth > 0
+            && self.random.chance(8)
+            && !matches!(ty, Type::Maybe(_))
+            && let Some(value) = self.maybe(ty, true, false)
+        {
+            return self.or_instead(value, ty, true, false);
         }
         if self.gives && self.random.chance(45) {
             let places = self.places(ty, Use::Give);
@@ -1316,6 +1800,18 @@ impl Generator {
                 return Expression::Place(place);
             }
         }
+        if let Type::Maybe(inner) = ty
+            && self.random.chance(40)
+        {
+            return self.look(inner, depth);
+        }
+        if depth > 0
+            && self.random.chance(12)
+            && !matches!(ty, Type::Maybe(_))
+            && let Some(value) = self.maybe(ty, false, false)
+        {
+            return self.or_instead(value, ty, false, false);
+        }
         self.new_value(ty, depth)
     }
 
@@ -1331,7 +1827,15 @@ impl Generator {
             if let Some(function) = self.random.pick(functions)
                 && let Some(call) = self.call(function, depth - 1, false)
             {
-                return call;
+                if !self.program.functions[function].can_fail {
+                    return call;
+                }
+                let empty = self.empty.clone();
+                let reason = self.start_handler(true);
+                let instead = Box::new(self.new_value(ty, depth - 1));
+                self.end_handler(reason);
+                self.empty.extend(empty);
+                return Expression::Otherwise(Box::new(call), Instead::Value(instead));
             }
         }
         let deeper = depth.saturating_sub(1);
@@ -1370,8 +1874,9 @@ impl Generator {
             }
             Type::Bool => Expression::Bool(self.random.chance(50)),
             Type::Text if depth > 0 && self.random.chance(60) => {
-                let ty = self.any_type(1);
-                match self.look(&ty, 0) {
+                let ty = self.present_type(1);
+                let value = self.clear(&ty, 0);
+                match value.unwrap_or(Expression::Whole(7)) {
                     // Text in text would need no braces.
                     value @ (Expression::Text(_) | Expression::Insert(_)) => value,
                     value => Expression::Insert(Box::new(value)),
@@ -1389,6 +1894,8 @@ impl Generator {
                 let items = (0..count).map(|_| self.own(item, deeper)).collect();
                 Expression::List(items)
             }
+            Type::Maybe(_) if self.random.chance(50) => Expression::Nothing,
+            Type::Maybe(inner) => self.new_value(inner, depth),
             Type::Thing(thing) => {
                 let fields = self.program.things[*thing].clone();
                 let fields = fields.iter().map(|ty| self.own(ty, deeper)).collect();
@@ -1431,6 +1938,7 @@ impl Generator {
                         return None;
                     };
                     self.changing.push(place.name.clone());
+                    self.changed(&place.name);
                     Expression::Changing(place)
                 }
             });
@@ -1461,7 +1969,10 @@ fn flowt(folder: &Path, arguments: &[&str]) -> Command {
 fn ending(output: &Output) -> (String, String) {
     let out = String::from_utf8_lossy(&output.stdout).into_owned();
     let error = String::from_utf8_lossy(&output.stderr);
-    let code = error.split(' ').next().unwrap_or_default().to_string();
+    let mut code = error.split(' ').next().unwrap_or_default().to_string();
+    if let Some((_, reason)) = error.split_once("\nThe program stopped: ") {
+        code += &format!(" {}", reason.strip_suffix('\n').unwrap_or(reason));
+    }
     (out, code)
 }
 
@@ -1480,6 +1991,7 @@ fn try_program(seed: u64, folder: &Path, tally: &Mutex<Tally>) -> Result<(), Str
     let expected = match &run {
         Ok(()) => Ok(String::new()),
         Err(Exit::Stop(code)) => Ok(code.to_string()),
+        Err(Exit::Fail(reason)) => Ok(format!("E0910 {reason}")),
         Err(Exit::Unsound(what)) => Err(what),
         Err(Exit::TooLong) => {
             tally.lock().unwrap().skipped += 1;

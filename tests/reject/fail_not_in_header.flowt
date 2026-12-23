@@ -1,0 +1,18 @@
+# error: E0251 line 10
+# error: E0251 line 14
+# error: E0251 line 17
+# A function that can fail says so in its first line.
+to split of total: Int by people: Int returns Int or fails
+    if people is 0, fail "nobody"
+    return total // people
+
+to check of n: Int
+    if n > 3, fail "too large"
+    print n
+
+to half of n: Int returns Int
+    return split of n by 2 otherwise fail
+
+to find of n: Int returns Int or nothing
+    if n > 3, fail "too large"
+    return n

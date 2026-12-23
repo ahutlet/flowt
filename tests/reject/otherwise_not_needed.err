@@ -1,0 +1,45 @@
+E0250 tests/reject/otherwise_not_needed.flowt line 20
+    x = 3 otherwise 4
+          ^^^^^^^^^
+What comes before this can't be missing and can't fail, so "otherwise" never does anything.
+Fix: leave out "otherwise" and what follows it.
+E0250 tests/reject/otherwise_not_needed.flowt line 21
+    y = double of 3 otherwise 4
+                    ^^^^^^^^^
+What comes before this can't be missing and can't fail, so "otherwise" never does anything.
+Fix: leave out "otherwise" and what follows it.
+E0250 tests/reject/otherwise_not_needed.flowt line 22
+    greet of 3 otherwise
+               ^^^^^^^^^
+What comes before this can't be missing and can't fail, so "otherwise" never does anything.
+Fix: leave out "otherwise" and what follows it.
+E0250 tests/reject/otherwise_not_needed.flowt line 25
+    print numbers[0] otherwise 0
+                     ^^^^^^^^^
+An item that isn't in the list stops the program, so "otherwise" never does anything here.
+Fix: compare the position with "count of" the list before this, and leave out "otherwise".
+E0250 tests/reject/otherwise_not_needed.flowt line 26
+    print numbers[4] otherwise fail "none"
+                     ^^^^^^^^^
+An item that isn't in the list stops the program, so "otherwise" never does anything here.
+Fix: compare the position with "count of" the list before this, and leave out "otherwise".
+E0250 tests/reject/otherwise_not_needed.flowt line 27
+    z = find of 1 otherwise nothing
+                            ^^^^^^^
+This may already be nothing, so "otherwise nothing" changes nothing.
+Fix: leave out "otherwise nothing".
+E0250 tests/reject/otherwise_not_needed.flowt line 28
+    w = 1 + 2 otherwise 0
+              ^^^^^^^^^
+What comes before this can't be missing and can't fail, so "otherwise" never does anything.
+Fix: leave out "otherwise" and what follows it.
+E0250 tests/reject/otherwise_not_needed.flowt line 29
+    add 1 to changing numbers otherwise fail "full"
+                              ^^^^^^^^^
+What comes before this can't be missing and can't fail, so "otherwise" never does anything.
+Fix: leave out "otherwise" and what follows it.
+E0250 tests/reject/otherwise_not_needed.flowt line 30
+    v = remove at 0 from changing numbers otherwise 0
+                                          ^^^^^^^^^
+An item that isn't in the list stops the program, so "otherwise" never does anything here.
+Fix: compare the position with "count of" the list before this, and leave out "otherwise".

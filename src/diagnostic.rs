@@ -89,6 +89,10 @@ codes! {
     E0128,
     /// Changing something that isn't a name, or part of one.
     E0129,
+    /// `otherwise` where it doesn't fit, or with the wrong thing after it.
+    E0130,
+    /// `or nothing` or `or fails` written wrongly in a type.
+    E0131,
     /// Part of Flowt, but not built yet.
     E0199,
 
@@ -182,6 +186,28 @@ codes! {
     E0244,
     /// A thing that holds too much directly.
     E0245,
+    /// Using a value that may be missing without checking it.
+    E0246,
+    /// Checking for nothing where there is always a value.
+    E0247,
+    /// `nothing` where there has to be a value, or where its type isn't known.
+    E0248,
+    /// A call that can fail, without saying what happens then.
+    E0249,
+    /// `otherwise` after something that can't be missing or fail.
+    E0250,
+    /// `fail` in a function whose first line doesn't say so.
+    E0251,
+    /// A function that can return nothing without saying so in its first line.
+    E0252,
+    /// A reason that isn't text.
+    E0253,
+    /// A value after `otherwise` of another type than what it replaces.
+    E0254,
+    /// A block after `otherwise` that has no value and doesn't leave.
+    E0255,
+    /// `problem`, or `fail` without a reason, where nothing failed.
+    E0256,
 
     // Ownership.
     /// Using a value after giving it away.
@@ -227,6 +253,8 @@ codes! {
     E0908,
     /// Lists inside each other, too deep to follow.
     E0909,
+    /// The program itself says `fail`.
+    E0910,
 }
 
 #[derive(Clone, Debug)]

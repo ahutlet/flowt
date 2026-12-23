@@ -1,0 +1,11 @@
+# error: E0202 line 11
+# One branch stores a number, and the other one that may be missing.
+to find of n: Int returns Int or nothing
+    if n > 0, return n
+    return nothing
+
+if find of 1 is nothing
+    x = 1
+else
+    x = find of 2
+print x

@@ -1,0 +1,65 @@
+# A function can fail with any kind of result, and frees what it owns.
+thing Report
+    title: Text
+    lines: List of Text
+
+to check of n: Int returns nothing or fails
+    if n % 2 is 0, fail "{n} is even."
+
+to report of n: Int with take title: Text returns Report or fails
+    lines = ["line {n}"]
+    check of n otherwise fail
+    add "more {n}" to changing lines
+    check of (n // 2) otherwise fail "Half of {n}: {problem}"
+    return Report(title: give title, lines: give lines)
+
+to add_all from take words: List of Text to changing all: List of Text returns nothing or fails
+    for word in words
+        if word is "", fail "There is an empty word after {count of all}."
+        add (copy of word) to changing all
+
+to swap changing all: List of Text returns List of Text or fails
+    old = give all
+    all = ["new"]
+    if count of old > 2, fail "There were {count of old}."
+    return old
+
+to scan of n: Int returns nothing or fails
+    for word in ["x{n}", "y{n}"]
+        part = "{word}!"
+        if word is "y2", fail part
+        print part
+
+to is_above of n: Int returns Bool or fails
+    if n is 0, fail "no answer"
+    return n > 0
+
+to small of n: Int returns UInt8 or fails
+    if n > 255, fail "too large"
+    return UInt8 of n
+
+for n in 1 to 4
+    made = report of n with "Report {n}" otherwise
+        print problem
+        continue
+    print made
+made = report of 3 with "Last" otherwise Report(title: "none", lines: [])
+print made.title
+made = report of 5 with "Last" otherwise Report(title: "none", lines: [])
+print made.title
+
+all: List of Text = []
+add_all from ["a", "b"] to changing all otherwise fail
+add_all from ["c", "", "d"] to changing all otherwise
+    print problem
+print all
+for turn in 1 to 2
+    old = swap changing all otherwise
+        print problem
+        continue
+    print old
+for n in 1 to 2
+    scan of n otherwise
+        print "found {problem}"
+print "{is_above of 0 otherwise false} {is_above of 3 otherwise false}"
+print "{small of 300 otherwise 9} {small of 200 otherwise 9}"

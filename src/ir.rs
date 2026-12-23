@@ -44,6 +44,8 @@ pub enum StopReason {
     DoesNotFit(TypeId),
     /// The list is empty, and this needs an item.
     EmptyList(BuiltIn),
+    /// The program itself says `fail`, with a reason.
+    Failed,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -53,9 +55,13 @@ pub struct Function {
     pub name: String,
     /// The slots its arguments go into.
     pub parameters: Vec<(Slot, Mode)>,
+    /// The type of the value it returns. For a function that can fail that is
+    /// whether it failed.
     pub result: TypeId,
-    /// Where a result that is too large for a value goes.
-    pub result_slot: Option<Slot>,
+    /// Where the caller wants what isn't returned as a value: a result that is
+    /// too large for one, or any result of a function that can fail, and then
+    /// the reason. Only the one that goes with how it ended has something.
+    pub result_slots: Vec<Slot>,
     pub slots: Vec<SlotInfo>,
     /// How many values its instructions produce.
     pub values: u32,
@@ -97,7 +103,7 @@ pub enum End {
         yes: BlockId,
         no: BlockId,
     },
-    /// Results that aren't values are in the function's `result_slot`.
+    /// Results that aren't values are in the function's `result_slots`.
     Return(Option<Operand>),
     /// Never runs.
     Unreachable,
@@ -183,6 +189,27 @@ pub enum Instruction {
         condition: Operand,
         stop: StopId,
     },
+    /// Stops the program with the text in this slot as the reason.
+    StopWith {
+        stop: StopId,
+        reason: Slot,
+    },
+    /// Whether a value that may be missing is there.
+    IsThere {
+        to: Value,
+        maybe: Slot,
+    },
+    /// Says whether a value that may be missing is there. The value itself goes
+    /// `Inside`.
+    SetThere {
+        maybe: Slot,
+        there: bool,
+    },
+    /// Finds the value in one that may be missing.
+    Inside {
+        to: Slot,
+        maybe: Slot,
+    },
     /// Whether two values that are made of parts have the same parts.
     Equal {
         to: Value,
@@ -192,8 +219,8 @@ pub enum Instruction {
     Call {
         /// Where a result that is a value goes.
         to: Option<Value>,
-        /// Where any other result goes.
-        into: Option<Slot>,
+        /// Where the function's `result_slots` are.
+        into: Vec<Slot>,
         function: FunctionId,
         arguments: Vec<Argument>,
     },

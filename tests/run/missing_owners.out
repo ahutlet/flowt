@@ -1,0 +1,19 @@
+name 1
+kept name 1
+kept nothing
+kept name 2
+kept nothing
+kept plain
+name 1!
+kept only name 1
+name 1
+text 2!
+none
+name 3!
+kept text 2
+kept text 2
+name 4
+name 6
+true
+r1
+Pair(left: "l1", right: nothing)

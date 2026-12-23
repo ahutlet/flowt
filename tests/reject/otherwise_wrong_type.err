@@ -1,0 +1,55 @@
+E0254 tests/reject/otherwise_wrong_type.flowt line 30
+    print find of 1 otherwise "none"
+                              ^^^^^^
+This takes the place of an Int (a whole number), but it is Text.
+E0254 tests/reject/otherwise_wrong_type.flowt line 31
+    print split of 1 by 1 otherwise "none"
+                                    ^^^^^^
+This takes the place of an Int (a whole number), but it is Text.
+E0254 tests/reject/otherwise_wrong_type.flowt line 32
+    print word of 1 otherwise 3
+                              ^
+This takes the place of Text, but it is an Int (a whole number).
+E0254 tests/reject/otherwise_wrong_type.flowt line 33
+    print find of 1 otherwise 2.5
+                              ^^^
+This takes the place of an Int (a whole number), but it is a Float (a decimal number).
+E0254 tests/reject/otherwise_wrong_type.flowt line 34
+    print find of 1 otherwise word of 2 otherwise "a"
+                              ^^^^^^^^^^^^^^^^^^^^^^^
+This takes the place of an Int (a whole number), but it is Text.
+E0224 tests/reject/otherwise_wrong_type.flowt line 35
+    print find of 1 otherwise greet
+                              ^^^^^
+greet doesn't return anything, so there is no value here.
+Fix: call it on its own line, or make it return a value.
+E0224 tests/reject/otherwise_wrong_type.flowt line 36
+    check of 1 otherwise 3
+                         ^
+The call before this "otherwise" returns nothing, so there is no value to replace.
+Fix: write what to do instead on its own line under this one.
+E0224 tests/reject/otherwise_wrong_type.flowt line 37
+    x = check of 1 otherwise 3
+        ^^^^^^^^^^
+check doesn't return anything, so there is no value here.
+Fix: call it on its own line, or make it return a value.
+E0246 tests/reject/otherwise_wrong_type.flowt line 38
+    print find of 1 otherwise find of 2
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+This may be nothing, so it needs a check before it is used.
+Fix: add one more "otherwise" with a value that is always there, like "otherwise 0".
+E0246 tests/reject/otherwise_wrong_type.flowt line 40
+    total = find of 1 otherwise find of 2
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+This may be nothing, so it needs a check before it is used.
+Fix: add one more "otherwise" with a value that is always there, like "otherwise 0".
+E0114 tests/reject/otherwise_wrong_type.flowt line 41
+    split of 1 by 1 otherwise fail
+    ^^^^^^^^^^^^^^^
+This line works out a value and then does nothing with it.
+Fix: store it in a name, print it, or remove the line.
+E0114 tests/reject/otherwise_wrong_type.flowt line 42
+    split of 1 by 1 otherwise 3
+    ^^^^^^^^^^^^^^^
+This line works out a value and then does nothing with it.
+Fix: store it in a name, print it, or remove the line.

@@ -1,0 +1,18 @@
+# Storing something that is there counts as a check.
+best: Int or nothing = nothing
+for score in [3, 9, 4]
+    if best is nothing or score > best
+        best = score
+if best is nothing, best = 0
+print best + 1
+
+best = nothing
+if best is nothing
+    best = 2
+else
+    best = best * 2
+print best + 1
+
+best = 1
+best = best + 1
+print best

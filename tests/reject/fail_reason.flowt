@@ -1,0 +1,20 @@
+# error: E0256 line 8
+# error: E0253 line 9
+# error: E0119 line 12
+# error: E0256 line 17
+# error: E0246 line 20
+# "fail" ends a function with a reason in words.
+to check of n: Int returns nothing or fails
+    if n is 0, fail
+    if n is 1, fail 5
+    if n is 3
+        fail "three"
+        print n
+
+to find of n: Int returns Int or nothing
+    return nothing
+
+x = find of 1 otherwise fail
+word: Text or nothing = nothing
+word = [word][0]
+fail word

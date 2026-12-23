@@ -1,0 +1,42 @@
+# error: E0254 line 30
+# error: E0254 line 31
+# error: E0254 line 32
+# error: E0254 line 33
+# error: E0254 line 34
+# error: E0224 line 35
+# error: E0224 line 36
+# error: E0224 line 37
+# error: E0246 line 38
+# error: E0246 line 40
+# error: E0114 line 41
+# error: E0114 line 42
+# What comes after "otherwise" is the same kind of value.
+to split of total: Int by people: Int returns Int or fails
+    if people is 0, fail "nobody"
+    return total // people
+
+to find of n: Int returns Int or nothing
+    return nothing
+
+to word of n: Int returns Text or nothing
+    return nothing
+
+to check of n: Int returns nothing or fails
+    if n > 3, fail "too large"
+
+to greet
+    print "hi"
+
+print find of 1 otherwise "none"
+print split of 1 by 1 otherwise "none"
+print word of 1 otherwise 3
+print find of 1 otherwise 2.5
+print find of 1 otherwise word of 2 otherwise "a"
+print find of 1 otherwise greet
+check of 1 otherwise 3
+x = check of 1 otherwise 3
+print find of 1 otherwise find of 2
+total = 1
+total = find of 1 otherwise find of 2
+split of 1 by 1 otherwise fail
+split of 1 by 1 otherwise 3

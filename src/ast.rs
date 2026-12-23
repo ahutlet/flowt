@@ -32,7 +32,7 @@ pub enum StatementKind {
     Print(Expression),
     If {
         branches: Vec<Branch>,
-        otherwise: Option<Otherwise>,
+        last_else: Option<Else>,
     },
     For {
         name: Name,
@@ -53,7 +53,9 @@ pub enum StatementKind {
     Break,
     Continue,
     Return(Option<Expression>),
-    /// A function call on its own line.
+    /// `fail "reason"`, or `fail` alone for the reason there already is.
+    Fail(Option<Expression>),
+    /// A function call on its own line, with any `otherwise` after it.
     Call(Expression),
 }
 
@@ -64,7 +66,7 @@ pub struct Branch {
     pub body: Block,
 }
 
-pub struct Otherwise {
+pub struct Else {
     pub start: Span,
     pub body: Block,
 }
@@ -83,6 +85,8 @@ pub enum TypeNameKind {
     Named(String),
     /// `List of _`
     List(Box<TypeName>),
+    /// `_ or nothing`
+    Maybe(Box<TypeName>),
 }
 
 pub struct Expression {
@@ -97,7 +101,10 @@ pub enum ExpressionKind {
     Decimal(f64),
     Bool(bool),
     Text(Vec<TextPiece>),
+    Nothing,
     Name(String),
+    /// The reason of a failure.
+    Problem,
     Negate(Box<Expression>),
     Not(Box<Expression>),
     Binary {
@@ -127,6 +134,22 @@ pub enum ExpressionKind {
     Field(Box<Expression>, Name),
     /// `temps[0]`
     Item(Box<Expression>, Box<Expression>),
+    /// `place of "hen" in animals otherwise 0`
+    Otherwise(Box<Otherwise>),
+}
+
+pub struct Otherwise {
+    pub value: Expression,
+    /// The word itself.
+    pub word: Span,
+    pub instead: Instead,
+}
+
+/// What happens when the value before `otherwise` isn't there.
+pub enum Instead {
+    Value(Expression),
+    /// Lines that run then. One action on the same line is a block too.
+    Block(Block),
 }
 
 /// What a function does with a value it is called with.

@@ -1,0 +1,7 @@
+# error: E0246 line 7
+# A function that nothing calls is checked as far as that is possible.
+to never of value
+    if value is nothing, return 0
+    found: Int or nothing = 3
+    found = value
+    return found + 1

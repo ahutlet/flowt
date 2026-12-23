@@ -1,0 +1,9 @@
+# error: E0210 line 7
+# error: E0210 line 9
+# "or" joins conditions. "otherwise" gives another value.
+to find of n: Int returns Int or nothing
+    return nothing
+
+x = find of 1 or 3
+y = 3
+y = find of 1 or y

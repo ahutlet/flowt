@@ -1,0 +1,38 @@
+# Part of a thing that may be missing can be given away. The rest is freed,
+# also where the thing turned out to be missing.
+thing Parcel
+    label: Text
+    items: List of Text
+    note: Text or nothing
+
+to parcel of n: Int returns Parcel or nothing
+    if n is 0, return nothing
+    return Parcel(label: "label {n}", items: ["item {n}"], note: "note {n}")
+
+to spend take text: Text
+    print "used {text}"
+
+# After a round with a parcel, its old parts are still in memory.
+for n in [2, 0, 1, 0]
+    one = parcel of n
+    if one is not nothing
+        spend give one.label
+        if n is 2 and one.note is not nothing, spend give one.note
+    else
+        print "missing"
+
+for n in 0 to 1
+    one = parcel of n
+    if one is not nothing
+        spend give one.label
+        one.label = "again {n}"
+        print one
+    one = parcel of (1 - n)
+    print one is nothing
+
+to label of n: Int returns Text
+    one = parcel of n
+    if one is nothing, return "no label"
+    return one.label
+
+print "{label of 0}, {label of 3}"

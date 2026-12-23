@@ -1,0 +1,12 @@
+# error: E0910 line 11
+# The reason comes from the function that failed first.
+to split of total: Int by people: Int returns Int or fails
+    if people is 0, fail "There is nobody to split {total} with."
+    return total // people
+
+to half of n: Int by people: Int returns Int or fails
+    return split of n by people otherwise fail
+
+print half of 8 by 2 otherwise fail
+print half of 9 by 0 otherwise fail
+print "never"

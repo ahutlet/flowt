@@ -1,0 +1,21 @@
+# error: E0255 line 9
+# error: E0255 line 11
+# error: E0255 line 20
+# There is no value after this block, so it has to leave.
+to find of n: Int returns Int or nothing
+    return nothing
+
+to seat of n: Int returns Int
+    x = find of n otherwise
+        print "none"
+    y = find of n otherwise
+        if n is 0, return 1
+    z = find of n otherwise
+        if n is 0
+            return 1
+        else
+            return 2
+    return x + y + z
+
+x = find of 1 otherwise
+    y = 3

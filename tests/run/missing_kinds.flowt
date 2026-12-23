@@ -1,0 +1,32 @@
+# Every kind of value can be missing.
+thing Point
+    x: Int
+    y: Int
+
+to half of n: Int returns Int or nothing
+    if n % 2 is 0, return n // 2
+    return nothing
+
+whole: Int or nothing = 5
+small: UInt8 or nothing = 200
+decimal: Float or nothing = 2.5
+flag: Bool or nothing = false
+word: Text or nothing = "hen"
+list: List of Int or nothing = [1, 2]
+point: Point or nothing = Point(x: 1, y: 2)
+print "{whole} {small} {decimal} {flag} {word} {list} {point}"
+
+whole = nothing
+small = nothing
+decimal = nothing
+flag = nothing
+word = nothing
+list = nothing
+point = nothing
+print whole is nothing and small is nothing and decimal is nothing and flag is nothing
+print word is nothing and list is nothing and point is nothing
+
+four = half of 8
+none = half of 7
+if four is not nothing, print four + 1
+if none is nothing, print "7 has no half."

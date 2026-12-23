@@ -1,0 +1,38 @@
+# "or nothing" belongs to everything before it.
+thing Shelf
+    books: List of Text or nothing
+    gaps: List of (Text or nothing)
+
+gaps: List of (Int or nothing) = [1, nothing, 3]
+print gaps
+add nothing to changing gaps
+add 5 to changing gaps
+gaps[0] = nothing
+gaps[1] = 2
+print "{gaps} {count of gaps}"
+last = remove at 4 from changing gaps
+first = remove at 0 from changing gaps
+print "{last is 5} {first is nothing} {gaps}"
+
+words: List of Text or nothing = nothing
+print words is nothing
+words = ["a"]
+add "b" to changing words
+words[0] = "c"
+print "{words} {count of words} {words[1]}"
+for word in words
+    print word
+
+shelf = Shelf(books: nothing, gaps: ["x", nothing])
+print shelf
+shelf.books = ["y"]
+if shelf.books is not nothing
+    add "z" to changing shelf.books
+    print count of shelf.books
+shelf.gaps[1] = "w"
+print shelf
+
+nested: List of (List of (Int or nothing) or nothing) = [[1, nothing], nothing, []]
+print nested
+copied = copy of nested
+print copied is nested

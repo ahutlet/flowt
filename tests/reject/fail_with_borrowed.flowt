@@ -1,0 +1,27 @@
+# error: E0311 line 13
+# error: E0311 line 18
+# error: E0303 line 23
+# error: E0307 line 27
+# A function that fails gives back what it borrowed, like one that returns.
+to keep take words: List of Text
+    print words
+
+to check of n: Int returns nothing or fails
+    if n > 3, fail "too large"
+
+to swap changing words: List of Text with n: Int returns nothing or fails
+    keep give words
+    if n > 3, fail "too large"
+    words = []
+
+to clear changing words: List of Text with n: Int returns nothing or fails
+    keep give words
+    check of n otherwise fail
+    words = []
+
+to reason of word: Text returns nothing or fails
+    fail word
+
+to own of word: Text returns nothing or fails
+    reason = copy of word
+    fail give reason

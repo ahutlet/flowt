@@ -1,0 +1,30 @@
+# error: E0250 line 20
+# error: E0250 line 21
+# error: E0250 line 22
+# error: E0250 line 25
+# error: E0250 line 26
+# error: E0250 line 27
+# error: E0250 line 28
+# error: E0250 line 29
+# error: E0250 line 30
+# "otherwise" only goes with what can be missing or fail.
+to double of n: Int returns Int
+    return n * 2
+
+to find of n: Int returns Int or nothing
+    return nothing
+
+to greet of n: Int
+    print n
+
+x = 3 otherwise 4
+y = double of 3 otherwise 4
+greet of 3 otherwise
+    print "no"
+numbers = [1]
+print numbers[0] otherwise 0
+print numbers[4] otherwise fail "none"
+z = find of 1 otherwise nothing
+w = 1 + 2 otherwise 0
+add 1 to changing numbers otherwise fail "full"
+v = remove at 0 from changing numbers otherwise 0

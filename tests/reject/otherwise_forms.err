@@ -1,0 +1,86 @@
+E0113 tests/reject/otherwise_forms.flowt line 23
+    x = find of 1 otherwise
+                  ^^^^^^^^^
+This "otherwise" has no block: nothing is indented under it.
+Fix: indent the lines that belong to it by 4 spaces.
+E0130 tests/reject/otherwise_forms.flowt line 24
+    y = find of 1 otherwise print 3
+                            ^^^^^
+On the same line, only a value or one of "return", "break", "continue" and "fail" can come after "otherwise".
+Fix: put this on its own line under it, indented by 4 spaces.
+E0130 tests/reject/otherwise_forms.flowt line 25
+    y = find of 1 otherwise y = 3
+                            ^
+On the same line, only a value or one of "return", "break", "continue" and "fail" can come after "otherwise".
+Fix: put this on its own line under it, indented by 4 spaces.
+E0130 tests/reject/otherwise_forms.flowt line 26
+    y = 1 + (find of 1 otherwise return)
+                                 ^^^^^^
+Only a value can come after "otherwise" here.
+Fix: store this in a name on a line of its own first. That line can leave.
+E0130 tests/reject/otherwise_forms.flowt line 27
+    y = [find of 1 otherwise fail "a"]
+                             ^^^^
+Only a value can come after "otherwise" here.
+Fix: store this in a name on a line of its own first. That line can leave.
+E0130 tests/reject/otherwise_forms.flowt line 28
+    print "{find of 1 otherwise fail "a"}"
+                                ^^^^
+Only a value can come after "otherwise" here.
+Fix: store this in a name on a line of its own first. That line can leave.
+E0130 tests/reject/otherwise_forms.flowt line 29
+    if find of 1 otherwise fail "a"
+                           ^^^^
+Only a value can come after "otherwise" here.
+Fix: store this in a name on a line of its own first. That line can leave.
+E0130 tests/reject/otherwise_forms.flowt line 31
+    while find of 1 otherwise fail "a"
+                              ^^^^
+Only a value can come after "otherwise" here.
+Fix: store this in a name on a line of its own first. That line can leave.
+E0130 tests/reject/otherwise_forms.flowt line 33
+    for i in 1 to find of 1 otherwise fail "a"
+                                      ^^^^
+Only a value can come after "otherwise" here.
+Fix: store this in a name on a line of its own first. That line can leave.
+E0116 tests/reject/otherwise_forms.flowt line 35
+    if y is 0, y = find of 1 otherwise
+                             ^^^^^^^^^
+Only one simple action fits after the comma, and this "otherwise" starts a block.
+Fix: remove the comma and indent the rest under this line.
+E0130 tests/reject/otherwise_forms.flowt line 37
+    otherwise 3
+    ^^^^^^^^^
+This "otherwise" has no value before it on the same line.
+Fix: put it after a value, or write "else" for the rest of an "if".
+E0111 tests/reject/otherwise_forms.flowt line 38
+    z = otherwise 3
+        ^^^^^^^^^
+A value is missing here, before "otherwise".
+E0130 tests/reject/otherwise_forms.flowt line 41
+    otherwise
+    ^^^^^^^^^
+This "otherwise" has no value before it on the same line.
+Fix: put it after a value, or write "else" for the rest of an "if".
+E0130 tests/reject/otherwise_forms.flowt line 43
+    y = find of 1 otherwise if y is 0, print 1
+                            ^^
+On the same line, only a value or one of "return", "break", "continue" and "fail" can come after "otherwise".
+Fix: put this on its own line under it, indented by 4 spaces.
+E0115 tests/reject/otherwise_forms.flowt line 44
+    y = find of 1 otherwise break
+                            ^^^^^
+"break" only works inside a loop.
+E0120 tests/reject/otherwise_forms.flowt line 45
+    y = find of 1 otherwise return
+                            ^^^^^^
+"return" only works inside a function.
+E0111 tests/reject/otherwise_forms.flowt line 46
+    y = find of 1, otherwise 3
+                 ^
+, doesn't belong here: the line was already complete before it.
+E0130 tests/reject/otherwise_forms.flowt line 47
+    y = find of 1 else 3
+                  ^^^^
+"else" only goes with "if".
+Fix: write "otherwise" for a value to use instead.

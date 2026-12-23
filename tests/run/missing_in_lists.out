@@ -1,0 +1,12 @@
+[1, nothing, 3]
+[nothing, 2, 3, nothing, 5] 5
+true true [2, 3, nothing]
+true
+["c", "b"] 2 b
+c
+b
+Shelf(books: nothing, gaps: ["x", nothing])
+2
+Shelf(books: ["y", "z"], gaps: ["x", "w"])
+[[1, nothing], nothing, []]
+true

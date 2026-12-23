@@ -1,0 +1,13 @@
+# error: E0910 line 13
+to split of total: Int by people: Int returns Int or fails
+    if people is 0, fail "There is nobody."
+    return total // people
+
+total = 0
+total = split of 9 by 0 otherwise
+    print problem
+    total = 7
+    total = split of 9 by 3 otherwise
+        fail
+    print "still {total}"
+    fail "The end: {problem}"

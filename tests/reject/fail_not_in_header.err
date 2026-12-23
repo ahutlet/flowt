@@ -1,0 +1,15 @@
+E0251 tests/reject/fail_not_in_header.flowt line 10
+        if n > 3, fail "too large"
+                  ^^^^^^^^^^^^^^^^
+check can fail here, and its first line doesn't say so.
+Fix: write "returns nothing or fails" at its end, or the type of what it returns in place of "nothing".
+E0251 tests/reject/fail_not_in_header.flowt line 14
+        return split of n by 2 otherwise fail
+                                         ^^^^
+half can fail here, and its first line doesn't say so.
+Fix: write "returns Int or fails" at its end.
+E0251 tests/reject/fail_not_in_header.flowt line 17
+        if n > 3, fail "too large"
+                  ^^^^^^^^^^^^^^^^
+find can fail here, and its first line doesn't say so.
+Fix: write "returns Int or fails" there, or "return nothing" here.

@@ -1,0 +1,23 @@
+# Failing passes through functions that call themselves.
+to depth of n: Int returns Int or fails
+    if n < 0, fail "went below zero"
+    if n is 0, return 0
+    deeper = depth of (n - 2) otherwise fail "{problem} from {n}"
+    return deeper + 2
+
+to steps of n: Int returns Int or nothing
+    if n < 0, return nothing
+    if n is 0, return 0
+    rest = steps of (n - 3) otherwise return nothing
+    return rest + 1
+
+to try_depth of n: Int
+    found = depth of n otherwise
+        print problem
+        return
+    print found
+
+try_depth of 6
+try_depth of 5
+print steps of 9 otherwise -1
+print steps of 8 otherwise -1

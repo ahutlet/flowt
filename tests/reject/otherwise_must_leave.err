@@ -1,0 +1,15 @@
+E0255 tests/reject/otherwise_must_leave.flowt line 9
+        x = find of n otherwise
+                      ^^^^^^^^^
+The lines under this "otherwise" can reach their end, and then there is no value for this line.
+Fix: end them with "return" or "fail", or write a value after "otherwise".
+E0255 tests/reject/otherwise_must_leave.flowt line 11
+        y = find of n otherwise
+                      ^^^^^^^^^
+The lines under this "otherwise" can reach their end, and then there is no value for this line.
+Fix: end them with "return" or "fail", or write a value after "otherwise".
+E0255 tests/reject/otherwise_must_leave.flowt line 20
+    x = find of 1 otherwise
+                  ^^^^^^^^^
+The lines under this "otherwise" can reach their end, and then there is no value for this line.
+Fix: end them with "fail", or write a value after "otherwise".

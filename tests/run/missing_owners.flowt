@@ -1,0 +1,64 @@
+# Text, lists and things that may be missing have one owner too.
+thing Pair
+    left: Text
+    right: Text or nothing
+
+to name of n: Int returns Text or nothing
+    if n is 0, return nothing
+    return "name {n}"
+
+to keep take word: Text or nothing
+    if word is nothing
+        print "kept nothing"
+    else
+        print "kept {word}"
+
+to keep_word take word: Text
+    print "kept only {word}"
+
+to passed take word: Text or nothing returns Text or nothing
+    return word
+
+to longer of word: Text or nothing returns Text
+    if word is nothing, return "none"
+    return "{word}!"
+
+one = name of 1
+none = name of 0
+two = copy of one
+if two is not nothing, print two
+keep give one
+keep give none
+keep (name of 2)
+keep nothing
+keep "plain"
+if two is not nothing
+    three = copy of two
+    print longer of two
+    keep_word give two
+    print three
+
+word = "text {1 + 1}"
+print longer of word
+print longer of nothing
+print longer of (name of 3)
+keep (copy of word)
+keep give word
+
+back = passed (name of 4)
+if back is not nothing, print back
+back = name of 5
+back = name of 0
+back = name of 6
+if back is not nothing
+    moved = give back
+    print moved
+    back = "new {moved}"
+print back is "new name 6"
+
+pair = Pair(left: "l{1}", right: "r{1}")
+if pair.right is not nothing
+    right = give pair.right
+    print right
+    pair.right = nothing
+print pair

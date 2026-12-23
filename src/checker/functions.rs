@@ -1,5 +1,6 @@
 //! Checks functions, once for each set of argument types they are called with.
 
+use super::missing::Handles;
 use super::*;
 
 impl<'a> Checker<'a> {
@@ -11,10 +12,11 @@ impl<'a> Checker<'a> {
                 let written = parameter.written_type.as_ref();
                 parameters.push(written.map(|written| self.written_type(written)));
             }
-            let result = header
-                .written_result
-                .as_ref()
-                .map(|written| self.written_type(written));
+            let result = match &header.written_result {
+                Some(written) => Some(self.written_type(written)),
+                // It says `returns nothing or fails`.
+                None => header.can_fail.then_some(Types::NOTHING),
+            };
             self.signatures.push(Signature { parameters, result });
 
             let untyped = header.parameters.iter().find(|p| p.written_type.is_none());
@@ -51,30 +53,56 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// Checks a call. `needs_value` is false when it stands on its own line.
+    /// Checks a call.
     pub(super) fn call(
         &mut self,
         span: Span,
         id: FunctionId,
-        arguments: &[ast::Expression],
-        needs_value: bool,
+        arguments: &'a [ast::Expression],
+        handles: Handles,
     ) -> Expression {
+        let needs_value = !handles.no_value;
         let header = self.headers.defined(id);
         let mut typed = Vec::new();
         let mut types = Vec::new();
         for (at, argument) in arguments.iter().enumerate() {
             let written = self.signatures[id.0 as usize].parameters[at];
             let mode = header.parameters[at].mode;
-            let argument = match written {
+            let mut argument = match written {
                 _ if mode == Mode::Change => match self.place(argument) {
+                    // It gets the whole place if it may store nothing there.
+                    Some(place) if written.is_some_and(|ty| self.types.inside(ty).is_some()) => {
+                        Self::whole_place(place)
+                    }
                     Some(place) => place,
                     None => self.unknown(argument.span),
                 },
                 Some(written) => self.next_to(argument, written),
                 None => self.expression(argument),
             };
+            if written.is_none() && argument.ty == Types::NOTHING {
+                let parameter = &header.parameters[at].name;
+                let error = Diagnostic::new(
+                    Code::E0248,
+                    argument.span,
+                    format!(
+                        "{} doesn't say what {parameter} is when it is there.",
+                        header.name
+                    ),
+                );
+                self.error(error.fix(format!(
+                    "write its type in the first line of {}, such as \"{parameter}: Int or nothing\".",
+                    header.name
+                )));
+                argument = self.unknown(argument.span);
+            }
             let ty = written.unwrap_or(argument.ty);
-            if !self.types.accepts(ty, argument.ty) {
+            let fits = match mode {
+                // What is changed stays where it is, so it can't be fitted.
+                Mode::Change => self.types.same(ty, argument.ty),
+                _ => self.types.accepts(ty, argument.ty),
+            };
+            if !fits && !self.only_unchecked(ty, &argument) {
                 let error = Diagnostic::new(
                     Code::E0223,
                     argument.span,
@@ -88,15 +116,30 @@ impl<'a> Checker<'a> {
                 );
                 // A converted number is a new one, so it can't be changed.
                 match mode {
+                    _ if argument.ty == Types::NOTHING => self.error(error.fix(format!(
+                        "write \"{}: {} or nothing\" in the first line of {}, if it may be missing.",
+                        header.parameters[at].name,
+                        self.types.name(ty),
+                        header.name
+                    ))),
                     Mode::Change => self.error(error),
                     _ => self.error_with_conversion(error, ty, &argument),
                 }
+            }
+            if mode != Mode::Change {
+                argument = self.fitted(argument, ty);
             }
             types.push(ty);
             typed.push(Argument {
                 mode,
                 value: argument,
             });
+        }
+        for argument in typed
+            .iter()
+            .filter(|argument| argument.mode == Mode::Change)
+        {
+            self.changed(&argument.value);
         }
         let instance = self.instance(id, types, Some(span));
         let result = self.instances[instance.0 as usize].result;
@@ -130,6 +173,9 @@ impl<'a> Checker<'a> {
             None => Types::NOTHING,
             Some(ty) => ty,
         };
+        if header.can_fail && !handles.failure {
+            self.not_handled(name, span);
+        }
         Expression {
             kind: ExpressionKind::Call(instance, typed),
             ty,
@@ -137,7 +183,10 @@ impl<'a> Checker<'a> {
         }
     }
 
-    pub(super) fn call_statement(&mut self, call: &ast::Expression) -> Option<StatementKind> {
+    pub(super) fn call_statement(&mut self, call: &'a ast::Expression) -> Option<StatementKind> {
+        if let ast::ExpressionKind::Otherwise(otherwise) = &call.kind {
+            return self.otherwise_statement(call.span, otherwise);
+        }
         let ast::ExpressionKind::Call {
             function,
             arguments,
@@ -153,20 +202,26 @@ impl<'a> Checker<'a> {
             }
             _ => return self.add(arguments),
         };
-        let value = self.call(call.span, *id, arguments, false);
+        let handles = Handles {
+            no_value: true,
+            ..Handles::default()
+        };
+        let value = self.call(call.span, *id, arguments, handles);
         let ExpressionKind::Call(instance, _) = value.kind else {
             unreachable!("a call stays one");
         };
         let state = &mut self.instances[instance.0 as usize];
         match state.result {
             Some(Types::NOTHING | Types::UNKNOWN) => {}
+            // The error about the failure comes first.
+            Some(_) if self.headers.defined(*id).can_fail => {}
             Some(_) => self.unused_result(value.span, *id),
             None => state.unused_results.push(call.span),
         }
         Some(StatementKind::Call(value))
     }
 
-    fn unused_result(&mut self, span: Span, id: FunctionId) {
+    pub(super) fn unused_result(&mut self, span: Span, id: FunctionId) {
         let parameters = &self.headers.defined(id).parameters;
         let error = parser::does_nothing(span, self.frame.function.is_some());
         self.error(match parameters.iter().any(|p| p.mode == Mode::Change) {
@@ -247,6 +302,7 @@ impl<'a> Checker<'a> {
             parameters,
             types_written: header.parameters.iter().all(|p| p.written_type.is_some()),
             result,
+            can_fail: header.can_fail,
             locals: frame.locals,
             block,
         });
@@ -322,14 +378,17 @@ impl<'a> Checker<'a> {
                     header.name
                 ),
             )
-            .fix("add a \"return\" as its last line."),
+            .fix(match self.types.inside(result) {
+                Some(_) => "add \"return nothing\" as its last line.",
+                None => "add a \"return\" as its last line.",
+            }),
         );
     }
 
     pub(super) fn return_statement(
         &mut self,
         span: Span,
-        value: Option<&ast::Expression>,
+        value: Option<&'a ast::Expression>,
     ) -> StatementKind {
         let function = self.frame.function.as_ref().expect("the parser checked");
         let header = function.header;
@@ -339,16 +398,22 @@ impl<'a> Checker<'a> {
             Some(known) => self.next_to(value, known),
             None => self.expression(value),
         });
-        let (ty, place) = match &value {
+        let (mut ty, place) = match &value {
             Some(value) => (value.ty, value.span),
             None => (Types::NOTHING, span),
         };
+        let states_result = header.written_result.is_some() || header.can_fail;
+        let may_be_missing =
+            value.is_some() && ty == Types::NOTHING || self.types.inside(ty).is_some();
+        if !states_result && may_be_missing {
+            self.unstated_nothing(header, known, ty, place);
+            ty = Types::UNKNOWN;
+        }
         // Working out the value can settle the type, through recursion.
         let expected = *self.instances[at].result.get_or_insert(ty);
         let returned = *self.instances[at].returned.get_or_insert(place);
-        let public_needs_type = header.is_public
-            && header.written_result.is_none()
-            && !matches!(ty, Types::NOTHING | Types::UNKNOWN);
+        let public_needs_type =
+            header.is_public && !states_result && !matches!(ty, Types::NOTHING | Types::UNKNOWN);
         if public_needs_type {
             self.error(
                 Diagnostic::new(
@@ -364,8 +429,10 @@ impl<'a> Checker<'a> {
                     self.types.name(ty)
                 )),
             );
-        } else if !self.types.accepts(expected, ty)
-            || (expected == Types::NOTHING) != (ty == Types::NOTHING)
+        } else if self.returns_wrong(expected, ty, value.is_some())
+            && !value
+                .as_ref()
+                .is_some_and(|value| self.only_unchecked(expected, value))
         {
             let error = self.wrong_return(header, expected, ty, returned, place);
             let fix = value
@@ -376,7 +443,52 @@ impl<'a> Checker<'a> {
                 None => error,
             });
         }
+        let value = value.map(|value| self.fitted(value, expected));
         StatementKind::Return(self.leave(), value)
+    }
+
+    /// Whether a `return` doesn't go with what the function returns. `return
+    /// nothing` and `return` alone have the same type.
+    fn returns_wrong(&self, expected: TypeId, ty: TypeId, has_value: bool) -> bool {
+        match (expected, ty) {
+            (Types::NOTHING, Types::NOTHING) => has_value,
+            (Types::NOTHING, _) => true,
+            (_, Types::NOTHING) => !has_value || self.types.inside(expected).is_none(),
+            _ => !self.types.accepts(expected, ty),
+        }
+    }
+
+    /// The error for a function that can return `nothing`, when its first line
+    /// doesn't say so.
+    fn unstated_nothing(
+        &mut self,
+        header: &Header,
+        known: Option<TypeId>,
+        ty: TypeId,
+        place: Span,
+    ) {
+        let error = Diagnostic::new(
+            Code::E0252,
+            place,
+            format!(
+                "{} can return nothing here, and its first line doesn't say so.",
+                header.name
+            ),
+        );
+        let example = match (self.types.inside(ty), known) {
+            (Some(inner), _) => Some(inner),
+            (None, Some(known)) if !matches!(known, Types::NOTHING | Types::UNKNOWN) => Some(known),
+            _ => None,
+        };
+        self.error(match example {
+            Some(inner) => error.fix(format!(
+                "write \"returns {} or nothing\" at its end.",
+                self.types.name(inner)
+            )),
+            None => error.fix(
+                "write what it returns at its end, such as \"returns Int or nothing\". If it never returns a value, write \"return\" alone here.",
+            ),
+        });
     }
 
     fn wrong_return(
@@ -387,9 +499,9 @@ impl<'a> Checker<'a> {
         returned: Span,
         place: Span,
     ) -> Diagnostic {
-        let promise = match header.written_result {
-            Some(_) => format!("should return {}", self.types.described(expected)),
-            None => format!(
+        let promise = match header.written_result.is_some() || header.can_fail {
+            true => format!("should return {}", self.types.described(expected)),
+            false => format!(
                 "returns {} on line {}",
                 match expected {
                     Types::UNKNOWN => "a value".to_string(),
@@ -408,12 +520,31 @@ impl<'a> Checker<'a> {
             place,
             format!("{} {promise}, but {this}.", header.name),
         );
-        match self.types.is_whole(expected) && self.types.is_decimal(ty) {
-            true => error.fix(format!(
+        let is_decimal = self.types.is_whole(expected) && self.types.is_decimal(ty);
+        match (expected, ty) {
+            (Types::NOTHING, Types::NOTHING) => {
+                let message = format!("{} never returns a value.", header.name);
+                Diagnostic::new(Code::E0226, place, message).fix("write \"return\" alone.")
+            }
+            (Types::NOTHING, _) if header.can_fail => error.fix(format!(
+                "write \"returns {} or fails\" at the end of its first line.",
+                self.types.name(ty)
+            )),
+            (_, Types::NOTHING) if self.types.inside(expected).is_some() => {
+                error.fix("write \"return nothing\".")
+            }
+            (_, Types::NOTHING) if header.can_fail => {
+                error.fix("return a value, or write \"fail\" and a reason.")
+            }
+            (_, Types::NOTHING) if header.written_result.is_some() => error.fix(format!(
+                "return a value, or write \"returns {} or nothing\" at the end of its first line.",
+                self.types.name(expected)
+            )),
+            _ if is_decimal => error.fix(format!(
                 "write \"returns {}\" at the end of its first line.",
                 self.types.name(ty)
             )),
-            false => error.fix("return the same kind of value every time."),
+            _ => error.fix("return the same kind of value every time."),
         }
     }
 }

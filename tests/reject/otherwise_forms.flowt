@@ -1,0 +1,47 @@
+# error: E0113 line 23
+# error: E0130 line 24
+# error: E0130 line 25
+# error: E0130 line 26
+# error: E0130 line 27
+# error: E0130 line 28
+# error: E0130 line 29
+# error: E0130 line 31
+# error: E0130 line 33
+# error: E0116 line 35
+# error: E0130 line 37
+# error: E0111 line 38
+# error: E0130 line 41
+# error: E0130 line 43
+# error: E0115 line 44
+# error: E0120 line 45
+# error: E0111 line 46
+# error: E0130 line 47
+# "otherwise" comes at the end of what it belongs to.
+to find of n: Int returns Int or nothing
+    return nothing
+
+x = find of 1 otherwise
+y = find of 1 otherwise print 3
+y = find of 1 otherwise y = 3
+y = 1 + (find of 1 otherwise return)
+y = [find of 1 otherwise fail "a"]
+print "{find of 1 otherwise fail "a"}"
+if find of 1 otherwise fail "a"
+    print 1
+while find of 1 otherwise fail "a"
+    print 1
+for i in 1 to find of 1 otherwise fail "a"
+    print 1
+if y is 0, y = find of 1 otherwise
+    print 1
+otherwise 3
+z = otherwise 3
+if y is 0
+    print 1
+otherwise
+    print 2
+y = find of 1 otherwise if y is 0, print 1
+y = find of 1 otherwise break
+y = find of 1 otherwise return
+y = find of 1, otherwise 3
+y = find of 1 else 3

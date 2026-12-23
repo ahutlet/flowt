@@ -1,0 +1,9 @@
+# error: E0111 line 6
+# error: E0111 line 7
+# error: E0111 line 8
+# error: E0111 line 9
+# "//" divides, and a comment starts with "#".
+x = 1 // the first one
+y = 2 // half of it
+print x // show it
+z = x // y w

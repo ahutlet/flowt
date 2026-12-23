@@ -1,0 +1,9 @@
+# error: E0202 line 9
+# What a block after "otherwise" makes stays in it.
+to check of n: Int returns nothing or fails
+    if n > 3, fail "too large"
+
+check of 1 otherwise
+    note = "no"
+    print note
+print note

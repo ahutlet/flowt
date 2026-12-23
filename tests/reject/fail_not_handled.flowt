@@ -1,0 +1,37 @@
+# error: E0249 line 23
+# error: E0249 line 25
+# error: E0249 line 26
+# error: E0249 line 27
+# error: E0249 line 28
+# error: E0249 line 29
+# error: E0249 line 30
+# error: E0249 line 31
+# error: E0249 line 32
+# error: E0249 line 33
+# error: E0249 line 34
+# error: E0249 line 35
+# error: E0249 line 37
+# The line that calls a function that can fail says what happens then.
+to split of total: Int by people: Int returns Int or fails
+    if people is 0, fail "nobody"
+    return total // people
+
+to check of n: Int returns nothing or fails
+    if n > 3, fail "too large"
+
+to half of n: Int returns Int or fails
+    return split of n by 2
+
+each = split of 12 by 3
+print split of 12 by 3
+print "{split of 12 by 3}"
+check of 3
+split of 12 by 3
+if split of 12 by 3 is 4, print 1
+total = 1 + (split of 12 by 3)
+total = 1 + (split of 12 by 3) otherwise 0
+print "{split of 12 by 3} each" otherwise "nobody"
+print count of [split of 1 by 1]
+for i in 1 to (split of 12 by 3)
+    print i
+total = split of (split of 12 by 3) by 2 otherwise 0

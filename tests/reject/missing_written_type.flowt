@@ -1,0 +1,70 @@
+# error: E0131 line 24
+# error: E0131 line 27
+# error: E0131 line 30
+# error: E0131 line 33
+# error: E0131 line 36
+# error: E0131 line 39
+# error: E0131 line 42
+# error: E0131 line 45
+# error: E0131 line 48
+# error: E0131 line 51
+# error: E0131 line 55
+# error: E0131 line 56
+# error: E0127 line 57
+# error: E0131 line 58
+# error: E0131 line 59
+# error: E0131 line 60
+# error: E0131 line 62
+# error: E0131 line 63
+# error: E0131 line 64
+# error: E0101 line 65
+# error: E0131 line 66
+# error: E0101 line 70
+# The type is written with "or nothing" and nothing else.
+to a of n: Int or Text
+    print 1
+
+to b of n: Int or fails
+    print 1
+
+to c of n: Int returns Int or nothing or fails
+    print 1
+
+to d of n: Int returns Int or fails or nothing
+    print 1
+
+to e of n: Int returns nothing
+    print 1
+
+to f of n: Int returns fails
+    print 1
+
+to g of n: Int returns nothing or Int
+    print 1
+
+to h of n: Int returns (Int or nothing) or fails
+    print 1
+
+to i of n: Int returns (Int or fails)
+    print 1
+
+to j of n: nothing
+    print 1
+
+thing Point
+    x: Int or
+    y: Int or fails
+    z: Int or nothing = 3
+    w: (Int or nothing
+    v: List of (Int)
+    u: nothing
+
+k: Int or nothing or nothing = 1
+l: (Int or nothing) or nothing = 1
+m: (Int) = 1
+n: Int? = 1
+to o of n: Int returns Int or error
+    return n
+
+p = 1
+print p ?? 3

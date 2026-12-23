@@ -29,7 +29,10 @@ pub enum Type {
     List(TypeId),
     /// Defined by the program. [`Types::fields`] has what is in it.
     Thing,
-    /// What a function without a result returns.
+    /// This type `or nothing`.
+    Maybe(TypeId),
+    /// What a function without a result returns, and the type of `nothing`
+    /// before it is known what is missing.
     Nothing,
     /// The type of something that already has an error. It fits everywhere, so
     /// one mistake is reported once.
@@ -57,6 +60,8 @@ pub struct Types {
     by_name: HashMap<String, TypeId>,
     /// By the type of their items.
     lists: HashMap<TypeId, TypeId>,
+    /// By the type of what may be missing.
+    maybes: HashMap<TypeId, TypeId>,
 }
 
 /// In the order of the constants below.
@@ -99,6 +104,7 @@ impl Types {
             entries: Vec::new(),
             by_name: HashMap::new(),
             lists: HashMap::new(),
+            maybes: HashMap::new(),
         };
         for (name, kind) in BUILT_IN {
             types.add_named(name, *kind);
@@ -141,15 +147,61 @@ impl Types {
         if let Some(known) = self.lists.get(&item) {
             return *known;
         }
+        let name = match self.get(item) {
+            Type::Maybe(_) => format!("List of ({})", self.name(item)),
+            _ => format!("List of {}", self.name(item)),
+        };
         let list = self.add(Entry {
             kind: Type::List(item),
-            name: format!("List of {}", self.name(item)),
+            name,
             fields: Vec::new(),
             owns: true,
             depth: self.entry(item).depth + 1,
         });
         self.lists.insert(item, list);
         list
+    }
+
+    /// This type `or nothing`.
+    pub fn maybe_of(&mut self, inner: TypeId) -> TypeId {
+        if matches!(self.get(inner), Type::Maybe(_) | Type::Unknown) {
+            return inner;
+        }
+        if let Some(known) = self.maybes.get(&inner) {
+            return *known;
+        }
+        let maybe = self.add(Entry {
+            kind: Type::Maybe(inner),
+            name: format!("{} or nothing", self.name(inner)),
+            fields: Vec::new(),
+            // This follows the type inside, which may not have its fields yet.
+            owns: false,
+            depth: self.entry(inner).depth,
+        });
+        self.maybes.insert(inner, maybe);
+        maybe
+    }
+
+    /// Whether this is only `nothing`, or lists of it, which says nothing about
+    /// what is missing.
+    pub fn is_nothing(&self, id: TypeId) -> bool {
+        match self.get(id) {
+            Type::List(item) => self.is_nothing(item),
+            kind => kind == Type::Nothing,
+        }
+    }
+
+    /// The type of what may be missing, if this is such a type.
+    pub fn inside(&self, id: TypeId) -> Option<TypeId> {
+        match self.get(id) {
+            Type::Maybe(inner) => Some(inner),
+            _ => None,
+        }
+    }
+
+    /// The type of a value once it is known to be there.
+    pub fn present(&self, id: TypeId) -> TypeId {
+        self.inside(id).unwrap_or(id)
     }
 
     fn entry(&self, id: TypeId) -> &Entry {
@@ -168,6 +220,7 @@ impl Types {
     pub fn with_article(&self, id: TypeId) -> String {
         let name = self.name(id);
         match self.get(id) {
+            Type::Maybe(inner) => format!("{} or nothing", self.with_article(inner)),
             Type::Text | Type::Nothing => name.to_string(),
             Type::Unknown => "something with an error in it".to_string(),
             // "a UInt8", because it is said "you int".
@@ -188,6 +241,7 @@ impl Types {
             }
             (_, Type::Decimal { .. }) => format!("{name} (a small decimal number)"),
             (_, Type::Bool) => format!("{name} (true or false)"),
+            (_, Type::Maybe(inner)) => format!("{} or nothing", self.described(inner)),
             _ => name,
         }
     }
@@ -251,23 +305,29 @@ impl Types {
     /// Whether storing a value again just copies it. Everything else has one
     /// owner that frees it (SPEC.md section 11).
     pub fn copies_freely(&self, id: TypeId) -> bool {
-        !self.entry(id).owns
+        !self.entry(self.present(id)).owns
     }
 
-    /// Whether a value of one type can go where the other is expected. An
-    /// unknown type can turn out to be anything.
-    pub fn accepts(&self, holds: TypeId, value: TypeId) -> bool {
-        match (self.get(holds), self.get(value)) {
+    /// Whether two types are the same. An unknown type can turn out to be
+    /// anything.
+    pub fn same(&self, a: TypeId, b: TypeId) -> bool {
+        match (self.get(a), self.get(b)) {
             (Type::Unknown, _) | (_, Type::Unknown) => true,
-            (Type::List(holds), Type::List(value)) => self.accepts(holds, value),
-            _ => holds == value,
+            (Type::List(a), Type::List(b)) | (Type::Maybe(a), Type::Maybe(b)) => self.same(a, b),
+            _ => a == b,
         }
+    }
+
+    /// Whether a value of one type can go where the other is expected.
+    pub fn accepts(&self, holds: TypeId, value: TypeId) -> bool {
+        let is_missing_or_there = |inner| value == Types::NOTHING || self.same(inner, value);
+        self.same(holds, value) || self.inside(holds).is_some_and(is_missing_or_there)
     }
 
     /// Whether part of the type is unknown.
     pub fn is_unknown(&self, id: TypeId) -> bool {
         match self.get(id) {
-            Type::List(item) => self.is_unknown(item),
+            Type::List(inner) | Type::Maybe(inner) => self.is_unknown(inner),
             kind => kind == Type::Unknown,
         }
     }

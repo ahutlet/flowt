@@ -30,6 +30,7 @@ const RUNTIME: &str = "\
 
 declare void @flowt_stop(ptr nocapture, i64) cold noreturn nounwind
 declare void @flowt_stop_item(ptr nocapture, i64, i64, i64, i64, i1 zeroext, i64) cold noreturn nounwind
+declare void @flowt_stop_reason(ptr nocapture, i64, i64, ptr nocapture, i1 zeroext) cold noreturn nounwind
 declare void @flowt_print_letters(ptr nocapture, i64) nounwind
 declare void @flowt_print_text(ptr nocapture) nounwind
 declare void @flowt_print_whole(i64, i1 zeroext) nounwind
@@ -74,6 +75,8 @@ const MARKS: &str = "\
 /// item that isn't there. No program has these letters in its own text there.
 const POSITION: char = '\u{e000}';
 const COUNT: char = '\u{e001}';
+/// The same for the reason in an error from `fail`.
+const REASON: char = '\u{e002}';
 
 pub fn write(
     program: &Program,
@@ -218,6 +221,11 @@ fn explain(stop: Stop, types: &Types, sources: &Sources) -> Diagnostic {
             ),
         )
         .fix("make sure there is always a point where it stops calling itself, or use a loop."),
+        StopReason::Failed => Diagnostic::new(
+            Code::E0910,
+            stop.span,
+            format!("The program stopped: {REASON}"),
+        ),
     }
 }
 
@@ -240,6 +248,8 @@ fn type_name(types: &Types, ty: TypeId) -> String {
         Type::Text => "%Text".into(),
         Type::List(_) => "%List".into(),
         Type::Thing => format!("%thing.{}", types.name(ty)),
+        // Whether it is there, and what it is.
+        Type::Maybe(inner) => format!("{{ i1, {} }}", type_name(types, inner)),
         Type::Nothing => "void".into(),
         Type::Unknown => unreachable!("programs with errors aren't built"),
     }
@@ -342,6 +352,10 @@ fn write_helpers(mut waiting: Helpers, types: &Types, options: &Options, out: &m
             show(ty, types, &mut waiting, out);
             continue;
         }
+        if let Some(inner) = types.inside(ty) {
+            maybe(what, ty, inner, types, &mut waiting, out);
+            continue;
+        }
         if types.is_single(ty) {
             let _ = writeln!(out, "  %left = load {name}, ptr %a");
             let _ = writeln!(out, "  %right = load {name}, ptr %b");
@@ -412,6 +426,76 @@ fn write_helpers(mut waiting: Helpers, types: &Types, options: &Options, out: &m
             _ => writeln!(out, "  ret void\n}}"),
         };
     }
+}
+
+/// The rest of a helper for a value that may be missing. Only what is there
+/// matters, because the memory for what isn't can hold anything.
+fn maybe(
+    what: Action,
+    ty: TypeId,
+    inner: TypeId,
+    types: &Types,
+    helpers: &mut Helpers,
+    out: &mut String,
+) {
+    let name = type_name(types, ty);
+    // Copying and showing take the value second.
+    let (from, values) = match what {
+        Action::Free => ("a", "ptr %a.inside"),
+        Action::Copy => ("b", "ptr %a.inside, ptr %b.inside"),
+        Action::Show => ("b", "ptr %a, ptr %b.inside"),
+        Action::Equal => ("a", "ptr %a.inside, ptr %b.inside"),
+    };
+    let _ = writeln!(out, "  %there = load i1, ptr %{from}{NUMBER}");
+    match what {
+        Action::Copy => {
+            let _ = writeln!(out, "  store i1 %there, ptr %a{NUMBER}");
+        }
+        Action::Equal => {
+            let _ = writeln!(out, "  %other = load i1, ptr %b{NUMBER}");
+            let _ = writeln!(out, "  %alike = icmp eq i1 %there, %other");
+            let _ = writeln!(out, "  br i1 %alike, label %both, label %different");
+            let _ = writeln!(out, "different:\n  ret i1 false\nboth:");
+        }
+        Action::Free | Action::Show => {}
+    }
+    let _ = writeln!(
+        out,
+        "  br i1 %there, label %inside, label %missing\ninside:"
+    );
+    for side in ["a", "b"] {
+        if values.contains(&format!("%{side}.inside")) {
+            let _ = writeln!(
+                out,
+                "  %{side}.inside = getelementptr inbounds {name}, ptr %{side}, i32 0, i32 1"
+            );
+        }
+    }
+    if what == Action::Equal && types.is_single(inner) {
+        let inner_name = type_name(types, inner);
+        let compare = comparison(types, Compare::Is, inner);
+        let _ = writeln!(out, "  %left = load {inner_name}, ptr %a.inside");
+        let _ = writeln!(out, "  %right = load {inner_name}, ptr %b.inside");
+        let _ = writeln!(out, "  %equal = {compare} {inner_name} %left, %right");
+        let _ = writeln!(out, "  ret i1 %equal\nmissing:\n  ret i1 true\n}}");
+        return;
+    }
+    let call = action(what, inner, values, types, helpers);
+    let _ = match what {
+        Action::Equal => writeln!(
+            out,
+            "  %equal = {call}\n  ret i1 %equal\nmissing:\n  ret i1 true\n}}"
+        ),
+        Action::Show => {
+            let letters = format!("@show.{}.nothing", ty.number());
+            writeln!(
+                out,
+                "  {call}\n  ret void\nmissing:\n  call void @flowt_text_add_letters(ptr %a, ptr {letters}, i64 7)\n  ret void\n}}\n{letters} = private unnamed_addr constant {}",
+                bytes("nothing")
+            )
+        }
+        _ => writeln!(out, "  {call}\n  ret void\nmissing:\n  ret void\n}}"),
+    };
 }
 
 /// The rest of a helper that adds a number, a `Bool` or a thing at `%b` to the
@@ -569,10 +653,10 @@ impl Writer<'_> {
         let sanitize = sanitize(self.options);
         let (scope, name) = self.name(self.at);
         // The ownership checker made sure of what these promise. A caller
-        // always gives the result a new place, nothing else in a call can use
+        // always gives each result a new place, nothing else in a call can use
         // what is changed or taken, and nobody writes to what is looked at.
         let mut parameters: Vec<String> = function
-            .result_slot
+            .result_slots
             .iter()
             .map(|slot| format!("ptr noalias %s{}", slot.0))
             .collect();
@@ -660,16 +744,20 @@ impl Writer<'_> {
                 line!(self, "  call void @flowt_stop(ptr @stop{id}, i64 {length})");
             }
             line!(self, "  unreachable");
-            let _ = writeln!(
-                self.globals,
-                "@stop{id} = private unnamed_addr constant {}",
-                bytes(&message)
-            );
+            self.global_stop(id, &message);
         }
         if self.traps {
             line!(self, "trap:\n  call void @llvm.trap()\n  unreachable");
         }
         line!(self, "}}");
+    }
+
+    fn global_stop(&mut self, id: u32, message: &str) {
+        let _ = writeln!(
+            self.globals,
+            "@stop{id} = private unnamed_addr constant {}",
+            bytes(message)
+        );
     }
 
     /// How visible a function is, and its name. The runtime calls the first
@@ -683,10 +771,7 @@ impl Writer<'_> {
     }
 
     fn result(&self, function: &Function) -> String {
-        match function.result_slot {
-            Some(_) => "void".into(),
-            None => self.ty(function.result),
-        }
+        self.ty(function.result)
     }
 
     fn ty(&self, ty: TypeId) -> String {
@@ -907,7 +992,36 @@ impl Writer<'_> {
                 into,
                 function,
                 arguments,
-            } => self.call(*to, *into, function.0 as usize, arguments),
+            } => self.call(*to, into, function.0 as usize, arguments),
+            Instruction::IsThere { to, maybe } => {
+                line!(self, "  %v{} = load i1, ptr %s{}{NUMBER}", to.0, maybe.0);
+            }
+            Instruction::SetThere { maybe, there } => {
+                line!(self, "  store i1 {there}, ptr %s{}{NUMBER}", maybe.0);
+            }
+            Instruction::Inside { to, maybe } => line!(
+                self,
+                "  %s{} = getelementptr inbounds {}, ptr %s{}, i32 0, i32 1",
+                to.0,
+                self.ty(self.slot_type(*maybe)),
+                maybe.0
+            ),
+            Instruction::StopWith { stop, reason } => {
+                // It comes last, so it needs no block of its own.
+                let id = stop.0;
+                let stop = explain(self.program.stops[id as usize], self.types, self.sources);
+                let mut message = self.options.format.render(&stop, self.sources);
+                let at = message.rfind(REASON).expect("it is in the message");
+                message.remove(at);
+                line!(
+                    self,
+                    "  call void @flowt_stop_reason(ptr @stop{id}, i64 {}, i64 {at}, ptr %s{}, i1 zeroext {})",
+                    message.len(),
+                    reason.0,
+                    self.options.format == Format::Json
+                );
+                self.global_stop(id, &message);
+            }
             Instruction::TextLetters { to, letters } => {
                 let length = self.program.letters[letters.0 as usize].len();
                 line!(
@@ -1266,7 +1380,7 @@ impl Writer<'_> {
         }
     }
 
-    fn call(&mut self, to: Option<Value>, into: Option<Slot>, at: usize, arguments: &[Argument]) {
+    fn call(&mut self, to: Option<Value>, into: &[Slot], at: usize, arguments: &[Argument]) {
         let function = &self.program.functions[at];
         let result = self.result(function);
         let (_, name) = self.name(at);

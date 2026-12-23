@@ -1,0 +1,64 @@
+E0203 tests/reject/nothing_does_not_fit.flowt line 23
+    count = nothing
+            ^^^^^^^
+count has held an Int (a whole number) since line 22, so it can't hold nothing.
+Fix: write "count: Int or nothing" on line 22 if it may be missing.
+E0203 tests/reject/nothing_does_not_fit.flowt line 24
+    total: Int = nothing
+                 ^^^^^^^
+total is written as an Int (a whole number), but this value is nothing.
+Fix: write "total: Int or nothing" if it may be missing.
+E0203 tests/reject/nothing_does_not_fit.flowt line 25
+    point = Point(x: nothing)
+                     ^^^^^^^
+x holds an Int (a whole number), but this is nothing.
+Fix: write "Int or nothing" where x gets its type, if it may be missing.
+E0203 tests/reject/nothing_does_not_fit.flowt line 26
+    point.x = nothing
+              ^^^^^^^
+point.x holds an Int (a whole number), but this is nothing.
+Fix: write "Int or nothing" where point.x gets its type, if it may be missing.
+E0238 tests/reject/nothing_does_not_fit.flowt line 27
+    numbers = [1, nothing, 3]
+                  ^^^^^^^
+All items of a list have the same type. This list holds an Int (a whole number), but this is nothing.
+Fix: write its type where it is first stored, if items may be missing: "numbers: List of (Int or nothing) = ...".
+E0238 tests/reject/nothing_does_not_fit.flowt line 28
+    words = ["a", nothing]
+                  ^^^^^^^
+All items of a list have the same type. This list holds Text, but this is nothing.
+Fix: write its type where it is first stored, if items may be missing: "words: List of (Text or nothing) = ...".
+E0223 tests/reject/nothing_does_not_fit.flowt line 29
+    print twice of nothing
+                   ^^^^^^^
+twice needs an Int (a whole number) for n, but this is nothing.
+Fix: write "n: Int or nothing" in the first line of twice, if it may be missing.
+E0206 tests/reject/nothing_does_not_fit.flowt line 30
+    print count + nothing
+                  ^^^^^^^
++ works on numbers, but this is nothing.
+E0208 tests/reject/nothing_does_not_fit.flowt line 31
+    print count < nothing
+                  ^^^^^^^
+< compares numbers, but this is nothing.
+E0209 tests/reject/nothing_does_not_fit.flowt line 32
+    if nothing, print 1
+       ^^^^^^^
+"if" needs something true or false, but this is nothing.
+E0210 tests/reject/nothing_does_not_fit.flowt line 33
+    print nothing and true
+          ^^^^^^^
+"and" works on true and false, but this is nothing.
+E0241 tests/reject/nothing_does_not_fit.flowt line 34
+    for n in nothing
+             ^^^^^^^
+"for" goes through a list or a range, but this is nothing.
+E0223 tests/reject/nothing_does_not_fit.flowt line 36
+    print count of nothing
+                   ^^^^^^^
+"count of" needs a list, but this is nothing.
+E0203 tests/reject/nothing_does_not_fit.flowt line 38
+    plain: List of Int = numbers_with_gaps
+                         ^^^^^^^^^^^^^^^^^
+plain is written as a List of Int, but this value is a List of (Int or nothing).
+Fix: write "plain: List of (Int or nothing)", or store another kind of value.

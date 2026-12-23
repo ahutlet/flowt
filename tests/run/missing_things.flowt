@@ -1,0 +1,35 @@
+# A thing that may be missing, with fields that may be missing.
+thing Address
+    street: Text
+    door: Int or nothing
+
+thing Person
+    name: Text
+    address: Address or nothing
+
+to street of person: Person returns Text or nothing
+    if person.address is nothing, return nothing
+    return copy of person.address.street
+
+ann = Person(name: "Ann", address: nothing)
+print ann
+ann.address = Address(street: "Main", door: nothing)
+print ann
+if ann.address is not nothing
+    ann.address.street = "First"
+    ann.address.door = 4
+    if ann.address.door is not nothing
+        print ann.address.door + 1
+        ann.address.street = "Second"
+        print ann.address.door + 2
+
+spot = street of ann
+if spot is not nothing, print "Ann lives on {spot}."
+ann.address = nothing
+spot = street of ann
+if spot is nothing, print "Ann has no address."
+
+maybe: Person or nothing = give ann
+if maybe is not nothing
+    print maybe.name
+    if maybe.address is nothing, print maybe

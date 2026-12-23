@@ -1,0 +1,6 @@
+# error: E0111 line 5
+# error: E0109 line 6
+# "fail" takes one reason.
+to check of n: Int returns nothing or fails
+    if n is 2, fail "a" "b"
+    fail = 3
