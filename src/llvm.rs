@@ -265,6 +265,7 @@ fn type_name(types: &Types, ty: TypeId) -> String {
         Type::Decimal { bits: 32 } => "float".into(),
         Type::Decimal { .. } => "double".into(),
         Type::Bool => "i1".into(),
+        Type::Function => "ptr".into(),
         Type::Text => "%Text".into(),
         Type::List(_) => "%List".into(),
         Type::Map(..) | Type::Set(_) => "%Map".into(),
@@ -325,6 +326,7 @@ fn layout(types: &Types, ty: TypeId) -> (u64, u64) {
     match types.get(ty) {
         Type::Whole { bits, .. } | Type::Decimal { bits } => single(u64::from(bits / 8)),
         Type::Bool => single(1),
+        Type::Function => single(8),
         Type::Text | Type::List(_) => (24, 8),
         Type::Map(..) | Type::Set(_) => (40, 8),
         Type::Maybe(inner) => laid_out([single(1), layout(types, inner)].into_iter()),
@@ -788,6 +790,10 @@ fn hash_single(ty: TypeId, types: &Types, out: &mut String) {
             "@flowt_hash_decimal(double %wide)".into()
         }
         Type::Whole { bits: 64, .. } => "@flowt_hash_whole(i64 %value)".into(),
+        Type::Function => {
+            let _ = writeln!(out, "  %wide = ptrtoint ptr %value to i64");
+            "@flowt_hash_whole(i64 %wide)".into()
+        }
         _ => {
             let _ = writeln!(out, "  %wide = zext {name} %value to i64");
             "@flowt_hash_whole(i64 %wide)".into()
@@ -874,6 +880,11 @@ fn maybe(
 /// The rest of a helper that adds a number, a `Bool` or a thing at `%b` to the
 /// text at `%a`.
 fn show(ty: TypeId, types: &Types, helpers: &mut Helpers, out: &mut String) {
+    if types.function(ty).is_some() {
+        let number = ty.number().to_string();
+        show_parts(types.name(ty), &number, ty, 0..0, types, helpers, out);
+        return;
+    }
     if types.is_single(ty) {
         let name = type_name(types, ty);
         let _ = writeln!(out, "  %value = load {name}, ptr %b");
@@ -1389,6 +1400,25 @@ impl Writer<'_> {
                 function,
                 arguments,
             } => self.call(*to, into, function.0 as usize, arguments),
+            Instruction::FunctionValue { to, function, .. } => {
+                let (_, name) = self.name(function.0 as usize);
+                line!(self, "  %v{} = getelementptr i8, ptr {name}, i64 0", to.0);
+            }
+            Instruction::CallValue {
+                to,
+                into,
+                function,
+                ty,
+                result,
+                arguments,
+            } => {
+                let name = self.operand(function, *ty);
+                let result = self.ty(*result);
+                let passed = self.passed(into, arguments);
+                let to = to.map_or(String::new(), |to| format!("%v{} = ", to.0));
+                // It may be a call to this function again, as in `call`.
+                line!(self, "  {to}notail call {result} {name}({passed})");
+            }
             Instruction::IsThere { to, maybe } => {
                 line!(self, "  %v{} = load i1, ptr %s{}{NUMBER}", to.0, maybe.0);
             }

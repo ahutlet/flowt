@@ -22,6 +22,13 @@ impl<'a> Checker<'a> {
         let span = value.span;
         // A number doesn't change because it is allowed to be missing.
         let wanted = wanted.map(|wanted| self.types.present(wanted));
+        if let Some(function) = wanted.and_then(|wanted| self.types.function(wanted))
+            && let Some(id) = self.named_function(value)
+        {
+            let takes = function.parameters.iter().map(|(_, ty)| Some(*ty));
+            let takes: Vec<_> = takes.collect();
+            return self.function_value(span, id, &takes);
+        }
         let (kind, ty) = match &value.kind {
             Ast::Whole(n) => return self.whole(*n, span, wanted),
             Ast::Decimal(n) => return self.decimal(*n, span, wanted),
@@ -128,8 +135,11 @@ impl<'a> Checker<'a> {
                 Function::Defined(id) => {
                     return self.call(span, *id, arguments, Handles::default());
                 }
-                Function::Broken => unreachable!("the parser rejects these calls"),
+                Function::Value | Function::Broken => {
+                    unreachable!("the parser makes no such calls")
+                }
             },
+            Ast::CallValue { .. } => return self.any_call(value, Handles::default()),
             Ast::Give(inner) => {
                 let inner = self.expression_for(inner, wanted);
                 let inner = self.not_nothing(inner);

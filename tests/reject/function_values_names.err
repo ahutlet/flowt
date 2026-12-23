@@ -1,0 +1,10 @@
+E0217 tests/reject/function_values_names.flowt line 8
+    to a of list: List of Int by test: (function of Int returns Int) returns Int
+                                 ^^^^
+test is a function, so a value can't have that name.
+Fix: pick another name.
+E0217 tests/reject/function_values_names.flowt line 10
+    double: function of Int returns Int = test
+    ^^^^^^
+double is a function, so a value can't have that name.
+Fix: pick another name.

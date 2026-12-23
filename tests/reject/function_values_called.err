@@ -1,0 +1,22 @@
+E0218 tests/reject/function_values_called.flowt line 10
+        return change of n
+               ^^^^^^
+change is a value, and nothing here says how to call it.
+Fix: if it has a function, write its type where it gets its value: "change: (function of Int returns Int)".
+E0121 tests/reject/function_values_called.flowt line 12
+        print change by 3
+                     ^^
+change is written "change of _", so "of" should come here.
+E0111 tests/reject/function_values_called.flowt line 13
+        print change of 3 of 4
+                          ^^
+"of" doesn't belong here.
+E0218 tests/reject/function_values_called.flowt line 16
+        print act of 3
+              ^^^
+act is a value, and nothing here says how to call it.
+Fix: if it has a function, write its type where it gets its value: "act: (function of Int returns Int)".
+E0218 tests/reject/function_values_called.flowt line 17
+    print missing of 3
+          ^^^^^^^
+There is no function called missing.

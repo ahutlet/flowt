@@ -1,7 +1,7 @@
 //! Works out what the types are that can be anything (SPEC.md section 20).
 
 use super::*;
-use crate::ast::{Name, TypeName, TypeNameKind};
+use crate::ast::{FunctionTypeName, Name, TypeName, TypeNameKind};
 
 /// What the names after `any` stand for.
 pub(super) type TypeNames = HashMap<String, TypeId>;
@@ -51,6 +51,9 @@ impl<'a> Checker<'a> {
                 let holds = self.written_type(written);
                 self.types.accepts(holds, ty)
             }
+            TypeNameKind::Function(function) => {
+                self.fits_function((written, function), ty, any, known)
+            }
             TypeNameKind::List(item) => match self.types.item(ty) {
                 Some(inner) => self.fits_any(item, inner, any, known),
                 None => false,
@@ -83,6 +86,38 @@ impl<'a> Checker<'a> {
                         .all(|((_, part), ty)| self.fits_any(part, ty, any, known))
             }
         }
+    }
+
+    /// The same for the type of a function. Its types have to be exactly the
+    /// same, because its caller only knows the written ones.
+    fn fits_function(
+        &mut self,
+        (written, function): (&TypeName, &FunctionTypeName),
+        ty: TypeId,
+        any: &[Name],
+        known: &mut TypeNames,
+    ) -> bool {
+        let Some(signature) = self.types.function(ty).cloned() else {
+            return false;
+        };
+        let returns = (signature.result != Types::NOTHING).then_some(signature.result);
+        if function.can_fail != signature.can_fail
+            || function.parameters.len() != signature.parameters.len()
+            || function.result.is_some() != returns.is_some()
+        {
+            return false;
+        }
+        let parameters = function.parameters.iter().zip(&signature.parameters);
+        let mut parts: Vec<(&TypeName, TypeId)> = Vec::new();
+        for ((_, mode, part), (other, ty)) in parameters {
+            if mode != other {
+                return false;
+            }
+            parts.push((part, *ty));
+        }
+        parts.extend(function.result.as_ref().zip(returns));
+        (parts.iter()).all(|(part, ty)| self.fits_any(part, *ty, any, known))
+            && (self.known_type(written, any, known)).is_some_and(|all| self.types.same(all, ty))
     }
 
     /// Which types a thing for any type is for, where one is made. That comes
@@ -191,5 +226,10 @@ fn mentions(written: &TypeName, is_one: &impl Fn(&str) -> bool) -> bool {
         TypeNameKind::Named(name) | TypeNameKind::Any(name) => is_one(name),
         TypeNameKind::List(inner) | TypeNameKind::Maybe(inner) => mentions(inner, is_one),
         TypeNameKind::Made(_, parts) => parts.iter().any(|(_, part)| mentions(part, is_one)),
+        TypeNameKind::Function(function) => {
+            let parameters = function.parameters.iter().map(|(_, _, part)| part);
+            let mut parts = parameters.chain(&function.result);
+            parts.any(|part| mentions(part, is_one))
+        }
     }
 }

@@ -1,0 +1,11 @@
+# error: E0122 line 6
+# error: E0111 line 8
+# error: E0131 line 9
+# error: E0111 line 10
+# error: E0131 line 11
+to a of list: List of Int by test: function of Int returns Bool returns Int
+    return 1
+b: function = 5
+c: List of function of Int = []
+d: function returns Int = 5
+e: function of (Int) = 5

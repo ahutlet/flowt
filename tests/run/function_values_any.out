@@ -1,0 +1,6 @@
+Animal(name: "Bella", weight: 600)
+Animal(name: "Zoe", weight: 60)
+["Bella", "Henry", "Zoe"]
+[0.5, 1.0, 1.5]
+["a", "b"]
+true

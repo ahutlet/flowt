@@ -1,0 +1,58 @@
+# A function can be handed to another one, kept in a name, a list or a thing.
+to double of n: Int returns Int
+    return n * 2
+
+to is_even n: Int returns Bool
+    return n % 2 is 0
+
+to is_small n
+    return n < 3
+
+to applied to list: List of Int by change: (function of Int returns Int) returns List of Int
+    new: List of Int = []
+    for n in list
+        add (change of n) to changing new
+    return new
+
+to kept of list: List of Int by test: (function of Int returns Bool) returns List of Int
+    new: List of Int = []
+    for n in list
+        if test of n, add n to changing new
+    return new
+
+numbers = [1, 2, 3, 4]
+print applied to numbers by double
+print kept of numbers by is_even
+print kept of numbers by is_small
+print count of (kept of numbers by is_even) + 1
+
+change: function of Int returns Int = double
+print change of 5
+print (change of 5) + 1
+
+to triple of n: Int returns Int
+    return n * 3
+
+change = triple
+print change of 5
+
+changes: List of (function of Int returns Int) = [double, triple, double]
+add triple to changing changes
+total = 1
+for each in changes
+    now: function of Int returns Int = each
+    total = now of total
+print total
+print count of changes
+
+thing Rule
+    name: Text
+    test: function of Int returns Bool
+
+rules = [Rule(name: "even", test: is_even), Rule(name: "small", test: is_small)]
+for rule in rules
+    test: function of Int returns Bool = rule.test
+    print "{rule.name}: {test of 2} {test of 3}"
+print rules[0].test is is_even
+print rules[0].test is is_small
+print rules[0]

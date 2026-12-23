@@ -111,7 +111,7 @@ pub enum End {
     Unreachable,
 }
 
-/// A number or a `Bool`. Everything larger stays in its slot.
+/// A number, a `Bool` or a function. Everything larger stays in its slot.
 #[derive(Clone, Copy, Debug)]
 pub enum Operand {
     Value(Value),
@@ -308,6 +308,23 @@ pub enum Instruction {
         /// Where the function's `result_slots` are.
         into: Vec<Slot>,
         function: FunctionId,
+        arguments: Vec<Argument>,
+    },
+    /// Makes a value of this type from a function of the program.
+    FunctionValue {
+        to: Value,
+        function: FunctionId,
+        ty: TypeId,
+    },
+    /// Calls the function in a value. The rest is as for `Call`.
+    CallValue {
+        to: Option<Value>,
+        into: Vec<Slot>,
+        function: Operand,
+        /// The type of the function.
+        ty: TypeId,
+        /// The type of the value that goes `to`.
+        result: TypeId,
         arguments: Vec<Argument>,
     },
     /// Points a slot at letters built into the program.

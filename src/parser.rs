@@ -3,6 +3,9 @@
 //! After an error the parser drops the rest of the line and goes on, so one
 //! run reports every mistake. Nothing after it runs when there were any.
 
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+
 use crate::ast::*;
 use crate::diagnostic::{Code, Diagnostic};
 use crate::headers::{self, Function, FunctionId, Header, Headers, Parameter};
@@ -32,6 +35,8 @@ pub fn parse(tokens: &[Token], headers: &Headers, sources: &Sources) -> (Program
         in_function: false,
         after_comma: false,
         block_word: None,
+        values: HashMap::new(),
+        stored: HashSet::new(),
     };
     // These were read before the headers.
     while parser.is_word(Word::Use) && !parser.next_is_store() {
@@ -66,6 +71,10 @@ struct Parser<'a> {
     after_comma: bool,
     /// The last `otherwise` that a block ended for.
     block_word: Option<Span>,
+    /// How the functions in names are called, for those whose type is written.
+    values: HashMap<String, Rc<Header>>,
+    /// The other names, to explain why they can't be called.
+    stored: HashSet<String>,
 }
 
 impl<'a> Parser<'a> {
@@ -428,7 +437,19 @@ impl<'a> Parser<'a> {
         };
         self.at = definition.end;
         self.in_function = true;
+        let outer = (
+            std::mem::take(&mut self.values),
+            std::mem::take(&mut self.stored),
+        );
+        for parameter in &self.headers.defined(id).parameters {
+            let name = Name {
+                text: parameter.name.clone(),
+                span: parameter.span.expect("it is written in a header"),
+            };
+            self.name_stored(&name, parameter.written_type.as_ref());
+        }
         let body = self.block(opener);
+        (self.values, self.stored) = outer;
         self.in_function = false;
         self.functions.push((id, body?));
         Ok(())
@@ -504,6 +525,11 @@ impl<'a> Parser<'a> {
             true => Some(self.type_name()?),
             false => None,
         };
+        self.name_stored(&name, written_type.as_ref());
+        let is_function = self.values.contains_key(&name.text);
+        if is_function && written_type.is_some() && self.headers.get(&name.text).is_some() {
+            return self.error(headers::name_taken(&name.text, name.span));
+        }
         if !self.eat_symbol(Symbol::Equal) {
             let span = self.span();
             let error = Diagnostic::new(
@@ -518,6 +544,33 @@ impl<'a> Parser<'a> {
             written_type,
             value: self.line_value()?,
         })
+    }
+
+    /// Remembers how the function in a name is called, if it can have one.
+    fn name_stored(&mut self, name: &Name, written: Option<&TypeName>) {
+        self.stored.insert(name.text.clone());
+        if let Some(written) = written {
+            match &written.kind {
+                TypeNameKind::Function(function) => {
+                    let header = Rc::new(Header::of_value(name, function));
+                    self.values.insert(name.text.clone(), header);
+                }
+                _ => {
+                    self.values.remove(&name.text);
+                }
+            }
+        }
+    }
+
+    /// The error for a call to a function that doesn't exist.
+    fn unknown_function(&self, name: &str, span: Span) -> Diagnostic {
+        if self.stored.contains(name) {
+            let message = format!("{name} is a value, and nothing here says how to call it.");
+            return Diagnostic::new(Code::E0218, span, message).fix(format!(
+                "if it has a function, write its type where it gets its value: \"{name}: (function of Int returns Int)\"."
+            ));
+        }
+        self.headers.unknown(name, span)
     }
 
     /// A line that starts with a name but doesn't store into it.
@@ -645,7 +698,7 @@ impl<'a> Parser<'a> {
             ExpressionKind::Call {
                 function: Function::Defined(_) | Function::Add | Function::Remove,
                 ..
-            }
+            } | ExpressionKind::CallValue { .. }
         );
         if is_name && is_call {
             return Ok(StatementKind::Call(value));
@@ -653,6 +706,13 @@ impl<'a> Parser<'a> {
         self.end_of_line()?;
         if self.errors.len() > errors {
             return Err(Reported);
+        }
+        if let ExpressionKind::Name(name) = &value.kind
+            && !self.stored.contains(name)
+            && let Some(header) = self.headers.get(name)
+            && let Some(first) = header.parameters.first()
+        {
+            return self.error(header.unfinished(first, value.span));
         }
         self.error(does_nothing(value.span, self.in_function))
     }
@@ -1105,7 +1165,10 @@ impl<'a> Parser<'a> {
         {
             return match self.headers.get(name) {
                 Some(header) => self.wrong_connector(header, header.first_connector()),
-                None => self.headers.unknown(name, before.span),
+                None => match self.values.get(name) {
+                    Some(header) => self.wrong_connector(header, header.first_connector()),
+                    None => self.unknown_function(name, before.span),
+                },
             };
         }
         Diagnostic::new(
@@ -1161,6 +1224,7 @@ impl<'a> Parser<'a> {
                     return self.error(headers::name_taken(name, span));
                 }
                 self.advance();
+                self.stored.insert(name.clone());
                 Ok(Name {
                     text: name.clone(),
                     span,
@@ -1448,7 +1512,7 @@ impl<'a> Parser<'a> {
             return self.conversion();
         }
         match self.call_header() {
-            Some(header) => self.call(header),
+            Some(header) => self.call(&header),
             None => self.single_value(),
         }
     }
@@ -1476,20 +1540,32 @@ impl<'a> Parser<'a> {
     }
 
     /// The function that is called here, if the next tokens start a call.
-    fn call_header(&self) -> Option<&'a Header> {
+    fn call_header(&self) -> Option<Rc<Header>> {
         // `Int from line` is a call too.
         let (TokenKind::Name(name) | TokenKind::TypeName(name)) = self.kind() else {
             return None;
         };
-        let header = self.headers.get(name)?;
+        let value = self.values.get(name).cloned();
+        let header = value.or_else(|| self.headers.get_shared(name))?;
+        let is_own = matches!(header.function, Function::Defined(_));
         let starts = match header.first_connector() {
             Some(connector) => *self.next_kind() == TokenKind::Word(connector),
+            // Its name alone is the function itself, as a value.
+            None if is_own && !header.parameters.is_empty() => match self.next_kind() {
+                TokenKind::NewLine | TokenKind::End => false,
+                TokenKind::Symbol(Symbol::Close | Symbol::CloseList | Symbol::Comma) => false,
+                TokenKind::Word(word) => {
+                    !word.is_connector()
+                        && !matches!(word, Word::Is | Word::And | Word::Or | Word::Otherwise)
+                }
+                _ => true,
+            },
             None => true,
         };
         starts.then_some(header)
     }
 
-    fn call(&mut self, header: &'a Header) -> Result<Expression> {
+    fn call(&mut self, header: &Header) -> Result<Expression> {
         let start = self.span();
         if header.function == Function::Broken {
             return Err(Reported);
@@ -1516,9 +1592,19 @@ impl<'a> Parser<'a> {
         }
         let call = Expression {
             span: start.to(self.before()),
-            kind: ExpressionKind::Call {
-                function: header.function,
-                arguments,
+            kind: match header.function {
+                Function::Value => ExpressionKind::CallValue {
+                    name: Name {
+                        text: header.name.clone(),
+                        span: start,
+                    },
+                    modes: header.parameters.iter().map(|p| p.mode).collect(),
+                    arguments,
+                },
+                function => ExpressionKind::Call {
+                    function,
+                    arguments,
+                },
             },
         };
         match header.parameters.is_empty() {
@@ -1579,6 +1665,7 @@ impl<'a> Parser<'a> {
             return Ok(number);
         }
         let header = self.call_header();
+        let header = header.as_deref();
         // A copy is of one name, so it is clear where it ends.
         let is_open =
             |header: &Header| !header.parameters.is_empty() && header.function != Function::Copy;

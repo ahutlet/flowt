@@ -1,0 +1,13 @@
+# error: E0121 line 10
+# error: E0121 line 11
+# error: E0121 line 12
+# error: E0121 line 13
+# error: E0121 line 13
+to double of n: Int returns Int
+    return n * 2
+to is_even n: Int returns Bool
+    return n % 2 is 0
+print double
+x = double
+print is_even
+list = [double, double]

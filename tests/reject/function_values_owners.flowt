@@ -1,0 +1,13 @@
+# error: E0302 line 9
+# error: E0301 line 13
+to size of take list: List of Text returns Int
+    return count of list
+to fill to changing list: List of Text
+    add "a" to changing list
+names = ["hen"]
+measure: function of take List of Text returns Int = size
+print measure of names
+act: function to changing List of Text = fill
+act to changing names
+print measure of give names
+print names

@@ -1,0 +1,30 @@
+# error: E0223 line 21
+# error: E0223 line 22
+# error: E0223 line 23
+# error: E0223 line 24
+# error: E0223 line 25
+# error: E0223 line 27
+# error: E0203 line 28
+# error: E0208 line 29
+# error: E0206 line 30
+to double of n: Int returns Int
+    return n * 2
+to shout about word: Text returns Text
+    return "{word}!"
+to add_one to changing n: Int
+    n = n + 1
+to risky of n: Int returns Int or fails
+    if n < 0, fail "too small"
+    return n
+to applied to n: Int by change: (function of Int returns Int) returns Int
+    return change of n
+print applied to 5 by shout
+print applied to 5 by add_one
+print applied to 5 by risky
+print applied to 5 by 3
+print applied to "a" by double
+change: function of Int returns Int = double
+print change of "a"
+change = shout
+print change < change
+print change + 1

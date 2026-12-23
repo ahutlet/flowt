@@ -471,8 +471,17 @@ impl<'a> Checker<'a> {
                 Function::Remove => self.add_change(&arguments[1], false, found),
                 // The other items stay where they are.
                 Function::Add | Function::RemoveValue => {}
-                Function::Copy | Function::BuiltIn(_) | Function::Broken => {}
+                Function::Copy | Function::BuiltIn(_) | Function::Value | Function::Broken => {}
             },
+            ast::ExpressionKind::CallValue {
+                modes, arguments, ..
+            } => {
+                for (place, mode) in arguments.iter().zip(modes) {
+                    if *mode == Mode::Change {
+                        self.add_change(place, true, found);
+                    }
+                }
+            }
             _ => {}
         }
     }

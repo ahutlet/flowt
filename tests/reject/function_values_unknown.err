@@ -1,0 +1,18 @@
+E0206 tests/reject/function_values_unknown.flowt line 6
+        return n / 2
+               ^
+/ works on numbers, but this is Text. This comes from the call on line 24, where n is Text.
+E0268 tests/reject/function_values_unknown.flowt line 21
+    print mapped of [1] by area
+                           ^^^^
+area is called with 2 values, and the function that is needed here with 1.
+E0268 tests/reject/function_values_unknown.flowt line 22
+    print run by half
+                 ^^^^
+Nothing here says what n is in half.
+Fix: write its type in the first line of half, such as "n: Int".
+E0266 tests/reject/function_values_unknown.flowt line 23
+    pick: function of Point with Point returns Point = smallest_of
+                                                       ^^^^^^^^^^^
+smallest_of has to compare values with <, and a Point has no order.
+Fix: use it with numbers or text.

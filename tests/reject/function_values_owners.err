@@ -1,0 +1,10 @@
+E0302 tests/reject/function_values_owners.flowt line 9
+    print measure of names
+                     ^^^^^
+Flowt doesn't copy lists unless you ask for it, so names can't go in here.
+Fix: write "give names" to hand it over, or "copy of names" to keep both.
+E0301 tests/reject/function_values_owners.flowt line 13
+    print names
+          ^^^^^
+You gave names away on line 12, so you can't use it here.
+Fix: use "measure of (copy of names)" on line 12.

@@ -117,6 +117,14 @@ pub enum TypeNameKind {
     Made(String, Vec<(Word, TypeName)>),
     /// `_ or nothing`
     Maybe(Box<TypeName>),
+    /// `function of _ returns _`
+    Function(Box<FunctionTypeName>),
+}
+
+pub struct FunctionTypeName {
+    pub parameters: Vec<(Word, Mode, TypeName)>,
+    pub result: Option<TypeName>,
+    pub can_fail: bool,
 }
 
 pub struct Expression {
@@ -144,6 +152,12 @@ pub enum ExpressionKind {
     },
     Call {
         function: Function,
+        arguments: Vec<Expression>,
+    },
+    /// A call to the function in a name.
+    CallValue {
+        name: Name,
+        modes: Vec<Mode>,
         arguments: Vec<Expression>,
     },
     /// `give temps`
@@ -190,7 +204,7 @@ pub enum Instead {
 }
 
 /// What a function does with a value it is called with.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Mode {
     /// It only looks at the value. This is the usual one, and has no word.
     Look,

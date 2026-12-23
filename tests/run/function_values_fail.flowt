@@ -1,0 +1,34 @@
+# A function that can fail says so in its type as well.
+to number from line: Text returns Int or fails
+    n = Int from line otherwise fail
+    return n
+
+to safe from line: Text returns Int or fails
+    return Int from line otherwise 0
+
+to total of lines: List of Text by read: (function from Text returns Int or fails) returns Int or fails
+    sum = 0
+    for line in lines
+        n = read from line otherwise fail
+        sum = sum + n
+    return sum
+
+to find in list: List of Int by test: (function of Int returns Bool) returns Int or nothing
+    for n in list
+        if test of n, return n
+    return nothing
+
+to is_large n: Int returns Bool
+    return n > 100
+
+to complain about line: Text returns nothing or fails
+    fail "bad {line}"
+
+print total of ["1", "2"] by number otherwise -1
+print total of ["1", "x"] by number otherwise -1
+print total of ["1", "x"] by safe otherwise -1
+print find in [5, 500] by is_large otherwise 0
+print find in [5] by is_large otherwise 0
+act: function about Text returns nothing or fails = complain
+act about "news" otherwise
+    print problem

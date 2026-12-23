@@ -5,6 +5,8 @@
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
+use crate::ast::Mode;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct TypeId(u32);
 
@@ -45,6 +47,8 @@ pub enum Type {
         /// Whether the function needs to compare it with `<`.
         compares: bool,
     },
+    /// A function, as a value. [`Types::function`] has how it is called.
+    Function,
     /// What a function without a result returns, and the type of `nothing`
     /// before it is known what is missing.
     Nothing,
@@ -56,6 +60,14 @@ pub enum Type {
 pub struct Field {
     pub name: String,
     pub ty: TypeId,
+}
+
+/// How a function is called, and what it gives back.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Signature {
+    pub parameters: Vec<(Mode, TypeId)>,
+    pub result: TypeId,
+    pub can_fail: bool,
 }
 
 /// A shape of a choice.
@@ -80,6 +92,7 @@ struct Entry {
     made: Option<(usize, Vec<TypeId>)>,
     fields: Vec<Field>,
     shapes: Vec<Shape>,
+    function: Option<Signature>,
     /// Whether it holds memory that has to be freed.
     owns: bool,
     /// How many lists are inside each other.
@@ -99,6 +112,7 @@ pub struct Types {
     sets: HashMap<TypeId, TypeId>,
     /// Things for any type, by which one and for which types.
     made: HashMap<(usize, Vec<TypeId>), TypeId>,
+    functions: HashMap<Signature, TypeId>,
 }
 
 /// In the order of the constants below.
@@ -145,6 +159,7 @@ impl Types {
             maps: HashMap::new(),
             sets: HashMap::new(),
             made: HashMap::new(),
+            functions: HashMap::new(),
         };
         for (name, kind) in BUILT_IN {
             types.add_named(name, *kind);
@@ -165,6 +180,7 @@ impl Types {
             made: None,
             fields: Vec::new(),
             shapes: Vec::new(),
+            function: None,
             owns: kind == Type::Text,
             depth: 0,
         });
@@ -208,6 +224,7 @@ impl Types {
             made: Some(key.clone()),
             fields: Vec::new(),
             shapes,
+            function: None,
             owns: false,
             depth: 0,
         });
@@ -229,6 +246,7 @@ impl Types {
             made: None,
             fields: Vec::new(),
             shapes: Vec::new(),
+            function: None,
             // It has to be right for types that own memory.
             owns: true,
             depth: 0,
@@ -256,6 +274,7 @@ impl Types {
             made: None,
             fields: Vec::new(),
             shapes: Vec::new(),
+            function: None,
             owns: true,
             depth: self.entry(item).depth + 1,
         });
@@ -281,6 +300,7 @@ impl Types {
             made: None,
             fields: Vec::new(),
             shapes: Vec::new(),
+            function: None,
             owns: true,
             depth: self.depth(key).max(self.depth(value)) + 1,
         });
@@ -300,11 +320,53 @@ impl Types {
             made: None,
             fields: Vec::new(),
             shapes: Vec::new(),
+            function: None,
             owns: true,
             depth: self.depth(item) + 1,
         });
         self.sets.insert(item, set);
         set
+    }
+
+    /// The type of a function that is called like this.
+    pub fn function_of(&mut self, signature: Signature) -> TypeId {
+        if let Some(known) = self.functions.get(&signature) {
+            return *known;
+        }
+        let mut name = "function".to_string();
+        for (at, (mode, ty)) in signature.parameters.iter().enumerate() {
+            name += if at == 0 { " of " } else { " with " };
+            name += match mode {
+                Mode::Look => "",
+                Mode::Change => "changing ",
+                Mode::Take => "take ",
+            };
+            name += &self.name_inside(*ty);
+        }
+        if signature.result != Types::NOTHING || signature.can_fail {
+            name += &format!(" returns {}", self.name(signature.result));
+        }
+        if signature.can_fail {
+            name += " or fails";
+        }
+        let function = self.add(Entry {
+            kind: Type::Function,
+            name,
+            base: None,
+            made: None,
+            fields: Vec::new(),
+            shapes: Vec::new(),
+            function: Some(signature.clone()),
+            owns: false,
+            depth: 0,
+        });
+        self.functions.insert(signature, function);
+        function
+    }
+
+    /// How a function in a value of this type is called.
+    pub fn function(&self, id: TypeId) -> Option<&Signature> {
+        self.entry(id).function.as_ref()
     }
 
     /// What finds something in a map or a set: a key, or the value itself.
@@ -349,6 +411,7 @@ impl Types {
             made: None,
             fields: Vec::new(),
             shapes: Vec::new(),
+            function: None,
             // This follows the type inside, which may not have its fields yet.
             owns: false,
             depth: self.entry(inner).depth,
@@ -408,7 +471,7 @@ impl Types {
     /// The name inside another type, in parentheses if it needs them.
     pub fn name_inside(&self, id: TypeId) -> String {
         match self.get(id) {
-            Type::Maybe(_) => format!("({})", self.name(id)),
+            Type::Maybe(_) | Type::Function => format!("({})", self.name(id)),
             _ => self.name(id).into(),
         }
     }
@@ -476,9 +539,10 @@ impl Types {
         matches!(self.get(id), Type::Whole { signed: true, .. })
     }
 
-    /// Whether it is one number or a `Bool`. Everything else is made of parts.
+    /// Whether it is one number, a `Bool` or a function. Everything else is made
+    /// of parts.
     pub fn is_single(&self, id: TypeId) -> bool {
-        self.is_number(id) || self.get(id) == Type::Bool
+        self.is_number(id) || matches!(self.get(id), Type::Bool | Type::Function)
     }
 
     /// What a list holds.
@@ -521,6 +585,7 @@ impl Types {
             Type::Any { .. } | Type::Unknown => true,
             Type::List(inner) | Type::Maybe(inner) | Type::Set(inner) => self.is_open(inner),
             Type::Map(key, value) => self.is_open(key) || self.is_open(value),
+            Type::Function => self.has_part(id, |ty| self.is_open(ty)),
             _ => (self.made_from(id))
                 .is_some_and(|(_, types)| types.iter().any(|ty| self.is_open(*ty))),
         }
@@ -556,6 +621,15 @@ impl Types {
             (Type::Map(key, value), Type::Map(other_key, other_value)) => {
                 self.same(key, other_key) && self.same(value, other_value)
             }
+            (Type::Function, Type::Function) => {
+                let (a, b) = (self.function(a), self.function(b));
+                let (a, b) = (a.expect("it is one"), b.expect("it is one"));
+                let mut pairs = a.parameters.iter().zip(&b.parameters);
+                a.can_fail == b.can_fail
+                    && a.parameters.len() == b.parameters.len()
+                    && self.same(a.result, b.result)
+                    && pairs.all(|((mode, a), (other, b))| mode == other && self.same(*a, *b))
+            }
             _ => a == b,
         }
     }
@@ -571,8 +645,16 @@ impl Types {
         match self.get(id) {
             Type::List(inner) | Type::Maybe(inner) | Type::Set(inner) => self.is_unknown(inner),
             Type::Map(key, value) => self.is_unknown(key) || self.is_unknown(value),
+            Type::Function => self.has_part(id, |ty| self.is_unknown(ty)),
             kind => kind == Type::Unknown,
         }
+    }
+
+    /// Whether this is true for something that a function takes or returns.
+    fn has_part(&self, function: TypeId, is_one: impl Fn(TypeId) -> bool) -> bool {
+        self.function(function).is_some_and(|signature| {
+            is_one(signature.result) || signature.parameters.iter().any(|(_, ty)| is_one(*ty))
+        })
     }
 
     /// The smallest and largest value of a whole-number type.

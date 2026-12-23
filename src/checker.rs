@@ -18,6 +18,7 @@ use crate::types::{Type, TypeId, Types};
 use facts::{Facts, Losses, meet};
 
 mod any;
+mod calls;
 mod choices;
 mod facts;
 mod functions;

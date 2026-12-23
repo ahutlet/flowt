@@ -673,6 +673,8 @@ impl Machine<'_> {
             | Instruction::Field { .. }
             | Instruction::IsShape { .. }
             | Instruction::MapMake { .. }
+            | Instruction::FunctionValue { .. }
+            | Instruction::CallValue { .. }
             | Instruction::Entry { .. }
             | Instruction::MapStore { .. }
             | Instruction::SetAdd { .. }

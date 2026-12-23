@@ -73,7 +73,6 @@ impl<'a> Checker<'a> {
         arguments: &'a [ast::Expression],
         handles: Handles,
     ) -> Expression {
-        let needs_value = !handles.no_value;
         let header = self.headers.defined(id);
         let mut known = any::TypeNames::new();
         let mut checked: Vec<Option<(Argument, TypeId)>> = Vec::new();
@@ -82,7 +81,9 @@ impl<'a> Checker<'a> {
         if !header.any.is_empty() {
             // What is only written, such as a number, adapts to the others, and
             // whole numbers to decimal ones.
+            // A function without written types gets them from the others.
             order.sort_by_key(|at| match self.natural(&arguments[*at]) {
+                None if self.named_function(&arguments[*at]).is_some() => 3,
                 None => 0,
                 Some(ty) if self.types.is_decimals(ty) => 1,
                 Some(_) => 2,
@@ -109,7 +110,19 @@ impl<'a> Checker<'a> {
                     None => self.unknown(argument.span),
                 },
                 Some(written) => self.next_to(argument, written),
-                None => self.expression(argument),
+                None => match (
+                    written_type.map(|written| &written.kind),
+                    self.named_function(argument),
+                ) {
+                    (Some(ast::TypeNameKind::Function(function)), Some(id)) => {
+                        let parameters = function.parameters.iter();
+                        let takes: Vec<_> = parameters
+                            .map(|(_, _, part)| self.known_type(part, &header.any, &known))
+                            .collect();
+                        self.function_value(argument.span, id, &takes)
+                    }
+                    _ => self.expression(argument),
+                },
             };
             if written.is_none()
                 && let Some(written) = written_type
@@ -211,38 +224,7 @@ impl<'a> Checker<'a> {
         let instance = self.instance(id, types, Some(span));
         let result = self.instances[instance.0 as usize].result;
         let name = &header.shown();
-        let ty = match result {
-            Some(Types::NOTHING) if needs_value => {
-                self.error(
-                    Diagnostic::new(
-                        Code::E0224,
-                        span,
-                        format!("{name} doesn't return anything, so there is no value here."),
-                    )
-                    .fix("call it on its own line, or make it return a value."),
-                );
-                Types::UNKNOWN
-            }
-            None if needs_value => {
-                self.error(
-                    Diagnostic::new(
-                        Code::E0225,
-                        span,
-                        format!(
-                            "{name} calls itself here before its first \"return\", so what it returns isn't known yet."
-                        ),
-                    )
-                    .fix("write the type at the end of its first line, such as \"returns Int\"."),
-                );
-                Types::UNKNOWN
-            }
-            // Until a `return` says otherwise, it returns nothing.
-            None => Types::NOTHING,
-            Some(ty) => ty,
-        };
-        if header.can_fail && !handles.failure {
-            self.not_handled(name, span);
-        }
+        let ty = self.result_type(name, result, header.can_fail, handles, span);
         Expression {
             kind: ExpressionKind::Call(instance, typed),
             ty,
@@ -259,12 +241,23 @@ impl<'a> Checker<'a> {
         if let ast::ExpressionKind::Otherwise(otherwise) = &call.kind {
             return self.otherwise_statement(call.span, otherwise);
         }
+        let handles = Handles {
+            no_value: true,
+            ..Handles::default()
+        };
         let ast::ExpressionKind::Call {
             function,
             arguments,
         } = &call.kind
         else {
-            unreachable!("the parser allows only calls here");
+            let value = self.any_call(call, handles);
+            let is_unused = !matches!(value.ty, Types::NOTHING | Types::UNKNOWN);
+            // The error about the failure comes first.
+            if is_unused && !self.can_fail(call) {
+                self.unused_result(value.span, self.changes_something(call));
+            }
+            let is_call = matches!(value.kind, ExpressionKind::CallValue(..));
+            return is_call.then_some(StatementKind::Call(value));
         };
         let id = match function {
             Function::Defined(id) => id,
@@ -274,10 +267,6 @@ impl<'a> Checker<'a> {
                 return Some(StatementKind::Call(value));
             }
             _ => return self.add(arguments),
-        };
-        let handles = Handles {
-            no_value: true,
-            ..Handles::default()
         };
         let value = self.call(call.span, *id, arguments, handles);
         let ExpressionKind::Call(instance, _) = value.kind else {
@@ -289,17 +278,17 @@ impl<'a> Checker<'a> {
             Some(Types::NOTHING | Types::UNKNOWN) => {}
             // The error about the failure comes first.
             Some(_) if self.headers.defined(*id).can_fail => {}
-            Some(_) => self.unused_result(value.span, *id),
+            Some(_) => self.unused_result(value.span, self.changes_something(call)),
             None => state.unused_results.push(call.span),
         }
         Some(StatementKind::Call(value))
     }
 
-    pub(super) fn unused_result(&mut self, span: Span, id: FunctionId) {
-        let parameters = &self.headers.defined(id).parameters;
+    /// `changes` says whether the call also changes something.
+    pub(super) fn unused_result(&mut self, span: Span, changes: bool) {
         let error = parser::does_nothing(span, self.frame.function.is_some());
-        self.error(match parameters.iter().any(|p| p.mode == Mode::Change) {
-            // The call also changes something, so it can't just go.
+        self.error(match changes {
+            // Then it can't just go.
             true => error.fix("store it in a name."),
             false => error,
         });
@@ -307,7 +296,12 @@ impl<'a> Checker<'a> {
 
     /// The function checked for these argument types, checking it now if this
     /// is the first call with them.
-    fn instance(&mut self, id: FunctionId, types: Vec<TypeId>, call: Option<Span>) -> Instance {
+    pub(super) fn instance(
+        &mut self,
+        id: FunctionId,
+        types: Vec<TypeId>,
+        call: Option<Span>,
+    ) -> Instance {
         let key = (id, types);
         if let Some(known) = self.known_instances.get(&key) {
             return *known;
@@ -398,7 +392,7 @@ impl<'a> Checker<'a> {
         let result = *state.result.get_or_insert(Types::NOTHING);
         if !matches!(result, Types::NOTHING | Types::UNKNOWN) {
             for span in std::mem::take(&mut state.unused_results) {
-                self.unused_result(span, id);
+                self.unused_result(span, header.changes_something());
             }
         }
         let frame = std::mem::replace(&mut self.frame, outer);

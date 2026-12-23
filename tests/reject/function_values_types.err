@@ -1,0 +1,37 @@
+E0223 tests/reject/function_values_types.flowt line 21
+    print applied to 5 by shout
+                          ^^^^^
+applied needs a function of Int returns Int for change, but this is a function of Text returns Text.
+E0223 tests/reject/function_values_types.flowt line 22
+    print applied to 5 by add_one
+                          ^^^^^^^
+applied needs a function of Int returns Int for change, but this is a function of changing Int.
+E0223 tests/reject/function_values_types.flowt line 23
+    print applied to 5 by risky
+                          ^^^^^
+applied needs a function of Int returns Int for change, but this is a function of Int returns Int or fails.
+E0223 tests/reject/function_values_types.flowt line 24
+    print applied to 5 by 3
+                          ^
+applied needs a function of Int returns Int for change, but this is an Int (a whole number).
+E0223 tests/reject/function_values_types.flowt line 25
+    print applied to "a" by double
+                     ^^^
+applied needs an Int (a whole number) for n, but this is Text.
+E0223 tests/reject/function_values_types.flowt line 27
+    print change of "a"
+                    ^^^
+change is called with an Int (a whole number), but this is Text.
+E0203 tests/reject/function_values_types.flowt line 28
+    change = shout
+             ^^^^^
+change has held a function of Int returns Int since line 26, so it can't hold a function of Text returns Text.
+Fix: use a new name for this value.
+E0208 tests/reject/function_values_types.flowt line 29
+    print change < change
+          ^^^^^^
+< compares two numbers or two texts, but this is a function of Int returns Int.
+E0206 tests/reject/function_values_types.flowt line 30
+    print change + 1
+          ^^^^^^
++ works on numbers, but this is a function of Int returns Int.

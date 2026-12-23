@@ -1,0 +1,39 @@
+# What a function does with its values is part of its type.
+thing Barn
+    animals: List of Text
+
+to add_hen to changing barn: Barn
+    add "hen" to changing barn.animals
+
+to add_cow to changing barn: Barn
+    add "cow" to changing barn.animals
+
+to twice on_barn: Text to changing barn: Barn by act: (function to changing Barn)
+    act to changing barn
+    act to changing barn
+    print "{on_barn}: {barn.animals}"
+
+to longest of list: List of Text returns Text
+    best = ""
+    for word in list
+        if best < word, best = copy of word
+    return best
+
+to first of list: List of Text returns Text
+    return copy of list[0]
+
+to size of take list: List of Text returns Int
+    return count of list
+
+to pick from list: List of Text by choose: (function of List of Text returns Text) returns Text
+    word = choose of list
+    return "<{word}>"
+
+barn = Barn(animals: [])
+twice "first" to changing barn by add_hen
+twice "then" to changing barn by add_cow
+print pick from barn.animals by longest
+print pick from barn.animals by first
+measure: function of take List of Text returns Int = size
+print measure of copy of barn.animals
+print measure of give barn.animals

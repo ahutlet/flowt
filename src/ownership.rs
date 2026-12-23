@@ -642,7 +642,11 @@ impl<'a> Checker<'a> {
         check: fn(&mut Self, &Expression),
     ) {
         match otherwise.value.kind {
-            ExpressionKind::Call(..) | ExpressionKind::Remove(_) if is_whole => {
+            ExpressionKind::Call(..)
+            | ExpressionKind::CallValue(..)
+            | ExpressionKind::Remove(_)
+                if is_whole =>
+            {
                 self.whole(&otherwise.value);
             }
             _ => check(self, &otherwise.value),
@@ -689,7 +693,9 @@ impl<'a> Checker<'a> {
         let value = value.bare();
         match &value.kind {
             ExpressionKind::Otherwise(otherwise) => self.otherwise(otherwise, true, Self::look),
-            ExpressionKind::Call(_, arguments) => self.call(value.span, arguments),
+            ExpressionKind::Call(_, arguments) | ExpressionKind::CallValue(_, arguments) => {
+                self.call(value.span, arguments)
+            }
             ExpressionKind::Remove(item) => self.remove(item),
             _ => self.look(value),
         }
@@ -726,6 +732,7 @@ impl<'a> Checker<'a> {
         match &value.kind {
             ExpressionKind::Whole(_)
             | ExpressionKind::Decimal(_)
+            | ExpressionKind::Function(_)
             | ExpressionKind::Bool(_)
             | ExpressionKind::Local(_)
             | ExpressionKind::Nothing
@@ -779,7 +786,7 @@ impl<'a> Checker<'a> {
             }
             ExpressionKind::And(left, right) => self.either_side(left, right, "and"),
             ExpressionKind::Or(left, right) => self.either_side(left, right, "or"),
-            ExpressionKind::Call(_, arguments) => {
+            ExpressionKind::Call(_, arguments) | ExpressionKind::CallValue(_, arguments) => {
                 if arguments.iter().any(|a| a.mode == Mode::Change) {
                     self.hidden_change(value);
                 }
@@ -1027,7 +1034,9 @@ impl<'a> Checker<'a> {
             ExpressionKind::Otherwise(otherwise) => {
                 self.otherwise(otherwise, true, Self::keep_part);
             }
-            ExpressionKind::Call(..) | ExpressionKind::Remove(_) => self.whole(value),
+            ExpressionKind::Call(..)
+            | ExpressionKind::CallValue(..)
+            | ExpressionKind::Remove(_) => self.whole(value),
             _ => self.keep(value, into),
         }
     }

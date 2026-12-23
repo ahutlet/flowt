@@ -113,15 +113,27 @@ fn function(body: &Body, frees: &Frees, types: &Types, shared: &mut Shared) -> F
 
 /// Finds a function in every cycle of calls and makes it check for room.
 fn check_room(program: &mut Program, bodies: &[Body]) {
+    fn instructions(function: &Function) -> impl Iterator<Item = &Instruction> {
+        function.blocks.iter().flat_map(|block| &block.instructions)
+    }
+    // A call to a function in a value can go to any one of its type.
+    let mut values: HashMap<TypeId, Vec<usize>> = HashMap::new();
+    for instruction in program.functions.iter().flat_map(instructions) {
+        if let Instruction::FunctionValue { function, ty, .. } = instruction {
+            values.entry(*ty).or_default().push(function.0 as usize);
+        }
+    }
     let calls: Vec<Vec<usize>> = program
         .functions
         .iter()
         .map(|function| {
-            let instructions = function.blocks.iter().flat_map(|block| &block.instructions);
-            instructions
-                .filter_map(|instruction| match instruction {
-                    Instruction::Call { function, .. } => Some(function.0 as usize),
-                    _ => None,
+            instructions(function)
+                .flat_map(|instruction| match instruction {
+                    Instruction::Call { function, .. } => vec![function.0 as usize],
+                    Instruction::CallValue { ty, .. } => {
+                        values.get(ty).cloned().unwrap_or_default()
+                    }
+                    _ => Vec::new(),
                 })
                 .collect()
         })
@@ -471,6 +483,7 @@ impl Lowering<'_> {
                 let may_change = matches!(
                     new.kind,
                     ExpressionKind::Call(..)
+                        | ExpressionKind::CallValue(..)
                         | ExpressionKind::Otherwise(_)
                         | ExpressionKind::Remove(_)
                 );
@@ -1342,7 +1355,7 @@ impl Lowering<'_> {
                 self.done(temporaries);
                 value
             }
-            ExpressionKind::Call(..) => self
+            ExpressionKind::Call(..) | ExpressionKind::CallValue(..) => self
                 .call(expression, Vec::new(), false)
                 .expect("the type checker made sure there is a result"),
             ExpressionKind::Otherwise(otherwise) => {
@@ -1351,6 +1364,12 @@ impl Lowering<'_> {
                 let value = self.load(slot);
                 self.moved_out(slot);
                 value
+            }
+            ExpressionKind::Function(instance) => {
+                let to = self.value();
+                let function = function_of(*instance);
+                self.push(Instruction::FunctionValue { to, function, ty });
+                Operand::Value(to)
             }
             ExpressionKind::IsShape(value, shapes) => {
                 let mut temporaries = Vec::new();
@@ -1493,8 +1512,12 @@ impl Lowering<'_> {
         into: Vec<Slot>,
         can_fail: bool,
     ) -> Option<Operand> {
-        let ExpressionKind::Call(instance, arguments) = &call.kind else {
-            unreachable!("only calls are passed here");
+        let (function, arguments) = match &call.kind {
+            ExpressionKind::Call(instance, arguments) => (Err(*instance), arguments),
+            ExpressionKind::CallValue(function, arguments) => {
+                (Ok((self.expression(function), function.ty)), arguments)
+            }
+            _ => unreachable!("only calls are passed here"),
         };
         let changed: Vec<Local> = arguments
             .iter()
@@ -1534,12 +1557,26 @@ impl Lowering<'_> {
         }
         let has_value = can_fail || (into.is_empty() && call.ty != Types::NOTHING);
         let to = has_value.then(|| self.value());
-        self.push(Instruction::Call {
-            to,
-            into,
-            // The top level is function 0.
-            function: FunctionId(instance.0 + 1),
-            arguments: lowered,
+        let arguments = lowered;
+        self.push(match function {
+            Err(instance) => Instruction::Call {
+                to,
+                into,
+                function: function_of(instance),
+                arguments,
+            },
+            Ok((function, ty)) => Instruction::CallValue {
+                to,
+                into,
+                function,
+                ty,
+                result: match has_value {
+                    true if can_fail => Types::BOOL,
+                    true => call.ty,
+                    false => Types::NOTHING,
+                },
+                arguments,
+            },
         });
         self.done(temporaries);
         self.spare.extend(taken);
@@ -1778,7 +1815,7 @@ impl Lowering<'_> {
                 self.push(Instruction::Copy { to, from });
                 self.done(temporaries);
             }
-            ExpressionKind::Call(..) => {
+            ExpressionKind::Call(..) | ExpressionKind::CallValue(..) => {
                 self.call(value, vec![to], false);
             }
             ExpressionKind::Remove(item) => {
@@ -1879,6 +1916,12 @@ impl Lowering<'_> {
                 typed::Piece::Rounded(value, decimals) => {
                     Piece::Rounded(self.expression(value), value.ty, *decimals)
                 }
+                typed::Piece::Value(value) if self.types.function(value.ty).is_some() => {
+                    // What it does can't be shown, so this says what it is.
+                    self.expression(value);
+                    let name = self.types.name(value.ty).to_string();
+                    Piece::Letters(self.letters(&name))
+                }
                 typed::Piece::Value(value) if self.types.is_single(value.ty) => {
                     Piece::Value(self.expression(value), value.ty)
                 }
@@ -1901,6 +1944,11 @@ impl Lowering<'_> {
         }
         lowered
     }
+}
+
+/// The top level is function 0.
+fn function_of(instance: typed::Instance) -> FunctionId {
+    FunctionId(instance.0 + 1)
 }
 
 /// The name that a place is in, if it is in one.

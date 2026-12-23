@@ -261,6 +261,19 @@ impl<'a> Checker<'a> {
                 let inner = self.written_type(inner);
                 self.types.maybe_of(inner)
             }
+            TypeNameKind::Function(function) => {
+                let parameters = function.parameters.iter();
+                let parameters = parameters
+                    .map(|(_, mode, part)| (*mode, self.written_type(part)))
+                    .collect();
+                let result = function.result.as_ref();
+                let result = result.map_or(Types::NOTHING, |result| self.written_type(result));
+                self.types.function_of(crate::types::Signature {
+                    parameters,
+                    result,
+                    can_fail: function.can_fail,
+                })
+            }
         }
     }
 

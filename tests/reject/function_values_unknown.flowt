@@ -1,0 +1,26 @@
+# error: E0206 line 6
+# error: E0268 line 21
+# error: E0268 line 22
+# error: E0266 line 23
+to half of n
+    return n / 2
+to area of a: Int by b: Int returns Int
+    return a * b
+to smallest_of value: any Item with other: Item returns Item needs Item to compare
+    if value < other, return copy of value
+    return copy of other
+thing Point
+    x: Int
+to mapped of list: List of Int by change: (function of Int returns any Other) returns List of Other
+    new: List of Other = []
+    for item in list
+        add (change of item) to changing new
+    return new
+to run by change: (function of any Item returns Int) returns Int
+    return 1
+print mapped of [1] by area
+print run by half
+pick: function of Point with Point returns Point = smallest_of
+act: function of Text returns Float = half
+print pick of Point(x: 1) with Point(x: 2)
+print mapped of [1] by half

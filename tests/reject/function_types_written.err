@@ -1,0 +1,25 @@
+E0122 tests/reject/function_types_written.flowt line 6
+    to a of list: List of Int by test: function of Int returns Bool returns Int
+                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+The type of a function needs ( ) around it here, so that it is clear where it ends.
+Fix: write "test: (function of Int returns Bool)".
+E0111 tests/reject/function_types_written.flowt line 8
+    b: function = 5
+                ^
+The type of a function says what it is called with.
+Fix: write it like "function of Int returns Bool".
+E0131 tests/reject/function_types_written.flowt line 9
+    c: List of function of Int = []
+               ^^^^^^^^
+The type of a function needs ( ) around it inside another type, so that it is clear where it ends.
+Fix: put ( ) around it, like "List of (function of Int returns Bool)".
+E0111 tests/reject/function_types_written.flowt line 10
+    d: function returns Int = 5
+                ^^^^^^^
+The type of a function says what it is called with.
+Fix: write it like "function of Int returns Bool".
+E0131 tests/reject/function_types_written.flowt line 11
+    e: function of (Int) = 5
+                   ^^^^^
+These parentheses change nothing. They only go around "or nothing" and the type of a function.
+Fix: leave them out.

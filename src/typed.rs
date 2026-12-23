@@ -189,6 +189,10 @@ pub enum ExpressionKind {
     /// Takes this item out of its list.
     Remove(Box<Expression>),
     Call(Instance, Vec<Argument>),
+    /// A function, as a value.
+    Function(Instance),
+    /// Calls the function in a name.
+    CallValue(Box<Expression>, Vec<Argument>),
     List(Vec<Expression>),
     /// Keys with their values. A key that comes again gets the last value.
     Map(Vec<(Expression, Expression)>),
@@ -263,7 +267,7 @@ impl Expression {
         let any = |parts: &[Piece]| parts.iter().any(|piece| piece.uses(local));
         match &self.kind {
             Local(other) | HandOver(other) => *other == local,
-            Whole(_) | Decimal(_) | Bool(_) | Nothing | Unknown => false,
+            Whole(_) | Decimal(_) | Bool(_) | Function(_) | Nothing | Unknown => false,
             Text(pieces) => any(pieces),
             Convert(inner)
             | Negate(inner)
@@ -290,6 +294,10 @@ impl Expression {
             }
             Thing(fields) | Shape(_, fields) => fields.iter().any(|(_, value)| value.uses(local)),
             Call(_, arguments) => arguments.iter().any(|argument| argument.value.uses(local)),
+            CallValue(function, arguments) => {
+                let mut values = arguments.iter().map(|argument| &argument.value);
+                function.uses(local) || values.any(|value| value.uses(local))
+            }
             Otherwise(otherwise) => {
                 otherwise.value.uses(local)
                     || match &otherwise.instead {

@@ -1,0 +1,40 @@
+# Functions for any type take functions too, and work out their types.
+thing Animal
+    name: Text
+    weight: Int
+
+to weight_of animal: Animal returns Int
+    return animal.weight
+
+to name_of animal: Animal returns Text
+    return copy of animal.name
+
+to same of value: any Item returns Item
+    return copy of value
+
+to half of n
+    return n / 2
+
+to largest_by list: List of any Item by key: (function of Item returns any Key) returns Item or nothing needs Key to compare
+    if count of list is 0, return nothing
+    best = 0
+    for i in 1 to count of list - 1
+        if key of list[best] < key of list[i], best = i
+    return copy of list[best]
+
+to changed of list: List of any Item by change: (function of Item returns any Other) returns List of Other
+    new: List of Other = []
+    for item in list
+        add (change of item) to changing new
+    return new
+
+animals = [Animal(name: "Bella", weight: 600), Animal(name: "Henry", weight: 2), Animal(name: "Zoe", weight: 60)]
+heaviest = largest_by animals by weight_of otherwise fail "no animals"
+print heaviest
+last = largest_by animals by name_of otherwise fail "no animals"
+print last
+print changed of animals by name_of
+print changed of [1, 2, 3] by half
+print changed of ["a", "b"] by same
+none: List of Animal = []
+print largest_by none by weight_of is nothing

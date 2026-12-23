@@ -1,0 +1,53 @@
+use lists
+use random
+
+thing Animal
+    name: Text
+    kind: Text
+    weight: Int
+
+to weight_of animal: Animal returns Int
+    return animal.weight
+
+to kind_of animal: Animal returns Text
+    return copy of animal.kind
+
+to name_of animal
+    return copy of animal.name
+
+to is_heavy animal
+    return animal.weight > 100
+
+to backwards n: Int returns Int
+    return -n
+
+to itself n: Int returns Int
+    return n
+
+animals = [
+    Animal(name: "Bella", kind: "cow", weight: 600),
+    Animal(name: "Henry", kind: "hen", weight: 2),
+    Animal(name: "Clara", kind: "cow", weight: 580),
+    Animal(name: "Zoe", kind: "goat", weight: 60),
+    Animal(name: "Hanna", kind: "hen", weight: 2),
+]
+print converted of (ordered of animals by weight_of) by name_of
+print converted of (ordered of animals by kind_of) by name_of
+print converted of (filtered of animals by is_heavy) by name_of
+order changing animals by name_of
+print converted of animals by weight_of
+print ordered of [3, 1, 2] by backwards
+none: List of Int = []
+print ordered of none by backwards
+print filtered of none by is_even
+to is_even n: Int returns Bool
+    return n % 2 is 0
+
+# Against the sorting that is built in.
+seed_random with 5
+for size in 0 to 60
+    numbers: List of Int = []
+    for i in 1 to size
+        add (random from 0 to 30) to changing numbers
+    if ordered of numbers by itself is not sorted of numbers
+        print "wrong for {numbers}"

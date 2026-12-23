@@ -1,0 +1,17 @@
+# error: E0218 line 10
+# error: E0121 line 12
+# error: E0111 line 13
+# error: E0218 line 16
+# error: E0218 line 17
+# Only a name whose type says how it is called can be called.
+to double of n: Int returns Int
+    return n * 2
+to applied to n: Int by change
+    return change of n
+to twice of change: (function of Int returns Int)
+    print change by 3
+    print change of 3 of 4
+acts: List of (function of Int returns Int) = [double]
+for act in acts
+    print act of 3
+print missing of 3

@@ -1,0 +1,20 @@
+E0121 tests/reject/function_values_unfinished.flowt line 10
+    print double
+          ^^^^^^
+double is written "double of _", so "of" and a value should follow here.
+E0121 tests/reject/function_values_unfinished.flowt line 11
+    x = double
+        ^^^^^^
+double is written "double of _", so "of" and a value should follow here.
+E0121 tests/reject/function_values_unfinished.flowt line 12
+    print is_even
+          ^^^^^^^
+is_even is written "is_even _", so a value should follow here.
+E0121 tests/reject/function_values_unfinished.flowt line 13
+    list = [double, double]
+            ^^^^^^
+double is written "double of _", so "of" and a value should follow here.
+E0121 tests/reject/function_values_unfinished.flowt line 13
+    list = [double, double]
+                    ^^^^^^
+double is written "double of _", so "of" and a value should follow here.

@@ -71,7 +71,7 @@ Fix: add ) after the type.
 E0131 tests/reject/missing_written_type.flowt line 59
         v: List of (Int)
                    ^^^^^
-These parentheses change nothing. They only go around "or nothing" in a list.
+These parentheses change nothing. They only go around "or nothing" and the type of a function.
 Fix: leave them out.
 E0131 tests/reject/missing_written_type.flowt line 60
         u: nothing
@@ -91,7 +91,7 @@ Fix: say it once.
 E0131 tests/reject/missing_written_type.flowt line 64
     m: (Int) = 1
        ^^^^^
-These parentheses change nothing. They only go around "or nothing" in a list.
+These parentheses change nothing. They only go around "or nothing" and the type of a function.
 Fix: leave them out.
 E0101 tests/reject/missing_written_type.flowt line 65
     n: Int? = 1

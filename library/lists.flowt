@@ -40,3 +40,61 @@ public to values of map: Map of any Key to any Value returns List of Value
     for key, value in map
         add copy of value to changing list
     return list
+
+# The items in the order of what a function says about each of them, such as
+# "ordered of animals by weight_of". Equal ones stay in the order they had.
+public to ordered of list: List of any Item by key: (function of Item returns any Key) returns List of Item needs Key to compare
+    keys: List of Key = []
+    for item in list
+        add (key of item) to changing keys
+    new: List of Item = []
+    for place in order_of keys
+        add copy of list[place] to changing new
+    return new
+
+public to order changing list: List of any Item by key: (function of Item returns any Key) needs Key to compare
+    list = ordered of list by key
+
+# The items that a test says yes to.
+public to filtered of list: List of any Item by test: (function of Item returns Bool) returns List of Item
+    new: List of Item = []
+    for item in list
+        if test of item, add copy of item to changing new
+    return new
+
+# What a function makes of each item.
+public to converted of list: List of any Item by change: (function of Item returns any Other) returns List of Other
+    new: List of Other = []
+    for item in list
+        add (change of item) to changing new
+    return new
+
+# Where each key goes. Sorts runs that get twice as long each time.
+to order_of keys: List of any Key returns List of Int needs Key to compare
+    size = count of keys
+    places: List of Int = []
+    for i in 0 to size - 1
+        add i to changing places
+    length = 1
+    while length < size
+        new: List of Int = []
+        start = 0
+        while start < size
+            middle = smallest of [start + length, size]
+            end = smallest of [middle + length, size]
+            left = start
+            right = middle
+            while left < middle or right < end
+                takes_left = right is end
+                if left < middle and right < end
+                    takes_left = not (keys[places[right]] < keys[places[left]])
+                if takes_left
+                    add places[left] to changing new
+                    left = left + 1
+                else
+                    add places[right] to changing new
+                    right = right + 1
+            start = end
+        places = give new
+        length = length * 2
+    return places

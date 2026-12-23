@@ -271,7 +271,9 @@ impl Calls {
                 let mut called: Vec<usize> = blocks
                     .flat_map(|block| &block.instructions)
                     .filter_map(|instruction| match instruction {
-                        Instruction::Call { function, .. } => Some(function.0 as usize),
+                        // Something may call a function that is a value.
+                        Instruction::Call { function, .. }
+                        | Instruction::FunctionValue { function, .. } => Some(function.0 as usize),
                         _ => None,
                     })
                     .collect();
@@ -697,6 +699,9 @@ fn stores(instruction: &Instruction) -> Vec<Slot> {
         | Instruction::Move { to, .. } => vec![*to],
         Instruction::Call {
             arguments, into, ..
+        }
+        | Instruction::CallValue {
+            arguments, into, ..
         } => {
             let places = arguments.iter().filter_map(|argument| match argument {
                 Argument::Place(slot) => Some(*slot),
@@ -732,6 +737,7 @@ fn stores(instruction: &Instruction) -> Vec<Slot> {
         | Instruction::IsIn { .. }
         | Instruction::Order { .. }
         | Instruction::CallForeign { .. }
+        | Instruction::FunctionValue { .. }
         | Instruction::TextAdd { .. }
         | Instruction::TextLetters { .. }
         | Instruction::TextBuild { .. }
@@ -777,7 +783,14 @@ fn made(
             function,
             ..
         } => Some((*to, functions[function.0 as usize].result)),
+        Instruction::CallValue {
+            to: Some(to),
+            result,
+            ..
+        } => Some((*to, *result)),
+        Instruction::FunctionValue { to, ty, .. } => Some((*to, *ty)),
         Instruction::Call { to: None, .. }
+        | Instruction::CallValue { to: None, .. }
         | Instruction::Store { .. }
         | Instruction::StopIf { .. }
         | Instruction::StopWith { .. }
@@ -821,7 +834,12 @@ fn uses(instruction: &Instruction, used: &mut Vec<Operand>) {
         Instruction::WholeMath { left, right, .. }
         | Instruction::DecimalMath { left, right, .. }
         | Instruction::Compare { left, right, .. } => used.extend([*left, *right]),
-        Instruction::Call { arguments, .. } | Instruction::CallForeign { arguments, .. } => {
+        Instruction::Call { arguments, .. }
+        | Instruction::CallValue { arguments, .. }
+        | Instruction::CallForeign { arguments, .. } => {
+            if let Instruction::CallValue { function, .. } = instruction {
+                used.push(*function);
+            }
             used.extend(arguments.iter().filter_map(|argument| match argument {
                 Argument::Value(value, _) => Some(*value),
                 Argument::Place(_) | Argument::Type { .. } => None,
@@ -836,6 +854,7 @@ fn uses(instruction: &Instruction, used: &mut Vec<Operand>) {
             }));
         }
         Instruction::Load { .. }
+        | Instruction::FunctionValue { .. }
         | Instruction::StopWith { .. }
         | Instruction::IsShape { .. }
         | Instruction::SetShape { .. }
@@ -1091,6 +1110,22 @@ impl<'a> Walk<'a> {
                 match to {
                     // Nothing if it never returned so far.
                     Some(to) => self.make(*to, self.results[at]),
+                    None => true,
+                }
+            }
+            Instruction::FunctionValue { to, function, ty } => {
+                // Nothing is known about the calls to it.
+                let signature = self.types.function(*ty).expect("it is a function");
+                let arguments = vec![ANYTHING; signature.parameters.len()];
+                self.calls.push((function.0 as usize, arguments));
+                self.make(*to, Some(ANYTHING))
+            }
+            Instruction::CallValue { to, result, .. } => {
+                for slot in stores(instruction) {
+                    self.forget(slot);
+                }
+                match to {
+                    Some(to) => self.make(*to, Some(Range::of(self.types, *result))),
                     None => true,
                 }
             }

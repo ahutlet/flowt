@@ -244,6 +244,8 @@ codes! {
     E0266,
     /// A key or a value that a map or a set can't have.
     E0267,
+    /// A function that can't be the value that is needed here.
+    E0268,
 
     // Ownership.
     /// Using a value after giving it away.

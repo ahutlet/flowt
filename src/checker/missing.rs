@@ -177,7 +177,7 @@ impl<'a> Checker<'a> {
         let example = self.example(self.types.present(value.ty));
         let is_new = matches!(
             value.kind,
-            ExpressionKind::Call(..) | ExpressionKind::Remove(_)
+            ExpressionKind::Call(..) | ExpressionKind::CallValue(..) | ExpressionKind::Remove(_)
         );
         self.error(match key {
             Some(_) => error.fix(format!(
@@ -342,37 +342,37 @@ impl<'a> Checker<'a> {
         needs_value: bool,
     ) -> Expression {
         let errors = self.errors.len();
-        let failing = self.failing(&written.value);
-        let value = match failing {
-            Some((id, arguments)) => {
+        let fails = self.can_fail(&written.value);
+        let value = match fails {
+            true => {
                 let handles = Handles {
                     failure: true,
                     no_value: !needs_value,
                 };
-                self.call(written.value.span, id, arguments, handles)
+                self.any_call(&written.value, handles)
             }
-            None => {
+            false => {
                 let outer = std::mem::replace(&mut self.frame.before_otherwise, true);
                 let value = self.expression_for(&written.value, wanted);
                 self.frame.before_otherwise = outer;
                 Self::whole_place(value)
             }
         };
-        let gives = match failing {
-            Some(_) => Some(value.ty),
-            None => self.types.inside(value.ty),
+        let gives = match fails {
+            true => Some(value.ty),
+            false => self.types.inside(value.ty),
         };
         let is_needed = gives.is_some() || self.errors.len() > errors;
         let gives = gives.unwrap_or(Types::UNKNOWN);
 
         let before = self.frame.facts.clone();
-        if failing.is_none() {
+        if !fails {
             let mut facts = before.clone();
             self.learn(&mut facts, key(&value), What::Missing, written.word);
             self.frame.facts = facts;
         }
         // Each one has its own place, because one can be inside another.
-        let problem = failing.map(|_| {
+        let problem = fails.then(|| {
             self.frame.locals.push(LocalInfo {
                 name: PROBLEM.into(),
                 ty: Types::TEXT,
@@ -391,7 +391,7 @@ impl<'a> Checker<'a> {
             };
             (PROBLEM, binding)
         });
-        let is_missing = failing.is_none();
+        let is_missing = !fails;
         let outer = std::mem::replace(&mut self.frame.after_missing, is_missing);
         let (instead, ty) = match &written.instead {
             ast::Instead::Value(instead) => {
@@ -404,7 +404,7 @@ impl<'a> Checker<'a> {
                     Types::NOTHING => self.expression(instead),
                     _ => self.next_to(instead, gives),
                 };
-                let ty = self.instead_type(gives, &instead, failing.is_some());
+                let ty = self.instead_type(gives, &instead, fails);
                 let instead = self.handed_over(instead);
                 let instead = self.fitted(instead, ty);
                 self.frame
@@ -447,20 +447,6 @@ impl<'a> Checker<'a> {
             })),
             ty,
             span,
-        }
-    }
-
-    /// The function and its arguments, if this is a call that can fail.
-    pub(super) fn failing(
-        &self,
-        value: &'a ast::Expression,
-    ) -> Option<(FunctionId, &'a [ast::Expression])> {
-        match &value.kind {
-            ast::ExpressionKind::Call {
-                function: Function::Defined(id),
-                arguments,
-            } if self.headers.defined(*id).can_fail => Some((*id, arguments)),
-            _ => None,
         }
     }
 
@@ -572,7 +558,7 @@ impl<'a> Checker<'a> {
         span: Span,
         written: &'a ast::Otherwise,
     ) -> Option<StatementKind> {
-        let Some((id, _)) = self.failing(&written.value) else {
+        if !self.can_fail(&written.value) {
             let errors = self.errors.len();
             let call = self.call_statement(&written.value)?;
             let ty = match &call {
@@ -587,13 +573,14 @@ impl<'a> Checker<'a> {
                 self.not_needed(&value, written.word);
             }
             return None;
-        };
+        }
         let value = self.otherwise(span, written, None, false);
         let ExpressionKind::Otherwise(checked) = &value.kind else {
             unreachable!("the call can fail");
         };
         if !matches!(checked.value.ty, Types::NOTHING | Types::UNKNOWN) {
-            self.unused_result(written.value.span, id);
+            let changes = self.changes_something(&written.value);
+            self.unused_result(written.value.span, changes);
         }
         Some(StatementKind::Call(value))
     }

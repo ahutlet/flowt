@@ -1,0 +1,10 @@
+# error: E0217 line 8
+# error: E0217 line 10
+# A name for a function can't be the name of another one.
+to double of n: Int returns Int
+    return n * 2
+to test of n: Int returns Int
+    return n
+to a of list: List of Int by test: (function of Int returns Int) returns Int
+    return 1
+double: function of Int returns Int = test

@@ -1,0 +1,10 @@
+# error: E0905 line 7
+# A function that calls itself through its value runs out of room, and says so.
+to again of n: Int by act: (function of Int returns Int) returns Int
+    if n < 0, return 0
+    return (act of n) + 1
+
+to loop of n: Int returns Int
+    return again of n by loop
+
+print loop of 5

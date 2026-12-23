@@ -3,8 +3,9 @@
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
+use std::rc::Rc;
 
-use crate::ast::{BuiltIn, Mode, Name, TypeName, TypeNameKind};
+use crate::ast::{BuiltIn, FunctionTypeName, Mode, Name, TypeName, TypeNameKind};
 use crate::diagnostic::{Code, Diagnostic};
 use crate::library::{PARTS, Part, Use};
 use crate::similar::similar;
@@ -33,6 +34,8 @@ pub enum Function {
     RemoveValue,
     /// Defined by the program.
     Defined(FunctionId),
+    /// In a name, whose type says how it is called.
+    Value,
     /// Defined by a header with an error in it, which is already reported.
     Broken,
 }
@@ -88,6 +91,25 @@ impl Header {
         }
     }
 
+    /// How the function in a name is called.
+    pub fn of_value(name: &Name, written: &FunctionTypeName) -> Header {
+        let parameters = written.parameters.iter();
+        Header {
+            parameters: parameters
+                .map(|(connector, mode, _)| Parameter {
+                    connector: Some(*connector),
+                    mode: *mode,
+                    name: "value".into(),
+                    span: None,
+                    written_type: None,
+                })
+                .collect(),
+            can_fail: written.can_fail,
+            span: Some(name.span),
+            ..Header::built_in(&name.text, &[], Function::Value)
+        }
+    }
+
     pub fn first_connector(&self) -> Option<Word> {
         self.parameters.first()?.connector
     }
@@ -104,6 +126,11 @@ impl Header {
             true => format!("\"{} from\"", self.name),
             false => self.name.clone(),
         }
+    }
+
+    /// Whether it changes one of the values it is given.
+    pub fn changes_something(&self) -> bool {
+        self.parameters.iter().any(|p| p.mode == Mode::Change)
     }
 
     /// Whether it is only ever checked for one set of types.
@@ -178,7 +205,7 @@ pub struct Definition {
 /// are is about the file that was read last.
 #[derive(Default)]
 pub struct Headers {
-    headers: Vec<Header>,
+    headers: Vec<Rc<Header>>,
     defined: Vec<usize>,
     pub things: Vec<Thing>,
     things_by_name: HashMap<String, usize>,
@@ -235,7 +262,11 @@ impl Headers {
     }
 
     pub fn get(&self, name: &str) -> Option<&Header> {
-        self.by_name.get(name).map(|&at| &self.headers[at])
+        self.by_name.get(name).map(|&at| &*self.headers[at])
+    }
+
+    pub fn get_shared(&self, name: &str) -> Option<Rc<Header>> {
+        self.by_name.get(name).map(|&at| self.headers[at].clone())
     }
 
     pub fn defined(&self, id: FunctionId) -> &Header {
@@ -280,7 +311,7 @@ impl Headers {
 
     fn add(&mut self, header: Header) {
         self.by_name.insert(header.name.clone(), self.headers.len());
-        self.headers.push(header);
+        self.headers.push(Rc::new(header));
     }
 
     /// Reads the headers in one more file, which can call the public functions
@@ -292,7 +323,7 @@ impl Headers {
         sources: &Sources,
     ) -> Vec<Diagnostic> {
         if self.headers.is_empty() {
-            self.headers = built_in();
+            self.headers = built_in().into_iter().map(Rc::new).collect();
         }
         self.by_name.clear();
         self.definitions.clear();
@@ -346,7 +377,10 @@ impl Headers {
     fn check_parameters(&self, first: usize, errors: &mut Vec<Diagnostic>) {
         for header in &self.headers[first..] {
             for parameter in &header.parameters {
-                let taken = self.get(&parameter.name).is_some_and(Header::owns_name);
+                let is_function = (parameter.written_type.as_ref())
+                    .is_some_and(|ty| matches!(ty.kind, TypeNameKind::Function(_)));
+                let taken = (self.get(&parameter.name))
+                    .is_some_and(|header| header.owns_name() || is_function);
                 if let Some(span) = parameter.span.filter(|_| taken) {
                     errors.push(name_taken(&parameter.name, span));
                 }
@@ -1092,6 +1126,12 @@ impl<'a> Reader<'a> {
             TypeNameKind::Made(_, parts) => parts
                 .iter()
                 .try_for_each(|(_, part)| self.find_any(part, found)),
+            TypeNameKind::Function(function) => {
+                let mut parts = (function.parameters.iter())
+                    .map(|(_, _, part)| part)
+                    .chain(&function.result);
+                parts.try_for_each(|part| self.find_any(part, found))
+            }
         }
     }
 
@@ -1238,7 +1278,19 @@ impl<'a> Reader<'a> {
                 );
             }
             self.at += 1;
-            written_type = Some(self.type_name(Code::E0122, "the colon")?);
+            let start = self.kind().clone();
+            let written = self.type_name(Code::E0122, "the colon")?;
+            let is_function = matches!(written.kind, TypeNameKind::Function(_));
+            if is_function && start != TokenKind::Symbol(Symbol::Open) {
+                let error = Diagnostic::new(
+                    Code::E0122,
+                    written.span,
+                    "The type of a function needs ( ) around it here, so that it is clear where it ends.",
+                );
+                let written = self.sources.text(written.span);
+                return self.error(error.fix(format!("write \"{name}: ({written})\".")));
+            }
+            written_type = Some(written);
         }
         Ok(Parameter {
             connector,
@@ -1421,6 +1473,73 @@ fn read_parts(
     Ok(parts)
 }
 
+/// `of Int with Text returns Bool or fails`, after the word `function`.
+fn read_function(
+    tokens: &[Token],
+    at: &mut usize,
+    code: Code,
+    depth: u32,
+) -> Result<TypeName, Diagnostic> {
+    const FORM: &str = "write it like \"function of Int returns Bool\".";
+    let start = tokens[*at].span;
+    *at += 1;
+    let mut parameters = Vec::new();
+    while let TokenKind::Word(connector) = tokens[*at].kind
+        && connector.is_connector()
+    {
+        let (mode, word) = match tokens[*at + 1].kind {
+            TokenKind::Word(word @ Word::Changing) => (Mode::Change, word),
+            TokenKind::Word(word @ Word::Take) => (Mode::Take, word),
+            _ => (Mode::Look, connector),
+        };
+        *at += if mode == Mode::Look { 1 } else { 2 };
+        let after = format!("\"{}\"", word.text());
+        parameters.push((
+            connector,
+            mode,
+            read_lists(tokens, at, code, &after, depth + 1)?,
+        ));
+    }
+    if parameters.is_empty() {
+        let span = here_or_before(tokens, *at);
+        let message = "The type of a function says what it is called with.";
+        return Err(Diagnostic::new(code, span, message).fix(FORM));
+    }
+    let mut result = None;
+    let mut can_fail = false;
+    if tokens[*at].kind == TokenKind::Word(Word::Returns) {
+        *at += 1;
+        let is_nothing = tokens[*at].kind == TokenKind::Word(Word::Nothing);
+        if is_nothing && is_or(tokens, *at + 1, Word::Fails) {
+            *at += 1;
+        } else {
+            result = Some(read_maybe(tokens, at, code, "\"returns\"", depth + 1)?);
+        }
+        can_fail = is_or(tokens, *at, Word::Fails);
+        if can_fail {
+            let is_maybe = |ty: &TypeName| matches!(ty.kind, TypeNameKind::Maybe(_));
+            if result.as_ref().is_some_and(is_maybe) {
+                return Err(both(tokens[*at].span));
+            }
+            *at += 2;
+        }
+    }
+    let function = FunctionTypeName {
+        parameters,
+        result,
+        can_fail,
+    };
+    Ok(TypeName {
+        kind: TypeNameKind::Function(Box::new(function)),
+        span: start.to(tokens[*at - 1].span),
+    })
+}
+
+/// Whether this is `function of` and so on.
+fn is_function(tokens: &[Token], at: usize) -> bool {
+    tokens[at].kind == TokenKind::Name("function".into())
+}
+
 /// A type with any `List of` before it.
 fn read_lists(
     tokens: &[Token],
@@ -1488,6 +1607,17 @@ fn read_lists(
                 let depth = depth + lists.len() as u32 + 1;
                 read_in_parentheses(tokens, at, code, depth)?
             }
+            TokenKind::Name(_) if is_function(tokens, *at) && (depth > 0 || !lists.is_empty()) => {
+                return Err(Diagnostic::new(
+                    Code::E0131,
+                    span,
+                    "The type of a function needs ( ) around it inside another type, so that it is clear where it ends.",
+                )
+                .fix("put ( ) around it, like \"List of (function of Int returns Bool)\"."));
+            }
+            TokenKind::Name(_) if is_function(tokens, *at) => {
+                read_function(tokens, at, code, depth)?
+            }
             TokenKind::Word(Word::Nothing) => {
                 return Err(Diagnostic::new(
                     Code::E0131,
@@ -1527,7 +1657,10 @@ fn read_in_parentheses(
 ) -> Result<TypeName, Diagnostic> {
     let open = tokens[*at].span;
     *at += 1;
-    let ty = read_maybe(tokens, at, code, "this (", depth)?;
+    let ty = match is_function(tokens, *at) {
+        true => read_function(tokens, at, code, depth)?,
+        false => read_maybe(tokens, at, code, "this (", depth)?,
+    };
     no_fails(tokens, *at)?;
     let close = tokens[*at].span;
     if tokens[*at].kind != TokenKind::Symbol(Symbol::Close) {
@@ -1537,11 +1670,11 @@ fn read_in_parentheses(
         );
     }
     *at += 1;
-    if !matches!(ty.kind, TypeNameKind::Maybe(_)) {
+    if !matches!(ty.kind, TypeNameKind::Maybe(_) | TypeNameKind::Function(_)) {
         return Err(Diagnostic::new(
             Code::E0131,
             open.to(close),
-            "These parentheses change nothing. They only go around \"or nothing\" in a list.",
+            "These parentheses change nothing. They only go around \"or nothing\" and the type of a function.",
         )
         .fix("leave them out."));
     }
