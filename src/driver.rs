@@ -658,7 +658,7 @@ impl Compiler {
                 String::from_utf8_lossy(&result.stderr)
             ))),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Err(Failure::Other(
-                "Flowt needs clang to build programs, and it isn't installed.".into(),
+                "Flowt needs clang to build programs, and it isn't installed. On Ubuntu and Debian, \"sudo apt install clang\" gets it, and on a Mac \"xcode-select --install\".".into(),
             )),
             Err(error) => Err(Failure::Other(format!("clang couldn't start: {error}."))),
         }

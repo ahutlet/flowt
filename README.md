@@ -113,13 +113,28 @@ tokens a task, and about half of them are the guide. C took 1,031 and Python
 The other half is a person reading it. Whether that works, only people who
 don't program can say: [ten questions](docs/reading_test.md) to try.
 
+## Installing
+
+On Linux or a Mac:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/ahutlet/flowt/main/install.sh | sh
+cd ~/.flowt && flowt run examples/chess/chess.flowt
+```
+
+Then open http://localhost:8090 and play. [Start here](docs/start.md) has the
+next steps, and the [releases](https://github.com/ahutlet/flowt/releases) have
+the files. Flowt needs `clang` to build programs, and the installer says how to
+get it.
+
+Every change is tested on Linux (x86-64 and ARM) and on an Intel Mac, with clang
+18 and newer. An ARM Mac should work too, but is only tested now and then. Avoid
+clang 23.1.0 to 23.1.7, which can get a division by zero wrong in optimized
+programs.
+
 ## Building
 
-Flowt needs [Rust](https://rustup.rs) 1.88 or newer to build, and `clang` to
-make programs. Every change is tested on Linux (x86-64 and ARM) and on an Intel
-Mac, with clang 18 and newer. An ARM Mac should work too, but is only tested now
-and then. Avoid clang 23.1.0 to 23.1.7, which can get a division by zero wrong
-in optimized programs.
+To build Flowt itself you need [Rust](https://rustup.rs) 1.88 or newer:
 
 ```sh
 cargo build --release
