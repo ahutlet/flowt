@@ -41,7 +41,8 @@ choice Command
 
 # Reads what comes after "add", which is also a line in the file.
 to animal from fields: List of Text returns Animal or fails
-    if count of fields is not 3, fail "an animal needs a name, a kind and a weight"
+    if count of fields is not 3
+        fail "an animal needs a name, a kind and a weight"
     weight = Float from fields[2] otherwise fail
     return Animal(kind: copy of fields[1], weight: weight)
 
@@ -52,7 +53,8 @@ to command from line: Text returns Command or fails
     if verb is "list", return ListAll
     if verb is "kinds", return Kinds
     if verb is "quit", return Quit
-    if verb is not in ["add", "find", "heavier", "remove"], fail "there is no command {verb}"
+    if verb is not in ["add", "find", "heavier", "remove"]
+        fail "there is no command {verb}"
     if count of fields is 0, fail "{verb} needs something after it"
     first = copy of fields[0]
     if verb is "find", return Find(name: give first)

@@ -18,6 +18,7 @@ pub mod ast;
 pub mod checker;
 pub mod diagnostic;
 pub mod driver;
+pub mod format;
 pub mod headers;
 pub mod ir;
 pub mod lexer;

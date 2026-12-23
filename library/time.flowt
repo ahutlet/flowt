@@ -30,7 +30,6 @@ to padded number: Int to digits: Int returns Text
     text = "{number}"
     limit = 10
     for i in 2 to digits
-        if number < limit
-            text = "0{text}"
+        if number < limit, text = "0{text}"
         limit = limit * 10
     return text

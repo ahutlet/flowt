@@ -30,7 +30,6 @@ for coop in coops
     if last < coop.eggs[0] / 2, add copy of coop.name to changing check
 
 print "{total} eggs this week."
-if count of check is 0
-    print "Every coop is doing fine."
+if count of check is 0, print "Every coop is doing fine."
 for name in check
     print "Look at {name}: it ended the week with less than half the eggs of Monday."

@@ -17,6 +17,7 @@ FLOWT_RANDOM=1500 cargo test --release --test random --test ranges   # more rand
 cargo bench                                  # speed against C, on a quiet machine
 cargo clippy --all-targets -- -D warnings
 cargo fmt --check
+./target/release/flowt fmt examples library compiler
 ./target/release/flowt run examples/thermostat.flowt
 ```
 

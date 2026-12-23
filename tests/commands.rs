@@ -131,12 +131,92 @@ fn wrong_commands_explain_themselves() {
         &["run", "plain.txt"],
         &["dance", "a.flowt"],
         &["check", "--fast", "a.flowt"],
+        &["fmt"],
         &["fmt", "a.flowt"],
+        &["fmt", "plain.txt"],
+        &["outline"],
+        &["outline", "a.flowt"],
     ] {
         let output = flowt(arguments, &folder);
         assert_eq!(output.status.code(), Some(1), "{arguments:?}");
         assert!(!output.stderr.is_empty(), "{arguments:?}");
     }
+}
+
+#[test]
+fn fmt_works_on_files_and_folders() {
+    let folder = folder("fmt");
+    fs::create_dir_all(folder.join("parts/.hidden")).unwrap();
+    let messy = "a=1\nif a>0\n    print a\n";
+    let clean = "a = 1\nif a > 0, print a\n";
+    let names = [
+        "a.flowt",
+        "parts/b.flowt",
+        "parts/.hidden/c.flowt",
+        "parts/d.txt",
+    ];
+    for name in names {
+        fs::write(folder.join(name), messy).unwrap();
+    }
+    fs::write(folder.join("e.flowt"), clean).unwrap();
+    let read = |name: &str| fs::read_to_string(folder.join(name)).unwrap();
+
+    let output = flowt(&["fmt", "--check", "."], &folder);
+    assert_eq!(output.status.code(), Some(1));
+    let shown = text(&output.stderr);
+    assert_eq!(shown.lines().count(), 2, "{shown}");
+    assert_eq!(read("a.flowt"), messy);
+
+    let output = flowt(&["fmt", "a.flowt", "parts"], &folder);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert_eq!(read("a.flowt"), clean);
+    assert_eq!(read("parts/b.flowt"), clean);
+    assert_eq!(read("parts/.hidden/c.flowt"), messy);
+    assert_eq!(read("parts/d.txt"), messy);
+
+    let output = flowt(&["fmt", "--check", "."], &folder);
+    assert_eq!(output.status.code(), Some(0));
+}
+
+/// A file with a mistake stays as it is, and the others are still formatted.
+#[test]
+fn fmt_leaves_mistakes_alone() {
+    let folder = folder("fmt_mistake");
+    fs::write(folder.join("a.flowt"), "print \"a\nb=1\n").unwrap();
+    fs::write(folder.join("b.flowt"), "b=1\n").unwrap();
+    let output = flowt(&["fmt", "a.flowt", "b.flowt"], &folder);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(text(&output.stderr).starts_with("E0104 a.flowt line 1\n"));
+    let read = |name: &str| fs::read_to_string(folder.join(name)).unwrap();
+    assert_eq!(read("a.flowt"), "print \"a\nb=1\n");
+    assert_eq!(read("b.flowt"), "b = 1\n");
+}
+
+/// Editors send the text that isn't saved yet.
+#[test]
+fn fmt_works_on_the_input() {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_flowt"))
+        .args(["fmt", "-"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    std::io::Write::write_all(&mut input, "a=\"é\"\n".as_bytes()).unwrap();
+    drop(input);
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(text(&output.stdout), "a = \"é\"\n");
+}
+
+#[test]
+fn outline_leaves_out_the_bodies() {
+    let folder = folder("outline");
+    let program = "# About birds.\n\nuse text\n\nconstant most = 3\n\n# One bird.\nthing Bird\n    # Its own name.\n    name: Text\n\nto greet bird: Bird\n    # inside\n    print bird.name\n\nbird = Bird(name: \"a\")\nif most > 2\n    greet bird\n";
+    fs::write(folder.join("birds.flowt"), program).unwrap();
+    let output = flowt(&["outline", "birds.flowt"], &folder);
+    assert_eq!(output.status.code(), Some(0));
+    let expected = "# About birds.\n\nuse text\n\nconstant most = 3  # line 5\n\n# One bird.\nthing Bird  # line 8\n    # Its own name.\n    name: Text\n\nto greet bird: Bird  # line 12\n\n# What it does is on lines 16 to 18.\n";
+    assert_eq!(text(&output.stdout), expected);
 }
 
 #[test]

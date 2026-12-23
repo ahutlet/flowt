@@ -1,0 +1,110 @@
+{
+  "name": "Flowt",
+  "scopeName": "source.flowt",
+  "patterns": [{ "include": "#code" }],
+  "repository": {
+    "code": {
+      "patterns": [
+        { "include": "#comment" },
+        { "include": "#text" },
+        { "include": "#definition" },
+        { "include": "#number" },
+        { "include": "#word" },
+        { "include": "#type" },
+        { "include": "#symbol" }
+      ]
+    },
+    "comment": {
+      "name": "comment.line.number-sign.flowt",
+      "match": "#.*$"
+    },
+    "text": {
+      "name": "string.quoted.double.flowt",
+      "begin": "\"",
+      "end": "\"|$",
+      "patterns": [
+        { "name": "constant.character.escape.flowt", "match": "\\\\[nt\"\\\\]|\\{\\{|\\}\\}" },
+        {
+          "name": "meta.embedded.flowt",
+          "begin": "\\{",
+          "beginCaptures": { "0": { "name": "punctuation.section.embedded.begin.flowt" } },
+          "end": "\\}|$",
+          "endCaptures": { "0": { "name": "punctuation.section.embedded.end.flowt" } },
+          "patterns": [{ "include": "#code" }]
+        }
+      ]
+    },
+    "definition": {
+      "patterns": [
+        {
+          "match": "^(?:(public)\\s+)?(to)\\s+([a-z][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "storage.modifier.flowt" },
+            "2": { "name": "keyword.other.flowt" },
+            "3": { "name": "entity.name.function.flowt" }
+          }
+        },
+        {
+          "match": "^(?:(public)\\s+)?(thing|choice)\\s+([A-Z][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "storage.modifier.flowt" },
+            "2": { "name": "storage.type.flowt" },
+            "3": { "name": "entity.name.type.flowt" }
+          }
+        },
+        {
+          "match": "^(?:(public)\\s+)?(constant)\\s+([a-z][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "storage.modifier.flowt" },
+            "2": { "name": "storage.type.flowt" },
+            "3": { "name": "variable.other.constant.flowt" }
+          }
+        },
+        {
+          "match": "^(use)\\b",
+          "captures": { "1": { "name": "keyword.control.import.flowt" } }
+        }
+      ]
+    },
+    "number": {
+      "name": "constant.numeric.flowt",
+      "match": "\\b[0-9]+(\\.[0-9]+(e-?[0-9]+)?)?\\b"
+    },
+    "word": {
+      "patterns": [
+        {
+          "name": "keyword.control.flowt",
+          "match": "\\b(if|else|for|while|match|break|continue|return|returns|fail|fails|otherwise|print)\\b"
+        },
+        {
+          "name": "keyword.operator.word.flowt",
+          "match": "\\b(and|or|not|is)\\b"
+        },
+        {
+          "name": "storage.modifier.flowt",
+          "match": "\\b(changing|take|give|any|needs|public|unsafe|parallel|foreign|async|wait|share|try|as)\\b"
+        },
+        {
+          "name": "constant.language.flowt",
+          "match": "\\b(true|false|nothing|problem)\\b"
+        },
+        {
+          "name": "storage.type.flowt",
+          "match": "\\b(thing|choice|constant|use)\\b(?!\\s*[=:,])"
+        },
+        {
+          "name": "keyword.other.flowt",
+          "match": "\\b(of|about|to|from|with|in|by|into|at)\\b"
+        }
+      ]
+    },
+    "type": {
+      "name": "entity.name.type.flowt",
+      "match": "\\b[A-Z][A-Za-z0-9_]*\\b"
+    },
+    "symbol": {
+      "name": "keyword.operator.flowt",
+      "match": "//|<=|>=|[-+*/%=<>]"
+    }
+  }
+}

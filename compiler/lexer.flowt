@@ -181,7 +181,8 @@ to read_line in changing lexer: Lexer
             skip_brackets in changing lexer
         push NewLine from lexer.position to changing lexer
     skip_line in changing lexer
-    if lexer.position < count of lexer.letters, lexer.position = lexer.position + 1
+    if lexer.position < count of lexer.letters
+        lexer.position = lexer.position + 1
 
 to read_indentation from start: Int in changing lexer: Lexer returns nothing or fails
     end = lexer.position

@@ -1,0 +1,56 @@
+{
+  "name": "flowt",
+  "displayName": "Flowt",
+  "description": "Colours, errors and formatting for the Flowt language",
+  "version": "0.1.0",
+  "publisher": "ahutlet",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ahutlet/flowt"
+  },
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Formatters",
+    "Linters"
+  ],
+  "main": "./extension.js",
+  "contributes": {
+    "languages": [
+      {
+        "id": "flowt",
+        "aliases": ["Flowt"],
+        "extensions": [".flowt"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "flowt",
+        "scopeName": "source.flowt",
+        "path": "./syntaxes/flowt.tmLanguage.json"
+      }
+    ],
+    "configuration": {
+      "title": "Flowt",
+      "properties": {
+        "flowt.path": {
+          "type": "string",
+          "default": "flowt",
+          "scope": "machine",
+          "description": "Where the flowt command is."
+        }
+      }
+    },
+    "configurationDefaults": {
+      "[flowt]": {
+        "editor.insertSpaces": true,
+        "editor.tabSize": 4,
+        "editor.detectIndentation": false
+      }
+    }
+  }
+}

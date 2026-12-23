@@ -1,4 +1,4 @@
-# Flowt language spec, v0.16
+# Flowt language spec, v0.17
 
 Files end in `.flowt`.
 
@@ -406,8 +406,10 @@ Commands:
 | `flowt run file` | builds and runs. Anything after the file goes to the program |
 | `flowt build file` | makes an optimized binary |
 | `flowt check file` | errors only |
-| `flowt fmt file` | the one official format |
-| `flowt outline file` | headers and things only, no bodies |
+| `flowt fmt file` | the one official format, for files and whole folders |
+| `flowt outline file` | headers, constants and things only, no bodies |
+
+**The official format** has one space around every operator and after every comma, none inside brackets, and comments that start with `# `. There is one empty line at most, and one before and after each function, thing and choice. An `if` with one action goes on one line if it has no `else`, no `otherwise` and no comment inside, and the line isn't longer than 80 letters. A longer one gets a block. `==` and `!=` become `is` and `is not`, and a `use` that nothing needs goes. Everything else stays as it was written. `flowt fmt --check` changes nothing and only says which files aren't formatted, and `flowt fmt -` turns the input into the output, for editors.
 
 ## 14. Milestones
 

@@ -11,8 +11,8 @@
   <a href="https://github.com/ahutlet/flowt/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/ahutlet/flowt/ci.yml?branch=main&style=for-the-badge&label=CI" alt="CI status"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/ahutlet/flowt?style=for-the-badge" alt="Licence"></a>
   <br>
-  <a href="SPEC.md"><img src="https://img.shields.io/badge/spec-v0.16-blue?style=for-the-badge" alt="Spec version"></a>
-  <a href="SPEC.md#14-milestones"><img src="https://img.shields.io/badge/milestone-11%20of%2014-blue?style=for-the-badge" alt="Milestone 11 of 14"></a>
+  <a href="SPEC.md"><img src="https://img.shields.io/badge/spec-v0.17-blue?style=for-the-badge" alt="Spec version"></a>
+  <a href="SPEC.md#14-milestones"><img src="https://img.shields.io/badge/milestone-12%20of%2014-blue?style=for-the-badge" alt="Milestone 12 of 14"></a>
   <a href="https://github.com/ahutlet/flowt/commits/main"><img src="https://img.shields.io/github/last-commit/ahutlet/flowt?style=for-the-badge" alt="Last commit"></a>
 </p>
 
@@ -43,7 +43,7 @@ There is more in [examples](examples), and the whole language is described in
 
 ## Status
 
-Flowt is at an early stage and isn't ready for real work. Milestones 1 to 11
+Flowt is at an early stage and isn't ready for real work. Milestones 1 to 12
 are done: numbers, text, loops, your own functions, lists, maps, sets, things,
 memory that is checked when the program is built, speed close to C, values that
 may be missing, values that have one of several shapes, functions for any type,
@@ -70,8 +70,8 @@ for every program here.
 | 9. Maps and any type | maps, sets, things and functions for any type | done |
 | 10. Agent benchmark | the same tasks in Flowt, Python and C | done |
 | 11. Larger programs | functions as values, several files, libraries | done |
-| 12. Tools | formatter, outline, editor support | next |
-| 13. Several things at once | threads, waiting, the network | |
+| 12. Tools | formatter, outline, editor support | done |
+| 13. Several things at once | threads, waiting, the network | next |
 | 14. Calling C | using existing C libraries | |
 
 ## Speed
@@ -117,9 +117,12 @@ cargo build --release
 | `flowt run file.flowt` | builds and runs. What follows goes to the program |
 | `flowt build file.flowt` | makes an optimized program in the current folder |
 | `flowt check file.flowt` | looks for mistakes without building |
+| `flowt fmt file.flowt` | puts a file, or every file in a folder, into the one official format |
+| `flowt outline file.flowt` | shows what is in a file, without the bodies of its functions |
 
 `--json` writes each error as one JSON object per line, for agents and
-editors.
+editors. [editors/vscode](editors/vscode) has an extension for VS Code, with
+colours, errors, formatting and an outline.
 
 ## Errors
 
@@ -153,6 +156,7 @@ own data:
 | Range analysis | `src/ranges.rs` |
 | LLVM IR | `src/llvm.rs` |
 | Runtime, in C | `runtime/` |
+| Formatter and outline | `src/format.rs` |
 
 ## Tests
 

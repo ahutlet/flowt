@@ -3,6 +3,8 @@ use std::fs;
 use std::path::Path;
 use std::process::{Command, ExitCode, ExitStatus};
 
+mod tools;
+
 use flowt::diagnostic::Format;
 use flowt::driver::{Compiler, Failure, Scratch, Speed};
 
@@ -12,6 +14,10 @@ Usage: flowt <command> [--json] <file.flowt>
   run      build a program and run it. What follows the file goes to the program
   build    make an optimized program in the current folder
   check    look for mistakes without building
+  fmt      put files, or every file in a folder, into the official format.
+           With --check it only says which ones aren't. For - it reads the
+           input and writes the output
+  outline  show what is in a file, without the bodies of its functions
 
   --json   write errors as one JSON object per line
 ";
@@ -31,6 +37,7 @@ fn main() -> ExitCode {
 fn command() -> ExitCode {
     let mut words = Vec::new();
     let mut format = Format::Person;
+    let mut only_checks = false;
     let mut arguments = std::env::args_os().skip(1);
     for argument in arguments.by_ref() {
         let Ok(argument) = argument.into_string() else {
@@ -38,6 +45,7 @@ fn command() -> ExitCode {
         };
         match argument.as_str() {
             "--json" => format = Format::Json,
+            "--check" if words.first().is_some_and(|word| word == "fmt") => only_checks = true,
             "--help" | "help" => {
                 print!("{USAGE}");
                 return ExitCode::SUCCESS;
@@ -56,15 +64,16 @@ fn command() -> ExitCode {
         }
     }
     let for_program: Vec<OsString> = arguments.collect();
+    if let [command, paths @ ..] = &words[..]
+        && command == "fmt"
+        && !paths.is_empty()
+    {
+        return tools::format(paths, only_checks, format);
+    }
     let [command, path] = &words[..] else {
         return wrong(USAGE.trim_end());
     };
-    if matches!(command.as_str(), "fmt" | "outline") {
-        return wrong(&format!(
-            "\"flowt {command}\" isn't built yet. It arrives with milestone 12."
-        ));
-    }
-    if !matches!(command.as_str(), "run" | "build" | "check") {
+    if !matches!(command.as_str(), "run" | "build" | "check" | "outline") {
         return wrong(&format!("There is no command {command}.\n\n{USAGE}"));
     }
     let source = Path::new(path);
@@ -75,6 +84,9 @@ fn command() -> ExitCode {
         return wrong(&format!("{path} doesn't end in .flowt."));
     };
 
+    if command == "outline" {
+        return tools::outline(path, format);
+    }
     let mut compiler = Compiler::new(format);
     compiler.sanitize = std::env::var_os("FLOWT_SANITIZE").is_some();
     compiler.built_runtimes = std::env::var_os("FLOWT_BUILT_RUNTIMES").map(Into::into);
@@ -95,6 +107,7 @@ fn command() -> ExitCode {
     }
 }
 
+/// Shows why there is no result.
 fn wrong(message: &str) -> ExitCode {
     eprintln!("{}", message.trim_end());
     ExitCode::from(1)
