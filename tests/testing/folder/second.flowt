@@ -1,0 +1,8 @@
+public to double of n: Int returns Int
+    return n * 2
+
+test "the second file"
+    check double of 0 is 0
+
+test "also the second file"
+    check double of -1 is -2

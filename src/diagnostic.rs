@@ -118,6 +118,8 @@ codes! {
     E0142,
     /// A `foreign` block that is written wrongly.
     E0143,
+    /// A `test` or a `check` that is written wrongly, or in the wrong place.
+    E0144,
     /// Part of Flowt, but not built yet.
     E0199,
 
@@ -265,6 +267,8 @@ codes! {
     E0271,
     /// A function in C that is described in two ways.
     E0272,
+    /// A check that something fails, when it never can.
+    E0273,
 
     // Ownership.
     /// Using a value after giving it away.
@@ -316,6 +320,8 @@ codes! {
     E0909,
     /// The program itself says `fail`.
     E0910,
+    /// Something in a test that isn't true.
+    E0911,
 }
 
 #[derive(Clone, Debug)]

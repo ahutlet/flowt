@@ -63,6 +63,14 @@
         {
           "match": "^(use)\\b",
           "captures": { "1": { "name": "keyword.control.import.flowt" } }
+        },
+        {
+          "match": "^(test)(?=\\s+\")",
+          "captures": { "1": { "name": "storage.type.flowt" } }
+        },
+        {
+          "match": "(?:^\\s+|,\\s*)(check)(?=\\s+[^=:\\s])",
+          "captures": { "1": { "name": "keyword.control.flowt" } }
         }
       ]
     },

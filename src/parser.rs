@@ -40,6 +40,9 @@ pub fn parse(tokens: &[Token], headers: &Headers, sources: &Sources) -> (Program
         block_word: None,
         values: HashMap::new(),
         stored: HashSet::new(),
+        blocks: 0,
+        checks: None,
+        tests: Vec::new(),
     };
     // These were read before the headers.
     while parser.is_word(Word::Use) && !parser.next_is_store() {
@@ -50,6 +53,9 @@ pub fn parse(tokens: &[Token], headers: &Headers, sources: &Sources) -> (Program
         functions: parser.functions,
         constants: parser.constants,
         block,
+        tests: Block {
+            statements: parser.tests,
+        },
     };
     (program, parser.errors)
 }
@@ -83,6 +89,11 @@ struct Parser<'a> {
     values: HashMap<String, Rc<Header>>,
     /// The other names, to explain why they can't be called.
     stored: HashSet<String>,
+    /// How many blocks are around this.
+    blocks: usize,
+    /// Under a `test`: how many checks there were so far.
+    checks: Option<usize>,
+    tests: Vec<Statement>,
 }
 
 impl<'a> Parser<'a> {
@@ -391,6 +402,10 @@ impl<'a> Parser<'a> {
                 self.function()?;
                 return Ok(None);
             }
+            TokenKind::Name(name) if name == "test" && self.starts_test() => {
+                self.test()?;
+                return Ok(None);
+            }
             TokenKind::Word(Word::Match) if !self.next_is_store() => self.match_statement()?,
             TokenKind::Word(Word::Constant) if !self.next_is_store() => {
                 self.constant(false)?;
@@ -550,6 +565,116 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 
+    /// Whether this is `test "name"`, and not a name of the program's own.
+    fn starts_test(&self) -> bool {
+        let after = |distance: usize| self.tokens.get(self.at + distance).map(|token| &token.kind);
+        matches!(after(1), Some(TokenKind::Text(_)))
+            && after(2) == Some(&TokenKind::NewLine)
+            && (after(3) == Some(&TokenKind::Indent)
+                || self.headers.get("test", self.file).is_none())
+    }
+
+    /// `test "name"` and the lines under it, which are kept in `tests`.
+    fn test(&mut self) -> Result<()> {
+        let start = self.span();
+        if self.blocks > 0 {
+            let error = Diagnostic::new(
+                Code::E0144,
+                start,
+                "A test can't be inside of another block.",
+            );
+            self.skip_definition();
+            return self.error(
+                error.fix("move it out to the start of a line, above or below this block."),
+            );
+        }
+        self.advance();
+        let name = self.span();
+        let written = self.sources.text(name);
+        self.advance();
+        let outer = (
+            std::mem::take(&mut self.values),
+            std::mem::take(&mut self.stored),
+        );
+        self.checks = Some(0);
+        let errors = self.errors.len();
+        let body = self.block(start);
+        let checks = self.checks.take();
+        (self.values, self.stored) = outer;
+        let body = body?;
+        if checks == Some(0) && self.errors.len() == errors {
+            let error = Diagnostic::new(Code::E0144, start.to(name), "This test checks nothing.");
+            self.errors.push(
+                error.fix("add a line that says what has to be true, such as: check 1 + 1 is 2"),
+            );
+        }
+        self.tests.push(Statement {
+            kind: StatementKind::Test {
+                number: 0,
+                name: written.trim_matches('"').to_string(),
+                body,
+            },
+            span: start.to(name),
+        });
+        Ok(())
+    }
+
+    /// Whether this is `check value`. Outside of a test that may be a function
+    /// of the program's own.
+    fn starts_check(&self) -> bool {
+        if self.next_is_store() {
+            return false;
+        }
+        let is_known =
+            self.stored.contains("check") || self.headers.get("check", self.file).is_some();
+        let is_value = matches!(
+            self.next_kind(),
+            TokenKind::Name(_)
+                | TokenKind::TypeName(_)
+                | TokenKind::Text(_)
+                | TokenKind::Whole(_)
+                | TokenKind::Decimal(_)
+                | TokenKind::Word(Word::Not | Word::True | Word::False)
+        );
+        self.checks.is_some() || (!is_known && is_value)
+    }
+
+    /// `check value`, `check call fails` or `check call fails with "reason"`.
+    fn check(&mut self) -> Result<StatementKind> {
+        let start = self.advance();
+        let Some(checks) = &mut self.checks else {
+            let error = Diagnostic::new(Code::E0144, start, "\"check\" only works in a test.");
+            return self.error(error.fix(
+                "write a line like: test \"what it shows\" above this, and indent this line under it.",
+            ));
+        };
+        *checks += 1;
+        if *self.kind() == TokenKind::NewLine {
+            let error = Diagnostic::new(Code::E0144, start, "This doesn't say what to check.");
+            return self
+                .error(error.fix("write what has to be true after it, such as: check 1 + 1 is 2"));
+        }
+        let value = self.expression()?;
+        if !self.eat_word(Word::Fails) {
+            return Ok(StatementKind::Check(value));
+        }
+        let mut reason = None;
+        if self.is_word(Word::With) {
+            let word = self.advance();
+            if *self.kind() == TokenKind::NewLine {
+                let error = Diagnostic::new(Code::E0144, word, "The reason is missing here.");
+                return self.error(
+                    error.fix("write it after \"with\", between quotes, or leave out \"with\"."),
+                );
+            }
+            reason = Some(self.expression()?);
+        }
+        Ok(StatementKind::CheckFails {
+            call: value,
+            reason,
+        })
+    }
+
     /// A statement that fits after the comma of an `if`.
     fn action(&mut self) -> Result<StatementKind> {
         let start = self.span();
@@ -584,6 +709,7 @@ impl<'a> Parser<'a> {
                     _ => Some(self.expression()?),
                 }))
             }
+            TokenKind::Name(name) if name == "check" && self.starts_check() => self.check(),
             TokenKind::Name(name) => match self.next_kind() {
                 TokenKind::Symbol(Symbol::Equal | Symbol::Colon) => self.store(),
                 _ => self.other_name(name),
@@ -1175,7 +1301,10 @@ impl<'a> Parser<'a> {
             );
         }
         self.advance();
-        let body = self.nested(|parser| Ok(parser.statements()))?;
+        self.blocks += 1;
+        let body = self.nested(|parser| Ok(parser.statements()));
+        self.blocks -= 1;
+        let body = body?;
         if *self.kind() == TokenKind::Outdent {
             self.advance();
         }

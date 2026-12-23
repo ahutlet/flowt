@@ -162,3 +162,22 @@ to which_one move: Move with moves: List of Move in board: Board returns Text
     if same_file is 0, return part of name from 0 to 0
     if same_rank is 0, return rest of name from 1
     return name
+
+test "the start position has 20 moves, and nobody won yet"
+    board = board_from start_position otherwise fail
+    moves = legal_moves of changing board
+    check count of moves is 20
+    check ending_of board with moves is Playing
+    check board_from "8/8/8/8 w" fails
+
+test "the shortest way to lose"
+    board = board_from start_position otherwise fail
+    for wanted in ["f2f3", "e7e5", "g2g4", "d8h4"]
+        moves = legal_moves of changing board
+        for move in moves
+            if plain_move move is wanted
+                play move in changing board
+                break
+    check is_in_check white in board
+    moves = legal_moves of changing board
+    check ending_of board with moves is Checkmate

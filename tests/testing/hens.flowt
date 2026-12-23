@@ -1,0 +1,93 @@
+# A program with tests of every kind, for tests/testing.rs.
+use files
+use text
+
+constant discount = 10
+
+thing Hen
+    name: Text
+    eggs: Int
+    owner: Text or nothing
+
+choice Payment
+    Cash
+        amount: Float
+    Unpaid
+
+to price of eggs: Int at cents: Int returns Float
+    return Float of (eggs * cents) / 100
+
+to half of number: Int returns Int or fails
+    if number % 2 is 1, fail "{number} can't be halved."
+    return number // 2
+
+to oldest of ages: List of Int returns Int or nothing
+    if count of ages is 0, return nothing
+    return largest of ages
+
+to put_away eggs: Int returns nothing or fails
+    if eggs < 0, fail "There are no {eggs} eggs."
+
+to is_good hen: Hen returns Bool
+    return hen.eggs > 4
+
+to hens returns List of Hen
+    return [Hen(name: "Bella", eggs: 5, owner: nothing), Hen(name: "Ada", eggs: 2, owner: "Ines")]
+
+test "numbers, and decimals as they are written"
+    check price of 12 at 45 is 5.4
+    check 0.1 + 0.2 is 0.3
+    check price of 0 at 45 is 0
+    check discount < 11
+    check -3 is not 3
+    small: UInt8 = 7
+    check small is 7
+
+test "text, lists and things"
+    all = hens
+    check all[0].name is "Bella"
+    check uppercase of all[1].name is "ADA"
+    check count of all is 2
+    check [1, 2] is [1, 2]
+    check words of " " is []
+    check all[1] is Hen(name: "Ada", eggs: 2, owner: "Ines")
+    check is_good all[0]
+    check not (is_good all[1])
+    check "Be" is in all[0].name
+    check 3 is not in [1, 2]
+    # The names are still there after a check.
+    print all[0].name
+
+test "what may be missing"
+    check oldest of [3, 7, 5] is 7
+    check oldest of [] is nothing
+    found = oldest of [2]
+    check found is not nothing
+    check found > 1
+    check hens[1].owner is "Ines"
+
+test "what can fail"
+    check half of 8 is 4
+    check half of 7 fails
+    check half of 7 fails with "7 can't be halved."
+    check put_away -1 fails with "There are no -1 eggs."
+    check contents of "no such file.txt" fails
+    whole = half of 6 otherwise fail
+    check whole is 3
+
+test "choices"
+    payment: Payment = Cash(amount: 2)
+    check payment is Cash
+    check payment.amount is 2.0
+    check payment_of 0 is Unpaid
+
+to payment_of amount: Float returns Payment
+    if amount > 0, return Cash(amount: amount)
+    return Unpaid
+
+test "in a loop, and after a comma"
+    for n in 1 to 3
+        check n < 4
+        if n > 2, check n is 3
+
+print "This only comes when the program runs."

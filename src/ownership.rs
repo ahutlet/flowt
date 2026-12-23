@@ -620,7 +620,7 @@ impl<'a> Checker<'a> {
                 }
                 self.leave_function(*id);
             }
-            StatementKind::Fail(id, reason) => {
+            StatementKind::Fail(id, reason) | StatementKind::Untrue(id, reason) => {
                 let outer = std::mem::replace(&mut self.leaving, "fail");
                 self.check_return(reason);
                 self.leaving = outer;
@@ -765,6 +765,7 @@ impl<'a> Checker<'a> {
             | ExpressionKind::Bool(_)
             | ExpressionKind::Local(_)
             | ExpressionKind::Nothing
+            | ExpressionKind::IsTest(_)
             | ExpressionKind::Unknown => {}
             ExpressionKind::HandOver(local) => {
                 let given = Given {

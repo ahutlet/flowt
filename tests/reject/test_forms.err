@@ -1,0 +1,34 @@
+E0144 tests/reject/test_forms.flowt line 11
+    check double of 2 is 4
+    ^^^^^
+"check" only works in a test.
+Fix: write a line like: test "what it shows" above this, and indent this line under it.
+E0144 tests/reject/test_forms.flowt line 14
+        test "not inside of something"
+        ^^^^
+A test can't be inside of another block.
+Fix: move it out to the start of a line, above or below this block.
+E0113 tests/reject/test_forms.flowt line 17
+    test "nothing under it"
+    ^^^^
+This "test" has no block: nothing is indented under it.
+Fix: indent the lines that belong to it by 4 spaces.
+E0144 tests/reject/test_forms.flowt line 20
+    test "no check"
+    ^^^^^^^^^^^^^^^
+This test checks nothing.
+Fix: add a line that says what has to be true, such as: check 1 + 1 is 2
+E0144 tests/reject/test_forms.flowt line 24
+        check
+        ^^^^^
+This doesn't say what to check.
+Fix: write what has to be true after it, such as: check 1 + 1 is 2
+E0144 tests/reject/test_forms.flowt line 27
+        check double of 2 is 4 fails with
+                                     ^^^^
+The reason is missing here.
+Fix: write it after "with", between quotes, or leave out "with".
+E0120 tests/reject/test_forms.flowt line 30
+        return
+        ^^^^^^
+"return" only works inside a function.

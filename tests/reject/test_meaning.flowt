@@ -1,0 +1,23 @@
+# error: E0219 line 15
+# error: E0207 line 16
+# error: E0209 line 17
+# error: E0273 line 18
+# error: E0253 line 21
+to double of n: Int returns Int
+    return n * 2
+
+to half of n: Int returns Int or fails
+    return n // 2
+
+hens = 12
+
+test "wrong types"
+    check double of hens is 24
+    check double of 2 is "4"
+    check double of 2
+    check double of 2 fails
+
+test "another type"
+    check half of 2 fails with 3
+
+print hens

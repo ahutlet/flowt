@@ -158,6 +158,7 @@ fn each_block(statement: &StatementKind, found: &mut impl FnMut(&Block)) {
         | StatementKind::SetConstant(..)
         | StatementKind::Return(_, None)
         | StatementKind::Fail(..)
+        | StatementKind::Untrue(..)
         | StatementKind::Break(_)
         | StatementKind::Continue(_) => {}
     }
@@ -272,7 +273,9 @@ impl Walk<'_> {
                 self.block(body);
             }
             StatementKind::Return(_, value) => value.iter().for_each(|value| self.value(value)),
-            StatementKind::Fail(_, value) | StatementKind::Call(value) => self.value(value),
+            StatementKind::Fail(_, value)
+            | StatementKind::Untrue(_, value)
+            | StatementKind::Call(value) => self.value(value),
             StatementKind::Break(_) | StatementKind::Continue(_) => {}
         }
     }
@@ -315,7 +318,7 @@ impl Walk<'_> {
     fn value(&mut self, value: &Expression) {
         use ExpressionKind::*;
         match &value.kind {
-            Whole(_) | Decimal(_) | Bool(_) | Function(_) | Nothing | Unknown => {}
+            Whole(_) | Decimal(_) | Bool(_) | Function(_) | IsTest(_) | Nothing | Unknown => {}
             Local(local) | HandOver(local) => self.looked.push((*local, value.span)),
             Text(pieces) => self.pieces(pieces),
             Convert(inner)

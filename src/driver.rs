@@ -80,6 +80,17 @@ pub struct Compiler {
     exports: Vec<Export>,
     /// The names of all public functions in the program's own file.
     public: Vec<String>,
+    /// Whether this makes a program that does its tests, and nothing else.
+    pub runs_tests: bool,
+    /// All tests in the last program and the files that it uses.
+    pub tests: Vec<Test>,
+}
+
+/// A test, which has the number of its place among them.
+pub struct Test {
+    pub name: String,
+    pub file: String,
+    pub line: usize,
 }
 
 /// The error for a file that should only have definitions.
@@ -94,6 +105,7 @@ struct Loading {
     headers: Headers,
     functions: Vec<(FunctionId, ast::Block)>,
     constants: Vec<ast::Constant>,
+    tests: Vec<ast::Statement>,
     mistakes: Vec<Diagnostic>,
     /// The program's own files.
     files: Vec<Loaded>,
@@ -137,6 +149,8 @@ impl Compiler {
             is_library: false,
             exports: Vec::new(),
             public: Vec::new(),
+            runs_tests: false,
+            tests: Vec::new(),
         }
     }
 
@@ -170,22 +184,53 @@ impl Compiler {
                 "C calls the functions of a library, so it can't do anything by itself.",
             ));
         }
+        self.number_tests(&mut loading.tests);
         let mut mistakes = loading.mistakes;
         if mistakes.is_empty() {
             let program = ast::Program {
                 functions: loading.functions,
                 constants: loading.constants,
                 block,
+                tests: ast::Block {
+                    statements: loading.tests,
+                },
             };
-            match self.check_meaning(file, &program, &loading.headers) {
-                Ok(program) => return Ok(program),
-                Err(errors) => mistakes = errors,
+            // Both are checked, whichever of them this is about.
+            let mut other = Ok(());
+            if !program.tests.statements.is_empty() {
+                let checked =
+                    self.check_meaning(file, &program, !self.runs_tests, &loading.headers);
+                other = checked.map(|_| ());
+            }
+            let wanted = self.check_meaning(file, &program, self.runs_tests, &loading.headers);
+            match (wanted, other) {
+                (Ok(program), Ok(())) => return Ok(program),
+                (Ok(_), Err(errors)) | (Err(errors), Ok(())) => mistakes = errors,
+                (Err(errors), Err(others)) => {
+                    mistakes = errors;
+                    mistakes.extend(others);
+                }
             }
         }
         mistakes.sort_by_key(|mistake| (mistake.span.file, mistake.span.start));
         // A function checked for several types finds the same mistake each time.
         mistakes.dedup_by_key(|mistake| (mistake.code, mistake.span));
         Err(mistakes)
+    }
+
+    fn number_tests(&mut self, tests: &mut [ast::Statement]) {
+        self.tests.clear();
+        for (at, test) in tests.iter_mut().enumerate() {
+            let ast::StatementKind::Test { number, name, .. } = &mut test.kind else {
+                unreachable!("the parser keeps only tests there");
+            };
+            *number = at as u32;
+            self.tests.push(Test {
+                name: name.clone(),
+                file: self.sources.file(test.span.file).path.clone(),
+                line: self.sources.line(test.span),
+            });
+        }
     }
 
     /// The libraries and files with the functions in C that the program
@@ -261,6 +306,7 @@ impl Compiler {
         loading.mistakes.extend(errors);
         loading.functions.extend(program.functions);
         loading.constants.extend(program.constants);
+        loading.tests.extend(program.tests.statements);
         program.block
     }
 
@@ -382,6 +428,7 @@ impl Compiler {
         &mut self,
         file: FileId,
         program: &ast::Program,
+        runs_tests: bool,
         headers: &Headers,
     ) -> Result<ir::Program, Vec<Diagnostic>> {
         self.types = Types::built_in();
@@ -392,6 +439,7 @@ impl Compiler {
         let (program, mistakes) = checker::check(
             file,
             program,
+            runs_tests,
             headers,
             &mut self.types,
             &self.sources,

@@ -123,8 +123,13 @@ def errors():
     source = (ROOT / "src/diagnostic.rs").read_text()
     codes = re.findall(r"((?:    /// .*\n)+)    (E\d{4}),", source)
     examples = {}
-    for path in sorted((ROOT / "tests/reject").glob("*.err")) + sorted((ROOT / "tests/stop").glob("*.err")):
+    paths = sorted((ROOT / "tests/reject").glob("*.err")) + sorted((ROOT / "tests/stop").glob("*.err"))
+    # Every test that failed ends with an empty line.
+    for path in paths + [ROOT / "tests/testing/wrong.out"]:
         text = path.read_text()
+        if path.suffix == ".out":
+            blocks = re.findall(r"(?m)^E\d{4} (?:.+\n)+", text)
+            text = "".join(block for block in blocks if ", and not " in block)
         for block in re.split(r"(?m)^(?=E\d{4} )", text):
             if block.strip():
                 code = block[:5]

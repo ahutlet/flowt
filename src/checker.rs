@@ -25,12 +25,14 @@ mod foreign;
 mod functions;
 mod maps;
 mod missing;
+mod tests;
 mod things;
 mod values;
 
 pub fn check<'a>(
     file: FileId,
     program: &'a ast::Program,
+    runs_tests: bool,
     headers: &'a Headers,
     types: &'a mut Types,
     sources: &'a Sources,
@@ -47,6 +49,7 @@ pub fn check<'a>(
         headers,
         file,
         top_level: &program.block.statements,
+        runs_tests,
         bodies,
         errors: Vec::new(),
         signatures: Vec::new(),
@@ -70,7 +73,11 @@ pub fn check<'a>(
     };
     let mut constants = Vec::new();
     let mut statements = checker.read_constants(&program.constants, &mut constants);
-    let (block, _) = checker.block(start, &program.block, Vec::new());
+    let does = match runs_tests {
+        true => &program.tests,
+        false => &program.block,
+    };
+    let (block, _) = checker.block(start, does, Vec::new());
     statements.extend(block.statements);
     let block = Block {
         id: block.id,
@@ -199,6 +206,8 @@ struct Checker<'a> {
     /// The program itself. The others are files that it uses.
     file: FileId,
     top_level: &'a [ast::Statement],
+    /// Whether this is about the tests, and not about what the program does.
+    runs_tests: bool,
     bodies: HashMap<FunctionId, &'a ast::Block>,
     errors: Vec<Diagnostic>,
     signatures: Vec<Signature>,
@@ -380,6 +389,18 @@ impl<'a> Checker<'a> {
             .fix(format!(
                 "add a parameter for it, and pass {name} in when calling {}.",
                 function.header.name
+            ));
+        }
+        if self.runs_tests && find_store(self.top_level, name).is_some() {
+            let error = Diagnostic::new(
+                Code::E0219,
+                span,
+                format!(
+                    "{name} is stored outside this test, and a test only sees constants, functions and what it stores itself."
+                ),
+            );
+            return error.fix(format!(
+                "store what this test needs in {name}, above this line."
             ));
         }
         let mut constants = self.constants.iter();
@@ -639,6 +660,9 @@ impl<'a> Checker<'a> {
                 return (Some(self.fail(statement.span, reason.as_ref())), true);
             }
             Ast::Call(call) => return (self.call_statement(call), false),
+            Ast::Test { number, body, .. } => self.test(*number, statement.span, body),
+            Ast::Check(value) => self.check_line(value),
+            Ast::CheckFails { call, reason } => self.check_fails(call, reason.as_ref()),
             Ast::Foreign(_) => unreachable!("it is a whole function by itself"),
         };
         (Some(kind), false)
@@ -1388,7 +1412,14 @@ fn find_store(statements: &[ast::Statement], name: &str) -> Option<FoundStore> {
             | Ast::Print(value)
             | Ast::Return(Some(value))
             | Ast::Call(value) => under(value),
-            Ast::Return(None) | Ast::Fail(_) | Ast::Break | Ast::Continue | Ast::Foreign(_) => None,
+            Ast::Return(None)
+            | Ast::Fail(_)
+            | Ast::Break
+            | Ast::Continue
+            | Ast::Foreign(_)
+            | Ast::Test { .. }
+            | Ast::Check(_)
+            | Ast::CheckFails { .. } => None,
         })
 }
 

@@ -1,0 +1,24 @@
+E0219 tests/reject/test_meaning.flowt line 15
+        check double of hens is 24
+                        ^^^^
+hens is stored outside this test, and a test only sees constants, functions and what it stores itself.
+Fix: store what this test needs in hens, above this line.
+E0207 tests/reject/test_meaning.flowt line 16
+        check double of 2 is "4"
+              ^^^^^^^^^^^^^^^^^^
+This compares an Int (a whole number) with Text, which can never be equal.
+E0209 tests/reject/test_meaning.flowt line 17
+        check double of 2
+              ^^^^^^^^^^^
+"check" needs something true or false, but this is an Int (a whole number).
+Fix: compare it with something: "double of 2 is not 0".
+E0273 tests/reject/test_meaning.flowt line 18
+        check double of 2 fails
+              ^^^^^^^^^^^
+This can't fail, so there is nothing to check here.
+Fix: leave out "fails", or call a function whose first line says "or fails".
+E0253 tests/reject/test_meaning.flowt line 21
+        check half of 2 fails with 3
+                                   ^
+The reason of a failure is a text, but this is an Int (a whole number).
+Fix: write the reason between quotes.

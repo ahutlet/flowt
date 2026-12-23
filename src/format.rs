@@ -505,12 +505,18 @@ impl Format<'_> {
             Some(Word::Public) => word(code.first + 1),
             first => first,
         };
-        code.level == 0
-            && !is_store
-            && matches!(
-                first,
-                Some(Word::To | Word::Thing | Word::Choice | Word::Foreign)
-            )
+        let is_named = matches!(
+            first,
+            Some(Word::To | Word::Thing | Word::Choice | Word::Foreign)
+        );
+        code.level == 0 && !is_store && (is_named || self.is_test(code))
+    }
+
+    /// `test "name"`
+    fn is_test(&self, code: &Code) -> bool {
+        matches!(self.kind(code.first), TokenKind::Name(name) if name == "test")
+            && code.last == code.first + 1
+            && matches!(self.kind(code.last), TokenKind::Text(_))
     }
 
     /// One empty line at most, none at the start of a block, and one around

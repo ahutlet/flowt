@@ -209,9 +209,9 @@ Fix: remove it, or move it above line 4.
 `return` outside a function.
 
 ```text
-E0120 otherwise_forms.flowt line 45
-    y = find of 1 otherwise return
-                            ^^^^^^
+E0120 test_forms.flowt line 30
+        return
+        ^^^^^^
 "return" only works inside a function.
 ```
 
@@ -463,6 +463,18 @@ E0143 foreign_names.flowt line 6
         to start as main
                  ^^^^^^^
 main is a part of every Flowt program already.
+```
+
+### E0144
+
+A `test` or a `check` that is written wrongly, or in the wrong place.
+
+```text
+E0144 test_forms.flowt line 24
+        check
+        ^^^^^
+This doesn't say what to check.
+Fix: write what has to be true after it, such as: check 1 + 1 is 2
 ```
 
 ### E0199
@@ -1244,6 +1256,18 @@ This is the same function in C as on line 3, and the types there are different.
 Fix: describe it once.
 ```
 
+### E0273
+
+A check that something fails, when it never can.
+
+```text
+E0273 test_meaning.flowt line 18
+        check double of 2 fails
+              ^^^^^^^^^^^
+This can't fail, so there is nothing to check here.
+Fix: leave out "fails", or call a function whose first line says "or fails".
+```
+
 ## Who owns a value
 
 ### E0301
@@ -1495,4 +1519,15 @@ E0910 fail_with_symbols.flowt line 5
         ^^^^^^^^^^^
 The program stopped: It is 2, {"quoted"}
 and on two lines \ here.
+```
+
+### E0911
+
+Something in a test that isn't true.
+
+```text
+E0911 wrong.flowt line 49
+        check oldest of [] is 3
+              ^^^^^^^^^^^^
+This is nothing, and not 3.
 ```

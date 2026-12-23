@@ -1,0 +1,146 @@
+wrong.flowt
+  FAILED  decimals
+  FAILED  text
+  FAILED  not the same
+  FAILED  less
+  FAILED  lists
+  FAILED  things
+  FAILED  nothing there
+  FAILED  something there
+  FAILED  is not nothing
+  FAILED  in
+  FAILED  not in
+  FAILED  a choice
+  FAILED  true or false
+  FAILED  and
+  FAILED  it fails
+  FAILED  it doesn't fail
+  FAILED  it does nothing
+  FAILED  another reason
+  FAILED  fail
+  FAILED  a position
+  passed  this one is right
+
+wrong.flowt line 27, "decimals"
+E0911 wrong.flowt line 29
+        check with_tax 20.0 is 22.5
+              ^^^^^^^^^^^^^
+This is 22.599999999999998, and not 22.5.
+It printed:
+    Before the check
+
+wrong.flowt line 32, "text"
+E0911 wrong.flowt line 33
+        check uppercase of "bella" is "Bella"
+              ^^^^^^^^^^^^^^^^^^^^
+This is "BELLA", and not "Bella".
+
+wrong.flowt line 35, "not the same"
+E0911 wrong.flowt line 36
+        check 2 + 2 is not 4
+              ^^^^^
+This is 4, and it shouldn't be.
+
+wrong.flowt line 38, "less"
+E0911 wrong.flowt line 39
+        check with_tax 1.0 < 1
+              ^^^^^^^^^^^^
+This is 1.13, which isn't less than 1.0.
+
+wrong.flowt line 41, "lists"
+E0911 wrong.flowt line 42
+        check words of "a b" is ["a", "c"]
+              ^^^^^^^^^^^^^^
+This is ["a", "b"], and not ["a", "c"].
+
+wrong.flowt line 44, "things"
+E0911 wrong.flowt line 46
+        check hen is Hen(name: "Ada", owner: "Ines")
+              ^^^
+This is Hen(name: "Ada", owner: nothing), and not Hen(name: "Ada", owner: "Ines").
+
+wrong.flowt line 48, "nothing there"
+E0911 wrong.flowt line 49
+        check oldest of [] is 3
+              ^^^^^^^^^^^^
+This is nothing, and not 3.
+
+wrong.flowt line 51, "something there"
+E0911 wrong.flowt line 52
+        check oldest of [3] is nothing
+              ^^^^^^^^^^^^^
+This is 3, and not nothing.
+
+wrong.flowt line 54, "is not nothing"
+E0911 wrong.flowt line 55
+        check oldest of [] is not nothing
+              ^^^^^^^^^^^^
+This is nothing.
+
+wrong.flowt line 57, "in"
+E0911 wrong.flowt line 58
+        check "x" is in "Bella"
+              ^^^^^^^^^^^^^^^^^
+"x" isn't in "Bella".
+
+wrong.flowt line 60, "not in"
+E0911 wrong.flowt line 61
+        check 2 is not in [1, 2]
+              ^^^^^^^^^^^^^^^^^^
+2 is in [1, 2].
+
+wrong.flowt line 63, "a choice"
+E0911 wrong.flowt line 65
+        check payment is Unpaid
+              ^^^^^^^
+This is Cash(amount: 2.0).
+
+wrong.flowt line 67, "true or false"
+E0911 wrong.flowt line 68
+        check starts "Bella" with "A"
+              ^^^^^^^^^^^^^^^^^^^^^^^
+This isn't true.
+
+wrong.flowt line 70, "and"
+E0911 wrong.flowt line 71
+        check 1 < 2 and 3 < 2
+              ^^^^^^^^^^^^^^^
+This isn't true.
+
+wrong.flowt line 73, "it fails"
+E0911 wrong.flowt line 74
+        check half of 7 is 3
+              ^^^^^^^^^
+This fails: 7 can't be halved.
+
+wrong.flowt line 76, "it doesn't fail"
+E0911 wrong.flowt line 77
+        check half of 8 fails
+              ^^^^^^^^^
+This doesn't fail. It gives 4.
+
+wrong.flowt line 79, "it does nothing"
+E0911 wrong.flowt line 80
+        check put_away 3 fails with "There are no 3 eggs."
+              ^^^^^^^^^^
+This doesn't fail.
+
+wrong.flowt line 82, "another reason"
+E0911 wrong.flowt line 83
+        check half of 7 fails with "7 is odd."
+              ^^^^^^^^^
+This fails with "7 can't be halved.", and not with "7 is odd.".
+
+wrong.flowt line 85, "fail"
+E0910 wrong.flowt line 86
+        number = half of 5 otherwise fail
+                                     ^^^^
+The program stopped: 5 can't be halved.
+
+wrong.flowt line 89, "a position"
+E0906 wrong.flowt line 91
+        check ages[1] is 3
+              ^^^^^^^
+This asks for item 1 of a list that holds 1, so the program stopped. The first item is number 0.
+
+20 of 21 tests failed.

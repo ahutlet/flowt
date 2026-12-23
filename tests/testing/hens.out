@@ -1,0 +1,9 @@
+hens.flowt
+  passed  numbers, and decimals as they are written
+  passed  text, lists and things
+  passed  what may be missing
+  passed  what can fail
+  passed  choices
+  passed  in a loop, and after a comma
+
+All 6 tests passed.

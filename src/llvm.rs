@@ -343,6 +343,7 @@ fn explain(stop: Stop, types: &Types, sources: &Sources) -> Diagnostic {
             stop.span,
             format!("The program stopped: {REASON}"),
         ),
+        StopReason::Untrue => Diagnostic::new(Code::E0911, stop.span, REASON),
     }
 }
 

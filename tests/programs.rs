@@ -370,7 +370,8 @@ fn every_error_code_is_tested() {
         .map(|error| error[..5].to_string())
         .collect();
     // These need a full disk, or limits on memory; tests/commands.rs has them.
-    let elsewhere = [Code::E0903, Code::E0904, Code::E0909];
+    // Only `flowt test` shows the last one, and tests/testing.rs has that.
+    let elsewhere = [Code::E0903, Code::E0904, Code::E0909, Code::E0911];
     for code in Code::ALL {
         assert!(
             tested.contains(&code.to_string()) || elsewhere.contains(code),

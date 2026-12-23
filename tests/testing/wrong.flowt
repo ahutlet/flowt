@@ -1,0 +1,94 @@
+# Each of these tests stops at a check that isn't true, for tests/testing.rs.
+use text
+
+thing Hen
+    name: Text
+    owner: Text or nothing
+
+choice Payment
+    Cash
+        amount: Float
+    Unpaid
+
+to with_tax price: Float returns Float
+    return price * 1.13
+
+to half of number: Int returns Int or fails
+    if number % 2 is 1, fail "{number} can't be halved."
+    return number // 2
+
+to oldest of ages: List of Int returns Int or nothing
+    if count of ages is 0, return nothing
+    return largest of ages
+
+to put_away eggs: Int returns nothing or fails
+    if eggs < 0, fail "There are no {eggs} eggs."
+
+test "decimals"
+    print "Before the check"
+    check with_tax 20.0 is 22.5
+    print "After the check"
+
+test "text"
+    check uppercase of "bella" is "Bella"
+
+test "not the same"
+    check 2 + 2 is not 4
+
+test "less"
+    check with_tax 1.0 < 1
+
+test "lists"
+    check words of "a b" is ["a", "c"]
+
+test "things"
+    hen = Hen(name: "Ada", owner: nothing)
+    check hen is Hen(name: "Ada", owner: "Ines")
+
+test "nothing there"
+    check oldest of [] is 3
+
+test "something there"
+    check oldest of [3] is nothing
+
+test "is not nothing"
+    check oldest of [] is not nothing
+
+test "in"
+    check "x" is in "Bella"
+
+test "not in"
+    check 2 is not in [1, 2]
+
+test "a choice"
+    payment: Payment = Cash(amount: 2)
+    check payment is Unpaid
+
+test "true or false"
+    check starts "Bella" with "A"
+
+test "and"
+    check 1 < 2 and 3 < 2
+
+test "it fails"
+    check half of 7 is 3
+
+test "it doesn't fail"
+    check half of 8 fails
+
+test "it does nothing"
+    check put_away 3 fails with "There are no 3 eggs."
+
+test "another reason"
+    check half of 7 fails with "7 is odd."
+
+test "fail"
+    number = half of 5 otherwise fail
+    check number is 2
+
+test "a position"
+    ages = [3]
+    check ages[1] is 3
+
+test "this one is right"
+    check half of 8 is 4

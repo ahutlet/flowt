@@ -3,6 +3,7 @@ use std::fs;
 use std::path::Path;
 use std::process::{Command, ExitCode, ExitStatus};
 
+mod testing;
 mod tools;
 
 use flowt::diagnostic::Format;
@@ -15,6 +16,8 @@ Usage: flowt <command> [--json] <file.flowt>
   build    make an optimized program in the current folder. With --library it
            makes a library for C programs, and its header file
   check    look for mistakes without building
+  test     do the tests in a program and the files that it uses, or in every
+           file of a folder. Without a name that is this folder
   fmt      put files, or every file in a folder, into the official format.
            With --check it only says which ones aren't. For - it reads the
            input and writes the output
@@ -77,6 +80,11 @@ fn command() -> ExitCode {
     {
         return tools::format(paths, only_checks, format);
     }
+    if let [command, paths @ ..] = &words[..]
+        && command == "test"
+    {
+        return testing::test(paths, format, compiler);
+    }
     if let [command, folder @ ..] = &words[..]
         && command == "skills"
         && folder.len() < 2
@@ -106,12 +114,7 @@ fn command() -> ExitCode {
     if command == "outline" {
         return tools::outline(path, format);
     }
-    let mut compiler = Compiler::new(format);
-    compiler.sanitize = std::env::var_os("FLOWT_SANITIZE").map(|kind| match kind == "threads" {
-        true => Sanitizer::Threads,
-        false => Sanitizer::Memory,
-    });
-    compiler.built_runtimes = std::env::var_os("FLOWT_BUILT_RUNTIMES").map(Into::into);
+    let mut compiler = compiler(format);
     let result = match command.as_str() {
         "check" => compiler.check(path).map(|_| ExitCode::SUCCESS),
         "build" if is_library => {
@@ -132,6 +135,16 @@ fn command() -> ExitCode {
             ExitCode::from(1)
         }
     }
+}
+
+fn compiler(format: Format) -> Compiler {
+    let mut compiler = Compiler::new(format);
+    compiler.sanitize = std::env::var_os("FLOWT_SANITIZE").map(|kind| match kind == "threads" {
+        true => Sanitizer::Threads,
+        false => Sanitizer::Memory,
+    });
+    compiler.built_runtimes = std::env::var_os("FLOWT_BUILT_RUNTIMES").map(Into::into);
+    compiler
 }
 
 /// Shows why there is no result.

@@ -953,6 +953,13 @@ void flowt_arguments(List *result) {
     }
 }
 
+/* Whether "flowt test" started this program for the test with this number. It
+ * starts the program once for each. */
+bool flowt_is_test(int64_t number) {
+    const char *said = getenv("FLOWT_TEST_NUMBER");
+    return said != NULL && strtoll(said, NULL, 10) == number;
+}
+
 /* The folder of the file that the program is in. "flowt run" says which one it
  * is, because the program itself is in a temporary folder then. */
 void flowt_program_folder(Text *result) {

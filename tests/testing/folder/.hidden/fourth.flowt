@@ -1,0 +1,2 @@
+test "hidden"
+    check 1 is 2

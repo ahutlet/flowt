@@ -1253,7 +1253,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    fn compare(
+    pub(super) fn compare(
         &mut self,
         span: Span,
         compare: Compare,

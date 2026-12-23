@@ -1,0 +1,36 @@
+# error: E0144 line 11
+# error: E0144 line 14
+# error: E0113 line 17
+# error: E0144 line 20
+# error: E0144 line 24
+# error: E0144 line 27
+# error: E0120 line 30
+to double of n: Int returns Int
+    return n * 2
+
+check double of 2 is 4
+
+if double of 2 is 4
+    test "not inside of something"
+        check double of 2 is 4
+
+test "nothing under it"
+
+# A test has to check something.
+test "no check"
+    print double of 2
+
+test "no value"
+    check
+
+test "nothing to say"
+    check double of 2 is 4 fails with
+
+test "it can't leave"
+    return
+    check double of 2 is 4
+
+# These two are names like any others, outside of a test.
+test = 3
+check = test + 1
+print check

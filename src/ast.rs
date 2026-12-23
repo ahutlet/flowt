@@ -9,6 +9,8 @@ pub struct Program {
     pub constants: Vec<Constant>,
     /// The statements at the top level.
     pub block: Block,
+    /// Each one is a `Test`.
+    pub tests: Block,
 }
 
 /// `constant tax = 0.13`
@@ -77,6 +79,19 @@ pub enum StatementKind {
     Fail(Option<Expression>),
     /// A function call on its own line, with any `otherwise` after it.
     Call(Expression),
+    /// `test "name"`, with a number among all tests of the program.
+    Test {
+        number: u32,
+        name: String,
+        body: Block,
+    },
+    /// `check value`, in a test.
+    Check(Expression),
+    /// `check call fails`, or `check call fails with "reason"`.
+    CheckFails {
+        call: Expression,
+        reason: Option<Expression>,
+    },
     /// The whole body of a function that is written in C.
     Foreign(String),
 }

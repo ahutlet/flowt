@@ -73,6 +73,8 @@ pub enum StopReason {
     EmptyList(BuiltIn),
     /// The program itself says `fail`, with a reason.
     Failed,
+    /// Something in a test isn't true.
+    Untrue,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

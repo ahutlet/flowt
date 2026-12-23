@@ -1,4 +1,4 @@
-# Flowt language spec, v0.22
+# Flowt language spec, v0.23
 
 Files end in `.flowt`.
 
@@ -419,6 +419,7 @@ Commands:
 | `flowt check file` | errors only |
 | `flowt fmt file` | the one official format, for files and whole folders |
 | `flowt fix file` | writes into the file what its errors say to write, where they say it exactly |
+| `flowt test` | does the tests in a file with the ones that it uses, or in a folder (section 24) |
 | `flowt outline file` | headers, constants and things only, no bodies |
 | `flowt skills` | puts skills about Flowt where Claude Code, Codex, Cursor and other agents find them |
 
@@ -1045,3 +1046,51 @@ What C gets:
 A function in C can return a number, a `Bool`, a `Handle` or a `Text`, and the last two also `or nothing`. A text is copied, and stays with C. For a pointer that can be `NULL`, always say `or nothing`.
 
 **Libraries for C.** `flowt build --library barn.flowt` makes a library that C programs can use, such as `libbarn.so`, and `barn.h` to go with it. It has the public functions of that file, as `barn_total` and so on. C can call those with numbers, `Bool`s, handles, texts and things made of these. The header says which functions it can't call. A text that comes back is given to `free` in the end. What stops a Flowt program stops the C program too.
+
+## 24. Tests
+
+A test says what has to be true, with examples. It stands beside the functions that it is about:
+
+```flowt
+to price of eggs: Int at cents: Int returns Float or fails
+    if eggs < 0, fail "There are no {eggs} eggs."
+    return Float of (eggs * cents) / 100
+
+test "a dozen eggs, and none"
+    check price of 12 at 45 is 5.4
+    check price of 0 at 45 is 0
+
+test "fewer than none"
+    check price of -1 at 45 fails
+
+print price of 6 at 45 otherwise 0
+```
+
+`flowt test eggs.flowt` does the tests in a file and in the files that it uses, and `flowt test` does all of them in this folder:
+
+```
+eggs.flowt
+  passed  a dozen eggs, and none
+  passed  fewer than none
+
+All 2 tests passed.
+```
+
+- `test "name"` stands at the start of a line, and the lines under it do the test. They can be anything that a program does, and at least one of them is a `check`.
+- `check` and what has to be true. If it isn't, the test ends there, and shows what it is instead:
+
+```
+E0911 eggs.flowt line 6
+        check price of 12 at 45 is 5.4
+              ^^^^^^^^^^^^^^^^^
+This is 5.0, and not 5.4.
+```
+
+- `check price of -1 at 45 fails` is right if the call fails. `fails with "There are no -1 eggs."` also looks at the reason.
+- In a `check`, a call that can fail needs no `otherwise`. If it fails, the test does too.
+- Decimals that a `check` compares with `is` are the same if they only differ after about 12 digits. So `check 0.1 + 0.2 is 0.3` is right, although the sum is 0.30000000000000004. Decimals inside of a list or a thing have to be exactly the same.
+- A test sees constants, functions and what it stores itself, and nothing of what the program does. It can't be inside of another block.
+- Each test runs by itself, so one that stops with an error doesn't disturb the others. One that takes longer than 60 seconds has failed.
+- `flowt run` and `flowt build` leave the tests out. Mistakes in them are found all the same.
+- `test` and `check` are no reserved words. A program can still use them as names, but in a test a line that starts with `check` is always a check.
+- `--json` writes one line for each test that failed, like an error, and then `{"tests":2,"failed":0}`.

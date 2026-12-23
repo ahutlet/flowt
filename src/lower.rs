@@ -755,7 +755,7 @@ impl<'a> Lowering<'a> {
                 self.end(End::Return(result));
                 self.current = self.new_block();
             }
-            StatementKind::Fail(id, reason) => {
+            StatementKind::Fail(id, reason) | StatementKind::Untrue(id, reason) => {
                 // Only the top level has nobody to tell.
                 let caller = match self.can_fail {
                     true => self.result_slots.last().copied(),
@@ -767,7 +767,11 @@ impl<'a> Lowering<'a> {
                 if caller.is_some() {
                     self.end(End::Return(Some(Operand::Bool(true))));
                 } else {
-                    let stop = self.stop(StopReason::Failed, statement.span);
+                    let why = match statement.kind {
+                        StatementKind::Untrue(..) => StopReason::Untrue,
+                        _ => StopReason::Failed,
+                    };
+                    let stop = self.stop(why, statement.span);
                     self.push(Instruction::StopWith { stop, reason: slot });
                     self.end(End::Unreachable);
                     self.moved_out(slot);
@@ -1637,6 +1641,17 @@ impl<'a> Lowering<'a> {
                 let to = self.value();
                 let function = function_of(*instance);
                 self.push(Instruction::FunctionValue { to, function, ty });
+                Operand::Value(to)
+            }
+            ExpressionKind::IsTest(number) => {
+                let to = self.value();
+                let number = Operand::Whole(i128::from(*number));
+                self.push(Instruction::CallForeign {
+                    to: Some((to, Types::BOOL)),
+                    into: Vec::new(),
+                    function: "flowt_is_test".into(),
+                    arguments: vec![Argument::Value(number, Types::INT)],
+                });
                 Operand::Value(to)
             }
             ExpressionKind::IsShape(value, shapes) => {

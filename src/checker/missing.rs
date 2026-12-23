@@ -6,7 +6,7 @@ use super::*;
 
 /// The name of the reason after an `otherwise`. It is a reserved word, so no
 /// other name is the same.
-const PROBLEM: &str = "problem";
+pub(super) const PROBLEM: &str = "problem";
 
 /// What the line with a call deals with.
 #[derive(Clone, Copy, Default)]

@@ -1,0 +1,12 @@
+to price of eggs: Int at cents: Int returns Float or fails
+    if eggs < 0, fail "There are no {eggs} eggs."
+    return Float of (eggs * cents) / 100
+
+test "a dozen eggs, and none"
+    check price of 12 at 45 is 5.4
+    check price of 0 at 45 is 0
+
+test "fewer than none"
+    check price of -1 at 45 fails
+
+print price of 6 at 45 otherwise 0

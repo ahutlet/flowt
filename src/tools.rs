@@ -171,7 +171,7 @@ fn print(text: &str) -> ExitCode {
 }
 
 /// Every Flowt file in a folder and in the ones inside it, in order.
-fn find(path: &Path, is_named: bool, files: &mut Vec<PathBuf>) -> Result<(), String> {
+pub fn find(path: &Path, is_named: bool, files: &mut Vec<PathBuf>) -> Result<(), String> {
     let shown = path.display();
     if path.is_dir() {
         let entries = fs::read_dir(path)

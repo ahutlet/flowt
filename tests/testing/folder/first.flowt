@@ -1,0 +1,6 @@
+use "second.flowt"
+
+test "the first file"
+    check double of 2 is 4
+
+print double of 4

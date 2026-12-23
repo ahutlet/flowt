@@ -437,6 +437,10 @@ impl<'a> Checker<'a> {
                 Ast::For { body, .. } | Ast::ForEach { body, .. } | Ast::While { body, .. } => {
                     self.changes(body, found);
                 }
+                Ast::Test { body, .. } => self.changes(body, found),
+                Ast::Check(value) | Ast::CheckFails { call: value, .. } => {
+                    self.changes_in(value, found);
+                }
                 Ast::Break | Ast::Continue | Ast::Foreign(_) => {}
             }
         }
@@ -498,7 +502,12 @@ impl<'a> Checker<'a> {
         (self.true_or_false(value, word, code), yes, no)
     }
 
-    fn true_or_false(&mut self, value: Expression, word: &str, code: Code) -> Expression {
+    pub(super) fn true_or_false(
+        &mut self,
+        value: Expression,
+        word: &str,
+        code: Code,
+    ) -> Expression {
         let value = self.present(value);
         if value.ty != Types::BOOL && value.ty != Types::UNKNOWN {
             let described = self.types.described(value.ty);

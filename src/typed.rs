@@ -166,6 +166,8 @@ pub enum StatementKind {
     Return(LeaveId, Option<Expression>),
     /// Ends the function with this text as the reason.
     Fail(LeaveId, Expression),
+    /// Ends a test with this text, because something in it isn't true.
+    Untrue(LeaveId, Expression),
     /// A call to a function that returns nothing, with any `otherwise`.
     Call(Expression),
 }
@@ -231,6 +233,8 @@ pub enum ExpressionKind {
     Otherwise(Box<Otherwise>),
     /// The reason of a failure, on its way out of the `otherwise` it ends with.
     HandOver(Local),
+    /// Whether it is the turn of the test with this number.
+    IsTest(u32),
     /// A value with an error in it. Later stages never see one.
     Unknown,
 }
@@ -351,7 +355,7 @@ impl Expression {
         let any = |parts: &[Piece]| parts.iter().any(|piece| piece.uses(local));
         match &self.kind {
             Local(other) | HandOver(other) => *other == local,
-            Whole(_) | Decimal(_) | Bool(_) | Function(_) | Nothing | Unknown => false,
+            Whole(_) | Decimal(_) | Bool(_) | Function(_) | IsTest(_) | Nothing | Unknown => false,
             Text(pieces) => any(pieces),
             Convert(inner)
             | Negate(inner)
