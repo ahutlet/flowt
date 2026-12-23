@@ -1,0 +1,23 @@
+# error: E0301 line 16
+# error: E0301 line 21
+choice Only
+    One
+        label: Text
+choice Two
+    Left
+        label: Text
+    Right
+
+to keep take text: Text
+    print text
+
+only = One(label: "x")
+keep give only.label
+match only
+    One, print 1
+
+two = Left(label: "x")
+if two is Left, keep give two.label
+match two
+    Left, print 1
+    Right, print 2

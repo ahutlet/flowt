@@ -8,6 +8,7 @@
 
 #include <dirent.h>
 #include <errno.h>
+#include <sys/random.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
@@ -892,4 +893,76 @@ __attribute__((constructor)) static void start_clock(void) {
 
 double flowt_seconds_running(void) {
     return steady_seconds() - started;
+}
+
+/* Random numbers
+ *
+ * This is xoshiro256** by David Blackman and Sebastiano Vigna, started from
+ * one number with their splitmix64. */
+
+static uint64_t random_state[4];
+static bool random_started;
+
+static void start_random(uint64_t number) {
+    for (int at = 0; at < 4; at++) {
+        number += 0x9E3779B97F4A7C15;
+        uint64_t mixed = number;
+        mixed = (mixed ^ (mixed >> 30)) * 0xBF58476D1CE4E5B9;
+        mixed = (mixed ^ (mixed >> 27)) * 0x94D049BB133111EB;
+        random_state[at] = mixed ^ (mixed >> 31);
+    }
+    random_started = true;
+}
+
+static uint64_t turned(uint64_t bits, int by) {
+    return bits << by | bits >> (64 - by);
+}
+
+static uint64_t next_random(void) {
+    if (!random_started) {
+        uint64_t number;
+        if (getentropy(&number, sizeof number) != 0) {
+            struct timespec now;
+            clock_gettime(CLOCK_REALTIME, &now);
+            number = (uint64_t)now.tv_sec * 1000000007 + (uint64_t)now.tv_nsec + (uint64_t)getpid();
+        }
+        start_random(number);
+    }
+    uint64_t *state = random_state;
+    uint64_t result = turned(state[1] * 5, 7) * 9;
+    uint64_t next = state[1] << 17;
+    state[2] ^= state[0];
+    state[3] ^= state[1];
+    state[1] ^= state[2];
+    state[0] ^= state[3];
+    state[2] ^= next;
+    state[3] = turned(state[3], 45);
+    return result;
+}
+
+int64_t flowt_random(int64_t first, int64_t last) {
+    if (last <= first) {
+        return first;
+    }
+    /* How many numbers there are, less one. */
+    uint64_t span = (uint64_t)last - (uint64_t)first;
+    if (span == UINT64_MAX) {
+        return (int64_t)next_random();
+    }
+    /* Leaves out the last few, so that each one is as likely as the others. */
+    uint64_t count = span + 1;
+    uint64_t limit = UINT64_MAX - UINT64_MAX % count;
+    uint64_t number;
+    do {
+        number = next_random();
+    } while (number >= limit);
+    return (int64_t)((uint64_t)first + number % count);
+}
+
+double flowt_random_part(void) {
+    return (double)(next_random() >> 11) * 0x1p-53;
+}
+
+void flowt_random_seed(int64_t number) {
+    start_random((uint64_t)number);
 }

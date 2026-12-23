@@ -1,0 +1,14 @@
+# error: E0240 line 6
+# error: E0240 line 13
+choice Tree
+    Leaf
+    Branch
+        left: Tree
+        right: List of Tree
+choice A
+    One
+        b: B
+choice B
+    Two
+        a: A or nothing
+print 1

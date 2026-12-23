@@ -1,0 +1,66 @@
+# Something to do for every shape.
+choice Command
+    Move
+        steps: Int
+        direction: Text
+    Take
+        what: Text
+    Look
+    Quit
+
+to run command: Command into changing log: List of Text returns Bool
+    match command
+        Move
+            add "moved {command.steps} {command.direction}" to changing log
+        Take, add "took {command.what}" to changing log
+        Look or Quit
+            add "nothing" to changing log
+    return command is not Quit
+
+log: List of Text = []
+for command in [Move(steps: 2, direction: "north"), Look, Take(what: "key"), Quit, Look]
+    goes_on = run command into changing log
+    if not goes_on, break
+print log
+
+count = 0
+for command in [Look, Quit, Take(what: "a"), Look]
+    match command
+        Look, count = count + 1
+        else
+            count = count + 10
+print count
+
+# A name that every block stores lives on.
+command = Take(what: "lamp")
+match command
+    Take
+        text = "take {command.what}"
+    Move
+        text = "move"
+    else, text = "other"
+print text
+
+for next in [Quit, Look, Quit]
+    match next
+        Quit, continue
+        Look
+            print "look"
+            break
+        else
+            print "never"
+
+commands = [Move(steps: 1, direction: "up"), Look]
+match commands[0]
+    Move
+        commands[0].steps = 5
+        print commands[0].steps
+    else
+        print "never"
+match commands[1]
+    Look
+        commands[1] = Take(what: "x")
+    Take, print "t"
+    Move, print "m"
+    Quit, print "q"
+print commands

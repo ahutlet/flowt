@@ -1,0 +1,12 @@
+[Tiny(a: 200, b: true), Wide(a: 1, point: Point(x: -3, y: 0.5), flag: Off, note: nothing, numbers: [1, 2], last: 0.25), Wide(a: 2, point: Point(x: 4, y: 1.5), flag: On, note: "n", numbers: [], last: 1.0e300), Nested(inner: On), Plain]
+true
+Point(x: 5, y: 0.5)
+Point(x: 5, y: 1.5)
+n
+true
+On
+false
+Wide(a: 1, point: Point(x: 5, y: 0.5), flag: On, note: nothing, numbers: [1, 2], last: 1.0)
+Off 5
+true
+false

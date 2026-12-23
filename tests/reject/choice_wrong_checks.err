@@ -1,0 +1,30 @@
+E0259 tests/reject/choice_wrong_checks.flowt line 15
+    print payment is Circle
+                     ^^^^^^
+A Payment has no shape called Circle.
+Fix: use one it has: Cash and Unpaid.
+E0258 tests/reject/choice_wrong_checks.flowt line 16
+    print 5 is Cash
+          ^
+Only a choice has shapes, but this is an Int (a whole number).
+E0210 tests/reject/choice_wrong_checks.flowt line 17
+    if payment is Cash or Unpaid, print 1
+                          ^^^^^^
+"or" works on true and false, but this is a Payment.
+E0208 tests/reject/choice_wrong_checks.flowt line 18
+    print payment < Cash
+          ^^^^^^^
+< compares numbers, but this is a Payment.
+E0259 tests/reject/choice_wrong_checks.flowt line 20
+    print Circle is payment
+          ^^^^^^
+A Payment has no shape called Circle.
+Fix: use one it has: Cash and Unpaid.
+E0207 tests/reject/choice_wrong_checks.flowt line 22
+    print other is payment
+          ^^^^^^^^^^^^^^^^
+This compares a Shape with a Payment, which can never be equal.
+E0207 tests/reject/choice_wrong_checks.flowt line 23
+    print Cash is Dot
+          ^^^^^^^^^^^
+This compares a Payment with a Shape, which can never be equal.

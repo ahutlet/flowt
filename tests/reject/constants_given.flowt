@@ -1,0 +1,14 @@
+# error: E0303 line 9
+# error: E0302 line 10
+# error: E0302 line 11
+# error: E0303 line 13
+constant days = ["Mon"]
+constant name = "x"
+to keep take list: List of Text
+    print list
+keep give days
+other = days
+word = name
+to first returns List of Text
+    return days
+print first

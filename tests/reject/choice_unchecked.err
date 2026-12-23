@@ -1,0 +1,64 @@
+E0262 tests/reject/choice_unchecked.flowt line 29
+    print payment.amount
+                  ^^^^^^
+payment can be Cash, Card or Unpaid here, so its fields can't be used before a check.
+Fix: use "match payment", with a block for each shape. Cash and Card have amount.
+E0262 tests/reject/choice_unchecked.flowt line 30
+    print payment.digits
+                  ^^^^^^
+payment can be Cash, Card or Unpaid here, so its fields can't be used before a check.
+Fix: put this under "if payment is Card".
+E0233 tests/reject/choice_unchecked.flowt line 31
+    print payment.nowhere
+                  ^^^^^^^
+No shape of Payment has a field called nowhere.
+E0262 tests/reject/choice_unchecked.flowt line 32
+    print next_payment.amount
+                       ^^^^^^
+This can have several shapes, so its fields can't be used before a check.
+Fix: store it in a name first, and check its shape with "is" or "match".
+E0233 tests/reject/choice_unchecked.flowt line 35
+        print payment.sum
+                      ^^^
+A Card has no field called sum.
+Fix: use one it has: amount and digits.
+E0262 tests/reject/choice_unchecked.flowt line 37
+        print payment.digits
+                      ^^^^^^
+payment may have another shape here. Line 33 makes sure of its shape, but line 36 can change it after that.
+Fix: put this under "if payment is Card".
+E0262 tests/reject/choice_unchecked.flowt line 39
+        print payment.amount
+                      ^^^^^^
+payment can be Cash or Card here, so its fields can't be used before a check.
+Fix: use "match payment", with a block for each shape. Cash and Card have amount.
+E0262 tests/reject/choice_unchecked.flowt line 41
+        print payment.digits
+                      ^^^^^^
+payment can be Cash or Unpaid here, so its fields can't be used before a check.
+Fix: put this under "if payment is Card".
+E0262 tests/reject/choice_unchecked.flowt line 44
+        print payment.amount
+                      ^^^^^^
+payment may have another shape here. Line 42 makes sure of its shape, but line 43 can change it after that.
+Fix: use "match payment", with a block for each shape. Cash and Card have amount.
+E0262 tests/reject/choice_unchecked.flowt line 47
+            print payment.digits
+                          ^^^^^^
+payment may have another shape here. Line 45 makes sure of its shape, but line 48 can change it after that.
+Fix: put this under "if payment is Card".
+E0262 tests/reject/choice_unchecked.flowt line 53
+        print payments[i].digits
+                          ^^^^^^
+payments[i] may have another shape here. Line 51 makes sure of its shape, but line 52 can change it after that.
+Fix: put this under "if payments[i] is Card".
+E0233 tests/reject/choice_unchecked.flowt line 55
+        print payments[0].digits
+                          ^^^^^^
+A Cash has no field called digits.
+Fix: use one it has: amount.
+E0233 tests/reject/choice_unchecked.flowt line 59
+        payment.digits = "4"
+                ^^^^^^
+A Cash has no field called digits.
+Fix: use one it has: amount.

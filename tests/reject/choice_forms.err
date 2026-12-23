@@ -1,0 +1,65 @@
+E0135 tests/reject/choice_forms.flowt line 14
+    choice Empty
+           ^^^^^
+Empty has no shapes: nothing is indented under it.
+Fix: write each shape on its own line under it, like "Cash", and the fields of a shape under that.
+E0110 tests/reject/choice_forms.flowt line 16
+    choice payment
+           ^^^^^^^
+Choices start with a capital letter, and payment doesn't.
+Fix: write Payment.
+E0135 tests/reject/choice_forms.flowt line 18
+    choice
+    ^^^^^^
+The choice's name should follow "choice".
+Fix: write it like "choice Reading", with its shapes under it.
+E0135 tests/reject/choice_forms.flowt line 20
+    choice Wrong:
+                ^
+This colon doesn't belong here.
+Fix: leave it out. Indentation alone marks a block.
+E0135 tests/reject/choice_forms.flowt line 23
+        cash
+        ^^^^
+Shapes start with a capital letter, and cash doesn't.
+Fix: write Cash.
+E0135 tests/reject/choice_forms.flowt line 24
+        Card(amount: Float)
+            ^
+Only the name of one shape goes on this line.
+Fix: write the fields of Card on their own lines under it, like "amount: Float", and other shapes on lines of their own.
+E0135 tests/reject/choice_forms.flowt line 25
+        Coin or Note
+             ^^
+Only the name of one shape goes on this line.
+Fix: write the fields of Coin on their own lines under it, like "amount: Float", and other shapes on lines of their own.
+E0135 tests/reject/choice_forms.flowt line 26
+        amount: Float
+        ^^^^^^
+amount is a field, and it isn't under a shape here.
+Fix: indent it under the shape that it belongs to.
+E0135 tests/reject/choice_forms.flowt line 27
+        5
+        ^
+A shape's name should be here.
+Fix: write it like "Cash", with its fields under it.
+E0127 tests/reject/choice_forms.flowt line 29
+            amount Float
+                   ^^^^^
+amount needs a colon and then its type.
+Fix: write it like "amount: Float".
+E0232 tests/reject/choice_forms.flowt line 31
+            amount: Int
+            ^^^^^^
+There is already a field called amount on line 30.
+Fix: give each field its own name.
+E0109 tests/reject/choice_forms.flowt line 32
+        if
+        ^^
+"if" is a word Flowt keeps for itself, so a shape can't have that name.
+Fix: pick another name.
+E0126 tests/reject/choice_forms.flowt line 34
+        choice Inner
+        ^^^^^^
+Choices can't be defined inside another block.
+Fix: move it out to the start of a line, above or below this block.

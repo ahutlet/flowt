@@ -490,6 +490,7 @@ impl<'a> Checker<'a> {
                     self.fill(*id, &stored);
                 }
             }
+            StatementKind::SetConstant(_, value) => self.keep(value, Into::Part),
             StatementKind::Add { list, value } => {
                 self.keep(value, Into::Call);
                 self.positions(list);
@@ -520,6 +521,16 @@ impl<'a> Checker<'a> {
                 let last = last_else.as_ref().map(|body| body.id);
                 paths.push((last, std::mem::take(&mut self.state)));
                 self.join(branches[0].1.id, paths);
+                let block = self.open.last_mut().expect("a block is open");
+                block.locals.extend(keeps);
+            }
+            StatementKind::Block {
+                condition,
+                body,
+                keeps,
+            } => {
+                self.look(condition);
+                self.block(body, OpenBlock::default(), keeps);
                 let block = self.open.last_mut().expect("a block is open");
                 block.locals.extend(keeps);
             }
@@ -725,6 +736,7 @@ impl<'a> Checker<'a> {
             | ExpressionKind::There(inner)
             | ExpressionKind::Inside(inner)
             | ExpressionKind::IsThere(inner)
+            | ExpressionKind::IsShape(inner, _)
             | ExpressionKind::Field(inner, _) => self.look(inner),
             ExpressionKind::Give(inner) => {
                 self.look(inner);
@@ -769,7 +781,7 @@ impl<'a> Checker<'a> {
                     self.keep(item, Into::Part);
                 }
             }
-            ExpressionKind::Thing(fields) => {
+            ExpressionKind::Thing(fields) | ExpressionKind::Shape(_, fields) => {
                 for (_, value) in fields {
                     self.keep(value, Into::Part);
                 }
@@ -1071,6 +1083,7 @@ impl<'a> Checker<'a> {
         match self.types.get(self.types.present(ty)) {
             Type::List(_) => "lists",
             Type::Thing => "things that hold text or lists",
+            Type::Choice => "choices that hold text or lists",
             _ => "text",
         }
     }
@@ -1108,7 +1121,15 @@ impl<'a> Checker<'a> {
         false
     }
 
+    fn is_constant(&self, local: Local) -> bool {
+        self.body.constants.iter().any(|(known, _)| *known == local)
+    }
+
+    /// How this function got a value that isn't its own.
     fn mode(&self, local: Local) -> Option<Mode> {
+        if self.is_constant(local) {
+            return Some(Mode::Look);
+        }
         let mut parameters = self.body.parameters.iter();
         let parameter = parameters.find(|parameter| parameter.local == local)?;
         Some(parameter.mode)
@@ -1130,6 +1151,11 @@ impl<'a> Checker<'a> {
             Some(Mode::Change) => is_return,
             Some(Mode::Take) | None => false,
         };
+        if is_borrowed && self.is_constant(place.local) {
+            let name = self.name(place.local);
+            let message = format!("{name} is a constant, so it can't be given away.");
+            return Some(Diagnostic::new(Code::E0303, span, message));
+        }
         if is_borrowed {
             let name = self.name(place.local);
             let function = &self.body.name_text;
@@ -1245,6 +1271,7 @@ impl<'a> Checker<'a> {
         }
         let looked_at = place
             .filter(|place| !place.is_in_list() && self.mode(place.local) == Some(Mode::Look))
+            .filter(|place| !self.is_constant(place.local))
             .map(|place| self.name(place.local));
         self.errors.push(match looked_at {
             Some(name) => error.fix(format!(

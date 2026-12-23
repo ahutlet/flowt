@@ -1,0 +1,18 @@
+# After a loop, its name is free again for a value of its own.
+words = ["a{1}", "b"]
+for word in words
+    print word
+word = "c{2}"
+print word
+word = "{word}!"
+words[0] = "changed"
+print "{word} {words}"
+for letter in "xy"
+    print letter
+letter = "z{3}"
+print letter
+for n in 1 to 2
+    for line in words
+        print line
+    line = "own {n}"
+    print line

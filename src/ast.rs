@@ -5,8 +5,16 @@ use crate::source::Span;
 
 pub struct Program {
     pub functions: Vec<(FunctionId, Block)>,
+    pub constants: Vec<Constant>,
     /// The statements at the top level.
     pub block: Block,
+}
+
+/// `constant tax = 0.13`
+pub struct Constant {
+    pub name: Name,
+    pub written_type: Option<TypeName>,
+    pub value: Expression,
 }
 
 pub struct Block {
@@ -32,6 +40,11 @@ pub enum StatementKind {
     Print(Expression),
     If {
         branches: Vec<Branch>,
+        last_else: Option<Else>,
+    },
+    Match {
+        value: Expression,
+        arms: Vec<Arm>,
         last_else: Option<Else>,
     },
     For {
@@ -65,6 +78,14 @@ pub struct Branch {
     /// The `if` or `else`, to point at the branch.
     pub start: Span,
     pub condition: Expression,
+    pub body: Block,
+}
+
+/// `Cash or Card` in a `match`, and what to do for them.
+pub struct Arm {
+    /// From the first to the last of the shapes.
+    pub start: Span,
+    pub shapes: Vec<Name>,
     pub body: Block,
 }
 
@@ -132,6 +153,8 @@ pub enum ExpressionKind {
         name: Name,
         fields: Vec<(Name, Expression)>,
     },
+    /// `Unpaid`, a shape of a choice by its name alone.
+    Shape(Name),
     /// `reading.temp`
     Field(Box<Expression>, Name),
     /// `temps[0]`

@@ -3,6 +3,7 @@
 //! be added here.
 
 use std::collections::HashMap;
+use std::ops::Range;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct TypeId(u32);
@@ -29,6 +30,9 @@ pub enum Type {
     List(TypeId),
     /// Defined by the program. [`Types::fields`] has what is in it.
     Thing,
+    /// One of several shapes, which [`Types::shapes`] has. The fields of all of
+    /// them are numbered through.
+    Choice,
     /// This type `or nothing`.
     Maybe(TypeId),
     /// What a function without a result returns, and the type of `nothing`
@@ -44,10 +48,24 @@ pub struct Field {
     pub ty: TypeId,
 }
 
+/// A shape of a choice.
+pub struct Shape {
+    pub name: String,
+    /// Which fields of the choice belong to it.
+    pub fields: Range<u32>,
+}
+
+impl Shape {
+    pub fn fields_range(&self) -> Range<usize> {
+        self.fields.start as usize..self.fields.end as usize
+    }
+}
+
 struct Entry {
     kind: Type,
     name: String,
     fields: Vec<Field>,
+    shapes: Vec<Shape>,
     /// Whether it holds memory that has to be freed.
     owns: bool,
     /// How many lists are inside each other.
@@ -122,6 +140,7 @@ impl Types {
             kind,
             name: name.to_string(),
             fields: Vec::new(),
+            shapes: Vec::new(),
             owns: kind == Type::Text,
             depth: 0,
         });
@@ -132,6 +151,13 @@ impl Types {
     /// Adds a thing whose fields aren't known yet.
     pub fn add_thing(&mut self, name: &str) -> TypeId {
         self.add_named(name, Type::Thing)
+    }
+
+    /// Adds a choice whose fields aren't known yet.
+    pub fn add_choice(&mut self, name: &str, shapes: Vec<Shape>) -> TypeId {
+        let id = self.add_named(name, Type::Choice);
+        self.entries[id.0 as usize].shapes = shapes;
+        id
     }
 
     /// The things inside this one must have their fields already.
@@ -155,6 +181,7 @@ impl Types {
             kind: Type::List(item),
             name,
             fields: Vec::new(),
+            shapes: Vec::new(),
             owns: true,
             depth: self.entry(item).depth + 1,
         });
@@ -174,6 +201,7 @@ impl Types {
             kind: Type::Maybe(inner),
             name: format!("{} or nothing", self.name(inner)),
             fields: Vec::new(),
+            shapes: Vec::new(),
             // This follows the type inside, which may not have its fields yet.
             owns: false,
             depth: self.entry(inner).depth,
@@ -292,9 +320,24 @@ impl Types {
         &self.entry(id).fields
     }
 
+    /// Nothing for types that aren't choices.
+    pub fn shapes(&self, id: TypeId) -> &[Shape] {
+        &self.entry(id).shapes
+    }
+
+    /// The shape that a field of a choice belongs to.
+    pub fn shape_with(&self, id: TypeId, field: u32) -> Option<u32> {
+        let shapes = self.shapes(id).iter();
+        let at = shapes
+            .map(|shape| &shape.fields)
+            .position(|fields| fields.contains(&field))?;
+        Some(at as u32)
+    }
+
+    /// Every thing and every choice.
     pub fn things(&self) -> impl Iterator<Item = TypeId> {
         let ids = (0..self.entries.len() as u32).map(TypeId);
-        ids.filter(|id| self.get(*id) == Type::Thing)
+        ids.filter(|id| matches!(self.get(*id), Type::Thing | Type::Choice))
     }
 
     /// How many lists are inside each other.

@@ -1,0 +1,9 @@
+# error: E0227 line 5
+choice Payment
+    Cash
+    Card
+to f of payment: Payment returns Int
+    match payment
+        Cash, return 1
+        Card, print "x"
+print f of Cash

@@ -1,0 +1,26 @@
+use random
+
+seed_random with 42
+first = [random from 1 to 6, random from 1 to 6, random from 1 to 6, random from 1 to 100]
+part = random_part
+seed_random with 42
+again = [random from 1 to 6, random from 1 to 6, random from 1 to 6, random from 1 to 100]
+print first is again
+print part is random_part
+counts = [0, 0, 0]
+for n in 1 to 30000
+    at_position = random from 0 to 2
+    counts[at_position] = counts[at_position] + 1
+print smallest of counts > 9500 and largest of counts < 10500
+low = 1.0
+high = 0.0
+for n in 1 to 10000
+    x = random_part
+    if x < low, low = x
+    if x > high, high = x
+print low >= 0 and low < 0.01 and high < 1 and high > 0.99
+print random from 5 to 5
+print random from 9 to 3
+print random from -3 to -3
+all = random from -9223372036854775808 to 9223372036854775807
+print all is all

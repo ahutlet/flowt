@@ -1,0 +1,25 @@
+E0110 tests/reject/choice_as_value.flowt line 13
+    a = Payment
+        ^^^^^^^
+Payment is a choice, and not a value by itself.
+Fix: use one of its shapes: Cash, Unpaid.
+E0110 tests/reject/choice_as_value.flowt line 14
+    b = Nowhere
+        ^^^^^^^
+Nowhere starts with a capital letter, which is for types.
+Fix: write nowhere.
+E0110 tests/reject/choice_as_value.flowt line 15
+    print payment is Cas
+                     ^^^
+There is no shape called Cas.
+Fix: did you mean Cash?
+E0110 tests/reject/choice_as_value.flowt line 16
+    print payment is Payment
+                     ^^^^^^^
+Payment is a choice, and not a value by itself.
+Fix: use one of its shapes: Cash, Unpaid.
+E0110 tests/reject/choice_as_value.flowt line 17
+    c = Point
+        ^^^^^
+Point is a kind of thing, and not a value by itself.
+Fix: make one: "Point(x: ..., y: ...)".

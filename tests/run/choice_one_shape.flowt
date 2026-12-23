@@ -1,0 +1,27 @@
+# With one shape, there is only one way through a match.
+choice Only
+    One
+        label: Text
+
+to keep take text: Text
+    print text
+
+word = "a{1}"
+only = One(label: "x{2}")
+other = "b"
+other = give word
+match only
+    One
+        word = "again {only.label}"
+        found = 3
+print "{word} {other} {found}"
+for n in 1 to 2
+    match only
+        One
+            keep give word
+            word = "round {n}"
+print word
+to label of only: Only returns Text
+    match only
+        One, return copy of only.label
+print label of only

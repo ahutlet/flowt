@@ -670,6 +670,9 @@ impl Machine<'_> {
             | Instruction::Negate { .. }
             | Instruction::Root { .. }
             | Instruction::Field { .. }
+            | Instruction::IsShape { .. }
+            | Instruction::SetShape { .. }
+            | Instruction::Constant { .. }
             | Instruction::IsIn { .. }
             | Instruction::NextLetter { .. }
             | Instruction::TextAdd { .. }

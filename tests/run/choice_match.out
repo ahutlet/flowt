@@ -1,0 +1,6 @@
+["moved 2 north", "nothing", "took key", "nothing"]
+22
+take lamp
+look
+5
+[Move(steps: 5, direction: "up"), Take(what: "x")]

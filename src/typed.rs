@@ -26,6 +26,8 @@ pub struct Program {
     /// rest were only checked.
     pub functions: Vec<Body>,
     pub called: usize,
+    /// The types of the constants that are kept in a place of their own.
+    pub constants: Vec<TypeId>,
 }
 
 pub struct Body {
@@ -43,6 +45,8 @@ pub struct Body {
     pub block: Block,
     /// The C function that is behind it, in the library. The block is empty.
     pub foreign: Option<String>,
+    /// The names of constants that it uses, and which ones they are.
+    pub constants: Vec<(Local, u32)>,
 }
 
 #[derive(Clone, Copy)]
@@ -86,6 +90,8 @@ pub enum StatementKind {
         place: Expression,
         value: Expression,
     },
+    /// Gives a constant its value, before anything else runs.
+    SetConstant(u32, Expression),
     /// Puts a value at the end of a list.
     Add {
         list: Expression,
@@ -96,6 +102,14 @@ pub enum StatementKind {
         branches: Vec<(Expression, Block)>,
         last_else: Option<Block>,
         /// Names created in every branch, which live on in the block around it.
+        keeps: Vec<Local>,
+    },
+    /// A block that always runs, because it is the only one of a `match`.
+    Block {
+        /// The question that has only one answer.
+        condition: Expression,
+        body: Block,
+        /// Names created in it, which live on in the block around it.
         keeps: Vec<Local>,
     },
     For {
@@ -161,6 +175,10 @@ pub enum ExpressionKind {
     List(Vec<Expression>),
     /// The number of each field with its value, in the order they are written.
     Thing(Vec<(u32, Expression)>),
+    /// The same for a choice, with its shape.
+    Shape(u32, Vec<(u32, Expression)>),
+    /// Whether a choice has one of these shapes.
+    IsShape(Box<Expression>, Vec<u32>),
     Field(Box<Expression>, u32),
     /// A list, and a position in it.
     Item(Box<Expression>, Box<Expression>),
@@ -235,7 +253,8 @@ impl Expression {
             | Field(inner, _)
             | There(inner)
             | Inside(inner)
-            | IsThere(inner) => inner.uses(local),
+            | IsThere(inner)
+            | IsShape(inner, _) => inner.uses(local),
             Math(_, left, right)
             | Compare(_, left, right)
             | IsIn(left, right)
@@ -243,7 +262,7 @@ impl Expression {
             | Or(left, right)
             | Item(left, right) => left.uses(local) || right.uses(local),
             List(items) => items.iter().any(|item| item.uses(local)),
-            Thing(fields) => fields.iter().any(|(_, value)| value.uses(local)),
+            Thing(fields) | Shape(_, fields) => fields.iter().any(|(_, value)| value.uses(local)),
             Call(_, arguments) => arguments.iter().any(|argument| argument.value.uses(local)),
             Otherwise(otherwise) => {
                 otherwise.value.uses(local)

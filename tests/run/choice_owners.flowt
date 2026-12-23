@@ -1,0 +1,61 @@
+# Shapes own what is in them, and it is freed once.
+choice Node
+    Leaf
+        label: Text
+    Branch
+        label: Text
+        children: List of Node
+    Gap
+
+to node of n: Int returns Node
+    if n is 0, return Gap
+    if n is 1, return Leaf(label: "leaf {n}")
+    return Branch(label: "branch {n}", children: [node of (n - 1), node of (n - 2)])
+
+to size of node: Node returns Int
+    match node
+        Leaf, return 1
+        Gap, return 0
+        Branch
+            total = 1
+            for child in node.children
+                total = total + size of child
+            return total
+
+tree = node of 4
+print size of tree
+again = copy of tree
+print again is tree
+if again is Branch
+    again.label = "changed"
+    add Gap to changing again.children
+print again is tree
+print tree
+
+to spend take word: Text
+    print "spent {word}"
+
+# Part of a shape can be given away. The rest is freed, whatever shape it was.
+for n in [3, 0, 1, 2, 0]
+    one = node of n
+    if one is Branch
+        spend give one.label
+    else if one is Leaf
+        spend give one.label
+        one.label = "new"
+        print one
+    else
+        print "gap"
+    one = Leaf(label: "last {n}")
+
+to label of take node: Node returns Text
+    match node
+        Leaf, return node.label
+        Branch, return node.label
+        Gap, return "gap"
+
+print label of (node of 1)
+print label of (node of 2)
+print label of Gap
+moved = give tree
+print moved is Branch

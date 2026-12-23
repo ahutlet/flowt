@@ -1,0 +1,14 @@
+# Numbers that nobody can predict, for games and tests. They aren't meant for
+# keeping secrets.
+
+# If the last one is below the first, this gives the first.
+public to random from first: Int to last: Int returns Int
+    foreign flowt_random
+
+# From 0 up to, but not including, 1.
+public to random_part returns Float
+    foreign flowt_random_part
+
+# After this, the same numbers come every time.
+public to seed_random with number: Int
+    foreign flowt_random_seed

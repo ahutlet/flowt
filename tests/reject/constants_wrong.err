@@ -1,0 +1,68 @@
+E0263 tests/reject/constants_wrong.flowt line 16
+    constant tax = 0.2
+             ^^^
+There is already a constant called tax, on line 15.
+Fix: give this one another name.
+E0264 tests/reject/constants_wrong.flowt line 18
+    constant sum = double of 2
+                   ^^^^^^^^^^^
+A constant is known before the program runs, so its value can't come from a function.
+Fix: write the value here, or store it in a name when the program runs.
+E0264 tests/reject/constants_wrong.flowt line 19
+    constant later = after + 1
+                     ^^^^^
+after is only defined on line 20.
+Fix: move line 20 above this line.
+E0264 tests/reject/constants_wrong.flowt line 21
+    constant own = own
+                   ^^^
+own can't be used to work out its own value.
+Fix: write its value here.
+E0264 tests/reject/constants_wrong.flowt line 22
+    constant other = place
+                     ^^^^^
+place isn't a constant, and a constant can only use others.
+Fix: write "constant place = ..." above this line, if it never changes.
+E0248 tests/reject/constants_wrong.flowt line 23
+    constant empty = nothing
+                     ^^^^^^^
+There has to be a value here, and this is nothing.
+E0203 tests/reject/constants_wrong.flowt line 24
+    constant wrong: Int = "x"
+                          ^^^
+wrong is written as an Int (a whole number), but this value is Text.
+E0239 tests/reject/constants_wrong.flowt line 25
+    constant list = []
+                    ^^
+This list is empty, so Flowt can't tell what it will hold.
+Fix: write its type where it is first stored: "names: List of Text = []".
+E0263 tests/reject/constants_wrong.flowt line 29
+    tax = 0.5
+    ^^^
+tax is a constant, so it can't change.
+Fix: store the new value in another name.
+E0263 tests/reject/constants_wrong.flowt line 30
+    days[0] = "Tue"
+    ^^^^
+days is a constant, so it can't change.
+Fix: change a copy: "new_days = copy of days".
+E0263 tests/reject/constants_wrong.flowt line 31
+    add "Tue" to changing days
+                          ^^^^
+days is a constant, so it can't change.
+Fix: change a copy: "new_days = copy of days".
+E0263 tests/reject/constants_wrong.flowt line 32
+    for tax in 1 to 2
+        ^^^
+tax is a constant, from line 15, so it always keeps its value.
+Fix: use another name here.
+E0263 tests/reject/constants_wrong.flowt line 34
+    to f of tax: Int
+            ^^^
+tax is a constant, from line 15, so it always keeps its value.
+Fix: use another name here.
+E0263 tests/reject/constants_wrong.flowt line 35
+        days = ["x"]
+        ^^^^
+days is a constant, so it can't change.
+Fix: change a copy: "new_days = copy of days".

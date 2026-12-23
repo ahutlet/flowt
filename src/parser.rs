@@ -28,6 +28,7 @@ pub fn parse(tokens: &[Token], headers: &Headers, sources: &Sources) -> (Program
         depth: 0,
         loops: 0,
         functions: Vec::new(),
+        constants: Vec::new(),
         in_function: false,
         after_comma: false,
         block_word: None,
@@ -39,6 +40,7 @@ pub fn parse(tokens: &[Token], headers: &Headers, sources: &Sources) -> (Program
     let block = parser.statements();
     let program = Program {
         functions: parser.functions,
+        constants: parser.constants,
         block,
     };
     (program, parser.errors)
@@ -58,6 +60,7 @@ struct Parser<'a> {
     depth: usize,
     loops: usize,
     functions: Vec<(FunctionId, Block)>,
+    constants: Vec<Constant>,
     in_function: bool,
     /// Whether this is the action after the comma of an `if`.
     after_comma: bool,
@@ -317,7 +320,12 @@ impl<'a> Parser<'a> {
                 self.function()?;
                 return Ok(None);
             }
-            TokenKind::Word(Word::Thing) if !self.next_is_store() => {
+            TokenKind::Word(Word::Match) if !self.next_is_store() => self.match_statement()?,
+            TokenKind::Word(Word::Constant) if !self.next_is_store() => {
+                self.constant()?;
+                return Ok(None);
+            }
+            TokenKind::Word(word @ (Word::Thing | Word::Choice)) if !self.next_is_store() => {
                 // The header pass has read it, and explained any mistakes.
                 let result = match self.headers.is_thing_at(self.at) {
                     true => Ok(None),
@@ -325,7 +333,10 @@ impl<'a> Parser<'a> {
                         Diagnostic::new(
                             Code::E0126,
                             start,
-                            "Things can't be defined inside another block.",
+                            match word {
+                                Word::Choice => "Choices can't be defined inside another block.",
+                                _ => "Things can't be defined inside another block.",
+                            },
                         )
                         .fix("move it out to the start of a line, above or below this block."),
                     ),
@@ -660,6 +671,150 @@ impl<'a> Parser<'a> {
             branches,
             last_else: Some(Else { start, body }),
         })
+    }
+
+    /// `match payment`, with a block for every shape under it.
+    fn match_statement(&mut self) -> Result<StatementKind> {
+        const FORM: &str = "write each shape on its own line under it, like \"Cash\", with what to do for it under that.";
+        let start = self.advance();
+        let value = self.expression();
+        let value = value.and_then(|value| self.end_of_line().map(|()| value));
+        let value = value.inspect_err(|_| {
+            // Without it, the lines under it mean nothing.
+            self.skip_definition();
+        })?;
+        if *self.kind() != TokenKind::Indent {
+            let error = Diagnostic::new(
+                Code::E0136,
+                start,
+                "This \"match\" has no shapes: nothing is indented under it.",
+            );
+            return self.error(error.fix(FORM));
+        }
+        self.advance();
+        let mut arms = Vec::new();
+        let mut last_else = None;
+        let mut failed = false;
+        while !matches!(self.kind(), TokenKind::Outdent | TokenKind::End) {
+            let line = self.at;
+            let arm = match self.is_word(Word::Else) {
+                true => {
+                    let start = self.advance();
+                    let body = self.arm_body(start);
+                    body.map(|body| last_else = Some(Else { start, body }))
+                }
+                false if last_else.is_some() => {
+                    let error = Diagnostic::new(
+                        Code::E0136,
+                        self.span(),
+                        "The \"else\" above stands for all other shapes, so nothing can come after it.",
+                    );
+                    self.error(error.fix("move this above the \"else\"."))
+                }
+                false => self.arm().map(|arm| arms.push(arm)),
+            };
+            if arm.is_err() {
+                failed = true;
+                self.recover(line, false);
+            }
+        }
+        if *self.kind() == TokenKind::Outdent {
+            self.advance();
+        }
+        match failed {
+            true => Err(Reported),
+            false => Ok(StatementKind::Match {
+                value,
+                arms,
+                last_else,
+            }),
+        }
+    }
+
+    /// `Cash or Card` and what is under it.
+    fn arm(&mut self) -> Result<Arm> {
+        let start = self.span();
+        let mut shapes = Vec::new();
+        loop {
+            let span = self.span();
+            let text = match self.kind() {
+                TokenKind::TypeName(name) => name.clone(),
+                _ => {
+                    let error = Diagnostic::new(
+                        Code::E0136,
+                        span,
+                        "Each line under \"match\" is a shape of the choice, or \"else\".",
+                    );
+                    return self.error(error.fix(
+                        "write the name of a shape here. To compare with a value, use \"if\".",
+                    ));
+                }
+            };
+            self.advance();
+            shapes.push(Name { text, span });
+            if self.is_symbol(Symbol::Open) {
+                let error = Diagnostic::new(
+                    Code::E0136,
+                    self.span(),
+                    "Only the name of the shape goes here.",
+                );
+                return self.error(error.fix(
+                    "leave out the parentheses. The fields can be used in the lines under it.",
+                ));
+            }
+            if !self.eat_word(Word::Or) {
+                break;
+            }
+        }
+        let start = start.to(self.before());
+        let body = self.arm_body(start)?;
+        Ok(Arm {
+            start,
+            shapes,
+            body,
+        })
+    }
+
+    /// One action after a comma, or a block.
+    fn arm_body(&mut self, start: Span) -> Result<Block> {
+        match self.eat_symbol(Symbol::Comma) {
+            true => self.comma_action(),
+            false => self.block(start),
+        }
+    }
+
+    /// `constant tax = 0.13`
+    fn constant(&mut self) -> Result<()> {
+        let start = self.advance();
+        if self.depth > 0 || self.in_function {
+            let error = Diagnostic::new(
+                Code::E0137,
+                start,
+                "Constants can't be inside another block.",
+            );
+            return self.error(error.fix("move it out to the start of a line."));
+        }
+        let name = self.name("a constant")?;
+        let written_type = match self.eat_symbol(Symbol::Colon) {
+            true => Some(self.type_name()?),
+            false => None,
+        };
+        if !self.eat_symbol(Symbol::Equal) {
+            let error = Diagnostic::new(
+                Code::E0137,
+                self.span(),
+                "A constant gets its value where it is defined.",
+            );
+            return self.error(error.fix("write it like \"constant tax = 0.13\"."));
+        }
+        let value = self.expression()?;
+        self.end_of_line()?;
+        self.constants.push(Constant {
+            name,
+            written_type,
+            value,
+        });
+        Ok(())
     }
 
     fn comma_action(&mut self) -> Result<Block> {
@@ -1410,6 +1565,15 @@ impl<'a> Parser<'a> {
             TokenKind::Word(Word::Nothing) => ExpressionKind::Nothing,
             TokenKind::Word(Word::Problem) => ExpressionKind::Problem,
             TokenKind::Text(pieces) => ExpressionKind::Text(self.text(pieces)?),
+            TokenKind::TypeName(name)
+                if self.headers.choice_with(name).is_some()
+                    && *self.next_kind() != TokenKind::Symbol(Symbol::Open) =>
+            {
+                ExpressionKind::Shape(Name {
+                    text: name.clone(),
+                    span: start,
+                })
+            }
             TokenKind::Name(name) => {
                 if *self.next_kind() == TokenKind::Symbol(Symbol::Open) {
                     let header = self.headers.get(name);
@@ -1747,6 +1911,9 @@ impl<'a> Parser<'a> {
                         format!("Only a number can be read from a text, and {name} isn't a type of number."),
                     );
                     return self.error(error.fix("write it like \"Int from line\"."));
+                }
+                if let Some(error) = self.headers.type_as_value(name, span) {
+                    return self.error(error);
                 }
                 self.name("a value").and(Err(Reported))
             }

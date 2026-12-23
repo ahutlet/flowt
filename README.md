@@ -11,8 +11,8 @@
   <a href="https://github.com/ahutlet/flowt/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/ahutlet/flowt/ci.yml?branch=main&style=for-the-badge&label=CI" alt="CI status"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/ahutlet/flowt?style=for-the-badge" alt="Licence"></a>
   <br>
-  <a href="SPEC.md"><img src="https://img.shields.io/badge/spec-v0.12-blue?style=for-the-badge" alt="Spec version"></a>
-  <a href="SPEC.md#14-milestones"><img src="https://img.shields.io/badge/milestone-7%20of%2014-blue?style=for-the-badge" alt="Milestone 7 of 14"></a>
+  <a href="SPEC.md"><img src="https://img.shields.io/badge/spec-v0.13-blue?style=for-the-badge" alt="Spec version"></a>
+  <a href="SPEC.md#14-milestones"><img src="https://img.shields.io/badge/milestone-8%20of%2014-blue?style=for-the-badge" alt="Milestone 8 of 14"></a>
   <a href="https://github.com/ahutlet/flowt/commits/main"><img src="https://img.shields.io/github/last-commit/ahutlet/flowt?style=for-the-badge" alt="Last commit"></a>
 </p>
 
@@ -43,11 +43,13 @@ There is more in [examples](examples), and the whole language is described in
 
 ## Status
 
-Flowt is at an early stage and isn't ready for real work. Milestones 1 to 7
+Flowt is at an early stage and isn't ready for real work. Milestones 1 to 8
 are done: numbers, text, loops, your own functions, lists, things, memory that
 is checked when the program is built, speed close to C, values that may be
-missing, and a small library for text, files, input and the clock. That is
-enough for small tools, such as [one that searches files](examples/find_text.flowt).
+missing, values that have one of several shapes, and a small library for text,
+files, input and the clock. That is enough for small tools and games, such as
+[one that searches files](examples/find_text.flowt) and
+[one in a dark cellar](examples/dark_cellar.flowt).
 
 | Milestone | Adds | |
 |---|---|---|
@@ -58,8 +60,8 @@ enough for small tools, such as [one that searches files](examples/find_text.flo
 | 5. Speed | benchmarks against C | done |
 | 6. Missing values and errors | values that may not be there, functions that can fail | done |
 | 7. Text, input and files | the first library functions | done |
-| 8. Choice types | a value that is one of several shapes, `match` | next |
-| 9. Maps and any type | maps, sets, things and functions for any type | |
+| 8. Choice types | a value that is one of several shapes, `match` | done |
+| 9. Maps and any type | maps, sets, things and functions for any type | next |
 | 10. Agent benchmark | the same tasks in Flowt, Python and C | |
 | 11. Larger programs | functions as values, several files, libraries | |
 | 12. Tools | formatter, outline, editor support | |

@@ -1,0 +1,54 @@
+E0261 tests/reject/match_shapes.flowt line 21
+    match payment
+    ^^^^^^^^^^^^^
+This "match" has nothing for Card and Unpaid, which payment can also be.
+Fix: add a line for each of them, or "else" for all of them.
+E0261 tests/reject/match_shapes.flowt line 23
+    match payment
+    ^^^^^^^^^^^^^
+This "match" has nothing for Card, which payment can also be.
+Fix: add a line "Card" with what to do then.
+E0233 tests/reject/match_shapes.flowt line 29
+            print payment.amount
+                          ^^^^^^
+A Card has no field called amount.
+E0260 tests/reject/match_shapes.flowt line 30
+        Cash, print 3
+        ^^^^
+Line 27 already deals with Cash, so this never runs.
+Fix: remove it.
+E0260 tests/reject/match_shapes.flowt line 31
+        Unpaid or Card, print 4
+                  ^^^^
+Line 28 already deals with Card, so this never runs.
+Fix: remove it.
+E0260 tests/reject/match_shapes.flowt line 34
+        else, print 2
+        ^^^^
+This "else" never runs, because every shape of Payment is above it.
+Fix: remove it.
+E0259 tests/reject/match_shapes.flowt line 36
+        Circle, print 1
+        ^^^^^^
+A Payment has no shape called Circle.
+Fix: use one it has: Cash, Card and Unpaid.
+E0262 tests/reject/match_shapes.flowt line 38
+            print payment.amount
+                          ^^^^^^
+payment can be Cash, Card or Unpaid here, so its fields can't be used before a check.
+Fix: put this under "if payment is Cash".
+E0258 tests/reject/match_shapes.flowt line 39
+    match 5
+          ^
+"match" goes through the shapes of a choice, but this is an Int (a whole number).
+Fix: compare it with "if" and "else if".
+E0258 tests/reject/match_shapes.flowt line 41
+    match [Card][0]
+          ^^^^^^^^^
+"match" needs a name here, so that the lines under it can use its fields.
+Fix: store the value in a name first.
+E0202 tests/reject/match_shapes.flowt line 49
+    print found
+          ^^^^^
+found may be missing here, because the branch on line 47 doesn't store it.
+Fix: store found in that branch too.

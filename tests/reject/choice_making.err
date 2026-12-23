@@ -1,0 +1,57 @@
+E0234 tests/reject/choice_making.flowt line 20
+    a = Cash
+        ^^^^
+A Cash needs a value for every field, and this leaves out amount.
+Fix: write "Cash(amount: ...)".
+E0234 tests/reject/choice_making.flowt line 21
+    b = Card(amount: 1.0)
+        ^^^^^^^^^^^^^^^^^
+A Card needs a value for every field, and this leaves out digits.
+Fix: add "digits: ...".
+E0121 tests/reject/choice_making.flowt line 22
+    c = Unpaid()
+        ^^^^^^^^
+Unpaid has no fields, so it needs no parentheses.
+Fix: write "Unpaid".
+E0203 tests/reject/choice_making.flowt line 23
+    d = Cash(amount: "one")
+                     ^^^^^
+amount holds a Float (a decimal number), but this is Text.
+E0233 tests/reject/choice_making.flowt line 24
+    e = Cash(sum: 1.0)
+             ^^^
+A Cash has no field called sum.
+Fix: use one it has: amount.
+E0233 tests/reject/choice_making.flowt line 25
+    f = Cash(amount: 1.0, digits: "4")
+                          ^^^^^^
+A Cash has no field called digits.
+Fix: use one it has: amount.
+E0214 tests/reject/choice_making.flowt line 26
+    g: Cash = Cash(amount: 1.0)
+       ^^^^
+Cash is a shape of Payment, and not a type by itself.
+Fix: write Payment.
+E0203 tests/reject/choice_making.flowt line 28
+    h = 5
+        ^
+h has held a Payment since line 27, so it can't hold an Int (a whole number).
+Fix: use a new name for this value.
+E0203 tests/reject/choice_making.flowt line 29
+    i: Payment = "x"
+                 ^^^
+i is written as a Payment, but this value is Text.
+Fix: write "i: Text", or store another kind of value.
+E0238 tests/reject/choice_making.flowt line 30
+    j = [Unpaid, 5]
+                 ^
+All items of a list have the same type. This list holds a Payment, but this is an Int (a whole number).
+E0121 tests/reject/choice_making.flowt line 31
+    k = Payment(amount: 1.0)
+        ^^^^^^^
+Payment isn't a thing, so it can't be made from fields.
+Fix: it is a choice, so make one of its shapes: Cash, Card and Unpaid.
+E0206 tests/reject/choice_making.flowt line 32
+    print Unpaid + 1
+          ^^^^^^
++ works on numbers, but this is a Payment.

@@ -1,4 +1,4 @@
-# Flowt language spec, v0.12
+# Flowt language spec, v0.13
 
 Files end in `.flowt`.
 
@@ -214,6 +214,7 @@ while running
 
 - `for temp in temps` goes through the items in order. To change the items, go through the positions instead: `for i in 0 to count of temps - 1`.
 - `break` and `continue` work as usual.
+- `match` goes through the shapes of a choice (section 19).
 - Conditions must be `Bool`. A number or text is never "true enough".
 - `1 to 10` only counts up. If the end is below the start, the loop runs zero times. Both ends are worked out once, before the loop starts. Ranges exist only in `for`.
 - The action after the comma is a single store, `print`, call, `return`, `break` or `continue`.
@@ -460,7 +461,7 @@ Not part of milestones 1 to 14. Don't build these early, but don't make choices 
 - Keep list and text operations in a runtime library where possible, so they can later be rewritten in Flowt.
 - Don't assume a 64-bit desktop target outside the code generator.
 - The ownership checker records which value each borrow came from, so functions that lend can be added.
-- Reserve these words now: `match`, `choice`, `parallel`, `unsafe`, `async`, `wait`, `share`, `try`, `as`, `needs`, `foreign`.
+- Reserve these words now: `parallel`, `unsafe`, `async`, `wait`, `share`, `try`, `as`, `needs`, `foreign`.
 - When a shortcut would block something listed here, stop and ask.
 
 ## 16. Testing
@@ -555,7 +556,7 @@ print "It has {count of (lines of report)} lines."
 ```
 
 - The `use` lines come first in a file, one part to a line. So the top of a program shows what it touches.
-- The parts are `files`, `input`, `text` and `time`. They hold functions, and `time` also a thing.
+- The parts are `files`, `input`, `random` (section 19), `text` and `time`. They hold functions, and `time` also a thing.
 - A `use` that nothing in the file needs is an error.
 - Calling a library function without its `use` is an error that says which line to add.
 - Your own functions and things can't have the name of one that a `use` brings in.
@@ -640,3 +641,80 @@ age = Int from "42" otherwise 0
 | `seconds_running` | how long the program has been running, for measuring |
 
 A `Time` has the fields `year`, `month`, `day`, `hour`, `minute` and `second`.
+
+## 19. Choices and constants
+
+**A choice** is a value that has one of several shapes:
+
+```flowt
+choice Payment
+    Cash
+        amount: Float
+    Card
+        amount: Float
+        last_digits: Text
+    Unpaid
+
+payments = [Cash(amount: 5.0), Card(amount: 12.5, last_digits: "4021"), Unpaid]
+```
+
+- Each shape is on its own line, with its fields under it. A shape can have no fields.
+- A value is made the way a thing is made: `Cash(amount: 5.0)`. A shape without fields is just its name: `Unpaid`. The type of all of them is `Payment`.
+- Shapes, things and choices all have different names.
+- Two choices can be compared with `is`, like things.
+- A choice can't directly contain itself. A list of itself is fine.
+
+**Which shape it is.** `payment is Cash` asks for the shape. It works like `is nothing`: after the check, the compiler knows the shape, and only then the fields of that shape can be used:
+
+```flowt
+payment = Card(amount: 12.5, last_digits: "4021")
+if payment is Card and payment.amount > 10
+    print "A large payment with card {payment.last_digits}."
+```
+
+What the compiler knows holds until something is stored in the value, with the same rules as in section 17.
+
+**`match`** has something to do for every shape:
+
+```flowt
+to describe payment: Payment returns Text
+    match payment
+        Cash
+            return "{payment.amount} in cash"
+        Card
+            return "{payment.amount} with card {payment.last_digits}"
+        Unpaid
+            return "not paid"
+```
+
+- Every shape has to be there. If one is missing, that is an error that names it, so adding a shape to a choice shows every place that has to deal with it.
+- `else` as the last line stands for all other shapes.
+- One block can be for several shapes: `Cash or Card`.
+- One action can follow after a comma, as in `if`: `Unpaid, count = count + 1`.
+- What `match` looks at is a name, a field or an item, because the lines under it use its fields.
+- A name that every block stores lives on after the `match`, as after an `if` with an `else`.
+
+**Constants** are values with a name that every function can see:
+
+```flowt
+constant tax = 0.13
+constant weekend = ["Saturday", "Sunday"]
+
+to with_tax of price: Float returns Float
+    return price * (1 + tax)
+
+print "{with_tax of 10.0 with 2 decimals}"       # 11.30
+print "Sunday" is in weekend
+```
+
+- A constant is at the top level and never changes. It can't be given away.
+- Its value is made of numbers, text, `true` and `false`, lists, things, choices, math, and constants above it. It can't call the program's own functions.
+- No other name can hide it.
+
+**`random`** is a part of the library, for `use random`:
+
+| Function | Gives |
+|---|---|
+| `random from 1 to 6` | a whole number that nobody can predict, from 1 to 6 |
+| `random_part` | a decimal number from 0 up to, but not including, 1 |
+| `seed_random with 42` | nothing, but the numbers after it are the same every time |

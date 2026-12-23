@@ -99,6 +99,12 @@ codes! {
     E0133,
     /// A `use` line that isn't needed.
     E0134,
+    /// A `choice` that is written wrongly.
+    E0135,
+    /// A `match` that is written wrongly.
+    E0136,
+    /// A `constant` that is written wrongly, or isn't at the top level.
+    E0137,
     /// Part of Flowt, but not built yet.
     E0199,
 
@@ -216,6 +222,20 @@ codes! {
     E0256,
     /// `is in` with something that can't be there, or that nothing can be in.
     E0257,
+    /// Asking for the shape of something that isn't a choice.
+    E0258,
+    /// A choice that has no such shape.
+    E0259,
+    /// Part of a `match` that can never run.
+    E0260,
+    /// A `match` that leaves shapes out.
+    E0261,
+    /// A field of a value that may have another shape.
+    E0262,
+    /// Storing into a constant, or giving another value its name.
+    E0263,
+    /// A constant whose value needs the running program.
+    E0264,
 
     // Ownership.
     /// Using a value after giving it away.

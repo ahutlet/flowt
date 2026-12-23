@@ -1,0 +1,14 @@
+7
+true
+false
+Branch(label: "branch 4", children: [Branch(label: "branch 3", children: [Branch(label: "branch 2", children: [Leaf(label: "leaf 1"), Gap]), Leaf(label: "leaf 1")]), Branch(label: "branch 2", children: [Leaf(label: "leaf 1"), Gap])])
+spent branch 3
+gap
+spent leaf 1
+Leaf(label: "new")
+spent branch 2
+gap
+leaf 1
+branch 2
+gap
+true

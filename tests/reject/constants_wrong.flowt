@@ -1,0 +1,36 @@
+# error: E0263 line 16
+# error: E0264 line 18
+# error: E0264 line 19
+# error: E0264 line 21
+# error: E0264 line 22
+# error: E0248 line 23
+# error: E0203 line 24
+# error: E0239 line 25
+# error: E0263 line 29
+# error: E0263 line 30
+# error: E0263 line 31
+# error: E0263 line 32
+# error: E0263 line 34
+# error: E0263 line 35
+constant tax = 0.13
+constant tax = 0.2
+constant days = ["Mon"]
+constant sum = double of 2
+constant later = after + 1
+constant after = 1
+constant own = own
+constant other = place
+constant empty = nothing
+constant wrong: Int = "x"
+constant list = []
+place = 5
+to double of n
+    return n * 2
+tax = 0.5
+days[0] = "Tue"
+add "Tue" to changing days
+for tax in 1 to 2
+    print 1
+to f of tax: Int
+    days = ["x"]
+    print days

@@ -1,0 +1,20 @@
+E0303 tests/reject/constants_given.flowt line 9
+    keep give days
+         ^^^^^^^^^
+days is a constant, so it can't be given away.
+Fix: write "(copy of days)".
+E0302 tests/reject/constants_given.flowt line 10
+    other = days
+            ^^^^
+Flowt doesn't copy lists unless you ask for it, so this can't store days in other.
+Fix: write "other = copy of days".
+E0302 tests/reject/constants_given.flowt line 11
+    word = name
+           ^^^^
+Flowt doesn't copy text unless you ask for it, so this can't store name in word.
+Fix: write "word = copy of name".
+E0303 tests/reject/constants_given.flowt line 13
+        return days
+               ^^^^
+days is a constant, so it can't be given away.
+Fix: write "return copy of days".

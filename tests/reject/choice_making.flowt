@@ -1,0 +1,32 @@
+# error: E0234 line 20
+# error: E0234 line 21
+# error: E0121 line 22
+# error: E0203 line 23
+# error: E0233 line 24
+# error: E0233 line 25
+# error: E0214 line 26
+# error: E0203 line 28
+# error: E0203 line 29
+# error: E0238 line 30
+# error: E0121 line 31
+# error: E0206 line 32
+choice Payment
+    Cash
+        amount: Float
+    Card
+        amount: Float
+        digits: Text
+    Unpaid
+a = Cash
+b = Card(amount: 1.0)
+c = Unpaid()
+d = Cash(amount: "one")
+e = Cash(sum: 1.0)
+f = Cash(amount: 1.0, digits: "4")
+g: Cash = Cash(amount: 1.0)
+h = Unpaid
+h = 5
+i: Payment = "x"
+j = [Unpaid, 5]
+k = Payment(amount: 1.0)
+print Unpaid + 1

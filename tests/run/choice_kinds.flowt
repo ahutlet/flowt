@@ -1,0 +1,58 @@
+# Shapes with every kind of field, and choices in other choices.
+thing Point
+    x: Int8
+    y: Float32
+
+choice Small
+    On
+    Off
+
+choice Mixed
+    Tiny
+        a: UInt8
+        b: Bool
+    Wide
+        a: UInt8
+        point: Point
+        flag: Small
+        note: Text or nothing
+        numbers: List of Int16
+        last: Float
+    Nested
+        inner: Small
+    Plain
+
+values = [
+    Tiny(a: 200, b: true),
+    Wide(a: 1, point: Point(x: -3, y: 0.5), flag: Off, note: nothing, numbers: [1, 2], last: 0.25),
+    Wide(a: 2, point: Point(x: 4, y: 1.5), flag: On, note: "n", numbers: [], last: 1.0e300),
+    Nested(inner: On),
+    Plain,
+]
+print values
+copies = copy of values
+print copies is values
+for i in 0 to count of values - 1
+    if copies[i] is Wide
+        copies[i].last = 1.0
+        copies[i].point.x = 5
+        if copies[i].flag is Off, copies[i].flag = On
+        print copies[i].point
+        if copies[i].note is not nothing, print copies[i].note
+    else if copies[i] is Nested
+        print copies[i].inner is On
+        print copies[i].inner
+print copies is values
+print copies[1]
+
+switch = On
+flips = 0
+for n in 1 to 5
+    if switch is On
+        switch = Off
+    else
+        switch = On
+    flips = flips + 1
+print "{switch} {flips}"
+print On is in [Off, On]
+print [Off] is [On]

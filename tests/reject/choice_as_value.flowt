@@ -1,0 +1,17 @@
+# error: E0110 line 13
+# error: E0110 line 14
+# error: E0110 line 15
+# error: E0110 line 16
+# error: E0110 line 17
+choice Payment
+    Cash
+    Unpaid
+thing Point
+    x: Int
+    y: Int
+payment = Cash
+a = Payment
+b = Nowhere
+print payment is Cas
+print payment is Payment
+c = Point

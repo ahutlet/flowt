@@ -1,0 +1,35 @@
+E0231 tests/reject/choice_names.flowt line 10
+        Circle
+        ^^^^^^
+There is already a shape called Circle, on line 9.
+Fix: give this one another name.
+E0231 tests/reject/choice_names.flowt line 11
+        Shape
+        ^^^^^
+Shape is the name of the choice itself.
+Fix: give this shape another name.
+E0231 tests/reject/choice_names.flowt line 12
+        Text
+        ^^^^
+Text is a type built into Flowt, so a shape can't have that name.
+Fix: give this one another name.
+E0231 tests/reject/choice_names.flowt line 14
+    thing Point
+          ^^^^^
+There is already a shape called Point, on line 13.
+Fix: give this one another name.
+E0231 tests/reject/choice_names.flowt line 17
+        Circle
+        ^^^^^^
+There is already a shape called Circle, on line 9.
+Fix: give this one another name.
+E0231 tests/reject/choice_names.flowt line 19
+    choice Shape
+           ^^^^^
+There is already a choice called Shape, on line 8.
+Fix: give this one another name.
+E0231 tests/reject/choice_names.flowt line 21
+    thing Other
+          ^^^^^
+There is already a choice called Other, on line 16.
+Fix: give this one another name.

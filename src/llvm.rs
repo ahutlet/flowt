@@ -6,12 +6,13 @@
 use std::cmp::Ordering;
 use std::collections::BTreeSet;
 use std::fmt::Write;
+use std::ops::Range;
 
 use crate::ast::{BuiltIn, Compare, Math, Mode};
 use crate::diagnostic::{Code, Diagnostic, Format};
 use crate::ir::*;
 use crate::source::Sources;
-use crate::types::{Type, TypeId, Types};
+use crate::types::{Field, Type, TypeId, Types};
 
 pub struct Options {
     /// How a program that stops writes its error.
@@ -117,13 +118,11 @@ pub fn write(
         );
     }
     for at in types.things() {
-        let fields: Vec<String> = types
-            .fields(at)
-            .iter()
-            .map(|field| type_name(types, field.ty))
-            .collect();
-        let name = type_name(types, at);
-        let _ = writeln!(out, "{name} = type {{ {} }}", fields.join(", "));
+        write_type(at, types, &mut out);
+    }
+    for (at, ty) in program.constants.iter().enumerate() {
+        let ty = type_name(types, *ty);
+        let _ = writeln!(out, "@constant{at} = internal global {ty} zeroinitializer");
     }
     for (at, letters) in program.letters.iter().enumerate() {
         let _ = writeln!(
@@ -250,11 +249,92 @@ fn type_name(types: &Types, ty: TypeId) -> String {
         Type::Bool => "i1".into(),
         Type::Text => "%Text".into(),
         Type::List(_) => "%List".into(),
-        Type::Thing => format!("%thing.{}", types.name(ty)),
+        Type::Thing | Type::Choice => format!("%thing.{}", types.name(ty)),
         // Whether it is there, and what it is.
         Type::Maybe(inner) => format!("{{ i1, {} }}", type_name(types, inner)),
         Type::Nothing => "void".into(),
         Type::Unknown => unreachable!("programs with errors aren't built"),
+    }
+}
+
+/// Defines the type of a thing, or the types of a choice: one for each of its
+/// shapes, and one that has room for all of them.
+fn write_type(ty: TypeId, types: &Types, out: &mut String) {
+    let name = type_name(types, ty);
+    let names = |fields: &[Field]| {
+        let names = fields.iter().map(|field| type_name(types, field.ty));
+        names.collect::<Vec<_>>().join(", ")
+    };
+    let fields = types.fields(ty);
+    if types.get(ty) == Type::Thing {
+        let _ = writeln!(out, "{name} = type {{ {} }}", names(fields));
+        return;
+    }
+    let tag = tag(types, ty);
+    let mut room = 0;
+    for (at, shape) in types.shapes(ty).iter().enumerate() {
+        let fields = &fields[shape.fields_range()];
+        if fields.is_empty() {
+            continue;
+        }
+        let _ = writeln!(out, "{name}.{at} = type {{ {tag}, {} }}", names(fields));
+        let parts = fields.iter().map(|field| layout(types, field.ty));
+        room = room.max(laid_out(parts).0.div_ceil(8));
+    }
+    let _ = match room {
+        0 => writeln!(out, "{name} = type {{ {tag} }}"),
+        _ => writeln!(out, "{name} = type {{ {tag}, [{room} x i64] }}"),
+    };
+}
+
+/// The number that says which shape a choice has. What is after it starts at a
+/// multiple of 8 bytes.
+fn tag(types: &Types, choice: TypeId) -> &'static str {
+    match types.fields(choice).is_empty() {
+        true => "i16",
+        false => "i64",
+    }
+}
+
+/// How many bytes a value takes, and what its place is a multiple of. LLVM lays
+/// types out the same way on every machine that Flowt builds for.
+fn layout(types: &Types, ty: TypeId) -> (u64, u64) {
+    let single = |bytes| (bytes, bytes);
+    match types.get(ty) {
+        Type::Whole { bits, .. } | Type::Decimal { bits } => single(u64::from(bits / 8)),
+        Type::Bool => single(1),
+        Type::Text | Type::List(_) => (24, 8),
+        Type::Maybe(inner) => laid_out([single(1), layout(types, inner)].into_iter()),
+        Type::Thing => laid_out(types.fields(ty).iter().map(|field| layout(types, field.ty))),
+        Type::Choice if types.fields(ty).is_empty() => single(2),
+        Type::Choice => {
+            let sizes = types.shapes(ty).iter().map(|shape| {
+                let fields = types.fields(ty)[shape.fields_range()].iter();
+                laid_out(fields.map(|field| layout(types, field.ty))).0
+            });
+            (8 + sizes.max().unwrap_or(0).next_multiple_of(8), 8)
+        }
+        Type::Nothing | Type::Unknown => unreachable!("values have a size"),
+    }
+}
+
+/// The layout of these parts, one after the other.
+fn laid_out(parts: impl Iterator<Item = (u64, u64)>) -> (u64, u64) {
+    let (size, largest) = parts.fold((0u64, 1), |(at, largest), (size, multiple)| {
+        (at.next_multiple_of(multiple) + size, multiple.max(largest))
+    });
+    (size.next_multiple_of(largest), largest)
+}
+
+/// Where a field is: in what type, and at which place in it.
+fn field_place(types: &Types, ty: TypeId, field: u32) -> (String, u32) {
+    let name = type_name(types, ty);
+    match types.shape_with(ty, field) {
+        Some(shape) => {
+            let first = types.shapes(ty)[shape as usize].fields.start;
+            (format!("{name}.{shape}"), field - first + 1)
+        }
+        None => (name, field),
     }
 }
 
@@ -351,6 +431,10 @@ fn write_helpers(mut waiting: Helpers, types: &Types, options: &Options, out: &m
             ty.number()
         );
         let name = type_name(types, ty);
+        if types.get(ty) == Type::Choice {
+            choice(what, ty, types, options, &mut waiting, out);
+            continue;
+        }
         if what == Action::Show && (types.is_single(ty) || types.get(ty) == Type::Thing) {
             show(ty, types, &mut waiting, out);
             continue;
@@ -375,60 +459,163 @@ fn write_helpers(mut waiting: Helpers, types: &Types, options: &Options, out: &m
             };
             continue;
         }
-        for (at, field) in types.fields(ty).iter().enumerate() {
-            if what == Action::Free && types.copies_freely(field.ty) {
-                continue;
-            }
-            for side in ["a", "b"] {
-                if side == "b" && what == Action::Free {
-                    continue;
-                }
-                let _ = writeln!(
-                    out,
-                    "  %{side}{at} = getelementptr inbounds {name}, ptr %{side}, i32 0, i32 {at}"
-                );
-            }
-            let field_name = type_name(types, field.ty);
-            match what {
-                Action::Equal if types.is_single(field.ty) => {
-                    let compare = comparison(types, Compare::Is, field.ty);
-                    let _ = writeln!(out, "  %left{at} = load {field_name}, ptr %a{at}");
-                    let _ = writeln!(out, "  %right{at} = load {field_name}, ptr %b{at}");
-                    let _ = writeln!(
-                        out,
-                        "  %equal{at} = {compare} {field_name} %left{at}, %right{at}"
-                    );
-                }
-                Action::Copy if types.is_single(field.ty) => {
-                    let _ = writeln!(out, "  %value{at} = load {field_name}, ptr %b{at}");
-                    let _ = writeln!(out, "  store {field_name} %value{at}, ptr %a{at}");
-                }
-                _ => {
-                    let values = match what {
-                        Action::Free => format!("ptr %a{at}"),
-                        _ => format!("ptr %a{at}, ptr %b{at}"),
-                    };
-                    let call = action(what, field.ty, &values, types, &mut waiting);
-                    let _ = match what {
-                        Action::Equal => writeln!(out, "  %equal{at} = {call}"),
-                        _ => writeln!(out, "  {call}"),
-                    };
-                }
-            }
-            if what == Action::Equal {
-                let _ = writeln!(
-                    out,
-                    "  br i1 %equal{at}, label %same{at}, label %different\nsame{at}:"
-                );
-            }
+        let all = 0..types.fields(ty).len() as u32;
+        parts(what, ty, all, types, &mut waiting, out);
+    }
+}
+
+/// The rest of a helper for a choice. It finds out the shape, and leaves the
+/// rest to a helper for that shape.
+fn choice(
+    what: Action,
+    ty: TypeId,
+    types: &Types,
+    options: &Options,
+    helpers: &mut Helpers,
+    out: &mut String,
+) {
+    let tag = tag(types, ty);
+    let (result, values, parameters) = match what {
+        Action::Free => ("void", "ptr %a", "ptr %a"),
+        Action::Equal => ("zeroext i1", "ptr %a, ptr %b", "ptr %a, ptr %b"),
+        _ => ("void", "ptr %a, ptr %b", "ptr %a, ptr %b"),
+    };
+    // Copying and showing take the value second.
+    let from = match what {
+        Action::Free | Action::Equal => "a",
+        Action::Copy | Action::Show => "b",
+    };
+    let _ = writeln!(out, "  %shape = load {tag}, ptr %{from}{NUMBER}");
+    match what {
+        Action::Copy => {
+            let _ = writeln!(out, "  store {tag} %shape, ptr %a{NUMBER}");
         }
+        Action::Equal => {
+            let _ = writeln!(out, "  %other = load {tag}, ptr %b{NUMBER}");
+            let _ = writeln!(out, "  %alike = icmp eq {tag} %shape, %other");
+            let _ = writeln!(out, "  br i1 %alike, label %both, label %different");
+            let _ = writeln!(out, "different:\n  ret i1 false\nboth:");
+        }
+        Action::Free | Action::Show => {}
+    }
+    let shapes = types.shapes(ty);
+    // Every shape shows its name, but only fields need anything else.
+    let has_work = |at: &usize| what == Action::Show || !shapes[*at].fields.is_empty();
+    let busy: Vec<usize> = (0..shapes.len()).filter(has_work).collect();
+    let cases = busy
+        .iter()
+        .map(|at| format!("{tag} {at}, label %shape{at}"));
+    let cases = cases.collect::<Vec<_>>().join(" ");
+    let _ = writeln!(out, "  switch {tag} %shape, label %done [ {cases} ]");
+    let name = |at: usize| format!("@{}.{}.{at}", what.name(), ty.number());
+    for at in &busy {
+        let name = name(*at);
         let _ = match what {
-            Action::Equal => {
-                writeln!(out, "  ret i1 true\ndifferent:\n  ret i1 false\n}}")
-            }
-            _ => writeln!(out, "  ret void\n}}"),
+            Action::Equal => writeln!(
+                out,
+                "shape{at}:\n  %equal{at} = call {result} {name}({values})\n  ret i1 %equal{at}"
+            ),
+            _ => writeln!(
+                out,
+                "shape{at}:\n  call void {name}({values})\n  br label %done"
+            ),
         };
     }
+    let _ = match what {
+        Action::Equal => writeln!(out, "done:\n  ret i1 true\n}}"),
+        _ => writeln!(out, "done:\n  ret void\n}}"),
+    };
+    for at in busy {
+        let _ = writeln!(
+            out,
+            "\ndefine internal {result} {}({parameters}) nounwind{} {{",
+            name(at),
+            sanitize(options)
+        );
+        let fields = shapes[at].fields.clone();
+        match what {
+            Action::Show => {
+                let shown = &shapes[at].name;
+                show_parts(
+                    shown,
+                    &format!("{}.{at}", ty.number()),
+                    ty,
+                    fields,
+                    types,
+                    helpers,
+                    out,
+                );
+            }
+            _ => parts(what, ty, fields, types, helpers, out),
+        }
+    }
+}
+
+/// The rest of a helper that goes through fields: all of a thing, or the ones
+/// of one shape.
+fn parts(
+    what: Action,
+    ty: TypeId,
+    range: Range<u32>,
+    types: &Types,
+    waiting: &mut Helpers,
+    out: &mut String,
+) {
+    for at in range {
+        let field = &types.fields(ty)[at as usize];
+        let (name, place) = field_place(types, ty, at);
+        if what == Action::Free && types.copies_freely(field.ty) {
+            continue;
+        }
+        for side in ["a", "b"] {
+            if side == "b" && what == Action::Free {
+                continue;
+            }
+            let _ = writeln!(
+                out,
+                "  %{side}{at} = getelementptr inbounds {name}, ptr %{side}, i32 0, i32 {place}"
+            );
+        }
+        let field_name = type_name(types, field.ty);
+        match what {
+            Action::Equal if types.is_single(field.ty) => {
+                let compare = comparison(types, Compare::Is, field.ty);
+                let _ = writeln!(out, "  %left{at} = load {field_name}, ptr %a{at}");
+                let _ = writeln!(out, "  %right{at} = load {field_name}, ptr %b{at}");
+                let _ = writeln!(
+                    out,
+                    "  %equal{at} = {compare} {field_name} %left{at}, %right{at}"
+                );
+            }
+            Action::Copy if types.is_single(field.ty) => {
+                let _ = writeln!(out, "  %value{at} = load {field_name}, ptr %b{at}");
+                let _ = writeln!(out, "  store {field_name} %value{at}, ptr %a{at}");
+            }
+            _ => {
+                let values = match what {
+                    Action::Free => format!("ptr %a{at}"),
+                    _ => format!("ptr %a{at}, ptr %b{at}"),
+                };
+                let call = action(what, field.ty, &values, types, waiting);
+                let _ = match what {
+                    Action::Equal => writeln!(out, "  %equal{at} = {call}"),
+                    _ => writeln!(out, "  {call}"),
+                };
+            }
+        }
+        if what == Action::Equal {
+            let _ = writeln!(
+                out,
+                "  br i1 %equal{at}, label %same{at}, label %different\nsame{at}:"
+            );
+        }
+    }
+    let _ = match what {
+        Action::Equal => {
+            writeln!(out, "  ret i1 true\ndifferent:\n  ret i1 false\n}}")
+        }
+        _ => writeln!(out, "  ret void\n}}"),
+    };
 }
 
 /// The rest of a helper for a value that may be missing. Only what is there
@@ -529,11 +716,27 @@ fn show(ty: TypeId, types: &Types, helpers: &mut Helpers, out: &mut String) {
         let _ = writeln!(out, "  call void @flowt_text_add_{call}\n  ret void\n}}");
         return;
     }
-    let name = type_name(types, ty);
+    let all = 0..types.fields(ty).len() as u32;
+    let number = ty.number().to_string();
+    show_parts(types.name(ty), &number, ty, all, types, helpers, out);
+}
+
+/// Shows these fields after the name of their thing or shape. `number` is for
+/// the names of the letters, which nothing else may have.
+fn show_parts(
+    shown: &str,
+    number: &str,
+    ty: TypeId,
+    range: Range<u32>,
+    types: &Types,
+    helpers: &mut Helpers,
+    out: &mut String,
+) {
     let mut letters = Vec::new();
-    let mut before = format!("{}(", types.name(ty));
+    let has_fields = !range.is_empty();
+    let mut before = format!("{shown}(");
     let mut add = |shown: String, out: &mut String| {
-        let at = format!("@show.{}.{}", ty.number(), letters.len());
+        let at = format!("@shown.{number}.{}", letters.len());
         let _ = writeln!(
             out,
             "  call void @flowt_text_add_letters(ptr %a, ptr {at}, i64 {})",
@@ -544,18 +747,25 @@ fn show(ty: TypeId, types: &Types, helpers: &mut Helpers, out: &mut String) {
             bytes(&shown)
         ));
     };
-    for (at, field) in types.fields(ty).iter().enumerate() {
+    if !has_fields {
+        add(shown.into(), out);
+    }
+    for at in range {
+        let field = &types.fields(ty)[at as usize];
+        let (name, place) = field_place(types, ty, at);
         add(format!("{before}{}: ", field.name), out);
         before = ", ".into();
         let _ = writeln!(
             out,
-            "  %b{at} = getelementptr inbounds {name}, ptr %b, i32 0, i32 {at}"
+            "  %b{at} = getelementptr inbounds {name}, ptr %b, i32 0, i32 {place}"
         );
         let values = format!("ptr %a, ptr %b{at}");
         let call = action(Action::Show, field.ty, &values, types, helpers);
         let _ = writeln!(out, "  {call}");
     }
-    add(")".into(), out);
+    if has_fields {
+        add(")".into(), out);
+    }
     let _ = writeln!(out, "  ret void\n}}\n{}", letters.join("\n"));
 }
 
@@ -1025,6 +1235,33 @@ impl Writer<'_> {
                 );
                 self.global_stop(id, &message);
             }
+            Instruction::SetShape { choice, shape } => {
+                let tag = tag(self.types, self.slot_type(*choice));
+                line!(self, "  store {tag} {shape}, ptr %s{}{NUMBER}", choice.0);
+            }
+            Instruction::IsShape { to, choice, shapes } => {
+                let tag = tag(self.types, self.slot_type(*choice));
+                let to = to.0;
+                line!(
+                    self,
+                    "  %v{to}.shape = load {tag}, ptr %s{}{NUMBER}",
+                    choice.0
+                );
+                let mut any = "false".to_string();
+                for shape in shapes {
+                    let next = format!("%v{to}.{shape}");
+                    line!(self, "  {next}.is = icmp eq {tag} %v{to}.shape, {shape}");
+                    line!(self, "  {next} = or i1 {any}, {next}.is");
+                    any = next;
+                }
+                line!(self, "  %v{to} = or i1 {any}, false");
+            }
+            Instruction::Constant { to, constant } => line!(
+                self,
+                "  %s{} = getelementptr inbounds {}, ptr @constant{constant}, i32 0",
+                to.0,
+                self.ty(self.slot_type(*to))
+            ),
             Instruction::TextLetters { to, letters } => {
                 let length = self.program.letters[letters.0 as usize].len();
                 line!(
@@ -1091,13 +1328,15 @@ impl Writer<'_> {
                 line!(self, "  call void @flowt_text_start(ptr %s{})", to.0);
                 self.pieces(pieces, "text_add", &format!("ptr %s{}, ", to.0));
             }
-            Instruction::Field { to, thing, field } => line!(
-                self,
-                "  %s{} = getelementptr inbounds {}, ptr %s{}, i32 0, i32 {field}",
-                to.0,
-                self.ty(self.slot_type(*thing)),
-                thing.0
-            ),
+            Instruction::Field { to, thing, field } => {
+                let (ty, place) = field_place(self.types, self.slot_type(*thing), *field);
+                line!(
+                    self,
+                    "  %s{} = getelementptr inbounds {ty}, ptr %s{}, i32 0, i32 {place}",
+                    to.0,
+                    thing.0
+                );
+            }
             Instruction::Item {
                 to,
                 list,

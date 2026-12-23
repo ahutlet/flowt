@@ -1,0 +1,36 @@
+# error: E0135 line 14
+# error: E0110 line 16
+# error: E0135 line 18
+# error: E0135 line 20
+# error: E0135 line 23
+# error: E0135 line 24
+# error: E0135 line 25
+# error: E0135 line 26
+# error: E0135 line 27
+# error: E0127 line 29
+# error: E0232 line 31
+# error: E0109 line 32
+# error: E0126 line 34
+choice Empty
+print 1
+choice payment
+    Cash
+choice
+    Cash
+choice Wrong:
+    A
+choice Good
+    cash
+    Card(amount: Float)
+    Coin or Note
+    amount: Float
+    5
+    Fine
+        amount Float
+        amount: Float
+        amount: Int
+    if
+to f of x
+    choice Inner
+        A
+    return x

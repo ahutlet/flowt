@@ -1,0 +1,49 @@
+# error: E0261 line 21
+# error: E0261 line 23
+# error: E0233 line 29
+# error: E0260 line 30
+# error: E0260 line 31
+# error: E0260 line 34
+# error: E0259 line 36
+# error: E0262 line 38
+# error: E0258 line 39
+# error: E0258 line 41
+# error: E0202 line 49
+choice Payment
+    Cash
+        amount: Float
+    Card
+    Unpaid
+
+to next_payment returns Payment
+    return Card
+payment = next_payment
+match payment
+    Cash, print 1
+match payment
+    Cash, print 1
+    Unpaid, print 2
+match payment
+    Cash, print payment.amount
+    Card
+        print payment.amount
+    Cash, print 3
+    Unpaid or Card, print 4
+match payment
+    Cash or Card or Unpaid, print 1
+    else, print 2
+match payment
+    Circle, print 1
+    else
+        print payment.amount
+match 5
+    Cash, print 1
+match [Card][0]
+    Card, print 1
+    else, print 2
+match payment
+    Cash
+        found = 1
+    else
+        print 2
+print found

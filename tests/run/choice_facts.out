@@ -1,0 +1,16 @@
+12.0 no name
+6.0 crate 1
+0.0 no name
+round
+Box(width: 4.0, height: 3.0, name: "crate 1!")
+round
+true
+1.5
+Circle(radius: 2.5)
+5.0
+Dot
+b
+true
+a dot
+in a room
+Room(what: Box(width: 1.0, height: 2.0, name: "in a room"), count: 1)

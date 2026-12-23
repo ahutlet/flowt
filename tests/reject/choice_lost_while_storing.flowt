@@ -1,0 +1,14 @@
+# error: E0262 line 14
+choice Payment
+    Cash
+        note: Text
+    Unpaid
+        reason: Text
+
+to wipe changing payment: Payment returns Text
+    payment = Unpaid(reason: "gone")
+    return "wiped"
+
+payment = Cash(note: "a{1}")
+if payment is Cash
+    payment.note = wipe changing payment

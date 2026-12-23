@@ -1,0 +1,38 @@
+E0111 tests/reject/constant_forms.flowt line 9
+    constant
+            ^
+A name for a constant is missing here.
+E0110 tests/reject/constant_forms.flowt line 10
+    constant Tax = 1
+             ^^^
+Tax starts with a capital letter, which is for types.
+Fix: write tax.
+E0137 tests/reject/constant_forms.flowt line 11
+    constant tax
+                ^
+A constant gets its value where it is defined.
+Fix: write it like "constant tax = 0.13".
+E0109 tests/reject/constant_forms.flowt line 12
+    constant if = 1
+             ^^
+"if" is a word Flowt keeps for itself, so a constant can't have that name.
+Fix: pick another name.
+E0111 tests/reject/constant_forms.flowt line 13
+    constant a =
+               ^
+A value is missing after =.
+E0137 tests/reject/constant_forms.flowt line 15
+        constant b = 1
+        ^^^^^^^^
+Constants can't be inside another block.
+Fix: move it out to the start of a line.
+E0137 tests/reject/constant_forms.flowt line 17
+        constant c = 1
+        ^^^^^^^^
+Constants can't be inside another block.
+Fix: move it out to the start of a line.
+E0137 tests/reject/constant_forms.flowt line 18
+    constant d: Int
+                   ^
+A constant gets its value where it is defined.
+Fix: write it like "constant tax = 0.13".

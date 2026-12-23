@@ -1,0 +1,3 @@
+[Cash(amount: 5.0), Card(amount: 12.5, last_digits: "4021"), Unpaid]
+true
+false

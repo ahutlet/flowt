@@ -2,6 +2,7 @@
 //! before bodies are parsed (SPEC.md section 9).
 
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 
 use crate::ast::{BuiltIn, Mode, Name, TypeName, TypeNameKind};
 use crate::diagnostic::{Code, Diagnostic};
@@ -131,10 +132,20 @@ impl Header {
     }
 }
 
-/// A thing and its fields, as they were written.
+/// A thing or a choice, as it was written.
 pub struct Thing {
     pub name: Name,
+    /// For a choice, the fields of all its shapes, one shape after the other.
     pub fields: Vec<(Name, TypeName)>,
+    /// Only a choice has these.
+    pub shapes: Vec<Shape>,
+}
+
+/// A shape of a choice.
+pub struct Shape {
+    pub name: Name,
+    /// Which fields of the choice belong to it.
+    pub fields: Range<usize>,
 }
 
 /// A header found in the tokens.
@@ -155,6 +166,8 @@ pub struct Headers {
     defined: Vec<usize>,
     pub things: Vec<Thing>,
     things_by_name: HashMap<String, usize>,
+    /// The choice that each shape belongs to.
+    shapes: HashMap<String, usize>,
     /// What this file can call.
     by_name: HashMap<String, usize>,
     /// By the token each definition starts with.
@@ -166,6 +179,34 @@ pub struct Headers {
 impl Headers {
     pub fn thing(&self, name: &str) -> Option<&Thing> {
         self.things_by_name.get(name).map(|&at| &self.things[at])
+    }
+
+    /// The choice that has a shape with this name.
+    pub fn choice_with(&self, shape: &str) -> Option<&Thing> {
+        self.shapes.get(shape).map(|&at| &self.things[at])
+    }
+
+    /// The error for a type used as a value, if this is one of the program's
+    /// own, or looks like one of its shapes.
+    pub fn type_as_value(&self, name: &str, span: Span) -> Option<Diagnostic> {
+        let Some(thing) = self.thing(name) else {
+            let similar = similar(name, self.shapes.keys().map(String::as_str))?;
+            let message = format!("There is no shape called {name}.");
+            let error = Diagnostic::new(Code::E0110, span, message);
+            return Some(error.fix(format!("did you mean {similar}?")));
+        };
+        if thing.shapes.is_empty() {
+            let message = format!("{name} is a kind of thing, and not a value by itself.");
+            let fields: Vec<String> = (thing.fields.iter())
+                .map(|(field, _)| format!("{}: ...", field.text))
+                .collect();
+            let error = Diagnostic::new(Code::E0110, span, message);
+            return Some(error.fix(format!("make one: \"{name}({})\".", fields.join(", "))));
+        }
+        let message = format!("{name} is a choice, and not a value by itself.");
+        let shapes: Vec<&str> = thing.shapes.iter().map(|s| &s.name.text[..]).collect();
+        let error = Diagnostic::new(Code::E0110, span, message);
+        Some(error.fix(format!("use one of its shapes: {}.", shapes.join(", "))))
     }
 
     pub fn is_thing_at(&self, token: usize) -> bool {
@@ -266,6 +307,7 @@ impl Headers {
                     reader.definition(start, self);
                 }
                 TokenKind::Word(Word::Thing) if starts => reader.thing(start, self),
+                TokenKind::Word(Word::Choice) if starts => reader.choice(start, self),
                 _ => {}
             }
             if reader.at == start {
@@ -428,7 +470,7 @@ impl<'a> Reader<'a> {
             let names = PARTS.iter().map(|part| part.name);
             return self.error(match similar(name, names) {
                 Some(similar) => error.fix(format!("did you mean {similar}?")),
-                None => error.fix("use \"files\", \"input\", \"text\" or \"time\"."),
+                None => error.fix("use \"files\", \"input\", \"random\", \"text\" or \"time\"."),
             });
         };
         if let Some(first) = before.iter().find(|other| other.part.name == name) {
@@ -497,12 +539,13 @@ impl<'a> Reader<'a> {
     /// `thing Reading` and the lines under it.
     fn thing(&mut self, start: usize, headers: &mut Headers) {
         headers.thing_starts.insert(start);
-        let name = self.thing_name();
+        let name = self.thing_name(Word::Thing);
         self.skip_to_line_end();
         self.at += usize::from(*self.kind() == TokenKind::NewLine);
         let mut thing = name.ok().map(|name| Thing {
             name,
             fields: Vec::new(),
+            shapes: Vec::new(),
         });
         if *self.kind() == TokenKind::Indent {
             self.at += 1;
@@ -524,31 +567,170 @@ impl<'a> Reader<'a> {
             );
         }
         let Some(thing) = thing else { return };
-        let Name { text, span } = &thing.name;
-        let taken = match headers.thing(text) {
-            Some(first) if first.name.span.file != span.file => Some(format!(
-                "\"use {}\" already brings in a thing called {text}.",
-                self.sources.file(first.name.span.file).path
-            )),
-            Some(first) => Some(format!(
-                "There is already a thing called {text}, on line {}.",
-                self.sources.line(first.name.span)
-            )),
-            None => types::is_built_in(text).then(|| {
-                format!("{text} is a type built into Flowt, so a thing can't have that name.")
-            }),
-        };
-        if let Some(message) = taken {
-            let error = Diagnostic::new(Code::E0231, *span, message);
-            self.errors.push(error.fix("give this one another name."));
-            return;
+        if self.check_type_name(&thing.name, headers, "a thing") {
+            let at = headers.things.len();
+            headers.things_by_name.insert(thing.name.text.clone(), at);
+            headers.things.push(thing);
         }
-        let at = headers.things.len();
-        headers.things_by_name.insert(text.clone(), at);
-        headers.things.push(thing);
     }
 
-    fn thing_name(&mut self) -> Result<Name, Reported> {
+    /// Whether a thing, a choice or a shape can have this name.
+    fn check_type_name(&mut self, name: &Name, headers: &Headers, what: &str) -> bool {
+        let Name { text, span } = name;
+        let shape = headers.choice_with(text).and_then(|choice| {
+            let shape = choice
+                .shapes
+                .iter()
+                .find(|shape| shape.name.text == *text)?;
+            Some((&shape.name, "a shape"))
+        });
+        let thing = headers.thing(text).map(|thing| {
+            let what = match thing.shapes.is_empty() {
+                true => "a thing",
+                false => "a choice",
+            };
+            (&thing.name, what)
+        });
+        let message = match thing.or(shape) {
+            Some((first, kind)) if first.span.file != span.file => format!(
+                "\"use {}\" already brings in {kind} called {text}.",
+                self.sources.file(first.span.file).path
+            ),
+            Some((first, kind)) => format!(
+                "There is already {kind} called {text}, on line {}.",
+                self.sources.line(first.span)
+            ),
+            None if types::is_built_in(text) => {
+                format!("{text} is a type built into Flowt, so {what} can't have that name.")
+            }
+            None => return true,
+        };
+        let error = Diagnostic::new(Code::E0231, *span, message);
+        self.errors.push(error.fix("give this one another name."));
+        false
+    }
+
+    /// `choice Payment`, its shapes under it, and their fields under them.
+    fn choice(&mut self, start: usize, headers: &mut Headers) {
+        const FORM: &str = "write each shape on its own line under it, like \"Cash\", and the fields of a shape under that.";
+        headers.thing_starts.insert(start);
+        let name = self.thing_name(Word::Choice).ok();
+        self.skip_to_line_end();
+        self.at += usize::from(*self.kind() == TokenKind::NewLine);
+        let mut choice = Thing {
+            name: Name {
+                text: String::new(),
+                span: self.tokens[start].span,
+            },
+            fields: Vec::new(),
+            shapes: Vec::new(),
+        };
+        let has_name = name.is_some();
+        choice.name = name.unwrap_or(choice.name);
+        if *self.kind() != TokenKind::Indent {
+            if has_name {
+                let message = format!(
+                    "{} has no shapes: nothing is indented under it.",
+                    choice.name.text
+                );
+                let error = Diagnostic::new(Code::E0135, choice.name.span, message);
+                self.errors.push(error.fix(FORM));
+            }
+            return;
+        }
+        self.at += 1;
+        while !matches!(self.kind(), TokenKind::Outdent | TokenKind::End) {
+            let shape = self.shape_name().ok();
+            self.skip_to_line_end();
+            self.at += usize::from(*self.kind() == TokenKind::NewLine);
+            let mut fields = Vec::new();
+            if *self.kind() == TokenKind::Indent {
+                self.at += 1;
+                fields = self.fields();
+            }
+            let Some(name) = shape else { continue };
+            let is_twice = |other: &Shape| other.name.text == name.text;
+            if let Some(first) = choice.shapes.iter().find(|other| is_twice(other)) {
+                let line = self.sources.line(first.name.span);
+                let message = format!(
+                    "There is already a shape called {}, on line {line}.",
+                    name.text
+                );
+                let error = Diagnostic::new(Code::E0231, name.span, message);
+                self.errors.push(error.fix("give this one another name."));
+                continue;
+            }
+            if name.text == choice.name.text {
+                let message = format!("{} is the name of the choice itself.", name.text);
+                let error = Diagnostic::new(Code::E0231, name.span, message);
+                self.errors.push(error.fix("give this shape another name."));
+                continue;
+            }
+            if self.check_type_name(&name, headers, "a shape") {
+                let first = choice.fields.len();
+                choice.fields.extend(fields);
+                let fields = first..choice.fields.len();
+                choice.shapes.push(Shape { name, fields });
+            }
+        }
+        self.at += usize::from(*self.kind() == TokenKind::Outdent);
+        if !has_name || choice.shapes.is_empty() {
+            return;
+        }
+        if self.check_type_name(&choice.name, headers, "a choice") {
+            let at = headers.things.len();
+            headers.things_by_name.insert(choice.name.text.clone(), at);
+            for shape in &choice.shapes {
+                headers.shapes.insert(shape.name.text.clone(), at);
+            }
+            headers.things.push(choice);
+        }
+    }
+
+    fn shape_name(&mut self) -> Result<Name, Reported> {
+        let span = self.span();
+        let text = match self.kind() {
+            TokenKind::TypeName(name) => name.clone(),
+            TokenKind::Name(name) => {
+                let fixed = name[..1].to_uppercase() + &name[1..];
+                let is_field = self.next_is_store();
+                let message = match is_field {
+                    true => format!("{name} is a field, and it isn't under a shape here."),
+                    false => format!("Shapes start with a capital letter, and {name} doesn't."),
+                };
+                let error = Diagnostic::new(Code::E0135, span, message);
+                return self.error(match is_field {
+                    true => error.fix("indent it under the shape that it belongs to."),
+                    false => error.fix(format!("write {fixed}.")),
+                });
+            }
+            TokenKind::Word(word) => return self.error(reserved(*word, span, "a shape")),
+            _ => {
+                let error = Diagnostic::new(Code::E0135, span, "A shape's name should be here.");
+                return self.error(error.fix("write it like \"Cash\", with its fields under it."));
+            }
+        };
+        self.at += 1;
+        if matches!(self.kind(), TokenKind::NewLine | TokenKind::End) {
+            return Ok(Name { text, span });
+        }
+        let error = Diagnostic::new(
+            Code::E0135,
+            self.span(),
+            "Only the name of one shape goes on this line.",
+        );
+        self.error(error.fix(format!(
+            "write the fields of {text} on their own lines under it, like \"amount: Float\", and other shapes on lines of their own."
+        )))
+    }
+
+    /// The name after `thing` or `choice`.
+    fn thing_name(&mut self, word: Word) -> Result<Name, Reported> {
+        let (code, kinds, own, example) = match word {
+            Word::Choice => (Code::E0135, "Choices", "shape", "Cash"),
+            _ => (Code::E0127, "Things", "field", "temp: Float"),
+        };
+        let word = word.text();
         self.at += 1;
         let span = self.span();
         let text = match self.kind() {
@@ -559,29 +741,42 @@ impl<'a> Reader<'a> {
                     Diagnostic::new(
                         Code::E0110,
                         span,
-                        format!("Things start with a capital letter, and {name} doesn't."),
+                        format!("{kinds} start with a capital letter, and {name} doesn't."),
                     )
                     .fix(format!("write {fixed}.")),
                 );
             }
-            TokenKind::Word(word) => return self.error(reserved(*word, span, "a thing")),
+            TokenKind::Word(other) => {
+                return self.error(reserved(*other, span, &format!("a {word}")));
+            }
             _ => {
-                return self.thing_error(
-                    "The thing's name should follow \"thing\".",
-                    "write it like \"thing Reading\", with its fields under it.",
+                let error = Diagnostic::new(
+                    code,
+                    self.here_or_before(),
+                    format!("The {word}'s name should follow \"{word}\"."),
                 );
+                return self.error(error.fix(format!(
+                    "write it like \"{word} Reading\", with its {own}s under it."
+                )));
             }
         };
         self.at += 1;
+        let span_after = self.span();
         match self.kind() {
             TokenKind::NewLine | TokenKind::End => Ok(Name { text, span }),
-            TokenKind::Symbol(Symbol::Colon) => self.thing_error(
-                "This colon doesn't belong here.",
-                "leave it out. Indentation alone marks a block.",
+            TokenKind::Symbol(Symbol::Colon) => self.error(
+                Diagnostic::new(code, span_after, "This colon doesn't belong here.")
+                    .fix("leave it out. Indentation alone marks a block."),
             ),
-            _ => self.thing_error(
-                "Only the thing's name goes on this line.",
-                "write each field on its own line under it, like \"temp: Float\".",
+            _ => self.error(
+                Diagnostic::new(
+                    code,
+                    span_after,
+                    format!("Only the {word}'s name goes on this line."),
+                )
+                .fix(format!(
+                    "write each {own} on its own line under it, like \"{example}\"."
+                )),
             ),
         }
     }

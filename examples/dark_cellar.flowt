@@ -1,0 +1,138 @@
+# A small game in the terminal: find the key, and the way out of the cellar.
+# Each cellar hides its coins somewhere else. A number brings one back, so
+# it can be played again, for example with these
+# arguments: 7
+# input: help
+# input: s
+# input: dance
+# input: s
+# input: s
+# input: s
+# input: e
+# input: e
+# input: n
+# input: e
+# input: e
+# input: w
+# input: e
+# input: s
+
+use input
+use random
+use text
+
+constant plan = [
+    "#######",
+    "#   # #",
+    "# # # #",
+    "#   # #",
+    "# #   #",
+    "#   #D#",
+    "#######",
+]
+
+choice Tile
+    Wall
+    Floor
+    Coins
+        amount: Int
+    Key
+    Door
+
+choice Command
+    Go
+        down: Int
+        right: Int
+    Help
+    Quit
+    Unknown
+        line: Text
+
+thing Game
+    tiles: List of List of Tile
+    row: Int
+    column: Int
+    coins: Int
+    has_key: Bool
+
+to tile from letter: Text returns Tile
+    if letter is "#", return Wall
+    if letter is "D", return Door
+    if (random from 1 to 3) is 1, return Coins(amount: random from 1 to 9)
+    return Floor
+
+to new_game returns Game
+    tiles: List of List of Tile = []
+    for line in plan
+        row: List of Tile = []
+        for letter in line
+            add (tile from letter) to changing row
+        add give row to changing tiles
+    tiles[1][1] = Floor
+    tiles[5][1] = Key
+    return Game(tiles: give tiles, row: 1, column: 1, coins: 0, has_key: false)
+
+to command from line: Text returns Command
+    word = lowercase of (trimmed of line)
+    if word is in ["n", "north"], return Go(down: -1, right: 0)
+    if word is in ["s", "south"], return Go(down: 1, right: 0)
+    if word is in ["e", "east"], return Go(down: 0, right: 1)
+    if word is in ["w", "west"], return Go(down: 0, right: -1)
+    if word is "help", return Help
+    if word is "quit", return Quit
+    return Unknown(line: give word)
+
+# Only the places next to the player can be seen.
+to show game: Game
+    for row in game.row - 1 to game.row + 1
+        line = ""
+        for column in game.column - 1 to game.column + 1
+            match game.tiles[row][column]
+                Wall, line = "{line}#"
+                Floor, line = "{line}."
+                Coins, line = "{line}$"
+                Key, line = "{line}k"
+                Door, line = "{line}D"
+        print line
+
+# Returns whether the game goes on.
+to step_onto changing game: Game at row: Int by column: Int returns Bool
+    match game.tiles[row][column]
+        Wall
+            print "There is a wall."
+            return true
+        Door
+            if not game.has_key
+                print "The door is locked."
+                return true
+            print "You are out, with {game.coins} coins."
+            return false
+        Coins
+            game.coins = game.coins + game.tiles[row][column].amount
+            print "You find some coins, and have {game.coins} now."
+        Key
+            game.has_key = true
+            print "You find a key."
+        Floor, print "You walk on."
+    game.tiles[row][column] = Floor
+    game.row = row
+    game.column = column
+    return true
+
+for number in arguments
+    seed_random with (Int from number otherwise 0)
+
+game = new_game
+goes_on = true
+while goes_on
+    show game
+    line = answer to "> " otherwise break
+    next = command from line
+    match next
+        Go
+            row = game.row + next.down
+            column = game.column + next.right
+            goes_on = step_onto changing game at row by column
+        Help, print "Type n, e, s or w to walk, or quit."
+        Quit, goes_on = false
+        Unknown, print "I don't know how to {next.line}."

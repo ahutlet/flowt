@@ -1,0 +1,12 @@
+choice Payment
+    Cash
+        amount: Float
+    Card
+        amount: Float
+        last_digits: Text
+    Unpaid
+
+payments = [Cash(amount: 5.0), Card(amount: 12.5, last_digits: "4021"), Unpaid]
+print payments
+print payments[0] is Cash(amount: 5.0)
+print payments[1] is payments[0]

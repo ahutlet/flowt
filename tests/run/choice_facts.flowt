@@ -1,0 +1,59 @@
+# After a check of its shape, the fields of a value can be used.
+choice Shape
+    Circle
+        radius: Float
+    Box
+        width: Float
+        height: Float
+        name: Text
+    Dot
+
+to area of shape: Shape returns Float
+    if shape is Circle, return 3.0 * shape.radius * shape.radius
+    if shape is Dot, return 0.0
+    # Only one is left.
+    return shape.width * shape.height
+
+to title of shape: Shape returns Text
+    if shape is not Box, return "no name"
+    return copy of shape.name
+
+shapes = [Circle(radius: 2.0), Box(width: 2.0, height: 3.0, name: "crate {1}"), Dot]
+for shape in shapes
+    print "{area of shape} {title of shape}"
+for i in 0 to 2
+    if shapes[i] is Box and shapes[i].width > 1
+        shapes[i].name = "{shapes[i].name}!"
+        shapes[i].width = 4.0
+        print shapes[i]
+    else if shapes[i] is Circle or shapes[i] is Dot
+        print "round"
+
+shape = Dot
+print shape is Dot
+shape = Circle(radius: 1.5)
+print shape.radius
+shape.radius = shape.radius + 1
+print shape
+while shape is Circle
+    if shape.radius > 4
+        shape = Dot
+        continue
+    shape = Circle(radius: shape.radius * 2)
+    print shape.radius
+print shape
+
+maybe: Shape or nothing = Box(width: 1.0, height: 1.0, name: "b")
+if maybe is not nothing and maybe is Box
+    print maybe.name
+maybe = nothing
+print maybe is nothing
+
+thing Room
+    what: Shape
+    count: Int
+room = Room(what: Dot, count: 1)
+if room.what is Dot, print "a dot"
+room.what = Box(width: 1.0, height: 2.0, name: "in a room")
+print room.what.name
+print room

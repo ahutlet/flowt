@@ -1,0 +1,23 @@
+# error: E0259 line 15
+# error: E0258 line 16
+# error: E0210 line 17
+# error: E0208 line 18
+# error: E0259 line 20
+# error: E0207 line 22
+# error: E0207 line 23
+choice Payment
+    Cash
+    Unpaid
+choice Shape
+    Circle
+    Dot
+payment = Cash
+print payment is Circle
+print 5 is Cash
+if payment is Cash or Unpaid, print 1
+print payment < Cash
+print Cash is payment
+print Circle is payment
+other = Dot
+print other is payment
+print Cash is Dot

@@ -272,6 +272,8 @@ impl<'a> Checker<'a> {
         let outer = std::mem::replace(&mut self.frame, frame);
         let mut parameters = Vec::new();
         for (parameter, ty) in header.parameters.iter().zip(types) {
+            let span = parameter.span.expect("it is written in a header");
+            self.check_not_constant(&parameter.name, span);
             let local = self.local(&parameter.name, ty);
             let mode = parameter.mode;
             parameters.push(Parameter { local, mode });
@@ -329,6 +331,7 @@ impl<'a> Checker<'a> {
             locals: frame.locals,
             block,
             foreign,
+            constants: frame.constants.into_iter().collect(),
         });
         instance
     }

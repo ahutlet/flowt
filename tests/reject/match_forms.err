@@ -1,0 +1,49 @@
+E0136 tests/reject/match_forms.flowt line 15
+    match payment
+    ^^^^^
+This "match" has no shapes: nothing is indented under it.
+Fix: write each shape on its own line under it, like "Cash", with what to do for it under that.
+E0136 tests/reject/match_forms.flowt line 17
+        "x", print 1
+        ^^^
+Each line under "match" is a shape of the choice, or "else".
+Fix: write the name of a shape here. To compare with a value, use "if".
+E0136 tests/reject/match_forms.flowt line 18
+        5
+        ^
+Each line under "match" is a shape of the choice, or "else".
+Fix: write the name of a shape here. To compare with a value, use "if".
+E0136 tests/reject/match_forms.flowt line 20
+        cash
+        ^^^^
+Each line under "match" is a shape of the choice, or "else".
+Fix: write the name of a shape here. To compare with a value, use "if".
+E0136 tests/reject/match_forms.flowt line 23
+        Cash()
+            ^
+Only the name of the shape goes here.
+Fix: leave out the parentheses. The fields can be used in the lines under it.
+E0113 tests/reject/match_forms.flowt line 27
+        Cash
+        ^^^^
+This "Cash" has no block: nothing is indented under it.
+Fix: indent the lines that belong to it by 4 spaces.
+E0136 tests/reject/match_forms.flowt line 32
+        Cash, print 2
+        ^^^^
+The "else" above stands for all other shapes, so nothing can come after it.
+Fix: move this above the "else".
+E0111 tests/reject/match_forms.flowt line 33
+    match
+    ^^^^^
+A value is missing after match.
+E0111 tests/reject/match_forms.flowt line 35
+    match payment:
+                 ^
+This colon doesn't belong here.
+Fix: leave it out. Indentation alone marks a block.
+E0112 tests/reject/match_forms.flowt line 38
+    print payment is Cash is true
+                          ^^
+Comparisons can't follow each other.
+Fix: compare two values at a time and join them: "a < b and b < c".

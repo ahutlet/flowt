@@ -1,0 +1,8 @@
+constant tax = 0.13
+constant weekend = ["Saturday", "Sunday"]
+
+to with_tax of price: Float returns Float
+    return price * (1 + tax)
+
+print "{with_tax of 10.0 with 2 decimals}"       # 11.30
+print "Sunday" is in weekend

@@ -717,6 +717,9 @@ fn stores(instruction: &Instruction) -> Vec<Slot> {
         | Instruction::Compare { .. }
         | Instruction::StopIf { .. }
         | Instruction::StopWith { .. }
+        | Instruction::IsShape { .. }
+        | Instruction::SetShape { .. }
+        | Instruction::Constant { .. }
         | Instruction::IsThere { .. }
         | Instruction::SetThere { .. }
         | Instruction::Inside { .. }
@@ -753,6 +756,7 @@ fn made(
         | Instruction::Root { to, ty, .. } => Some((*to, *ty)),
         Instruction::Not { to, .. }
         | Instruction::Compare { to, .. }
+        | Instruction::IsShape { to, .. }
         | Instruction::IsThere { to, .. }
         | Instruction::Equal { to, .. }
         | Instruction::IsIn { to, .. }
@@ -769,6 +773,8 @@ fn made(
         | Instruction::StopIf { .. }
         | Instruction::StopWith { .. }
         | Instruction::SetThere { .. }
+        | Instruction::SetShape { .. }
+        | Instruction::Constant { .. }
         | Instruction::Inside { .. }
         | Instruction::TextLetters { .. }
         | Instruction::TextBuild { .. }
@@ -817,6 +823,9 @@ fn uses(instruction: &Instruction, used: &mut Vec<Operand>) {
         }
         Instruction::Load { .. }
         | Instruction::StopWith { .. }
+        | Instruction::IsShape { .. }
+        | Instruction::SetShape { .. }
+        | Instruction::Constant { .. }
         | Instruction::IsThere { .. }
         | Instruction::SetThere { .. }
         | Instruction::Inside { .. }
@@ -1078,6 +1087,9 @@ impl<'a> Walk<'a> {
             Instruction::DecimalMath { .. }
             | Instruction::Negate { .. }
             | Instruction::Root { .. }
+            | Instruction::IsShape { .. }
+            | Instruction::SetShape { .. }
+            | Instruction::Constant { .. }
             | Instruction::IsThere { .. }
             | Instruction::SetThere { .. }
             | Instruction::Inside { .. }

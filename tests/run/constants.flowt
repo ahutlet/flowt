@@ -1,0 +1,46 @@
+# Constants are seen everywhere, and never change.
+constant size = 3
+constant area = size * size + 1
+constant pi = 3.14159
+constant name = "Flowt"
+constant greeting = "Hello from {name}, {area} times"
+constant on = true
+constant small: UInt8 = 7
+constant days = ["Mon", "Tue"]
+constant grid = [[1, 2], [3, size]]
+constant half = size / 2
+constant none: Text or nothing = nothing
+
+thing Point
+    x: Int
+    y: Int
+constant origin = Point(x: 0, y: -1)
+
+choice Level
+    Low
+    High
+        steps: Int
+constant levels = [Low, High(steps: size)]
+
+to show n
+    print "{n} of {size}: {greeting}"
+    print origin.y + area
+    for day in days
+        print day
+    print count of days
+
+show 1
+print grid[1][1] + Int of small
+if on, print half
+print levels
+print none is nothing
+copied = copy of days
+add "Wed" to changing copied
+print "{copied} {days}"
+for i in 0 to size - 1
+    print i
+print "Tue" is in days
+to pick of i returns Text
+    return copy of days[i]
+print pick of 1
+print pi * 2

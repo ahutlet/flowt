@@ -1,6 +1,8 @@
 //! Checks values: what type each one has, and whether they work together.
 
 use super::missing::Handles;
+use std::ops::Range;
+
 use super::*;
 use crate::headers::DEEPEST_TYPE;
 use crate::types::Type;
@@ -34,11 +36,15 @@ impl<'a> Checker<'a> {
                     return self.narrowed(Expression { kind, ty, span });
                 }
                 None => {
+                    if let Some(constant) = self.constant(name, span) {
+                        return constant;
+                    }
                     let error = self.missing_name(name, span);
                     self.error(error);
                     return self.unknown(span);
                 }
             },
+            Ast::Shape(name) => return self.lone_shape(name),
             Ast::Negate(inner) => return self.negate(span, inner),
             Ast::Nothing => (ExpressionKind::Nothing, Types::NOTHING),
             Ast::Problem => return self.problem(span),
@@ -54,6 +60,23 @@ impl<'a> Checker<'a> {
                 Operator::IsNotIn => {
                     let is_in = self.is_in(span, left, right);
                     let kind = ExpressionKind::Not(Box::new(is_in));
+                    let ty = Types::BOOL;
+                    return Expression { kind, ty, span };
+                }
+                Operator::Compare(compare @ (Compare::Is | Compare::IsNot))
+                    if matches!(left.kind, Ast::Shape(_))
+                        != matches!(right.kind, Ast::Shape(_)) =>
+                {
+                    let (value, name) = match (&left.kind, &right.kind) {
+                        (Ast::Shape(name), _) => (right, name),
+                        (_, Ast::Shape(name)) => (left, name),
+                        _ => unreachable!("one of them is a shape"),
+                    };
+                    let asked = self.is_shape(span, value, &[name]);
+                    if *compare == Compare::Is {
+                        return asked;
+                    }
+                    let kind = ExpressionKind::Not(Box::new(asked));
                     let ty = Types::BOOL;
                     return Expression { kind, ty, span };
                 }
@@ -494,29 +517,55 @@ impl<'a> Checker<'a> {
         name: &ast::Name,
         written: &'a [(ast::Name, ast::Expression)],
     ) -> Expression {
-        let ty = self.find_type(&name.text, name.span);
-        if self.types.get(ty) != Type::Thing {
+        let shape = self.shape_named(&name.text);
+        let ty = match shape {
+            Some((ty, _)) => ty,
+            None => self.find_type(&name.text, name.span),
+        };
+        // Which fields it has, and what to call it.
+        let (range, what) = match shape {
+            Some((_, shape)) => (
+                self.types.shapes(ty)[shape as usize].fields_range(),
+                format!("a {}", name.text),
+            ),
+            None => (0..self.types.fields(ty).len(), self.types.with_article(ty)),
+        };
+        if shape.is_some() && range.is_empty() && written.is_empty() {
+            let message = format!("{} has no fields, so it needs no parentheses.", name.text);
+            let error = Diagnostic::new(Code::E0121, span, message);
+            self.error(error.fix(format!("write \"{}\".", name.text)));
+        }
+        if shape.is_none() && self.types.get(ty) != Type::Thing {
             for (_, value) in written {
                 self.expression(value);
             }
             if ty != Types::UNKNOWN {
-                self.error(Diagnostic::new(
+                let error = Diagnostic::new(
                     Code::E0121,
                     name.span,
                     format!(
                         "{} isn't a thing, so it can't be made from fields.",
                         name.text
                     ),
-                ));
+                );
+                let shapes: Vec<&str> = self.types.shapes(ty).iter().map(|s| &s.name[..]).collect();
+                self.error(match shapes.is_empty() {
+                    true => error,
+                    false => error.fix(format!(
+                        "it is a choice, so make one of its shapes: {}.",
+                        joined(&shapes)
+                    )),
+                });
             }
             return self.unknown(span);
         }
 
         let mut values: Vec<(u32, Expression)> = Vec::new();
         for (field, value) in written {
-            let known = self.types.fields(ty).iter();
-            let Some(at) = known.clone().position(|known| known.name == field.text) else {
-                let error = self.no_such_field(ty, field);
+            let fields = self.types.fields(ty);
+            let known = (range.clone()).find(|at| fields[*at].name == field.text);
+            let Some(at) = known else {
+                let error = self.no_such_field(ty, range.clone(), &what, field);
                 self.error(error);
                 self.expression(value);
                 continue;
@@ -537,10 +586,9 @@ impl<'a> Checker<'a> {
             values.push((at as u32, self.fitted(value, holds)));
         }
 
-        let missing: Vec<&str> = (0..)
-            .zip(self.types.fields(ty))
-            .filter(|(at, _)| !values.iter().any(|(given, _)| given == at))
-            .map(|(_, field)| field.name.as_str())
+        let missing: Vec<&str> = range
+            .filter(|at| !values.iter().any(|(given, _)| *given as usize == *at))
+            .map(|at| self.types.fields(ty)[at].name.as_str())
             .collect();
         let unknown_field = values.len() < written.len();
         if !missing.is_empty() && !unknown_field {
@@ -548,8 +596,7 @@ impl<'a> Checker<'a> {
                 Code::E0234,
                 span,
                 format!(
-                    "{} needs a value for every field, and this leaves out {}.",
-                    self.types.with_article(ty),
+                    "{what} needs a value for every field, and this leaves out {}.",
                     joined(&missing)
                 ),
             );
@@ -558,7 +605,10 @@ impl<'a> Checker<'a> {
             self.error(capitalized(error));
         }
         Expression {
-            kind: ExpressionKind::Thing(values),
+            kind: match shape {
+                Some((_, shape)) => ExpressionKind::Shape(shape, values),
+                None => ExpressionKind::Thing(values),
+            },
             ty,
             span,
         }
@@ -586,21 +636,22 @@ impl<'a> Checker<'a> {
         }
     }
 
-    fn no_such_field(&self, ty: TypeId, field: &ast::Name) -> Diagnostic {
-        let names: Vec<&str> = self
-            .types
-            .fields(ty)
+    /// `what` is a thing, or a shape with these fields of a choice.
+    fn no_such_field(
+        &self,
+        ty: TypeId,
+        range: Range<usize>,
+        what: &str,
+        field: &ast::Name,
+    ) -> Diagnostic {
+        let names: Vec<&str> = self.types.fields(ty)[range]
             .iter()
             .map(|field| field.name.as_str())
             .collect();
         let error = Diagnostic::new(
             Code::E0233,
             field.span,
-            format!(
-                "{} has no field called {}.",
-                self.types.with_article(ty),
-                field.text
-            ),
+            format!("{what} has no field called {}.", field.text),
         );
         capitalized(match similar(&field.text, names.iter().copied()) {
             Some(similar) => error.fix(format!("did you mean {similar}?")),
@@ -614,6 +665,7 @@ impl<'a> Checker<'a> {
         let inner = self.present(inner);
         match self.types.get(inner.ty) {
             Type::Thing => {}
+            Type::Choice => return self.field_of_choice(span, inner, name),
             Type::Unknown => return self.unknown(span),
             _ => {
                 let error = Diagnostic::new(
@@ -639,7 +691,8 @@ impl<'a> Checker<'a> {
         }
         let fields = self.types.fields(inner.ty);
         let Some(at) = fields.iter().position(|field| field.name == name.text) else {
-            let error = self.no_such_field(inner.ty, name);
+            let what = self.types.with_article(inner.ty);
+            let error = self.no_such_field(inner.ty, 0..fields.len(), &what, name);
             self.error(error);
             return self.unknown(span);
         };
@@ -1170,7 +1223,7 @@ impl<'a> Checker<'a> {
 }
 
 /// `a`, `a and b`, or `a, b and c`.
-fn joined(names: &[&str]) -> String {
+pub(super) fn joined(names: &[&str]) -> String {
     match names {
         [] => String::new(),
         [name] => name.to_string(),

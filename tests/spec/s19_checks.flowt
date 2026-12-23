@@ -1,0 +1,24 @@
+choice Payment
+    Cash
+        amount: Float
+    Card
+        amount: Float
+        last_digits: Text
+    Unpaid
+
+payment = Card(amount: 12.5, last_digits: "4021")
+if payment is Card and payment.amount > 10
+    print "A large payment with card {payment.last_digits}."
+
+to describe payment: Payment returns Text
+    match payment
+        Cash
+            return "{payment.amount} in cash"
+        Card
+            return "{payment.amount} with card {payment.last_digits}"
+        Unpaid
+            return "not paid"
+
+print describe Cash(amount: 5.0)
+print describe payment
+print describe Unpaid

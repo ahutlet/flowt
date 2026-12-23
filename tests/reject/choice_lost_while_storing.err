@@ -1,0 +1,5 @@
+E0262 tests/reject/choice_lost_while_storing.flowt line 14
+        payment.note = wipe changing payment
+        ^^^^^^^
+Once the value on this line is worked out, payment may have another shape.
+Fix: store the value in a name first, and then check payment again.

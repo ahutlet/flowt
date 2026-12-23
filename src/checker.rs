@@ -4,7 +4,7 @@
 //! A function without written types is checked again for each set of argument
 //! types it is called with, at the moment of the call.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::ast::{self, BuiltIn, Compare, Math, Mode, Operator};
 use crate::diagnostic::{Code, Diagnostic};
@@ -15,8 +15,10 @@ use crate::similar::similar;
 use crate::source::{FileId, Sources, Span};
 use crate::typed::*;
 use crate::types::{TypeId, Types};
-use missing::{Facts, Losses, meet};
+use facts::{Facts, Losses, meet};
 
+mod choices;
+mod facts;
 mod functions;
 mod missing;
 mod things;
@@ -45,6 +47,7 @@ pub fn check<'a>(
         instances: Vec::new(),
         known_instances: HashMap::new(),
         checked: HashSet::new(),
+        constants: HashMap::new(),
         frame: Frame::default(),
     };
     checker.read_things();
@@ -54,7 +57,15 @@ pub fn check<'a>(
         start: 0,
         end: 0,
     };
+    let mut constants = Vec::new();
+    let mut statements = checker.read_constants(&program.constants, &mut constants);
     let (block, _) = checker.block(start, &program.block, None);
+    statements.extend(block.statements);
+    let block = Block {
+        id: block.id,
+        statements,
+    };
+    let frame = std::mem::take(&mut checker.frame);
     let main = Body {
         name: None,
         name_text: "main".into(),
@@ -62,9 +73,10 @@ pub fn check<'a>(
         types_written: true,
         result: Types::NOTHING,
         can_fail: false,
-        locals: std::mem::take(&mut checker.frame).locals,
+        locals: frame.locals,
         block,
         foreign: None,
+        constants: frame.constants.into_iter().collect(),
     };
     let called = checker.instances.len();
     checker.check_uncalled(file);
@@ -77,6 +89,7 @@ pub fn check<'a>(
         main,
         functions,
         called,
+        constants,
     };
     (program, checker.errors)
 }
@@ -164,6 +177,7 @@ struct Checker<'a> {
     known_instances: HashMap<(FunctionId, Vec<TypeId>), Instance>,
     /// Functions with at least one instance.
     checked: HashSet<FunctionId>,
+    constants: HashMap<String, choices::Constant<'a>>,
     frame: Frame<'a>,
 }
 
@@ -195,6 +209,8 @@ struct Frame<'a> {
     before_otherwise: bool,
     /// After the `otherwise` of a missing value, which has no reason.
     after_missing: bool,
+    /// The constants that it uses, by the name that stands for each.
+    constants: BTreeMap<Local, u32>,
     /// How many blocks, stores and leaving statements have been numbered.
     blocks: u32,
     stores: u32,
@@ -512,6 +528,11 @@ impl<'a> Checker<'a> {
                 branches,
                 last_else,
             } => return self.if_statement(branches, last_else.as_ref()),
+            Ast::Match {
+                value,
+                arms,
+                last_else,
+            } => return self.match_statement(statement.span, value, arms, last_else.as_ref()),
             Ast::For {
                 name,
                 from,
@@ -820,6 +841,7 @@ impl<'a> Checker<'a> {
                 .fix("pick another name for the loop to use."),
             );
         }
+        self.check_not_constant(&name.text, name.span);
         let local = self.local(&name.text, ty);
         let binding = Binding {
             local,
@@ -865,6 +887,10 @@ impl<'a> Checker<'a> {
         let written = written_type.map(|written| self.written_type(written));
         if let Some(existing) = existing {
             return self.store_again(name, written_type, &existing, value);
+        }
+        if self.constant_changes(&name.text, name.span) {
+            self.expression(value);
+            return None;
         }
 
         let first_number = match value.kind {
@@ -1095,6 +1121,9 @@ impl<'a> Checker<'a> {
             return None;
         };
         let binding = self.binding(name).cloned();
+        if binding.is_none() && self.constant_changes(name, root.span) {
+            return None;
+        }
         if let Some(binding) = binding.filter(|binding| !binding.kind.can_change()) {
             self.borrowed(name, root.span, &binding, false);
             return None;
@@ -1195,6 +1224,13 @@ fn find_store(statements: &[ast::Statement], name: &str) -> Option<FoundStore> {
             } => branches
                 .iter()
                 .map(|branch| &branch.body)
+                .chain(last_else.iter().map(|last_else| &last_else.body))
+                .find_map(nested),
+            Ast::Match {
+                arms, last_else, ..
+            } => arms
+                .iter()
+                .map(|arm| &arm.body)
                 .chain(last_else.iter().map(|last_else| &last_else.body))
                 .find_map(nested),
             Ast::For { body, .. } | Ast::ForEach { body, .. } | Ast::While { body, .. } => {

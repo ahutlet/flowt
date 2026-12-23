@@ -22,6 +22,7 @@ pub fn lower(program: &typed::Program, frees: &[Frees], types: &Types) -> Progra
         functions,
         letters: shared.letters,
         stops: shared.stops,
+        constants: program.constants.clone(),
     };
     check_room(&mut lowered, used);
     lowered
@@ -40,6 +41,9 @@ fn function(body: &Body, frees: &Frees, types: &Types, shared: &mut Shared) -> F
     for parameter in &body.parameters {
         let slot = &mut slots[parameter.local.0 as usize];
         slot.is_view = parameter.mode == Mode::Change || !types.is_single(slot.ty);
+    }
+    for (local, _) in &body.constants {
+        slots[local.0 as usize].is_view = true;
     }
     let mut lowering = Lowering {
         types,
@@ -63,6 +67,11 @@ fn function(body: &Body, frees: &Frees, types: &Types, shared: &mut Shared) -> F
     if body.can_fail {
         let slot = lowering.view(Types::TEXT);
         lowering.result_slots.push(slot);
+    }
+    for (local, constant) in &body.constants {
+        let to = Slot(local.0);
+        let constant = *constant;
+        lowering.push(Instruction::Constant { to, constant });
     }
     if let Some(foreign) = &body.foreign {
         lowering.foreign(foreign, body);
@@ -348,6 +357,12 @@ impl Lowering<'_> {
                     self.when_there(slot, after);
                     slot = self.inside(slot);
                 }
+                if let Some(shape) = self.types.shape_with(self.type_of(slot), *field) {
+                    // Other shapes don't have this field.
+                    let after = *after.get_or_insert_with(|| self.new_block());
+                    let condition = self.is_shape(slot, vec![shape]);
+                    self.goes_on_if(condition, after);
+                }
                 slot = self.field(slot, *field);
             }
             self.free(slot);
@@ -389,14 +404,24 @@ impl Lowering<'_> {
 
     /// Goes on only if there is a value in the slot, and to `missing` if not.
     fn when_there(&mut self, maybe: Slot, missing: BlockId) {
-        let there = self.new_block();
         let condition = self.is_there(maybe);
+        self.goes_on_if(condition, missing);
+    }
+
+    fn goes_on_if(&mut self, condition: Operand, other: BlockId) {
+        let yes = self.new_block();
         self.end(End::Branch {
             condition,
-            yes: there,
-            no: missing,
+            yes,
+            no: other,
         });
-        self.current = there;
+        self.current = yes;
+    }
+
+    fn is_shape(&mut self, choice: Slot, shapes: Vec<u32>) -> Operand {
+        let to = self.value();
+        self.push(Instruction::IsShape { to, choice, shapes });
+        Operand::Value(to)
     }
 
     fn statement(&mut self, statement: &typed::Statement) {
@@ -406,7 +431,11 @@ impl Lowering<'_> {
                 creates: true,
                 value,
                 ..
-            } => self.build(self.slot_of(*local), value),
+            } => {
+                // An earlier loop may have used the name for its items.
+                self.places[local.0 as usize] = Slot(local.0);
+                self.build(self.slot_of(*local), value);
+            }
             StatementKind::Store {
                 id, local, value, ..
             } => {
@@ -424,6 +453,12 @@ impl Lowering<'_> {
             StatementKind::StoreInto { id, place, value } => {
                 let (slot, steps) = self.steps(place);
                 self.replace(*id, value, |lowering| lowering.reach(slot, steps));
+            }
+            StatementKind::SetConstant(constant, value) => {
+                let to = self.view(value.ty);
+                let constant = *constant;
+                self.push(Instruction::Constant { to, constant });
+                self.build(to, value);
             }
             StatementKind::Add { list, value } => self.add(list, value),
             StatementKind::Print(pieces) => {
@@ -453,6 +488,12 @@ impl Lowering<'_> {
                 }
                 self.end(End::Jump(after));
                 self.current = after;
+            }
+            StatementKind::Block {
+                condition, body, ..
+            } => {
+                self.expression(condition);
+                self.block(body);
             }
             StatementKind::For {
                 local,
@@ -1107,6 +1148,13 @@ impl Lowering<'_> {
                 self.moved_out(slot);
                 value
             }
+            ExpressionKind::IsShape(value, shapes) => {
+                let mut temporaries = Vec::new();
+                let slot = self.borrow(value, &mut temporaries);
+                let is_shape = self.is_shape(slot, shapes.clone());
+                self.done(temporaries);
+                is_shape
+            }
             ExpressionKind::IsThere(value) if self.types.is_single(value.ty) => {
                 self.expression(value);
                 Operand::Bool(true)
@@ -1128,6 +1176,7 @@ impl Lowering<'_> {
             | ExpressionKind::HandOver(_)
             | ExpressionKind::List(_)
             | ExpressionKind::Thing(_)
+            | ExpressionKind::Shape(..)
             | ExpressionKind::Unknown => {
                 unreachable!("values made of parts and errors never reach here")
             }
@@ -1534,6 +1583,14 @@ impl Lowering<'_> {
                 }
             }
             ExpressionKind::Thing(fields) => {
+                for (field, value) in fields {
+                    let slot = self.field(to, *field);
+                    self.build(slot, value);
+                }
+            }
+            ExpressionKind::Shape(shape, fields) => {
+                let shape = *shape;
+                self.push(Instruction::SetShape { choice: to, shape });
                 for (field, value) in fields {
                     let slot = self.field(to, *field);
                     self.build(slot, value);

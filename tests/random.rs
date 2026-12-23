@@ -27,6 +27,7 @@ enum Type {
     Text,
     List(Box<Type>),
     Thing(usize),
+    Choice(usize),
     /// This type `or nothing`.
     Maybe(Box<Type>),
 }
@@ -48,7 +49,10 @@ enum At {
 
 #[derive(Clone, PartialEq)]
 enum Step {
+    /// For a choice, also the shape that the field belongs to: see `packed`.
     Field(usize),
+    /// Not a step in code. It ends what is known about the shape of a place.
+    Is(usize),
     Item(At),
     /// Into a value that may be missing, where it is known to be there. The
     /// code doesn't show it.
@@ -85,6 +89,10 @@ enum Expression {
     Remove(At, Place),
     Nothing,
     IsNothing(Place, bool),
+    /// A shape of a choice, with its fields.
+    Shape(usize, usize, Vec<Expression>),
+    /// Whether it has this shape of this choice, or whether it doesn't.
+    IsShape(Place, usize, usize, bool),
     /// A value that may be missing or a call that can fail, and what to do
     /// instead.
     Otherwise(Box<Expression>, Instead),
@@ -104,6 +112,9 @@ enum Statement {
     /// A line that only changes something.
     Do(Expression),
     If(Expression, Vec<Statement>, Option<Vec<Statement>>),
+    /// The choice, and for some shapes of it what to do. The last block is for
+    /// all others if it has none.
+    Match(Place, usize, Vec<(Vec<usize>, Vec<Statement>)>),
     Repeat(String, usize, Vec<Statement>),
     /// Through a list, or the letters of a text.
     ForEach(String, Expression, Vec<Statement>),
@@ -125,6 +136,8 @@ struct Function {
 struct Program {
     /// The types of each thing's fields.
     things: Vec<Vec<Type>>,
+    /// The same for each shape of each choice.
+    choices: Vec<Vec<Vec<Type>>>,
     functions: Vec<Function>,
     main: Vec<Statement>,
 }
@@ -137,13 +150,39 @@ impl Program {
         match ty {
             Type::Text | Type::List(_) => false,
             Type::Thing(thing) => self.things[*thing].iter().all(|ty| self.copies_freely(ty)),
+            Type::Choice(choice) => {
+                let mut fields = self.choices[*choice].iter().flatten();
+                fields.all(|ty| self.copies_freely(ty))
+            }
             Type::Maybe(inner) => self.copies_freely(inner),
             _ => true,
         }
     }
 
+    /// The type of a field, whose number says which shape it is in.
+    fn part(&self, ty: &Type, field: usize) -> Type {
+        match ty {
+            Type::Thing(thing) => self.things[*thing][field].clone(),
+            Type::Choice(choice) => {
+                let (shape, field) = unpacked(field);
+                self.choices[*choice][shape][field].clone()
+            }
+            _ => unreachable!("only these have fields"),
+        }
+    }
+
     fn write(&self) -> String {
         let mut out = String::new();
+        for (at, shapes) in self.choices.iter().enumerate() {
+            let _ = writeln!(out, "choice Choice{at}");
+            for (shape, fields) in shapes.iter().enumerate() {
+                let _ = writeln!(out, "    {}", shape_name(at, shape));
+                for (field, ty) in fields.iter().enumerate() {
+                    let _ = writeln!(out, "        f{field}: {}", type_name(ty));
+                }
+            }
+            out.push('\n');
+        }
         for (at, fields) in self.things.iter().enumerate() {
             let _ = writeln!(out, "thing Thing{at}");
             for (field, ty) in fields.iter().enumerate() {
@@ -180,6 +219,20 @@ impl Program {
     }
 }
 
+/// The number of a field of a shape, as different shapes can have fields with
+/// the same name.
+fn packed(shape: usize, field: usize) -> usize {
+    (shape + 1) * 100 + field
+}
+
+fn unpacked(field: usize) -> (usize, usize) {
+    (field / 100 - 1, field % 100)
+}
+
+fn shape_name(choice: usize, shape: usize) -> String {
+    format!("Shape{choice}x{shape}")
+}
+
 fn type_name(ty: &Type) -> String {
     match ty {
         Type::Int => "Int".into(),
@@ -192,6 +245,7 @@ fn type_name(ty: &Type) -> String {
             _ => format!("List of {}", type_name(item)),
         },
         Type::Thing(thing) => format!("Thing{thing}"),
+        Type::Choice(choice) => format!("Choice{choice}"),
         Type::Maybe(inner) => format!("{} or nothing", type_name(inner)),
     }
 }
@@ -252,6 +306,21 @@ fn write_block(block: &[Statement], depth: usize, out: &mut String) {
                 write_line("", value, depth, out);
                 Ok(())
             }
+            Statement::Match(place, choice, arms) => {
+                let _ = writeln!(out, "{indent}match {}", written(place));
+                for (shapes, body) in arms {
+                    let names: Vec<String> = shapes
+                        .iter()
+                        .map(|shape| shape_name(*choice, *shape))
+                        .collect();
+                    let _ = match names.is_empty() {
+                        true => writeln!(out, "{indent}    else"),
+                        false => writeln!(out, "{indent}    {}", names.join(" or ")),
+                    };
+                    write_block(body, depth + 2, out);
+                }
+                Ok(())
+            }
             Statement::If(condition, yes, no) => {
                 let _ = writeln!(out, "{indent}if {}", source(condition));
                 write_block(yes, depth + 1, out);
@@ -295,7 +364,8 @@ fn written(place: &Place) -> String {
     for step in &place.steps {
         out = match step {
             Step::Inside => out,
-            Step::Field(field) => format!("{out}.f{field}"),
+            Step::Is(_) => unreachable!("only facts have this"),
+            Step::Field(field) => format!("{out}.f{}", field % 100),
             Step::Item(At::Position(n)) => format!("{out}[{n}]"),
             Step::Item(At::Named(name)) => format!("{out}[{name}]"),
             Step::Item(At::Last) => format!("{out}[count of {out} - 1]"),
@@ -351,6 +421,20 @@ fn source(value: &Expression) -> String {
             format!("remove at {at} from changing {list}")
         }
         Expression::Nothing => "nothing".into(),
+        Expression::Shape(choice, shape, fields) => {
+            let fields = fields.iter().enumerate();
+            let fields: Vec<String> = fields
+                .map(|(at, value)| format!("f{at}: {}", source(value)))
+                .collect();
+            match fields.is_empty() {
+                true => shape_name(*choice, *shape),
+                false => format!("{}({})", shape_name(*choice, *shape), fields.join(", ")),
+            }
+        }
+        Expression::IsShape(place, choice, shape, is) => {
+            let is = if *is { "is" } else { "is not" };
+            format!("{} {is} {}", written(place), shape_name(*choice, *shape))
+        }
         Expression::IsNothing(place, true) => format!("{} is nothing", written(place)),
         Expression::IsNothing(place, false) => format!("{} is not nothing", written(place)),
         Expression::Otherwise(left, Instead::Value(right)) => {
@@ -374,6 +458,7 @@ fn argument(value: &Expression) -> String {
         | Expression::Count(_)
         | Expression::Call(..)
         | Expression::IsNothing(..)
+        | Expression::IsShape(..)
         | Expression::Otherwise(..)
         | Expression::Remove(..) => format!("({source})"),
         _ => source,
@@ -418,6 +503,7 @@ enum Value {
     Text(String),
     List(Vec<Value>),
     Thing(usize, Vec<Value>),
+    Shape(usize, usize, Vec<Value>),
     /// A value that may be missing, and is. When it is there, it is that value.
     Nothing,
     /// It was given away.
@@ -443,6 +529,16 @@ impl Value {
                     .collect();
                 format!("Thing{thing}({})", fields.join(", "))
             }
+            Value::Shape(choice, shape, fields) => {
+                let fields = fields.iter().enumerate();
+                let fields: Vec<String> = fields
+                    .map(|(at, value)| format!("f{at}: {}", value.show()))
+                    .collect();
+                match fields.is_empty() {
+                    true => shape_name(*choice, *shape),
+                    false => format!("{}({})", shape_name(*choice, *shape), fields.join(", ")),
+                }
+            }
             Value::Nothing => "nothing".into(),
             Value::Empty => unreachable!("checked when it was read"),
         }
@@ -460,7 +556,9 @@ impl Value {
         match self {
             Value::Empty => true,
             Value::List(items) => items.iter().any(Value::has_empty),
-            Value::Thing(_, fields) => fields.iter().any(Value::has_empty),
+            Value::Thing(_, fields) | Value::Shape(_, _, fields) => {
+                fields.iter().any(Value::has_empty)
+            }
             _ => false,
         }
     }
@@ -502,6 +600,14 @@ fn reach<'n>(names: &'n mut Names, name: &str, steps: &[Known]) -> Run<&'n mut V
     for step in steps {
         value = match (value, step) {
             (Value::Thing(_, fields), Known::Field(field)) => &mut fields[*field],
+            (Value::Shape(_, shape, fields), Known::Field(field)) => {
+                let (wanted, field) = unpacked(*field);
+                if wanted != *shape {
+                    let message = format!("a field of shape {wanted} in {name}, which has {shape}");
+                    return Err(Exit::Unsound(message));
+                }
+                &mut fields[field]
+            }
             (Value::List(items), Known::Item(at)) => {
                 let item = at.and_then(|at| items.get_mut(at));
                 item.ok_or(Exit::Stop("E0906"))?
@@ -526,6 +632,7 @@ impl Machine<'_> {
                     }
                     _ => continue,
                 },
+                Step::Is(_) => unreachable!("only facts have this"),
                 Step::Field(field) => Known::Field(*field),
                 Step::Item(At::Position(n)) => Known::Item(Some(*n)),
                 Step::Item(At::Named(name)) => match names[name] {
@@ -544,6 +651,13 @@ impl Machine<'_> {
     fn find<'n>(&mut self, names: &'n mut Names, place: &Place) -> Run<&'n mut Value> {
         let known = self.known(names, place)?;
         reach(names, &place.name, &known)
+    }
+
+    fn shape(&mut self, names: &mut Names, place: &Place) -> Run<usize> {
+        match self.read(names, place)? {
+            Value::Shape(_, shape, _) => Ok(shape),
+            _ => unreachable!("only choices have a shape"),
+        }
     }
 
     /// A whole value, all of which has to be there.
@@ -635,6 +749,13 @@ impl Machine<'_> {
                 removed
             }
             Expression::Nothing => Value::Nothing,
+            Expression::Shape(choice, shape, fields) => {
+                let fields = fields.iter().map(|field| self.value(names, field));
+                Value::Shape(*choice, *shape, fields.collect::<Run<_>>()?)
+            }
+            Expression::IsShape(place, _, shape, is) => {
+                Value::Bool((self.shape(names, place)? == *shape) == *is)
+            }
             Expression::IsNothing(place, is_nothing) => {
                 let is_missing = matches!(self.read(names, place)?, Value::Nothing);
                 Value::Bool(is_missing == *is_nothing)
@@ -746,6 +867,14 @@ impl Machine<'_> {
             }
             Statement::Do(value) => {
                 self.value(names, value)?;
+            }
+            Statement::Match(place, _, arms) => {
+                let shape = self.shape(names, place)?;
+                let arm = arms
+                    .iter()
+                    .find(|(shapes, _)| shapes.is_empty() || shapes.contains(&shape));
+                let (_, body) = arm.expect("every shape has a block");
+                self.block(names, body)?;
             }
             Statement::If(condition, yes, no) => {
                 if self.value(names, condition)? == Value::Bool(true) {
@@ -965,6 +1094,16 @@ impl Generator {
             let fields = (0..fields).map(|_| generator.any_type(2)).collect();
             generator.program.things.push(fields);
         }
+        for _ in 0..1 + generator.random.below(2) {
+            let shapes = 1 + generator.random.below(4);
+            let shapes = (0..shapes)
+                .map(|_| {
+                    let fields = generator.random.below(3);
+                    (0..fields).map(|_| generator.any_type(2)).collect()
+                })
+                .collect();
+            generator.program.choices.push(shapes);
+        }
         for _ in 0..generator.random.below(5) {
             generator.function();
         }
@@ -1010,12 +1149,15 @@ impl Generator {
     /// A type whose values are always there.
     fn present_type(&mut self, depth: usize) -> Type {
         let single = [Type::Int, Type::Byte, Type::Float, Type::Bool, Type::Text];
-        match self.random.below(10) {
+        match self.random.below(12) {
             0..=1 => single[self.random.below(5)].clone(),
             2..=4 => Type::Text,
             5..=7 if depth > 0 => Type::List(Box::new(self.any_type(depth - 1))),
             8..=9 if !self.program.things.is_empty() => {
                 Type::Thing(self.random.below(self.program.things.len()))
+            }
+            10..=11 if !self.program.choices.is_empty() => {
+                Type::Choice(self.random.below(self.program.choices.len()))
             }
             _ => Type::Int,
         }
@@ -1130,10 +1272,19 @@ impl Generator {
                     }
                     ty = *inner;
                 }
-                let Type::Thing(thing) = ty else {
-                    unreachable!("only things have fields");
-                };
-                ty = self.program.things[thing][fields[at]].clone();
+                if let Type::Choice(_) = ty {
+                    // The same goes for a shape.
+                    let mut steps: Vec<Step> = fields[..at]
+                        .iter()
+                        .map(|field| Step::Field(*field))
+                        .collect();
+                    steps.push(Step::Is(unpacked(fields[at]).0));
+                    if !self.there.contains(&(name.clone(), steps)) {
+                        fields.truncate(at);
+                        break;
+                    }
+                }
+                ty = self.program.part(&ty, fields[at]);
             }
         }
         // A new value for a whole thing fills its fields too.
@@ -1153,10 +1304,7 @@ impl Generator {
                 if let Type::Maybe(inner) = ty {
                     ty = *inner;
                 }
-                let Type::Thing(thing) = ty else {
-                    unreachable!("only things have fields");
-                };
-                ty = self.program.things[thing][*field].clone();
+                ty = self.program.part(&ty, *field);
             }
             let place = Place {
                 name: name.clone(),
@@ -1293,7 +1441,14 @@ impl Generator {
                 };
                 vec![Statement::Do(call)]
             }
-            17..=19 if depth > 0 => return self.if_statement(depth),
+            17..=19 if depth > 0 => {
+                if self.random.chance(40)
+                    && let Some(statement) = self.match_statement(depth)
+                {
+                    return Some(vec![statement]);
+                }
+                return self.if_statement(depth);
+            }
             20..=22 if depth > 0 => self.loop_statement(depth, ty),
             23 if depth < 3 => match (&self.result, self.loops.is_empty()) {
                 (Some(_), true) => {
@@ -1495,6 +1650,19 @@ impl Generator {
                 }
                 condition = Expression::IsNothing(place, is_nothing);
             }
+        } else if self.random.chance(50) {
+            let choice = self.random.below(self.program.choices.len());
+            let places = self.places(&Type::Choice(choice), Use::Look);
+            if let Some(place) = self.random.pick(places) {
+                let is = self.random.chance(60);
+                let shape = self.random.below(self.program.choices[choice].len());
+                if can_be_checked(&place) {
+                    let (name, mut steps) = checked(&place.name, &place.steps);
+                    steps.push(Step::Is(shape));
+                    known[usize::from(!is)] = Some((name, steps));
+                }
+                condition = Expression::IsShape(place, choice, shape, is);
+            }
         }
         let before = self.empty.clone();
         let there_before = self.there.clone();
@@ -1556,9 +1724,71 @@ impl Generator {
         Some(vec![Statement::If(condition, yes, no)])
     }
 
+    /// Forgets which shape a place has, because a check says something else.
+    fn forget_shape(&mut self, name: &str, around: &[Step]) {
+        self.there.retain(|(there, steps)| {
+            let is_shape = steps.len() == around.len() + 1
+                && steps.starts_with(around)
+                && matches!(steps.last(), Some(Step::Is(_)));
+            there != name || !is_shape
+        });
+    }
+
+    fn match_statement(&mut self, depth: usize) -> Option<Statement> {
+        let choice = self.random.below(self.program.choices.len());
+        let places = self.places(&Type::Choice(choice), Use::Look);
+        let place = self.random.pick(places).filter(can_be_checked)?;
+        let count = self.program.choices[choice].len();
+        // Some blocks are for several shapes, and the last can be for the rest.
+        let mut arms: Vec<Vec<usize>> = Vec::new();
+        for shape in 0..count {
+            match arms.last_mut() {
+                Some(last) if self.random.chance(20) => last.push(shape),
+                _ => arms.push(vec![shape]),
+            }
+        }
+        if arms.len() > 1 && self.random.chance(40) {
+            *arms.last_mut().expect("there are some") = Vec::new();
+        }
+        let (before, there_before) = (self.empty.clone(), self.there.clone());
+        let (mut ways_out, mut ways_there) = (Vec::new(), Vec::new());
+        let mut blocks = Vec::new();
+        for shapes in arms {
+            self.line.clear();
+            self.changing.clear();
+            self.there = there_before.clone();
+            let (name, mut steps) = checked(&place.name, &place.steps);
+            self.forget_shape(&name, &steps);
+            if let [shape] = shapes[..] {
+                steps.push(Step::Is(shape));
+                self.there.push((name, steps));
+            }
+            let block = self.inner_block(depth);
+            self.close();
+            if !self.ended {
+                ways_out.push(self.empty.clone());
+                ways_there.push(self.there.clone());
+            }
+            blocks.push((shapes, block));
+            self.empty = before.clone();
+            self.ended = false;
+        }
+        self.there = ways_there.pop().unwrap_or_default();
+        self.there
+            .retain(|known| ways_there.iter().all(|way| way.contains(known)));
+        self.ended = ways_out.is_empty();
+        self.empty = ways_out.concat();
+        Some(Statement::Match(place, choice, blocks))
+    }
+
     /// What a check says on one of its two paths. On the other one the value is
     /// missing, whatever was known before.
     fn learn(&mut self, known: &[Option<Checked>; 2], path: usize) {
+        if let Some((name, steps)) = &known[path]
+            && let [around @ .., Step::Is(_)] = &steps[..]
+        {
+            self.forget_shape(name, around);
+        }
         self.there.extend(known[path].clone());
         if let Some((name, steps)) = &known[1 - path] {
             self.there
@@ -1708,6 +1938,21 @@ impl Generator {
                 for (field, ty) in self.program.things[*thing].clone().iter().enumerate() {
                     let mut part = place.clone();
                     part.steps.push(Step::Field(field));
+                    self.parts(part, ty, wanted, for_use, depth - 1, found);
+                }
+            }
+            Type::Choice(choice) => {
+                let shapes = self.program.choices[*choice].clone();
+                let (name, steps) = checked(&place.name, &place.steps);
+                let known = (0..shapes.len()).find(|shape| {
+                    let mut steps = steps.clone();
+                    steps.push(Step::Is(*shape));
+                    self.there.contains(&(name.clone(), steps))
+                });
+                let Some(shape) = known else { return };
+                for (field, ty) in shapes[shape].iter().enumerate() {
+                    let mut part = place.clone();
+                    part.steps.push(Step::Field(packed(shape, field)));
                     self.parts(part, ty, wanted, for_use, depth - 1, found);
                 }
             }
@@ -2006,6 +2251,12 @@ impl Generator {
                 let fields = fields.iter().map(|ty| self.own(ty, deeper)).collect();
                 Expression::Thing(*thing, fields)
             }
+            Type::Choice(choice) => {
+                let shape = self.random.below(self.program.choices[*choice].len());
+                let fields = self.program.choices[*choice][shape].clone();
+                let fields = fields.iter().map(|ty| self.own(ty, deeper)).collect();
+                Expression::Shape(*choice, shape, fields)
+            }
         }
     }
 
@@ -2109,10 +2360,12 @@ fn try_program(seed: u64, folder: &Path, tally: &Mutex<Tally>) -> Result<(), Str
     if !check.status.success() {
         let errors = String::from_utf8_lossy(&check.stderr);
         let is_code = |line: &&str| line.starts_with('E') && line.contains(".flowt line ");
+        // Mistakes with owners, and with checks that don't count any more.
+        let slips = ["E03", "E0233", "E0246", "E0262"];
         let is_ownership = errors
             .lines()
             .filter(is_code)
-            .all(|line| line.starts_with("E03"));
+            .all(|line| slips.iter().any(|code| line.starts_with(code)));
         if careless && is_ownership && check.status.code() == Some(1) {
             tally.lock().unwrap().rejected += 1;
             return Ok(());

@@ -3,7 +3,7 @@
 use super::*;
 use crate::ast::{TypeName, TypeNameKind};
 use crate::library::Part;
-use crate::types::{Field, Type};
+use crate::types::{Field, Shape, Type};
 
 /// The most bytes a thing can hold directly, counting 8 for a number and 24
 /// for a list or text. Values this size sit on the stack.
@@ -22,7 +22,16 @@ impl<'a> Checker<'a> {
         let things = &self.headers.things;
         let ids: Vec<TypeId> = things
             .iter()
-            .map(|thing| self.types.add_thing(&thing.name.text))
+            .map(|thing| {
+                if thing.shapes.is_empty() {
+                    return self.types.add_thing(&thing.name.text);
+                }
+                let shapes = thing.shapes.iter().map(|shape| Shape {
+                    name: shape.name.text.clone(),
+                    fields: shape.fields.start as u32..shape.fields.end as u32,
+                });
+                self.types.add_choice(&thing.name.text, shapes.collect())
+            })
             .collect();
         let mut fields: Vec<Vec<TypeId>> = things
             .iter()
@@ -80,13 +89,13 @@ impl<'a> Checker<'a> {
         numbers: &HashMap<TypeId, usize>,
     ) -> u64 {
         let thing = &self.headers.things[at];
-        let size = fields
+        let sizes: Vec<u64> = fields
             .iter()
             .map(|ty| {
                 let present = self.types.present(*ty);
                 let size = match self.types.get(present) {
                     Type::List(_) | Type::Text => 24,
-                    Type::Thing => match looks[numbers[&present]] {
+                    Type::Thing | Type::Choice => match looks[numbers[&present]] {
                         Look::Done { size } => size,
                         _ => 0,
                     },
@@ -94,7 +103,17 @@ impl<'a> Checker<'a> {
                 };
                 size + if present == *ty { 0 } else { 8 }
             })
-            .sum();
+            .collect();
+        // The shapes of a choice take the same place.
+        let size = match &thing.shapes[..] {
+            [] => sizes.iter().sum(),
+            shapes => {
+                let sizes = shapes
+                    .iter()
+                    .map(|shape| sizes[shape.fields.clone()].iter().sum::<u64>());
+                8 + sizes.max().unwrap_or(0)
+            }
+        };
         let names = thing.fields.iter().map(|(name, _)| name.text.clone());
         let fields = names
             .zip(fields)
@@ -174,6 +193,12 @@ impl<'a> Checker<'a> {
             "array" | "vector" | "vec" => Some("a type such as List of Int"),
             _ => similar(name, self.types.names()),
         };
+        if let Some(choice) = self.headers.choice_with(name) {
+            let choice = &choice.name.text;
+            let message = format!("{name} is a shape of {choice}, and not a type by itself.");
+            self.error(Diagnostic::new(Code::E0214, span, message).fix(format!("write {choice}.")));
+            return Types::UNKNOWN;
+        }
         let fix = match meant {
             _ if Part::with(name).is_some() => {
                 Part::with(name).expect("just checked").missing_use(name)

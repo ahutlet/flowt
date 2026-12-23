@@ -1,0 +1,23 @@
+# error: E0231 line 10
+# error: E0231 line 11
+# error: E0231 line 12
+# error: E0231 line 14
+# error: E0231 line 17
+# error: E0231 line 19
+# error: E0231 line 21
+choice Shape
+    Circle
+    Circle
+    Shape
+    Text
+    Point
+thing Point
+    x: Int
+choice Other
+    Circle
+    Square
+choice Shape
+    Third
+thing Other
+    x: Int
+print 1

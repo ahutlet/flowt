@@ -16,6 +16,8 @@ pub struct Program {
     pub letters: Vec<String>,
     /// Places where the program can stop with an error.
     pub stops: Vec<Stop>,
+    /// The types of the constants that have a place of their own.
+    pub constants: Vec<TypeId>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -209,6 +211,22 @@ pub enum Instruction {
     Inside {
         to: Slot,
         maybe: Slot,
+    },
+    /// Whether a choice has one of these shapes.
+    IsShape {
+        to: Value,
+        choice: Slot,
+        shapes: Vec<u32>,
+    },
+    /// Gives a choice its shape. The fields are built after that.
+    SetShape {
+        choice: Slot,
+        shape: u32,
+    },
+    /// Finds the place of a constant.
+    Constant {
+        to: Slot,
+        constant: u32,
     },
     /// Whether two values that are made of parts have the same parts.
     Equal {

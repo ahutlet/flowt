@@ -1,0 +1,56 @@
+###
+#.$
+#.#
+> Type n, e, s or w to walk, or quit.
+###
+#.$
+#.#
+> You walk on.
+#.$
+#.#
+#..
+> I don't know how to dance.
+#.$
+#.#
+#..
+> You walk on.
+#.#
+#..
+#$#
+> You find some coins, and have 9 now.
+#..
+#.#
+#k.
+> You find a key.
+#.#
+#..
+###
+> You walk on.
+.#.
+..$
+###
+> You find some coins, and have 10 now.
+#.$
+..#
+###
+> You walk on.
+..#
+#.$
+..#
+> You find some coins, and have 18 now.
+.#$
+...
+.#D
+> You walk on.
+#$#
+..#
+#D#
+> You walk on.
+.#$
+...
+.#D
+> You walk on.
+#$#
+..#
+#D#
+> You are out, with 18 coins.
