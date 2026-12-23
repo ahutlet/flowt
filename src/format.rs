@@ -444,6 +444,8 @@ impl Format<'_> {
                 && self.comma(start).is_none()
                 && action.level == start.level + 1
                 && self.is_action(action)
+                // A line with a mistake can start with a comma of its own.
+                && *self.kind(action.first) != TokenKind::Symbol(Symbol::Comma)
                 && is_only
                 && is_plain(start)
                 && is_plain(action)

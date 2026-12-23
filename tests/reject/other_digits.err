@@ -1,0 +1,8 @@
+E0101 tests/reject/other_digits.flowt line 3
+    eggs٣ = 1
+        ^
+Flowt doesn't use the symbol ٣.
+E0101 tests/reject/other_digits.flowt line 4
+    area_in_m² = 2
+             ^
+Flowt doesn't use the symbol ².

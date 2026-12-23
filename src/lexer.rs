@@ -481,7 +481,7 @@ impl<'a> Lexer<'a> {
 
     fn name(&mut self) -> Result<()> {
         let start = self.at;
-        let ends = |c: char| !(c.is_alphanumeric() || c == '_');
+        let ends = |c: char| !(c.is_alphabetic() || c.is_ascii_digit() || c == '_');
         self.at += self.rest().find(ends).unwrap_or(self.rest().len());
         let name = &self.source[start..self.at];
         if !name.is_ascii() {

@@ -141,6 +141,12 @@ fn a_short_if_goes_on_one_line() {
 }
 
 #[test]
+fn a_mistake_with_a_comma_stays_where_it_is() {
+    let text = "if day is 1\n    , print day\n";
+    assert_eq!(formatted("comma.flowt", text).as_deref(), Some(text));
+}
+
+#[test]
 fn a_long_if_gets_a_block() {
     let long = "the_first_name is the_second_name and the_third_name is the_fourth_name";
     check(
