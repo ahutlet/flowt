@@ -1,4 +1,4 @@
 # milestone: 11
-use "parts/shapes.flowt"
+use "shapes.flowt"
 
 print area of Box(width: 2.0, height: 3.0)
