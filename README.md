@@ -50,7 +50,7 @@ the first plan are done: numbers, text, loops, your own functions, lists, maps,
 sets, things, memory that is checked when the program is built, speed close to
 C, values that may be missing, values that have one of several shapes,
 functions for any type, loops on several cores, calling C, and a library for
-text, files, input, sorting, web pages and the clock. The examples show what
+text, files, input, sorting, web pages, JSON, dates and tests. The examples show what
 that is enough for:
 
 - [a tool that searches files](examples/find_text.flowt)
@@ -155,6 +155,7 @@ cargo build --release
 | `flowt check file.flowt` | looks for mistakes without building |
 | `flowt fmt file.flowt` | puts a file, or every file in a folder, into the one official format |
 | `flowt fix file.flowt` | writes what is only forgotten into a file, such as a `use` line or parentheses |
+| `flowt test` | does the tests in a file, or in every file of a folder |
 | `flowt outline file.flowt` | shows what is in a file, without the bodies of its functions |
 | `flowt skills` | teaches your agents Flowt |
 

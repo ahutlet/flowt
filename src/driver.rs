@@ -33,6 +33,9 @@ const PARALLEL: &str = include_str!("../runtime/parallel.c");
 /// What only programs that use the network need, at the end.
 const NETWORK: &str = include_str!("../runtime/network.c");
 
+/// What only programs that read or write JSON need.
+const JSON: &str = include_str!("../runtime/json.c");
+
 /// What only programs that call other functions in C need.
 const FOREIGN: &str = include_str!("../runtime/foreign.c");
 
@@ -571,9 +574,13 @@ impl Compiler {
         let is_c = |step: &ir::Instruction| matches!(step, ir::Instruction::CallC { .. });
         let calls_c = program.instructions().any(is_c);
         let uses_library = is_parallel || calls_c || program.instructions().any(is_foreign);
-        let uses_network = program.instructions().any(|step| {
-            matches!(step, ir::Instruction::CallForeign { function, .. } if function.starts_with("flowt_net_"))
-        });
+        let calls = |start: &str| {
+            program.instructions().any(|step| {
+                matches!(step, ir::Instruction::CallForeign { function, .. } if function.starts_with(start))
+            })
+        };
+        let uses_network = calls("flowt_net_");
+        let uses_json = calls("flowt_json_");
         // A library brings text to C too.
         let calls_c = calls_c || self.is_library;
         let uses_library = uses_library || self.is_library;
@@ -601,6 +608,7 @@ impl Compiler {
             },
             RUNTIME,
             if uses_library { LIBRARY } else { "" },
+            if uses_json { JSON } else { "" },
             if is_parallel { PARALLEL } else { "" },
             if uses_network { NETWORK } else { "" },
             if calls_c { FOREIGN } else { "" },
@@ -614,6 +622,7 @@ impl Compiler {
             uses_library,
             is_parallel,
             uses_network,
+            uses_json,
             is_guarded,
             calls_c,
             gives,

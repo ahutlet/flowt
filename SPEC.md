@@ -1,4 +1,4 @@
-# Flowt language spec, v0.23
+# Flowt language spec, v0.24
 
 Files end in `.flowt`.
 
@@ -576,7 +576,7 @@ print "It has {count of (lines of report)} lines."
 ```
 
 - The `use` lines come first in a file, one part to a line. So the top of a program shows what it touches.
-- The parts are `files`, `input`, `lists` (sections 20 and 21), `network` (section 22), `random` (section 19), `text` and `time`. They hold functions, and `time` also a thing. A file of one's own can be used too (section 21).
+- The parts are `files`, `input`, `json` (section 25), `lists` (sections 20 and 21), `network` (section 22), `random` (section 19), `text` and `time`. They hold functions, and `time` also a thing. A file of one's own can be used too (section 21).
 - A `use` that nothing in the file needs does no harm. Writing the same one twice is an error.
 - Calling a library function without its `use` is an error that says which line to add.
 - Your own functions and things can't have the name of one that a `use` brings in.
@@ -665,6 +665,11 @@ age = Int from "42" otherwise 0
 | `date of time` | the date as text, like `2026-12-22` |
 | `clock of time` | the time of day as text, like `09:05:00` |
 | `seconds_since_1970` | the seconds since the start of 1970, for a time to store or compare |
+| `time_from "2026-12-24 18:30"` | the time that a text says, or a failure |
+| `weekday of time`, `month_name of time` | `Thursday`, `December` |
+| `in_days 21 from time`, `in_months 1 from time`, `in_seconds 90 from time` | so much later, or earlier for a number below zero |
+| `days_from one to other`, `seconds_from one to other` | how long it is from one to the other |
+| `seconds_at time`, `time_at seconds` | a time as the seconds since the start of 1970, and back |
 | `seconds_running` | how long the program has been running, for measuring |
 | `pause_seconds 0.5` | does nothing for that long |
 
@@ -1094,3 +1099,59 @@ This is 5.0, and not 5.4.
 - `flowt run` and `flowt build` leave the tests out. Mistakes in them are found all the same.
 - `test` and `check` are no reserved words. A program can still use them as names, but in a test a line that starts with `check` is always a check.
 - `--json` writes one line for each test that failed, like an error, and then `{"tests":2,"failed":0}`.
+
+## 25. JSON and dates
+
+**JSON** is the text that most programs on the web answer with, such as `{"name": "Bella", "legs": 4}`. The part `json` writes and reads it:
+
+```flowt
+use json
+
+thing Animal
+    name: Text
+    legs: Int
+    owner: Text or nothing
+
+animals = [Animal(name: "Bella", legs: 4, owner: "Ines"), Animal(name: "Rosa", legs: 2, owner: nothing)]
+page = json_of animals
+print page
+
+others: List of Animal = []
+read_json page into changing others otherwise fail
+print others[1].name
+
+print text_at "0.owner" in page otherwise "nobody"
+print whole_at "1.legs" in page otherwise 0
+```
+
+| Function | Does |
+|---|---|
+| `json_of value` | any value as JSON |
+| `read_json page into changing value` | reads JSON into a value that is there already, or fails |
+| `text_at`, `number_at`, `whole_at`, `bool_at` | `text_at "days.0.name" in page` gives the text at that path, or a failure |
+| `items_at path in page` | the items of the list there, each as JSON of its own |
+| `names_at path in page` | the names of the fields there |
+| `json_at path in page` | that part, as JSON |
+
+- A thing has its fields by their names. `nothing` is `null`. A list and a set are a list, and a map is a thing with its keys as names. A shape of a choice without fields is its name, like `"Unpaid"`, and one with fields is `{"Cash": {"amount": 2.0}}`. A number like infinity, which JSON doesn't have, is `null`.
+- When reading, `first_name` also finds `firstName`, `First-Name` and the like. Fields that the thing doesn't have are left out. Fields that aren't in the JSON stay as they were. The items of a list are new, so there only fields that can be `nothing` may be missing.
+- Nothing is guessed: a number in quotes is a text, and 300 doesn't fit into a `UInt8`. The failure says where it is: `[1].legs is a text, and not a number.` If `read_json` fails, the value is as it was before.
+- A path has the names of fields and the positions of items, with dots between them. An empty path is for all of it. A name that has a dot in it works too.
+
+**Dates** are in the part `time`:
+
+```flowt
+use time
+
+due = time_from "2026-12-24" otherwise fail
+print weekday of due
+print date of (in_days 21 from due)
+print date of (in_months 2 from due)
+new_year = time_from "2027-01-01" otherwise fail
+print "{days_from due to new_year} days"
+```
+
+- A `Time` is what a clock here shows. `time_from` also understands `2026-12-24T18:30:05Z` and `+02:00` at the end, and turns that into the time here.
+- `in_months 1` from 31 January is the last day of February.
+- `in_days 1` is the same time on the next day, also when the clocks change that night. `in_seconds 86400` is 24 hours later, which can be another time of day.
+- No date and no number stops a program. Years far beyond what anyone needs are cut to something sensible.

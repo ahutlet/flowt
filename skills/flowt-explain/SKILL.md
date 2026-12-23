@@ -30,7 +30,8 @@ change it.
 1. Say back in plain words what will be different, and for whom. If they could
    mean two things, ask with an example: "With 3 eggs, should it say X or Y?"
 2. Make the smallest change that does it. Keep their names.
-3. `flowt fix`, then `flowt run`, with an example of theirs.
+3. Add a `test` with an example of theirs, then `flowt fix`, `flowt test` and
+   `flowt run`.
 4. Show the lines that changed and what the program does now that it didn't do
    before. Say what you didn't try.
 

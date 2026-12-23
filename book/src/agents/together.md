@@ -42,5 +42,9 @@ things.
 
 ## Let it prove it
 
-"Run it with an order for 0 bags, and with a line that makes no sense." Flowt programs stop
+Say what has to come out, and ask for [tests](/learn/tests): "12 bags from a shed with 30
+leave 18. 40 bags fail." You can read those without knowing the program, and `flowt test`
+says which of them are true.
+
+Then: "Run it with an order for 0 bags, and with a line that makes no sense." Flowt programs stop
 with a clear message instead of a wrong result, but only trying shows what yours does.

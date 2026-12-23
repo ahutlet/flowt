@@ -487,7 +487,9 @@ impl<'a> Lowering<'a> {
         let mut arguments = Vec::new();
         for parameter in &body.parameters {
             let slot = self.slot_of(parameter.local);
-            arguments.push(match self.slots[slot.0 as usize].is_view {
+            // A value of any type is always where C can look at it.
+            let is_place = self.slots[slot.0 as usize].is_view || writes_any(foreign);
+            arguments.push(match is_place {
                 true => Argument::Place(slot),
                 false => Argument::Value(self.load(slot), self.type_of(slot)),
             });
@@ -2244,4 +2246,10 @@ fn root(value: &typed::Expression) -> Option<Local> {
         | ExpressionKind::Inside(inner) => root(inner),
         _ => None,
     }
+}
+
+/// Whether this is the function that writes a value of any type as JSON. The
+/// others only get such a value to change it, and then it has a place anyway.
+fn writes_any(foreign: &typed::Foreign) -> bool {
+    matches!(foreign, typed::Foreign::Library(function) if function == "flowt_json_write")
 }

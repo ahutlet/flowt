@@ -1,0 +1,8 @@
+use time
+
+due = time_from "2026-12-24" otherwise fail
+print weekday of due
+print date of (in_days 21 from due)
+print date of (in_months 2 from due)
+new_year = time_from "2027-01-01" otherwise fail
+print "{days_from due to new_year} days"

@@ -1,0 +1,17 @@
+use json
+
+thing Animal
+    name: Text
+    legs: Int
+    owner: Text or nothing
+
+animals = [Animal(name: "Bella", legs: 4, owner: "Ines"), Animal(name: "Rosa", legs: 2, owner: nothing)]
+page = json_of animals
+print page
+
+others: List of Animal = []
+read_json page into changing others otherwise fail
+print others[1].name
+
+print text_at "0.owner" in page otherwise "nobody"
+print whole_at "1.legs" in page otherwise 0

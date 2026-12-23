@@ -211,12 +211,15 @@ fn the_library_builds_without_warnings() {
         "flowt.c",
         "letters.c",
         "library.c",
+        "json.c",
         "parallel.c",
         "network.c",
         "foreign.c",
     ];
     let source = parts.map(|part| fs::read_to_string(runtime.join(part)).unwrap());
-    let source = ["#define FLOWT_PARALLEL\n".to_string(), source.concat()];
+    // With everything that a program can ask for.
+    let all = "#define FLOWT_GUARDED\n#define FLOWT_GIVES_FUNCTIONS\n#define FLOWT_PARALLEL\n";
+    let source = [all.to_string(), source.concat()];
     let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join("whole_runtime.c");
     fs::write(&path, source.concat()).unwrap();
     let built = Command::new("clang")

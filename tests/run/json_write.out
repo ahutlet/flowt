@@ -1,0 +1,19 @@
+3
+-2.5
+5.0
+0.1
+1.0e300
+1.5e-10
+true
+"a \"quote\", a \\ and\na new line\tand é 🐔"
+[]
+[1, 2]
+[[1], [], [2, 3]]
+{}
+null
+{"name": "Bella", "age": 4, "weight": 512.5, "is_tame": true, "owner": null, "legs": 4}
+{"animals": [{"name": "Bella", "age": 4, "weight": 512.5, "is_tame": true, "owner": null, "legs": 4}], "prices": {"hay": 3.5, "a \"b\"": 2.0}, "boxes": {"1": "one", "-2": "two"}, "colours": ["red"], "big": [18446744073709551615]}
+[{"Cash": {"amount": 2.0}}, {"Card": {"digits": "44", "limit": null}}, "Unpaid"]
+["Sunday", "Monday"]
+null
+0.1

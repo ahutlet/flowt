@@ -998,12 +998,41 @@ typedef struct {
     int64_t second;
 } Time;
 
-void flowt_now(Time *result) {
-    time_t seconds = time(NULL);
+/* What the clock here shows so many seconds after 1970 began. */
+void flowt_time_at(Time *result, int64_t number) {
+    /* Beyond that a year has more than six digits, and some systems give up. */
+    int64_t most = INT64_C(30000000000000);
+    time_t seconds = (time_t)(number > most ? most : number < -most ? -most : number);
     struct tm parts = {0};
     localtime_r(&seconds, &parts);
-    *result = (Time){parts.tm_year + 1900, parts.tm_mon + 1, parts.tm_mday,
-                     parts.tm_hour,        parts.tm_min,     parts.tm_sec};
+    *result = (Time){parts.tm_year + INT64_C(1900), parts.tm_mon + 1, parts.tm_mday,
+                     parts.tm_hour,                 parts.tm_min,     parts.tm_sec};
+}
+
+void flowt_now(Time *result) {
+    flowt_time_at(result, (int64_t)time(NULL));
+}
+
+/* How far the clock here was ahead of the one in Greenwich, in seconds. */
+static int64_t clock_offset(int64_t seconds) {
+    time_t at = (time_t)seconds;
+    struct tm parts = {0};
+    return localtime_r(&at, &parts) == NULL ? 0 : (int64_t)parts.tm_gmtoff;
+}
+
+/* The other way around, for the seconds that this time would be in Greenwich.
+ * An hour that a clock shows twice in the autumn is the first of the two, and
+ * one that it leaves out in the spring counts on from the one before. */
+int64_t flowt_clock_seconds(int64_t there) {
+    int64_t day = 24 * 60 * 60;
+    int64_t before = clock_offset(there - day);
+    int64_t after = clock_offset(there + day);
+    int64_t early = there - before;
+    if (before == after || clock_offset(early) == before) {
+        return early;
+    }
+    int64_t late = there - after;
+    return clock_offset(late) == after ? late : early;
 }
 
 int64_t flowt_seconds_since_1970(void) {
@@ -1147,8 +1176,8 @@ void flowt_list_sort(List *list, int64_t size, OrderItems *order) {
             for (int64_t at = start; at < end; at++) {
                 bool is_left = left < middle && (right == end || order(from + left * size,
                                                                       from + right * size) <= 0);
-                int64_t taken = is_left ? left++ : right++;
-                memcpy(to + at * size, from + taken * size, (size_t)size);
+                int64_t next = is_left ? left++ : right++;
+                memcpy(to + at * size, from + next * size, (size_t)size);
             }
         }
         char *other = from;

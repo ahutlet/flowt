@@ -1,5 +1,20 @@
 # Changes
 
+## 0.3.0
+
+- **Tests:** a program can say what has to be true, in lines like
+  `check price of 12 at 45 is 5.4`. `flowt test` does the tests in a file or a folder,
+  and shows what came out instead if one fails.
+- **JSON:** `json_of` turns any value into JSON, and `read_json` fills a thing or a
+  list from it. `number_at "days.0.high" in page` takes out one value.
+- **Dates:** `time_from` reads one, `in_days` and `in_months` count on from it, and
+  `days_from` says how far apart two are. There are also `weekday` and `month_name`.
+
+New functions in a part of the library can have the same name as one of yours, and then
+Flowt asks you to rename yours. In `time` these are `days_from`, `in_days`, `in_months`,
+`in_seconds`, `month_name`, `seconds_at`, `seconds_from`, `time_at`, `time_from` and
+`weekday`.
+
 ## 0.2.0
 
 - **`flowt skills`** teaches your agents Flowt: one skill for writing programs, and

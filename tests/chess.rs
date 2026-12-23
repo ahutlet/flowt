@@ -105,17 +105,17 @@ fn the_page_and_its_questions_are_answered() {
     let line = "moves=e2e4+e7e5+d1h5+b8c6+f1c4+g8f6";
     let game = ask("/game", line);
     assert!(
-        game.contains("\"h5f7\"") && game.contains("\"ending\":null"),
+        game.contains("\"h5f7\"") && game.contains("\"ending\": null"),
         "{game}"
     );
-    assert!(ask("/move", &format!("{line}&level=6")).contains("\"move\":\"h5f7\""));
+    assert!(ask("/move", &format!("{line}&level=6")).contains("\"move\": \"h5f7\""));
     let game = ask("/game", &format!("{line}+h5f7"));
-    assert!(game.contains("\"written\":\"Qxf7#\""), "{game}");
+    assert!(game.contains("\"written\": \"Qxf7#\""), "{game}");
     assert!(
-        game.contains("\"winner\":\"white\",\"reason\":\"Checkmate\""),
+        game.contains("\"winner\": \"white\", \"reason\": \"Checkmate\""),
         "{game}"
     );
-    assert!(ask("/look", line).contains("\"name\":\"King safety\""));
+    assert!(ask("/look", line).contains("\"name\": \"King safety\""));
 
     // It checks everything that comes from outside.
     for (path, form) in [

@@ -94,18 +94,44 @@ What a person types, and the words after the program's name.
 
 ## time
 
-The clock, and waiting.
+The clock, dates, and waiting.
 
 | Call | Gives | |
 |---|---|---|
 | `now` | Time | The time on the clock where the program runs. |
 | `date of time` | Text | Such as "2026-12-23". |
 | `clock of time` | Text | Such as "09:05:00". |
-| `seconds_since_1970` | Int | A time as one number, to store or to compare. |
+| `weekday of time` | Text | Such as "Thursday". |
+| `month_name of time` | Text | Such as "December". |
+| `time_from written` | Time or fails | A date that somebody wrote, such as "2026-12-24", "2026-12-24 18:30" or "2026-12-24T18:30:05Z". A time from another part of the world, with "Z" or "+02:00" at its end, becomes the time on the clock here. |
+| `days_from first to second` | Int | How many days it is from one date to the other. It is below zero if the second one comes first. What the clock shows doesn't matter. |
+| `seconds_from first to second` | Int |  |
+| `in_days count from start` | Time | So many days later, or before for a number below zero, at the same time of day. |
+| `in_months count from start` | Time | On the same day of the month, or on the last one if that month is shorter. |
+| `in_seconds count from start` | Time |  |
+| `seconds_at time` | Int | A time as one number, to store or to compare: the seconds since 1970 began. |
+| `time_at seconds` | Time | The other way around. |
+| `seconds_since_1970` | Int |  |
 | `seconds_running` | Float | How long the program has been running. It never goes back. |
 | `pause_seconds seconds` |  | Does nothing for this long, such as 0.5 for half a second. |
 
 A **`Time`** has `year: Int`, `month: Int`, `day: Int`, `hour: Int`, `minute: Int`, `second: Int`. 
+
+## json
+
+The text that most programs on the web answer with.
+
+| Call | Gives | |
+|---|---|---|
+| `json_of value` | Text | Any value as JSON. A thing has its fields by their names, and nothing is null. |
+| `read_json page into changing value` | or fails | Reads JSON into a value that is already there, such as a thing or a list of them. A field that isn't in the JSON stays as it was, and one that the thing doesn't have is left out. The names can also be written like firstName. In a list everything is new, so there only what may be nothing can be missing. If it fails, nothing changes. |
+| `text_at path in page` | Text or fails | The text at a path, such as "days.0.name" for the name of the first day. An empty path is for all of it. |
+| `number_at path in page` | Float or fails |  |
+| `whole_at path in page` | Int or fails |  |
+| `bool_at path in page` | Bool or fails |  |
+| `json_at path in page` | Text or fails | Any part of it, as JSON of its own. read_json can go on with that. |
+| `items_at path in page` | List of Text or fails | The items of the list at a path, each as JSON of its own. |
+| `names_at path in page` | List of Text or fails | The names of all fields at a path. |
 
 ## random
 

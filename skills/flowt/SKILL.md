@@ -17,7 +17,11 @@ pages. Flowt is new, so don't guess from other languages.
    says what to write. With `--json` they are one JSON object per line.
 4. `flowt run program.flowt` builds and runs it. What comes after the file goes
    to the program. Run it before you say that it works, also with wrong input.
-5. `flowt build program.flowt` makes a fast program in this folder.
+5. Write a `test` for each function that decides or works something out, with
+   the examples that the person gave you, and do them with
+   `flowt test program.flowt`. If a check isn't true, find out whether the
+   program or the example is wrong. Never change a check only to make it pass.
+6. `flowt build program.flowt` makes a fast program in this folder.
 
 `flowt outline program.flowt` shows what is in a large file without the bodies.
 

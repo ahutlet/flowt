@@ -1,0 +1,33 @@
+Weather(city: "Ottawa é 🐔", high: 0.0, rain_chance: 30, wind: Wind(speed: 5.0, direction: "N"), is_dry: false, hours: [1.0, 2.5, -300.0], notes: ["x": "y"])
+Weather(city: "Ottawa é 🐔", high: 0.0, rain_chance: 30, wind: nothing, is_dry: false, hours: [], notes: ["x": "y"])
+[Animal(name: "Bella", legs: 4, owner: nothing), Animal(name: "Rosa", legs: 2, owner: "Ines")]
+true
+true
+[1: ["a"], -2: []]
+["red"]
+12
+[0].legs is missing. 1 Old
+[1].name is a number, and not a text. 1 Old
+[0].legs is a number that doesn't fit here. 1 Old
+[0].legs is a number that doesn't fit here. 1 Old
+[0].legs isn't a whole number. 1 Old
+[0].legs is a text, and not a number. 1 Old
+[0].name is empty, and not a text. 1 Old
+[0].legs is true or false, and not a number. 1 Old
+[0] is a list, and not a thing with fields. 1 Old
+This is a thing with fields, and not a list. 1 Old
+This JSON ends too early. 1 Old
+This JSON ends too early. 1 Old
+This isn't right in JSON, on line 1: "legs": 4}] 1 Old
+[0] is a number, and not a thing with fields. 1 Old
+This isn't right in JSON, on line 3: ] 1 Old
+A text in this JSON has no end, on line 1. 1 Old
+This isn't right in JSON, on line 1: \x", "legs": 4}] 1 Old
+This isn't right in JSON, on line 1: 1] 1 Old
+This isn't right in JSON, on line 1: <html> 1 Old
+Unpaid
+Cash(amount: 3.0)
+Cash.amount is missing.
+This needs fields after its name.
+This can't be "Gold".
+This isn't right in JSON, on line 1: , "Card": {}}

@@ -1,0 +1,112 @@
+use json
+
+thing Wind
+    speed: Float
+    direction: Text
+
+thing Weather
+    city: Text
+    high: Float
+    rain_chance: Int
+    wind: Wind or nothing
+    is_dry: Bool
+    hours: List of Float
+    notes: Map of Text to Text
+
+thing Animal
+    name: Text
+    legs: UInt8
+    owner: Text or nothing
+
+choice Payment
+    Cash
+        amount: Float
+    Card
+        digits: Text
+        limit: Int or nothing
+    Unpaid
+
+to new_weather returns Weather
+    return Weather(
+        city: "nowhere",
+        high: 0.0,
+        rain_chance: -1,
+        wind: nothing,
+        is_dry: true,
+        hours: [1.0],
+        notes: ["a": "b"],
+    )
+
+# The names can be written the way other languages do it, and what the thing
+# doesn't have is left out.
+page = "{{\"City\": \"Ottawa \\u00e9 \\ud83d\\udc14\", \"rainChance\": 30, \"is-dry\": false, \"unknown\": [1, {{\"a\": null}}], \"wind\": {{\"speed\": 5, \"direction\": \"N\"}}, \"hours\": [1, 2.5, -3e2], \"notes\": {{\"x\": \"y\"}}}}"
+weather = new_weather
+read_json page into changing weather otherwise fail
+print weather
+
+read_json "{{\"wind\": null, \"hours\": []}}" into changing weather otherwise fail
+print weather
+
+animals: List of Animal = []
+read_json " [ {{ \"name\" : \"Bella\" , \"legs\" : 4 }} , {{\"legs\": 2, \"name\": \"Rosa\", \"owner\": \"Ines\"}} ] " into changing animals otherwise fail
+print animals
+
+# What was written comes back the same.
+again: List of Animal = []
+read_json (json_of animals) into changing again otherwise fail
+print again is animals
+paid: List of Payment = [Cash(amount: 2.0), Card(digits: "44", limit: 7), Unpaid]
+others: List of Payment = []
+read_json (json_of paid) into changing others otherwise fail
+print others is paid
+boxes: Map of Int to List of Text = []
+read_json "{{\"1\": [\"a\"], \"-2\": []}}" into changing boxes otherwise fail
+print boxes
+colours: Set of Text = ["blue"]
+read_json "[\"red\", \"red\"]" into changing colours otherwise fail
+print colours
+number = 1
+read_json "12.0" into changing number otherwise fail
+print number
+
+to attempt page: Text
+    animals = [Animal(name: "Old", legs: 1, owner: nothing)]
+    read_json page into changing animals otherwise
+        # Nothing changes if it fails.
+        print "{problem} {count of animals} {animals[0].name}"
+        return
+    print animals
+
+attempt "[{{\"name\": \"Bella\"}}]"
+attempt "[{{\"name\": \"Bella\", \"legs\": 4}}, {{\"name\": 5, \"legs\": 4}}]"
+attempt "[{{\"name\": \"Bella\", \"legs\": 400}}]"
+attempt "[{{\"name\": \"Bella\", \"legs\": -1}}]"
+attempt "[{{\"name\": \"Bella\", \"legs\": 2.5}}]"
+attempt "[{{\"name\": \"Bella\", \"legs\": \"4\"}}]"
+attempt "[{{\"name\": null, \"legs\": 4}}]"
+attempt "[{{\"name\": \"Bella\", \"legs\": true}}]"
+attempt "[[]]"
+attempt "{{}}"
+attempt ""
+attempt "[{{\"name\": \"Bella\", \"legs\": 4}}"
+attempt "[{{\"name\": \"Bella\" \"legs\": 4}}]"
+attempt "[1,]"
+attempt "[]\n\n]"
+attempt "[{{\"name\": \"Be\nlla\", \"legs\": 4}}]"
+attempt "[{{\"name\": \"\\x\", \"legs\": 4}}]"
+attempt "[01]"
+attempt "<html>"
+
+to pay_with page: Text
+    payment: Payment = Unpaid
+    read_json page into changing payment otherwise
+        print problem
+        return
+    print payment
+
+pay_with "\"unpaid\""
+pay_with "{{\"cash\": {{\"amount\": 3}}}}"
+pay_with "{{\"Cash\": {{}}}}"
+pay_with "\"Cash\""
+pay_with "\"Gold\""
+pay_with "{{\"Cash\": {{\"amount\": 1}}, \"Card\": {{}}}}"

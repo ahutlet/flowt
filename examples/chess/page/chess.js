@@ -122,13 +122,13 @@ async function letEngineMove() {
   try {
     // A move that comes at once is hard to follow.
     const pause = new Promise((done) => setTimeout(done, 450));
-    const thought = await ask("/move", { moves: kept.moves.join(" "), level: kept.level });
+    const reply = await ask("/move", { moves: kept.moves.join(" "), level: kept.level });
     await pause;
     if (mine !== round) return;
     mine++; // loading is a new round
-    if (!(await load([...kept.moves, thought.move]))) return;
+    if (!(await load([...kept.moves, reply.move]))) return;
     isThinking = false;
-    lastThought = thought;
+    lastThought = reply.found ?? { depth: 0 }; // it knows some moves without thinking
     find("problem").hidden = true;
     draw();
     speak();
@@ -524,7 +524,7 @@ function drawPlayer(strip, side) {
 
   const taken = document.createElement("div");
   taken.className = "taken";
-  const letters = [...((side === "white" ? position?.whiteTook : position?.blackTook) ?? "")];
+  const letters = [...((side === "white" ? position?.white_took : position?.black_took) ?? "")];
   letters.sort((a, b) => "QRBNP".indexOf(a) - "QRBNP".indexOf(b));
   letters.forEach((letter, place) => {
     const small = document.createElement("i");
@@ -658,7 +658,8 @@ async function look() {
   looking = new AbortController();
   const { signal } = looking;
   try {
-    const seen = await ask("/look", { moves }, signal);
+    const answer = await ask("/look", { moves }, signal);
+    const seen = { ...answer, ...answer.found };
     looks.set(moves, seen);
     if (!signal.aborted) drawLook(seen);
   } catch (error) {
@@ -699,7 +700,7 @@ function drawLook(seen) {
   const isEnd = shown === game.positions.length - 1 && game.ending;
   if (isEnd) {
     find("ahead").textContent = `${game.ending.reason}.`;
-  } else if (seen.line) {
+  } else if (seen.depth) {
     const words = [`A quick look ${seen.depth} ${seen.depth === 1 ? "half-move" : "half-moves"} ahead says `];
     if (seen.mate) words.push(tag("b", `${seen.mate > 0 ? "White" : "Black"} gives checkmate in ${Math.abs(seen.mate)}`));
     else words.push(tag("b", signed(seen.score)));

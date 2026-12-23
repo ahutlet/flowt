@@ -57,7 +57,17 @@ match command
     Quit, break
 ```
 
-**More.** `to first of list: List of any Item returns Item or nothing`. Functions are values: `ordered of animals by weight_of`, or a parameter `test: (function of Int returns Bool)`. `parallel for x in list` may only `add` to outside lists. `use "shapes.flowt"` brings in its `public to` and `public thing`.
+**Tests.** After the functions of a file, for `flowt test file.flowt`:
+
+```
+test "a dozen eggs"
+    check price of 12 at 45 is 5.4
+    check price of -1 at 45 fails with "There are no -1 eggs."
+```
+
+A call in a `check` that can fail needs no `otherwise`. A test sees functions and constants, not what the program stores.
+
+**More.** `to first of list: List of any Item returns Item or nothing`. Functions are values: `ordered of animals by weight_of`, or a parameter `is_right: (function of Int returns Bool)`. `parallel for x in list` may only `add` to outside lists. `use "shapes.flowt"` brings in its `public to` and `public thing`.
 
 **Library.**
 
@@ -66,5 +76,6 @@ match command
 - Files: `page = contents of path otherwise fail`, `save text to path otherwise fail`, `append text to path`, `files in folder`. What isn't text: `file_bytes of path` gives a `List of UInt8`, `save_bytes list to path`. These can fail. `is_file at path`. `program_folder` is where the program's own files are.
 - Lists: `sorted of list`, `sort changing list`, `reversed of list`, `filled with 0 by 240`, `position of x in list` (or nothing), `ordered of list by weight_of`, `filtered of list by is_heavy`, `converted of list by name_of`, `items of list from 0 to 2`, `keys of map`, `values of map`, `root of x`.
 - Random: `random from 1 to 6`, `random_item of list`, `shuffle changing list`.
-- Time: `now`, `date of now`, `seconds_running`, `pause_seconds 0.5`.
+- Time: `now`, `date of now`, `seconds_running`, `pause_seconds 0.5`. `due = time_from "2026-12-24" otherwise fail`, `in_days 21 from due`, `in_months 1 from due`, `days_from now to due`, `weekday of due`.
+- JSON: `json_of value` for any value. `read_json page into changing weather otherwise fail` fills a thing or a list that is there already (`list: List of Day = []`). One value: `number_at "days.0.high" in page otherwise fail`, `text_at`, `whole_at`, `bool_at`, `items_at "days" in page`.
 - Network: `serve at "localhost:8080" by respond`, `serve_with changing farm at ...` for data that answers change, `file_page of request.path in "public"` for pictures and other files. `page = fetch from "https://..." otherwise fail`, then `page.status` and `page.body`. `send_request "POST" to address with headers with body`. Not a website: `c = connect to "host:123" otherwise fail`, `send_line "hi" to c`, `read_line from c`, `close c`.

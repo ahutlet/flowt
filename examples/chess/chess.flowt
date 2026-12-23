@@ -21,11 +21,11 @@
 
 use files
 use input
+use json
 use network
 use text
 use "answers.flowt"
 use "evaluation.flowt"
-use "json.flowt"
 
 # The parts of the page. Nothing else can be asked for.
 constant page_files = [
@@ -56,7 +56,7 @@ to respond to request: Request returns Response
         if name is in page_files, return page_file name
     if request.method is "POST" and path is in ["/game", "/look", "/move"]
         answer = answer_to path with (form of request) otherwise
-            return json_page of (json_thing of [text_field "problem" with problem]) with 400
+            return json_page of (json_of ["problem": copy of problem]) with 400
         return json_page of answer with 200
     return plain_page of "There is no page called {path}." with 404
 

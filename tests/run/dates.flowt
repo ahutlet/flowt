@@ -1,0 +1,65 @@
+use time
+
+to day written: Text returns Time
+    return time_from written otherwise Time(year: 0, month: 1, day: 1, hour: 0, minute: 0, second: 0)
+
+test "days between dates"
+    check days_from (day "2026-12-24") to (day "2027-01-01") is 8
+    check days_from (day "2027-01-01") to (day "2026-12-24") is -8
+    check days_from (day "2026-12-24 23:59") to (day "2026-12-25 00:01") is 1
+    check days_from (day "2000-01-01") to (day "2100-01-01") is 36525
+    check days_from (day "0001-01-01") to (day "1970-01-01") is 719162
+    check days_from (day "2024-02-28") to (day "2024-03-01") is 2
+    check days_from (day "2100-02-28") to (day "2100-03-01") is 1
+
+test "the weekday, and the name of the month"
+    check weekday of (day "2026-12-23") is "Wednesday"
+    check weekday of (day "1970-01-01") is "Thursday"
+    check weekday of (day "1969-12-31") is "Wednesday"
+    check weekday of (day "2000-02-29") is "Tuesday"
+    check month_name of (day "2026-12-23") is "December"
+    check month_name of (day "2026-01-01") is "January"
+
+test "days and months later, and before"
+    christmas = day "2026-12-24 18:30:05"
+    check in_days 21 from christmas is day "2027-01-14 18:30:05"
+    check in_days -24 from christmas is day "2026-11-30 18:30:05"
+    check in_days 0 from christmas is christmas
+    check in_days 366 from (day "2024-01-01") is day "2025-01-01"
+    check in_months 1 from (day "2026-01-31") is day "2026-02-28"
+    check in_months 1 from (day "2024-01-31") is day "2024-02-29"
+    check in_months 13 from (day "2026-12-24") is day "2028-01-24"
+    check in_months -12 from (day "2026-12-24") is day "2025-12-24"
+    check in_months -1 from (day "2026-03-31") is day "2026-02-28"
+
+test "seconds, on one day"
+    start = day "2026-06-15 12:00"
+    check seconds_from start to (day "2026-06-15 13:01:05") is 3665
+    check in_seconds 3665 from start is day "2026-06-15 13:01:05"
+    check in_seconds -60 from start is day "2026-06-15 11:59"
+    check time_at (seconds_at start) is start
+
+test "what a date looks like"
+    check date of (time_from "2026-12-24" otherwise now) is "2026-12-24"
+    check clock of (time_from "2026-12-24T18:30" otherwise now) is "18:30:00"
+    check time_from "2026-12-24 18:30:05.123" is time_from "2026-12-24 18:30:05"
+    check time_from " 2026-12-24 " is time_from "2026-12-24"
+    for wrong in ["", "tomorrow", "2026-13-01", "2026-02-29", "2026-00-10", "2026-01-00", "2026-1-1", "24.12.2026"]
+        check time_from wrong fails
+    for wrong in ["2026-12-24 24:00", "2026-12-24 12", "2026-12-24 12:60", "2026-12-24 12:00:60", "2026-12-24x12:00"]
+        check time_from wrong fails
+    for wrong in ["2026-12-24 12:00+1", "2026-12-24 12:00 Z", "2026-12-24 12:00+25:00", "2026-12-24 +2:00", "20é6-12-24"]
+        check time_from wrong fails
+    check time_from "2026-02-29" fails with "2026-02-29 isn't a date. It has to look like 2026-12-24 or 2026-12-24 18:30."
+
+test "no number stops a program"
+    huge = 9223372036854775807
+    far = Time(year: huge, month: -huge, day: huge, hour: huge, minute: -huge, second: 1)
+    for time in [copy of far, in_days huge from far, in_months (-huge) from far, in_seconds huge from far, time_at huge, time_at (-huge)]
+        check weekday of time is not ""
+        check month_name of time is not ""
+        check seconds_from time to time is 0
+        check days_from time to time is 0
+
+print date of (in_days 21 from (day "2026-12-24"))
+print weekday of (day "2026-12-24")

@@ -1,4 +1,6 @@
-# The clock, and how long things take.
+# The clock, dates, and how long things take.
+
+use text
 
 public thing Time
     year: Int
@@ -20,7 +22,100 @@ public to date of time: Time returns Text
 public to clock of time: Time returns Text
     return "{padded time.hour to 2}:{padded time.minute to 2}:{padded time.second to 2}"
 
-# A time as one number, to store or to compare.
+# Such as "Thursday".
+public to weekday of time: Time returns Text
+    names = ["Thursday", "Friday", "Saturday", "Sunday", "Monday", "Tuesday", "Wednesday"]
+    return copy of names[rest_of (day_number of time) by 7]
+
+# Such as "December".
+public to month_name of time: Time returns Text
+    names = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+    return copy of names[rest_of (time.month - 1) by 12]
+
+# A date that somebody wrote, such as "2026-12-24", "2026-12-24 18:30" or
+# "2026-12-24T18:30:05Z". A time from another part of the world, with "Z" or
+# "+02:00" at its end, becomes the time on the clock here.
+public to time_from written: Text returns Time or fails
+    word = trimmed of written
+    refused = "{word} isn't a date. It has to look like 2026-12-24 or 2026-12-24 18:30."
+    letters = letters of word
+    if not (looks_like "0000-00-00" at 0 in letters), fail refused
+    time = Time(
+        year: number_in letters from 0 to 3,
+        month: number_in letters from 5 to 6,
+        day: number_in letters from 8 to 9,
+        hour: 0,
+        minute: 0,
+        second: 0,
+    )
+    if time.month < 1 or time.month > 12 or time.day < 1, fail refused
+    if time.day > (days_in time.month in time.year), fail refused
+    if count of letters is 10, return time
+
+    if not (letters[10] is in ["T", "t", " "]), fail refused
+    if not (looks_like "00:00" at 11 in letters), fail refused
+    time.hour = number_in letters from 11 to 12
+    time.minute = number_in letters from 14 to 15
+    place = 16
+    if looks_like ":00" at place in letters
+        time.second = number_in letters from 17 to 18
+        place = 19
+        # Parts of a second don't count.
+        if place < count of letters and letters[place] is "."
+            place = place + 1
+            while place < count of letters and is_digit letters[place]
+                place = place + 1
+    if time.hour > 23 or time.minute > 59 or time.second > 59, fail refused
+    if place is count of letters, return time
+
+    # What comes now says how far that clock is ahead of the one in Greenwich.
+    ahead = 0
+    if letters[place] is in ["Z", "z"] and place is count of letters - 1
+        return time_at (seconds_in time)
+    if not (letters[place] is in ["+", "-"]), fail refused
+    if looks_like "00:00" at (place + 1) in letters and count of letters is place + 6
+        ahead = (number_in letters from (place + 1) to (place + 2)) * 60 + number_in letters from (place + 4) to (place + 5)
+    else if looks_like "0000" at (place + 1) in letters and count of letters is place + 5
+        ahead = (number_in letters from (place + 1) to (place + 2)) * 60 + number_in letters from (place + 3) to (place + 4)
+    else
+        fail refused
+    if ahead > 24 * 60, fail refused
+    if letters[place] is "-", ahead = -ahead
+    return time_at (seconds_in time - ahead * 60)
+
+# How many days it is from one date to the other. It is below zero if the second
+# one comes first. What the clock shows doesn't matter.
+public to days_from first: Time to second: Time returns Int
+    return day_number of second - day_number of first
+
+public to seconds_from first: Time to second: Time returns Int
+    return seconds_at second - seconds_at first
+
+# So many days later, or before for a number below zero, at the same time of day.
+public to in_days count: Int from start: Time returns Time
+    return on_day (day_number of start + sensible count) at start
+
+# On the same day of the month, or on the last one if that month is shorter.
+public to in_months count: Int from start: Time returns Time
+    months = sensible start.year * 12 + sensible start.month - 1 + sensible count
+    time = copy of start
+    time.year = parts_of months by 12
+    time.month = rest_of months by 12 + 1
+    last = days_in time.month in time.year
+    if time.day > last, time.day = last
+    return time
+
+public to in_seconds count: Int from start: Time returns Time
+    return time_at (seconds_at start + sensible count)
+
+# A time as one number, to store or to compare: the seconds since 1970 began.
+public to seconds_at time: Time returns Int
+    return clock_seconds (seconds_in time)
+
+# The other way around.
+public to time_at seconds: Int returns Time
+    foreign flowt_time_at
+
 public to seconds_since_1970 returns Int
     foreign flowt_seconds_since_1970
 
@@ -40,3 +135,82 @@ to padded number: Int to digits: Int returns Text
         if number < limit, text = "0{text}"
         limit = limit * 10
     return text
+
+# How many days after the first one of 1970 a date is. The years begin in March
+# here, so that the day which only some years have comes last.
+to day_number of time: Time returns Int
+    months = sensible time.year * 12 + sensible time.month - 3
+    year = parts_of months by 12
+    days = (153 * (rest_of months by 12) + 2) // 5 + sensible time.day - 1
+    long_years = parts_of year by 4 - parts_of year by 100 + parts_of year by 400
+    return year * 365 + long_years + days - 719468
+
+# The date with this number, and the time of day from another one.
+to on_day number: Int at clock: Time returns Time
+    days = number + 719468
+    # 400 years always have as many days.
+    round = parts_of days by 146097
+    rest = rest_of days by 146097
+    year = (rest - rest // 1460 + rest // 36524 - rest // 146096) // 365
+    days = rest - (year * 365 + year // 4 - year // 100)
+    month = (5 * days + 2) // 153
+    time = copy of clock
+    time.day = days - (153 * month + 2) // 5 + 1
+    months = (round * 400 + year) * 12 + month + 2
+    time.year = parts_of months by 12
+    time.month = rest_of months by 12 + 1
+    return time
+
+to days_in month: Int in year: Int returns Int
+    if month is 2
+        is_long = year % 4 is 0 and (year % 100 is not 0 or year % 400 is 0)
+        if is_long, return 29
+        return 28
+    if month is in [4, 6, 9, 11], return 30
+    return 31
+
+# The seconds since 1970 if this were the time in Greenwich.
+to seconds_in time: Time returns Int
+    hours = day_number of time * 24 + sensible time.hour
+    return (hours * 60 + sensible time.minute) * 60 + sensible time.second
+
+# How often a size fits into a number, and what is left. Below zero, // and %
+# round the other way.
+to parts_of number: Int by size: Int returns Int
+    if number % size < 0, return number // size - 1
+    return number // size
+
+to rest_of number: Int by size: Int returns Int
+    left = number % size
+    if left < 0, return left + size
+    return left
+
+# Nobody means a larger number than this in a date, and with it nothing here can
+# get too large.
+to sensible number: Int returns Int
+    most = 100000000000
+    if number > most, return most
+    if number < -most, return -most
+    return number
+
+to clock_seconds there: Int returns Int
+    foreign flowt_clock_seconds
+
+# Whether the letters from here on have digits where the pattern has zeros, and
+# the same marks.
+to looks_like pattern: Text at start: Int in letters: List of Text returns Bool
+    if start + length of pattern > count of letters, return false
+    place = start
+    for mark in pattern
+        if mark is "0"
+            if not (is_digit letters[place]), return false
+        else if letters[place] is not mark
+            return false
+        place = place + 1
+    return true
+
+to number_in letters: List of Text from first: Int to last: Int returns Int
+    number = 0
+    for place in first to last
+        number = number * 10 + unicode of letters[place] - 48
+    return number

@@ -1,0 +1,47 @@
+# error: E0910 line 47
+use json
+use text
+
+page = "{{\"name\": \"Farm\", \"open\": true, \"example.com\": 5, \"a.b\": {{\"c\": 1}}, \"a\": {{\"b\": 2}}, \"days\": [{{\"high\": 21.5, \"low\": 3}}, {{\"high\": null}}], \"empty\": \"\"}}"
+print text_at "name" in page otherwise fail
+print number_at "days.0.high" in page otherwise fail
+print whole_at "days.0.low" in page otherwise fail
+print bool_at "open" in page otherwise fail
+print whole_at "example.com" in page otherwise fail
+print whole_at "a.b.c" in page otherwise fail
+print whole_at "a" in page otherwise -1
+print json_at "days.0" in page otherwise fail
+days = items_at "days" in page otherwise fail
+for day in days
+    print "{number_at "high" in day otherwise 0.0} {names_at "" in day otherwise []}"
+print names_at "" in page otherwise fail
+print items_at "" in "[1, \"two\", [3]]" otherwise fail
+
+to attempt_number page: Text
+    print number_at "" in page otherwise
+        print problem
+        return
+
+to attempt path: Text in page: Text
+    print text_at path in page otherwise
+        print problem
+        return
+
+attempt "nam" in page
+attempt "days" in page
+attempt "days.5.high" in page
+attempt "days.x" in page
+attempt "days.1.high" in page
+attempt "name.first" in page
+attempt "open" in page
+attempt "empty" in page
+for wrong in ["", "[1, 2", "nonsense"]
+    print items_at "" in wrong otherwise
+        print problem
+        continue
+attempt_number "1e999"
+attempt_number "-1.5e2"
+print count of (letters of (repeated "[" by 100000))
+print items_at "" in (repeated "[" by 100000) otherwise
+    print problem
+    fail "the end"

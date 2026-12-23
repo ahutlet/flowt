@@ -1,0 +1,27 @@
+Farm
+21.5
+3
+true
+5
+1
+-1
+{"high": 21.5, "low": 3}
+21.5 ["high", "low"]
+0.0 ["high"]
+["name", "open", "example.com", "a.b", "a", "days", "empty"]
+["1", "\"two\"", "[3]"]
+There is no "nam" here.
+days is a list, and not a text.
+There is no "days.5.high" here.
+There is no "days.x" here.
+days.1.high is empty, and not a text.
+There is no "name.first" here.
+open is true or false, and not a text.
+
+This JSON ends too early.
+This JSON ends too early.
+This isn't right in JSON, on line 1: nonsense
+This is a number that doesn't fit here.
+-150.0
+100000
+This has too much inside each other.

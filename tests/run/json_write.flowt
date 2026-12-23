@@ -1,0 +1,62 @@
+use json
+
+thing Animal
+    name: Text
+    age: Int
+    weight: Float
+    is_tame: Bool
+    owner: Text or nothing
+    legs: UInt8
+
+thing Barn
+    animals: List of Animal
+    prices: Map of Text to Float
+    boxes: Map of Int to Text
+    colours: Set of Text
+    big: List of UInt64
+
+choice Payment
+    Cash
+        amount: Float
+    Card
+        digits: Text
+        limit: Int or nothing
+    Unpaid
+
+choice Day
+    Monday
+    Sunday
+
+print json_of 3
+print json_of -2.5
+print json_of 5.0
+print json_of 0.1
+print json_of 1.0e300
+print json_of 1.5e-10
+print json_of true
+print json_of "a \"quote\", a \\ and\na new line\tand é 🐔"
+none: List of Int = []
+print json_of none
+print json_of [1, 2]
+print json_of [[1], [], [2, 3]]
+empty: Map of Text to Int = []
+print json_of empty
+missing: Int or nothing = nothing
+print json_of missing
+bella = Animal(name: "Bella", age: 4, weight: 512.5, is_tame: true, owner: nothing, legs: 4)
+print json_of bella
+colours: Set of Text = ["red"]
+print json_of Barn(
+    animals: [copy of bella],
+    prices: ["hay": 3.5, "a \"b\"": 2.0],
+    boxes: [1: "one", -2: "two"],
+    colours: give colours,
+    big: [18446744073709551615],
+)
+paid: List of Payment = [Cash(amount: 2.0), Card(digits: "44", limit: nothing), Unpaid]
+print json_of paid
+days: List of Day = [Sunday, Monday]
+print json_of days
+print json_of (1.0 / 0.0)
+small: Float32 = 0.1
+print json_of small

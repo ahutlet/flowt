@@ -1,0 +1,56 @@
+# JSON, which most programs on the web answer with. It is a text like
+# {"name": "Bella", "age": 4}.
+
+# Any value as JSON. A thing has its fields by their names, and nothing is null.
+public to json_of value: any Value returns Text
+    foreign flowt_json_write
+
+# Reads JSON into a value that is already there, such as a thing or a list of
+# them. A field that isn't in the JSON stays as it was, and one that the thing
+# doesn't have is left out. The names can also be written like firstName. In a
+# list everything is new, so there only what may be nothing can be missing. If it
+# fails, nothing changes.
+public to read_json page: Text into changing value: any Value returns nothing or fails
+    new = copy of value
+    fill changing new from page otherwise fail
+    value = give new
+
+# The text at a path, such as "days.0.name" for the name of the first day. An
+# empty path is for all of it.
+public to text_at path: Text in page: Text returns Text or fails
+    word = ""
+    fill_at changing word about path in page otherwise fail
+    return word
+
+public to number_at path: Text in page: Text returns Float or fails
+    number = 0.0
+    fill_at changing number about path in page otherwise fail
+    return number
+
+public to whole_at path: Text in page: Text returns Int or fails
+    number = 0
+    fill_at changing number about path in page otherwise fail
+    return number
+
+public to bool_at path: Text in page: Text returns Bool or fails
+    answer = false
+    fill_at changing answer about path in page otherwise fail
+    return answer
+
+# Any part of it, as JSON of its own. read_json can go on with that.
+public to json_at path: Text in page: Text returns Text or fails
+    foreign flowt_json_find
+
+# The items of the list at a path, each as JSON of its own.
+public to items_at path: Text in page: Text returns List of Text or fails
+    foreign flowt_json_items
+
+# The names of all fields at a path.
+public to names_at path: Text in page: Text returns List of Text or fails
+    foreign flowt_json_names
+
+to fill changing value: any Value from page: Text returns nothing or fails
+    foreign flowt_json_read
+
+to fill_at changing value: any Value about path: Text in page: Text returns nothing or fails
+    foreign flowt_json_read_at

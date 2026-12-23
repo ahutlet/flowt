@@ -16,7 +16,7 @@ pub const ALWAYS: Part = Part {
     source: include_str!("../library/numbers.flowt"),
 };
 
-pub const PARTS: [Part; 7] = [
+pub const PARTS: [Part; 8] = [
     Part {
         name: "files",
         source: include_str!("../library/files.flowt"),
@@ -24,6 +24,10 @@ pub const PARTS: [Part; 7] = [
     Part {
         name: "input",
         source: include_str!("../library/input.flowt"),
+    },
+    Part {
+        name: "json",
+        source: include_str!("../library/json.flowt"),
     },
     Part {
         name: "lists",

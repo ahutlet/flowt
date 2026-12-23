@@ -97,10 +97,19 @@ if [ "$command" = flowt ]; then
         *)
             command=$home/bin/flowt
             echo
-            echo "To start it as \"flowt\", add this line to the file your shell reads at its start"
-            echo "(~/.bashrc or ~/.zshrc), and open a new terminal:"
-            echo
-            echo "    export PATH=\"\$HOME/.local/bin:\$PATH\""
+            case ${SHELL:-} in
+                */fish)
+                    echo "To start it as \"flowt\", run this once:"
+                    echo
+                    echo "    fish_add_path ~/.local/bin"
+                    ;;
+                *)
+                    echo "To start it as \"flowt\", add this line to the file your shell reads at its start"
+                    echo "(~/.bashrc or ~/.zshrc), and open a new terminal:"
+                    echo
+                    echo "    export PATH=\"\$HOME/.local/bin:\$PATH\""
+                    ;;
+            esac
             ;;
     esac
 fi

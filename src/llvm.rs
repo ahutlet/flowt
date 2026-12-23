@@ -31,6 +31,9 @@ const RUNTIME: &str = "\
 %List = type { ptr, i64, i64 }
 %Map = type { ptr, i64, i64, i64, ptr }
 %MapKind = type { i64, i64, i64, i64, i64, ptr, ptr, ptr, ptr, ptr, ptr, ptr, ptr, ptr, i64 }
+%FieldDescription = type { ptr, i64, i64, ptr }
+%ShapeDescription = type { ptr, i64, i64, i64 }
+%Description = type { i64, i64, i64, ptr, ptr, ptr, i64, ptr, i64, ptr, ptr }
 
 
 declare void @flowt_stop(ptr nocapture, i64) cold noreturn nounwind
@@ -492,6 +495,8 @@ enum Action {
     Hash,
     /// Which of two comes first.
     Order,
+    /// Not a function, but a constant that says what a type is made of.
+    Describe,
 }
 
 impl Action {
@@ -503,6 +508,7 @@ impl Action {
             Action::Show => "show",
             Action::Hash => "hash",
             Action::Order => "order",
+            Action::Describe => "described",
         }
     }
 }
@@ -622,12 +628,127 @@ fn write_map_kind(ty: TypeId, types: &Types, helpers: &mut Helpers, out: &mut St
     );
 }
 
+/// Defines what a type is made of, for JSON. That is Description in
+/// `runtime/json.c`.
+fn describe(ty: TypeId, types: &Types, helpers: &mut Helpers, out: &mut String) {
+    let me = format!("@described.{}", ty.number());
+    let mut also = |action: Action, ty: TypeId| helper(action, ty, helpers);
+    let none = || "ptr null".to_string();
+    let offset = |ty: &str, place: u32| {
+        format!("i64 ptrtoint (ptr getelementptr ({ty}, ptr null, i32 0, i32 {place}) to i64)")
+    };
+    let (mut item, mut value, mut kind) = (none(), none(), none());
+    let mut detail = "i64 0".to_string();
+    // In the order of the names in C.
+    let what = match types.get(ty) {
+        Type::Whole { signed: true, .. } => 0,
+        Type::Whole { signed: false, .. } => 1,
+        Type::Decimal { .. } => 2,
+        Type::Bool => 3,
+        Type::Text => 4,
+        Type::List(inner) => {
+            item = format!("ptr {}", also(Action::Describe, inner));
+            5
+        }
+        Type::Map(key, inner) => {
+            item = format!("ptr {}", also(Action::Describe, key));
+            let inner = types.known_maybe(inner);
+            value = format!("ptr {}", also(Action::Describe, inner));
+            also(Action::Hash, ty);
+            kind = format!("ptr {}", map_kind(ty));
+            6
+        }
+        Type::Set(inner) => {
+            item = format!("ptr {}", also(Action::Describe, inner));
+            also(Action::Hash, ty);
+            kind = format!("ptr {}", map_kind(ty));
+            7
+        }
+        Type::Maybe(inner) => {
+            item = format!("ptr {}", also(Action::Describe, inner));
+            detail = offset(&type_name(types, ty), 1);
+            8
+        }
+        Type::Thing => 9,
+        Type::Choice => {
+            let bytes = if tag(types, ty) == "i16" { 2 } else { 8 };
+            detail = format!("i64 {bytes}");
+            10
+        }
+        _ => 11,
+    };
+    let is_made = matches!(what, 9 | 10);
+    let fields = if is_made { types.fields(ty) } else { &[] };
+    let mut names = String::new();
+    let mut named = |name: &str| {
+        let at = format!("{me}.name.{}", names.matches('\n').count());
+        let _ = writeln!(
+            names,
+            "{at} = private unnamed_addr constant {}",
+            bytes(name)
+        );
+        format!("ptr {at}, i64 {}", name.len())
+    };
+    let mut described = Vec::new();
+    for (at, field) in fields.iter().enumerate() {
+        let (inside, place) = field_place(types, ty, at as u32);
+        described.push(format!(
+            "%FieldDescription {{ {}, {}, ptr {} }}",
+            named(&field.name),
+            offset(&inside, place),
+            also(Action::Describe, field.ty)
+        ));
+    }
+    let mut shapes = Vec::new();
+    if what == 10 {
+        for shape in types.shapes(ty) {
+            let range = shape.fields_range();
+            shapes.push(format!(
+                "%ShapeDescription {{ {}, i64 {}, i64 {} }}",
+                named(&shape.name),
+                range.start,
+                range.len()
+            ));
+        }
+    }
+    let free = match types.copies_freely(ty) {
+        true => none(),
+        false => format!("ptr {}", also(Action::Free, ty)),
+    };
+    let size = size(types, ty);
+    out.push_str(&names);
+    let mut list = |parts: &[String], what: &str, end: &str| {
+        if parts.is_empty() {
+            return none();
+        }
+        let _ = writeln!(
+            out,
+            "{me}.{end} = internal constant [{} x %{what}] [{}]",
+            parts.len(),
+            parts.join(", ")
+        );
+        format!("ptr {me}.{end}")
+    };
+    let field_list = list(&described, "FieldDescription", "fields");
+    let shape_list = list(&shapes, "ShapeDescription", "shapes");
+    let _ = writeln!(
+        out,
+        "{me} = internal constant %Description {{ i64 {what}, {size}, {detail}, {item}, {value}, {field_list}, i64 {}, {shape_list}, i64 {}, {kind}, {free} }}",
+        described.len(),
+        shapes.len()
+    );
+}
+
 /// Writes the functions that copy, free and compare things, and the ones that
 /// lists use for their items.
 fn write_helpers(mut waiting: Helpers, types: &Types, options: &Options, out: &mut String) {
     let mut written = Helpers::new();
     while let Some((what, ty)) = waiting.pop_first() {
         if !written.insert((what, ty)) {
+            continue;
+        }
+        if what == Action::Describe {
+            describe(ty, types, &mut waiting, out);
             continue;
         }
         if what == Action::Hash && types.key(ty).is_some() {
@@ -642,6 +763,7 @@ fn write_helpers(mut waiting: Helpers, types: &Types, options: &Options, out: &m
             Action::Equal => ("zeroext i1", "ptr %a, ptr %b", "ptr %a, ptr %b"),
             Action::Hash => ("i64", "ptr %a", "ptr %a"),
             Action::Order => ("i64", "ptr %a, ptr %b", "ptr %a, ptr %b"),
+            Action::Describe => unreachable!("that is no function"),
         };
         let _ = writeln!(
             out,
@@ -726,7 +848,7 @@ fn choice(
     let from = match what {
         Action::Free | Action::Equal | Action::Hash => "a",
         Action::Copy | Action::Show => "b",
-        Action::Order => unreachable!("only numbers and texts have an order"),
+        Action::Order | Action::Describe => unreachable!("choices have no order"),
     };
     let _ = writeln!(out, "  %shape = load {tag}, ptr %{from}{NUMBER}");
     match what {
@@ -743,7 +865,7 @@ fn choice(
             let _ = writeln!(out, "  %wide = zext {tag} %shape to i64");
             let _ = writeln!(out, "  %first = call i64 @flowt_hash_whole(i64 %wide)");
         }
-        Action::Free | Action::Show | Action::Order => {}
+        Action::Free | Action::Show | Action::Order | Action::Describe => {}
     }
     let shapes = types.shapes(ty);
     // Every shape shows its name, but only fields need anything else.
@@ -932,7 +1054,7 @@ fn maybe(
         Action::Copy => ("b", "ptr %a.inside, ptr %b.inside"),
         Action::Show => ("b", "ptr %a, ptr %b.inside"),
         Action::Equal => ("a", "ptr %a.inside, ptr %b.inside"),
-        Action::Order => unreachable!("only numbers and texts have an order"),
+        Action::Order | Action::Describe => unreachable!("choices have no order"),
     };
     let _ = writeln!(out, "  %there = load i1, ptr %{from}{NUMBER}");
     match what {
@@ -945,7 +1067,7 @@ fn maybe(
             let _ = writeln!(out, "  br i1 %alike, label %both, label %different");
             let _ = writeln!(out, "different:\n  ret i1 false\nboth:");
         }
-        Action::Free | Action::Show | Action::Hash | Action::Order => {}
+        Action::Free | Action::Show | Action::Hash | Action::Order | Action::Describe => {}
     }
     let _ = writeln!(
         out,
@@ -1568,7 +1690,7 @@ impl Writer<'_> {
                 self.check_room();
                 let name = self.operand(function, *ty);
                 let result = self.ty(*result);
-                let passed = self.passed(into, arguments);
+                let passed = self.passed("", into, arguments);
                 let to = to.map_or(String::new(), |to| format!("%v{} = ", to.0));
                 // It may be a call to this function again, as in `call`.
                 line!(self, "  {to}notail call {result} {name}({passed})");
@@ -1771,7 +1893,7 @@ impl Writer<'_> {
                 self.intrinsics
                     .insert(format!("{result} @{function}({types}) nounwind"));
                 let to = to.map_or(String::new(), |(to, _)| format!("%v{} = ", to.0));
-                let passed = self.passed(into, arguments);
+                let passed = self.passed(function, into, arguments);
                 line!(self, "  {to}call {result} @{function}({passed})");
             }
             Instruction::CallC {
@@ -2175,7 +2297,7 @@ impl Writer<'_> {
         }
         let result = self.ty(function.result);
         let (_, name) = self.name(at);
-        let passed = self.passed(into, arguments);
+        let passed = self.passed("", into, arguments);
         let to = to.map_or(String::new(), |to| format!("%v{} = ", to.0));
         // LLVM would turn some recursion into loops, and a loop never runs out
         // of room. Endless recursion has to stop, so it may not do that here.
@@ -2442,13 +2564,17 @@ impl Writer<'_> {
     }
 
     /// What goes between the parentheses of a call.
-    fn passed(&mut self, into: &[Slot], arguments: &[Argument]) -> String {
+    fn passed(&mut self, function: &str, into: &[Slot], arguments: &[Argument]) -> String {
         let into = into.iter().map(|slot| format!("ptr %s{}", slot.0));
         let arguments = arguments.iter().map(|argument| match argument {
             Argument::Value(value, ty) => {
                 format!("{} {}", self.taken(*ty), self.operand(value, *ty))
             }
             Argument::Place(slot) => format!("ptr %s{}", slot.0),
+            Argument::Type { ty, .. } if function.starts_with("flowt_json_") => {
+                let described = helper(Action::Describe, *ty, self.helpers);
+                format!("{}, ptr {described}", size(self.types, *ty))
+            }
             Argument::Type { ty, compares } => {
                 let order = match compares {
                     true => helper(Action::Order, *ty, self.helpers),

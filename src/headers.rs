@@ -611,7 +611,7 @@ pub fn no_such_library(name: &str, file: &str, span: Span) -> Diagnostic {
     match similar(name, PARTS.iter().map(|part| part.name)) {
         Some(similar) => error.fix(format!("did you mean {similar}?")),
         None => error.fix(
-            "use \"files\", \"input\", \"lists\", \"network\", \"random\", \"text\" or \"time\".",
+            "use \"files\", \"input\", \"json\", \"lists\", \"network\", \"random\", \"text\" or \"time\".",
         ),
     }
 }

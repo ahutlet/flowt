@@ -296,6 +296,53 @@ print \"done\"
 }
 
 /// The clock follows the time zone of the place where the program runs.
+/// The clock goes forward on 8 March 2026 there, and back on 1 November.
+#[test]
+fn dates_know_about_summer_time() {
+    let folder = folder("summer-time");
+    let source = r#"use time
+
+to show written: Text
+    time = time_from written otherwise now
+    print "{date of time} {clock of time} {seconds_at time}"
+
+show "2026-12-24T18:30:05Z"
+show "2026-07-01T12:00:00+02:00"
+show "2026-07-01 23:59:59.5-0330"
+show "2026-03-08 02:30"
+show "2026-11-01 01:30"
+
+to hour_after written: Text
+    time = in_seconds 3600 from (time_from written otherwise now)
+    print clock of time
+
+hour_after "2026-03-08 01:30"
+hour_after "2026-11-01 01:30"
+hour_after "2026-11-01 00:30"
+print clock of (in_days 1 from (time_from "2026-03-07 12:00" otherwise now))
+"#;
+    fs::write(folder.join("summer.flowt"), source).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_flowt"))
+        .args(["run", "summer.flowt"])
+        .env("TZ", "America/Toronto")
+        .current_dir(&folder)
+        .output()
+        .unwrap();
+    assert_eq!(text(&output.stderr), "");
+    let expected = "\
+2026-12-24 13:30:05 1798137005
+2026-07-01 06:00:00 1782900000
+2026-07-01 23:29:59 1782962999
+2026-03-08 02:30:00 1772955000
+2026-11-01 01:30:00 1793511000
+03:30:00
+01:30:00
+01:30:00
+12:00:00
+";
+    assert_eq!(text(&output.stdout), expected);
+}
+
 #[test]
 fn the_clock_shows_local_time() {
     let folder = folder("clock");

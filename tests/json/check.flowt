@@ -1,0 +1,50 @@
+# Reads each line of a file as JSON in every way, for tests/json.rs. It says
+# whether that line is right, and stops if what it wrote reads differently.
+use files
+use input
+use json
+use text
+
+thing Inner
+    a: Int
+    b: List of Float
+
+choice Pay
+    Cash
+        amount: Float
+    Free
+
+thing Page
+    name: Text
+    count: UInt8
+    inner: Inner or nothing
+    kinds: Map of Text to Bool
+    many: List of Inner
+    pay: Pay
+
+to right line: Text returns Bool
+    part = json_at "" in line otherwise return false
+    again = json_at "" in part otherwise return false
+    return again is part
+
+to use_all line: Text returns nothing or fails
+    page = Page(name: "", count: 0, inner: nothing, kinds: [], many: [], pay: Free)
+    done = true
+    read_json line into changing page otherwise
+        done = false
+    if done
+        other = Page(name: "", count: 0, inner: nothing, kinds: [], many: [], pay: Free)
+        read_json (json_of page) into changing other otherwise fail "wrote: {problem}"
+        if other is not page, fail "It read something else."
+    for path in ["name", "inner.b.0", "many.1.a", "kinds.x", ""]
+        x = text_at path in line otherwise ""
+        n = number_at path in line otherwise 0.0
+        items = items_at path in line otherwise []
+        names = names_at path in line otherwise []
+        if length of x + count of items + count of names < 0 and n > 1
+            print "never"
+
+page = contents of arguments[0] otherwise fail
+for line in lines of page
+    use_all line otherwise fail
+    print right line
