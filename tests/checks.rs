@@ -154,5 +154,9 @@ fn numbers_are_followed_through_many_calls() {
             &format!("to f{at} of n: Int returns Int\n    return (f{before} of (n + 1)) + 1\n\n");
     }
     source += "print f299 of 5\n";
-    assert_eq!(checks(&compile(&source)), 0);
+    // The compiler has more room than a test to follow calls.
+    let work = move || checks(&compile(&source));
+    let thread = std::thread::Builder::new().stack_size(256 << 20);
+    let left = thread.spawn(work).expect("a thread can start").join();
+    assert_eq!(left.expect("it compiles"), 0);
 }

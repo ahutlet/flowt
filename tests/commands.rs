@@ -3,7 +3,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Command, Output};
 
 fn root() -> &'static Path {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -142,7 +142,7 @@ fn failing_to_write_output_is_an_error() {
     let output = Command::new(env!("CARGO_BIN_EXE_flowt"))
         .args(["run", "tests/run/hello.flowt"])
         .current_dir(root())
-        .stdout(Stdio::from(full))
+        .stdout(std::process::Stdio::from(full))
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(2));
