@@ -255,3 +255,54 @@ print here.hour * 3600 + here.minute * 60 + here.second
     assert_eq!(clock, hours);
     assert!(date.len() == 10 && date > "2026", "{printed}");
 }
+
+/// What comes in doesn't have to be text, or end with a line end.
+#[test]
+fn any_input_can_be_read() {
+    let folder = folder("any_input");
+    let source = "\
+use input
+use text
+
+while true
+    line = next_line otherwise break
+    print \"{length of line}: {part of line from 0 to 5}\"
+print arguments
+";
+    fs::write(folder.join("read.flowt"), source).unwrap();
+    let mut input = b"ok\r\n\xff\xfeA\xe2\x82\n".to_vec();
+    input.extend(vec![b'y'; 1_000_000]);
+    input.extend(b"\n\nlast \xf0\x9f");
+    fs::write(folder.join("input"), input).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_flowt"))
+        .args(["run", "read.flowt", "", "a b", "--json"])
+        .current_dir(&folder)
+        .env("FLOWT_SANITIZE", "1")
+        .stdin(fs::File::open(folder.join("input")).unwrap())
+        .output()
+        .unwrap();
+    let expected = "\
+2: ok
+5: \u{fffd}\u{fffd}A\u{fffd}\u{fffd}
+1000000: yyyyyy
+0: 
+7: last \u{fffd}
+[\"\", \"a b\", \"--json\"]
+";
+    assert_eq!(text(&output.stdout), expected, "{}", text(&output.stderr));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_full_disk_is_a_reason_to_fail() {
+    let folder = folder("full_disk");
+    let source = "use files\n\nsave \"x\" to \"/dev/full\" otherwise fail\n";
+    fs::write(folder.join("save.flowt"), source).unwrap();
+    let output = flowt(&["run", "save.flowt"], &folder);
+    assert_eq!(output.status.code(), Some(2));
+    let error = text(&output.stderr);
+    assert!(
+        error.contains("The disk has no room left for /dev/full."),
+        "{error}"
+    );
+}

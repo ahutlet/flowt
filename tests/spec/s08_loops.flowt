@@ -1,9 +1,12 @@
 temps = [21.5, 26.0]
 running = true
+word = "ab"
 
 for n in 1 to 10               # includes 10
     if n is 10, print n
 for temp in temps
     print temp
+for letter in word             # a letter is a text too
+    print letter
 while running
     running = false

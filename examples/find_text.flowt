@@ -1,0 +1,44 @@
+# Finds a text in every file of a folder, and of the folders inside it.
+# It is started with the text and the folder, for example with these
+# arguments: hen tests/files/farm
+
+use files
+use input
+use text
+
+thing Totals
+    files: Int
+    lines: Int
+    skipped: Int
+
+# Shows the lines of one file that have the text in them.
+to search path: Text with wanted: Text into changing totals: Totals
+    page = contents of path otherwise
+        print "Skipped: {problem}"
+        totals.skipped = totals.skipped + 1
+        return
+
+    totals.files = totals.files + 1
+    number = 0
+    for line in lines of page
+        number = number + 1
+        if wanted is in line
+            totals.lines = totals.lines + 1
+            print "{path}, line {number}: {trimmed of line}"
+
+to search_folder folder: Text with wanted: Text into changing totals: Totals returns nothing or fails
+    names = files in folder otherwise fail
+    for name in names
+        search "{folder}/{name}" with wanted into changing totals
+
+    inner = folders in folder otherwise fail
+    for name in inner
+        search_folder "{folder}/{name}" with wanted into changing totals otherwise fail
+
+words = arguments
+if count of words is not 2
+    fail "This needs two things after its name: a text, and a folder to look in."
+
+totals = Totals(files: 0, lines: 0, skipped: 0)
+search_folder words[1] with words[0] into changing totals otherwise fail
+print "Found on {totals.lines} lines. Files read: {totals.files}, skipped: {totals.skipped}."

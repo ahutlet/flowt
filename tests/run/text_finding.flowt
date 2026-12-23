@@ -8,6 +8,8 @@ print part of word from 5 to 100
 print "<{part of word from 20 to 30}>"
 print "<{part of word from 4 to 2}>"
 print part of word from -5 to 1
+print rest of word from 3
+print "<{rest of word from 0}> <{rest of word from 10}> <{rest of word from -2}>"
 print place of "é" in word otherwise -1
 print place of "crème" in word otherwise -1
 print place of "tea" in word is nothing

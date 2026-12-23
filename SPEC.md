@@ -1,4 +1,4 @@
-# Flowt language spec, v0.11
+# Flowt language spec, v0.12
 
 Files end in `.flowt`.
 
@@ -183,7 +183,7 @@ Tightest first:
 3. unary `-`
 4. `*` `/` `//` `%`
 5. `+` `-`
-6. `is` `is not` `<` `>` `<=` `>=` (can't be chained)
+6. `is` `is not` `is in` `is not in` `<` `>` `<=` `>=` (can't be chained)
 7. `not`
 8. `and`
 9. `or`
@@ -208,6 +208,7 @@ if temp > 25, print "hot"      # one action, no else
 ```flowt
 for n in 1 to 10               # includes 10
 for temp in temps
+for letter in word             # a letter is a text too
 while running
 ```
 
@@ -273,7 +274,7 @@ print factorial of 20
 
 Recursion that never ends stops the program with an error.
 
-Built in for v0.1: `print`, `count of`, `sum of`, `average of`, `smallest of`, `largest of`, `root of` (square root), `add _ to changing _`, `remove at _ from changing _`, `copy of`. This set is always available and won't grow after v0.1. Later library functions come in with `use`, so a new one never breaks an existing program.
+Built in for v0.1: `print`, `count of`, `sum of`, `average of`, `smallest of`, `largest of`, `root of` (square root), `add _ to changing _`, `remove at _ from changing _`, `copy of`. This set is always available and won't grow after v0.1. Later library functions come in with `use` (section 18), so a new one never breaks a program that doesn't use its part of the library.
 
 - `count of` counts the items of a list. The four after it work on lists of numbers. `sum`, `smallest` and `largest` give the type of the items, and `average` always gives a decimal number.
 - `add` puts a value at the end of a list. `remove at 0 from changing jobs` takes out the item at that position, and the ones after it move up. It also returns the item: `job = remove at 0 from changing jobs`. It is the only function whose result can be left unused, because taking the item out is a reason to call it.
@@ -394,13 +395,14 @@ Written in Rust. The stages are lexer, header pass, parser, type checker, owners
 
 - Emit textual LLVM IR and pass it to `clang`. Don't bind to the LLVM libraries yet.
 - Borrowed parameters should carry `readonly` and `changing` ones `noalias`, but only where the ownership checker guarantees it. A wrong attribute is a miscompile.
-- The runtime library is a small amount of C, kept inside the compiler and built by the same `clang` as the program. Everything that stops a program goes through one function in it, which a system without an OS can replace.
+- The library is written in Flowt, in files kept inside the compiler. What needs the system, or would be slow in Flowt, is a function in C behind it. Only the library can do that until milestone 14.
+- The runtime is a small amount of C, kept inside the compiler and built by the same `clang` as the program. Everything that stops a program goes through one function in it, which a system without an OS can replace.
 
 Commands:
 
 | Command | Does |
 |---|---|
-| `flowt run file` | builds and runs |
+| `flowt run file` | builds and runs. Anything after the file goes to the program |
 | `flowt build file` | makes an optimized binary |
 | `flowt check file` | errors only |
 | `flowt fmt file` | the one official format |
@@ -458,7 +460,7 @@ Not part of milestones 1 to 14. Don't build these early, but don't make choices 
 - Keep list and text operations in a runtime library where possible, so they can later be rewritten in Flowt.
 - Don't assume a 64-bit desktop target outside the code generator.
 - The ownership checker records which value each borrow came from, so functions that lend can be added.
-- Reserve these words now: `use`, `match`, `choice`, `parallel`, `unsafe`, `async`, `wait`, `share`, `try`, `as`, `needs`, `foreign`.
+- Reserve these words now: `match`, `choice`, `parallel`, `unsafe`, `async`, `wait`, `share`, `try`, `as`, `needs`, `foreign`.
 - When a shortcut would block something listed here, stop and ask.
 
 ## 16. Testing
@@ -542,8 +544,6 @@ A number that is too large or a list position that isn't there still stops the p
 
 ## 18. Text, input and files
 
-Arrives with milestone 7.
-
 **`use`** brings in a part of the library:
 
 ```flowt
@@ -573,7 +573,8 @@ if 3 is not in [1, 2], print "not there"
 age = Int from "42" otherwise 0
 ```
 
-- `for letter in word` goes through the letters. A letter is one Unicode character, and is a `Text` too.
+- `for letter in word` goes through the letters. A letter is one Unicode character, and is a `Text` too. It belongs to the word, so keeping it needs `copy of`.
+- Adding to the end of a text, `line = "{line}{letter}"`, doesn't copy what is already there.
 - `is in` looks for a text in a text, or for an item in a list. `is not in` is the opposite. They stand where `is` does in section 7.
 - `Int from line` reads a number that is written in a text, and fails if it isn't one: `"4o" isn't a whole number.` It works for every number type. The number has to be written the way Flowt writes it, with nothing around it.
 
@@ -588,6 +589,7 @@ age = Int from "42" otherwise 0
 | `parts of line by ","` | what is between the commas |
 | `joined from names with ", "` | one text with all of them |
 | `part of word from 0 to 2` | the letters at these positions, as far as there are any |
+| `rest of word from 3` | the letters from this position on |
 | `place of "x" in word` | the position of the first one, or nothing |
 | `starts word with "un"` | `true` or `false` |
 | `ends word with ".txt"` | `true` or `false` |

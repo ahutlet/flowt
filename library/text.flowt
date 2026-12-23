@@ -34,6 +34,10 @@ public to joined from parts: List of Text with mark: Text returns Text
 public to part of word: Text from first: Int to last: Int returns Text
     foreign flowt_text_part
 
+# The letters from this position on.
+public to rest of word: Text from first: Int returns Text
+    return part of word from first to 9223372036854775807
+
 public to place of wanted: Text in word: Text returns Int or nothing
     foreign flowt_text_place
 

@@ -1,0 +1,5 @@
+tests/files/farm/animals.txt, line 2: hen
+tests/files/farm/notes.txt, line 1: The hen is in the barn.
+tests/files/farm/notes.txt, line 4: Two eggs from the brown hen.
+Skipped: What is in tests/files/farm/barn/photo.png isn't UTF-8 text.
+Found on 3 lines. Files read: 3, skipped: 1.

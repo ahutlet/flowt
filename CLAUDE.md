@@ -41,6 +41,9 @@ Write the tests for a feature first, including programs that must be rejected.
 - Don't assume a 64-bit desktop target outside the code generator.
 - The ownership checker records which value each borrow came from.
 - Keep the reserved words reserved.
+- Library functions go in `library/`, in Flowt. Only what needs the system or
+  would be slow goes in `runtime/library.c`. They never stop the program: they
+  fail with a reason, or give something sensible.
 - When a shortcut would block something in section 15, stop and ask.
 
 ## Working rules

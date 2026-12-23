@@ -89,7 +89,7 @@ fn read_program(path: &Path) -> Program {
             program.input += &format!("{line}\n");
         } else if let Some(folder) = line.strip_prefix("# folder: ") {
             program.folder = folder.into();
-        } else {
+        } else if !line.starts_with('#') {
             break;
         }
     }
