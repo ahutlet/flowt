@@ -623,6 +623,7 @@ impl Machine<'_> {
                 let given = arguments.iter().map(|argument| match argument {
                     Argument::Value(value, _) => Holds::Number(get(value, values)),
                     Argument::Place(place) => Holds::Shared(slot(place).clone()),
+                    Argument::Type { .. } => panic!("these programs don't call C"),
                 });
                 let given = given.collect();
                 let result = self.call(function.0 as usize, into, given, depth + 1)?;
@@ -671,6 +672,12 @@ impl Machine<'_> {
             | Instruction::Root { .. }
             | Instruction::Field { .. }
             | Instruction::IsShape { .. }
+            | Instruction::MapMake { .. }
+            | Instruction::Entry { .. }
+            | Instruction::MapStore { .. }
+            | Instruction::SetAdd { .. }
+            | Instruction::SetRemove { .. }
+            | Instruction::NextEntry { .. }
             | Instruction::SetShape { .. }
             | Instruction::Constant { .. }
             | Instruction::IsIn { .. }

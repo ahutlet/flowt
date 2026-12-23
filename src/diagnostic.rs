@@ -242,6 +242,8 @@ codes! {
     E0265,
     /// A type that lacks what a function needs, such as an order.
     E0266,
+    /// A key or a value that a map or a set can't have.
+    E0267,
 
     // Ownership.
     /// Using a value after giving it away.

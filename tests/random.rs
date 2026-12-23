@@ -26,6 +26,8 @@ enum Type {
     Bool,
     Text,
     List(Box<Type>),
+    /// From texts to these values.
+    Map(Box<Type>),
     Thing(usize),
     Choice(usize),
     /// This type `or nothing`.
@@ -45,6 +47,9 @@ enum At {
     /// The position that a name holds.
     Named(String),
     Last,
+    /// The value with this key in a map, and with the key in a name.
+    Key(&'static str),
+    KeyNamed(String),
 }
 
 #[derive(Clone, PartialEq)]
@@ -84,6 +89,7 @@ enum Expression {
     IsIn(Box<Expression>, Place),
     Count(Place),
     List(Vec<Expression>),
+    Map(Vec<(&'static str, Expression)>),
     Thing(usize, Vec<Expression>),
     Call(usize, Vec<Expression>),
     Remove(At, Place),
@@ -148,7 +154,7 @@ impl Program {
     /// Whether values of this type are copied without asking.
     fn copies_freely(&self, ty: &Type) -> bool {
         match ty {
-            Type::Text | Type::List(_) => false,
+            Type::Text | Type::List(_) | Type::Map(_) => false,
             Type::Thing(thing) => self.things[*thing].iter().all(|ty| self.copies_freely(ty)),
             Type::Choice(choice) => {
                 let mut fields = self.choices[*choice].iter().flatten();
@@ -244,6 +250,7 @@ fn type_name(ty: &Type) -> String {
             Type::Maybe(_) => format!("List of ({})", type_name(item)),
             _ => format!("List of {}", type_name(item)),
         },
+        Type::Map(value) => format!("Map of Text to {}", type_name(value)),
         Type::Thing(thing) => format!("Thing{thing}"),
         Type::Choice(choice) => format!("Choice{choice}"),
         Type::Maybe(inner) => format!("{} or nothing", type_name(inner)),
@@ -367,7 +374,8 @@ fn written(place: &Place) -> String {
             Step::Is(_) => unreachable!("only facts have this"),
             Step::Field(field) => format!("{out}.f{}", field % 100),
             Step::Item(At::Position(n)) => format!("{out}[{n}]"),
-            Step::Item(At::Named(name)) => format!("{out}[{name}]"),
+            Step::Item(At::Named(name) | At::KeyNamed(name)) => format!("{out}[{name}]"),
+            Step::Item(At::Key(key)) => format!("{out}[{}]", show_text(key)),
             Step::Item(At::Last) => format!("{out}[count of {out} - 1]"),
         };
     }
@@ -397,6 +405,13 @@ fn source(value: &Expression) -> String {
             let items: Vec<String> = items.iter().map(source).collect();
             format!("[{}]", items.join(", "))
         }
+        Expression::Map(entries) => {
+            let entries = entries.iter();
+            let entries: Vec<String> = entries
+                .map(|(key, value)| format!("{}: {}", show_text(key), source(value)))
+                .collect();
+            format!("[{}]", entries.join(", "))
+        }
         Expression::Thing(thing, fields) => {
             let fields = fields.iter().enumerate();
             let fields: Vec<String> = fields
@@ -415,7 +430,8 @@ fn source(value: &Expression) -> String {
             let list = written(list);
             let at = match at {
                 At::Position(n) => n.to_string(),
-                At::Named(name) => name.clone(),
+                At::Named(name) | At::KeyNamed(name) => name.clone(),
+                At::Key(key) => show_text(key),
                 At::Last => format!("(count of {list} - 1)"),
             };
             format!("remove at {at} from changing {list}")
@@ -502,12 +518,44 @@ enum Value {
     Bool(bool),
     Text(String),
     List(Vec<Value>),
+    Map(Entries),
     Thing(usize, Vec<Value>),
     Shape(usize, usize, Vec<Value>),
     /// A value that may be missing, and is. When it is there, it is that value.
     Nothing,
     /// It was given away.
     Empty,
+}
+
+/// What is in a map, in the order it was added. That doesn't matter for
+/// whether two are the same.
+#[derive(Clone)]
+struct Entries(Vec<(String, Value)>);
+
+impl PartialEq for Entries {
+    fn eq(&self, other: &Entries) -> bool {
+        let has = |(key, value): &(String, Value)| other.get(key) == Some(value);
+        self.0.len() == other.0.len() && self.0.iter().all(has)
+    }
+}
+
+impl Entries {
+    fn get(&self, wanted: &str) -> Option<&Value> {
+        let found = self.0.iter().find(|(key, _)| key == wanted);
+        found.map(|(_, value)| value)
+    }
+
+    fn store(&mut self, wanted: &str, value: Value) {
+        let at = self.0.iter().position(|(key, _)| key == wanted);
+        match (at, value) {
+            (Some(at), Value::Nothing) => {
+                self.0.remove(at);
+            }
+            (None, Value::Nothing) => {}
+            (Some(at), value) => self.0[at].1 = value,
+            (None, value) => self.0.push((wanted.into(), value)),
+        }
+    }
 }
 
 impl Value {
@@ -521,6 +569,13 @@ impl Value {
             Value::List(items) => {
                 let items: Vec<String> = items.iter().map(Value::show).collect();
                 format!("[{}]", items.join(", "))
+            }
+            Value::Map(entries) => {
+                let entries = entries.0.iter();
+                let entries: Vec<String> = entries
+                    .map(|(key, value)| format!("{}: {}", show_text(key), value.show()))
+                    .collect();
+                format!("[{}]", entries.join(", "))
             }
             Value::Thing(thing, fields) => {
                 let fields = fields.iter().enumerate();
@@ -556,6 +611,7 @@ impl Value {
         match self {
             Value::Empty => true,
             Value::List(items) => items.iter().any(Value::has_empty),
+            Value::Map(entries) => entries.0.iter().any(|(_, value)| value.has_empty()),
             Value::Thing(_, fields) | Value::Shape(_, _, fields) => {
                 fields.iter().any(Value::has_empty)
             }
@@ -582,11 +638,12 @@ type Run<T> = Result<T, Exit>;
 type Names = HashMap<String, Value>;
 
 /// A step whose position is worked out.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum Known {
     Field(usize),
     /// `None` is before the first item.
     Item(Option<usize>),
+    Key(String),
 }
 
 struct Machine<'a> {
@@ -607,6 +664,14 @@ fn reach<'n>(names: &'n mut Names, name: &str, steps: &[Known]) -> Run<&'n mut V
                     return Err(Exit::Unsound(message));
                 }
                 &mut fields[field]
+            }
+            (Value::Map(entries), Known::Key(wanted)) => {
+                let found = entries.0.iter_mut().find(|(key, _)| key == wanted);
+                match found {
+                    Some((_, value)) => value,
+                    // Nobody stores into this one.
+                    None => Box::leak(Box::new(Value::Nothing)),
+                }
             }
             (Value::List(items), Known::Item(at)) => {
                 let item = at.and_then(|at| items.get_mut(at));
@@ -635,6 +700,12 @@ impl Machine<'_> {
                 Step::Is(_) => unreachable!("only facts have this"),
                 Step::Field(field) => Known::Field(*field),
                 Step::Item(At::Position(n)) => Known::Item(Some(*n)),
+                Step::Item(At::Key(key)) => Known::Key(key.to_string()),
+                Step::Item(At::KeyNamed(name)) => match &names[name] {
+                    Value::Text(key) => Known::Key(key.clone()),
+                    Value::Empty => return Err(Exit::Unsound(name.clone())),
+                    _ => unreachable!("only texts are keys"),
+                },
                 Step::Item(At::Named(name)) => match names[name] {
                     Value::Whole(n) => Known::Item(usize::try_from(n).ok()),
                     _ => unreachable!("only these are positions"),
@@ -692,6 +763,7 @@ impl Machine<'_> {
                 Value::Bool(match (self.read(names, place)?, wanted) {
                     (Value::Text(text), Value::Text(wanted)) => text.contains(&wanted),
                     (Value::List(items), wanted) => items.contains(&wanted),
+                    (Value::Map(entries), Value::Text(wanted)) => entries.get(&wanted).is_some(),
                     _ => unreachable!("only these have something in them"),
                 })
             }
@@ -725,6 +797,13 @@ impl Machine<'_> {
             Expression::List(items) => {
                 let items = items.iter().map(|item| self.value(names, item));
                 Value::List(items.collect::<Run<_>>()?)
+            }
+            Expression::Map(written) => {
+                let mut entries = Entries(Vec::new());
+                for (key, value) in written {
+                    entries.store(key, self.value(names, value)?);
+                }
+                Value::Map(entries)
             }
             Expression::Thing(thing, fields) => {
                 let fields = fields.iter().map(|field| self.value(names, field));
@@ -851,6 +930,13 @@ impl Machine<'_> {
             Statement::Store(place, None, value) => {
                 let known = self.known(names, place)?;
                 let value = self.value(names, value)?;
+                if let [around @ .., Known::Key(key)] = &known[..] {
+                    match reach(names, &place.name, around)? {
+                        Value::Map(entries) => entries.store(key, value),
+                        _ => return Err(Exit::Unsound(written(place))),
+                    }
+                    return Ok(());
+                }
                 *reach(names, &place.name, &known)? = value;
             }
             Statement::Add(value, list) => {
@@ -897,6 +983,10 @@ impl Machine<'_> {
             Statement::ForEach(name, list, body) => {
                 let items = match self.value(names, list)? {
                     Value::List(items) => items,
+                    Value::Map(entries) => {
+                        let keys = entries.0.into_iter().map(|(key, _)| Value::Text(key));
+                        keys.collect()
+                    }
                     Value::Text(text) => {
                         let letters = text.chars().map(|letter| Value::Text(letter.into()));
                         letters.collect()
@@ -927,6 +1017,7 @@ impl Machine<'_> {
 fn count(list: &Value, place: &Place) -> Run<usize> {
     match list {
         Value::List(items) => Ok(items.len()),
+        Value::Map(entries) => Ok(entries.0.len()),
         _ => Err(Exit::Unsound(written(place))),
     }
 }
@@ -975,7 +1066,7 @@ const PROBLEM: &str = "problem";
 /// Whether it is a value that may be missing, or a list of those.
 fn has_gaps(ty: &Type) -> bool {
     match ty {
-        Type::List(item) => has_gaps(item),
+        Type::List(item) | Type::Map(item) => has_gaps(item),
         _ => matches!(ty, Type::Maybe(_)),
     }
 }
@@ -1152,6 +1243,9 @@ impl Generator {
         match self.random.below(12) {
             0..=1 => single[self.random.below(5)].clone(),
             2..=4 => Type::Text,
+            5 if depth > 0 && self.random.chance(60) => {
+                Type::Map(Box::new(self.present_type(depth - 1)))
+            }
             5..=7 if depth > 0 => Type::List(Box::new(self.any_type(depth - 1))),
             8..=9 if !self.program.things.is_empty() => {
                 Type::Thing(self.random.below(self.program.things.len()))
@@ -1473,8 +1567,10 @@ impl Generator {
             return;
         }
         let position = Step::Item(At::Named(name.into()));
-        self.there
-            .retain(|(there, steps)| there != name && !steps.contains(&position));
+        let key = Step::Item(At::KeyNamed(name.into()));
+        self.there.retain(|(there, steps)| {
+            there != name && !steps.contains(&position) && !steps.contains(&key)
+        });
     }
 
     /// Whether everything that this place is in is still there.
@@ -1511,7 +1607,7 @@ impl Generator {
         // The new parts of a value can be handed over, but not all of it.
         match self.whole_or_own(ty) {
             Expression::Give(_) | Expression::Otherwise(..) => None,
-            Expression::List(_) if has_gaps(ty) => None,
+            Expression::List(_) | Expression::Map(_) if has_gaps(ty) => None,
             value => Some(value),
         }
     }
@@ -1802,6 +1898,7 @@ impl Generator {
         let mut kind = self.random.below(3);
         let mut list = None;
         let is_text = kind == 0 && self.random.chance(30);
+        let is_map = is_text && self.random.chance(40);
         let ty = if is_text { Type::Text } else { ty };
         if has_gaps(&ty) {
             // Written out, the list wouldn't say what is missing.
@@ -1812,6 +1909,7 @@ impl Generator {
         }
         if kind == 0 {
             let of = match is_text {
+                true if is_map => Type::Map(Box::new(self.present_type(1))),
                 true => Type::Text,
                 false => Type::List(Box::new(ty.clone())),
             };
@@ -1821,6 +1919,7 @@ impl Generator {
                     self.looped.push(fields_of(&place));
                     Expression::Place(place)
                 }
+                None if is_map => Expression::Map(vec![("a", Expression::Whole(1))]),
                 None if is_text => self.new_value(&Type::Text, 1),
                 None => Expression::List(vec![self.own(&ty, 1), self.own(&ty, 1)]),
             });
@@ -1864,6 +1963,21 @@ impl Generator {
     }
 
     // Places
+
+    fn key(&mut self) -> At {
+        let names = self.scopes.iter().flatten();
+        let texts = names.filter(|name| name.ty == Type::Text);
+        let texts: Vec<String> = texts.map(|name| name.name.clone()).collect();
+        if self.random.chance(30)
+            && let Some(name) = self.random.pick(texts)
+        {
+            let is_empty = self.empty.iter().any(|(empty, _)| *empty == name);
+            if (!is_empty && !self.changing.contains(&name)) || self.slip() {
+                return At::KeyNamed(name);
+            }
+        }
+        At::Key(["hen", "", "été"][self.random.below(3)])
+    }
 
     fn position(&mut self) -> At {
         // Loops count from a small number, so theirs are often good positions.
@@ -1917,7 +2031,12 @@ impl Generator {
         depth: usize,
         found: &mut Vec<Place>,
     ) {
-        if ty == wanted && self.allows(&place, for_use) {
+        // No function can change what may not be in a map.
+        let is_entry = matches!(
+            place.steps.last(),
+            Some(Step::Item(At::Key(_) | At::KeyNamed(_)))
+        );
+        if ty == wanted && !(for_use == Use::Change && is_entry) && self.allows(&place, for_use) {
             found.push(place.clone());
         }
         if depth == 0 {
@@ -1928,6 +2047,12 @@ impl Generator {
                 let mut part = place;
                 part.steps.push(Step::Inside);
                 self.parts(part, inner, wanted, for_use, depth, found);
+            }
+            Type::Map(value) if for_use != Use::Give => {
+                let mut part = place;
+                part.steps.push(Step::Item(self.key()));
+                let value = Type::Maybe(value.clone());
+                self.parts(part, &value, wanted, for_use, depth - 1, found);
             }
             Type::List(item) if for_use != Use::Give => {
                 let mut part = place;
@@ -2176,7 +2301,10 @@ impl Generator {
         let deeper = depth.saturating_sub(1);
         match ty {
             Type::Int if depth > 0 && self.random.chance(50) => {
-                let of = Type::List(Box::new(self.any_type(1)));
+                let of = match self.random.chance(30) {
+                    true => Type::Map(Box::new(self.present_type(1))),
+                    false => Type::List(Box::new(self.any_type(1))),
+                };
                 let lists = self.places(&of, Use::Look);
                 if let Some(list) = self.random.pick(lists) {
                     return Expression::Count(list);
@@ -2186,6 +2314,9 @@ impl Generator {
             Type::Float if depth > 0 && self.random.chance(40) => self.math(ty, deeper),
             Type::Bool if depth > 0 && self.random.chance(20) => {
                 let (item, whole) = match self.random.chance(40) {
+                    true if self.random.chance(50) => {
+                        (Type::Text, Type::Map(Box::new(self.present_type(1))))
+                    }
                     true => (Type::Text, Type::Text),
                     false => {
                         let item = self.present_type(1);
@@ -2235,6 +2366,15 @@ impl Generator {
             Type::Text => {
                 let texts = ["", "hen", "a \"b\"", "{x}", "été", "two\nlines"];
                 Expression::Text(texts[self.random.below(6)])
+            }
+            Type::Map(value) => {
+                let count = 1 + self.random.below(3);
+                let mut entries = Vec::new();
+                for _ in 0..count {
+                    let key = ["hen", "", "été"][self.random.below(3)];
+                    entries.push((key, self.own(value, deeper)));
+                }
+                Expression::Map(entries)
             }
             Type::List(item) => {
                 let count = match depth {

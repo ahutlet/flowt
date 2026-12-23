@@ -2,7 +2,7 @@
 //! never list the built-in types themselves, so generic and choice types can
 //! be added here.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -28,6 +28,10 @@ pub enum Type {
     Text,
     /// A list of this type.
     List(TypeId),
+    /// Values of the second type, each with a key of the first.
+    Map(TypeId, TypeId),
+    /// A set of values of this type.
+    Set(TypeId),
     /// Defined by the program. [`Types::fields`] has what is in it.
     Thing,
     /// One of several shapes, which [`Types::shapes`] has. The fields of all of
@@ -90,6 +94,9 @@ pub struct Types {
     lists: HashMap<TypeId, TypeId>,
     /// By the type of what may be missing.
     maybes: HashMap<TypeId, TypeId>,
+    /// By the types of their keys and values.
+    maps: HashMap<(TypeId, TypeId), TypeId>,
+    sets: HashMap<TypeId, TypeId>,
     /// Things for any type, by which one and for which types.
     made: HashMap<(usize, Vec<TypeId>), TypeId>,
 }
@@ -118,7 +125,7 @@ const fn whole(bits: u32, signed: bool) -> Type {
 
 /// Whether this name can't be given to a thing.
 pub fn is_built_in(name: &str) -> bool {
-    name == "List" || BUILT_IN.iter().any(|(built_in, _)| *built_in == name)
+    matches!(name, "List" | "Map" | "Set") || BUILT_IN.iter().any(|(built_in, _)| *built_in == name)
 }
 
 impl Types {
@@ -135,6 +142,8 @@ impl Types {
             by_name: HashMap::new(),
             lists: HashMap::new(),
             maybes: HashMap::new(),
+            maps: HashMap::new(),
+            sets: HashMap::new(),
             made: HashMap::new(),
         };
         for (name, kind) in BUILT_IN {
@@ -254,6 +263,77 @@ impl Types {
         list
     }
 
+    /// The type of a map from these keys to these values.
+    pub fn map_of(&mut self, key: TypeId, value: TypeId) -> TypeId {
+        if let Some(known) = self.maps.get(&(key, value)) {
+            return *known;
+        }
+        // What is found in it may be missing.
+        self.maybe_of(value);
+        let map = self.add(Entry {
+            kind: Type::Map(key, value),
+            name: format!(
+                "Map of {} to {}",
+                self.name_inside(key),
+                self.name_inside(value)
+            ),
+            base: None,
+            made: None,
+            fields: Vec::new(),
+            shapes: Vec::new(),
+            owns: true,
+            depth: self.depth(key).max(self.depth(value)) + 1,
+        });
+        self.maps.insert((key, value), map);
+        map
+    }
+
+    /// The type of a set of these values.
+    pub fn set_of(&mut self, item: TypeId) -> TypeId {
+        if let Some(known) = self.sets.get(&item) {
+            return *known;
+        }
+        let set = self.add(Entry {
+            kind: Type::Set(item),
+            name: format!("Set of {}", self.name_inside(item)),
+            base: None,
+            made: None,
+            fields: Vec::new(),
+            shapes: Vec::new(),
+            owns: true,
+            depth: self.depth(item) + 1,
+        });
+        self.sets.insert(item, set);
+        set
+    }
+
+    /// What finds something in a map or a set: a key, or the value itself.
+    pub fn key(&self, id: TypeId) -> Option<TypeId> {
+        match self.get(id) {
+            Type::Map(key, _) | Type::Set(key) => Some(key),
+            _ => None,
+        }
+    }
+
+    /// Whether a value of this type can be a key: anything without maps and
+    /// sets inside.
+    pub fn can_be_key(&self, id: TypeId) -> bool {
+        // A thing can have a list of itself, so each is looked at once.
+        let mut waiting = vec![id];
+        let mut seen = HashSet::new();
+        while let Some(id) = waiting.pop() {
+            if !seen.insert(id) {
+                continue;
+            }
+            match self.get(id) {
+                Type::Map(..) | Type::Set(_) => return false,
+                Type::List(inner) | Type::Maybe(inner) => waiting.push(inner),
+                _ => waiting.extend(self.fields(id).iter().map(|field| field.ty)),
+            }
+        }
+        true
+    }
+
     /// This type `or nothing`.
     pub fn maybe_of(&mut self, inner: TypeId) -> TypeId {
         if matches!(self.get(inner), Type::Maybe(_) | Type::Unknown) {
@@ -275,6 +355,14 @@ impl Types {
         });
         self.maybes.insert(inner, maybe);
         maybe
+    }
+
+    /// The same, once every type is known.
+    pub fn known_maybe(&self, inner: TypeId) -> TypeId {
+        match self.get(inner) {
+            Type::Maybe(_) => inner,
+            _ => self.maybes[&inner],
+        }
     }
 
     /// Whether this is only `nothing`, or lists of it, which says nothing about
@@ -431,7 +519,8 @@ impl Types {
     pub fn is_open(&self, id: TypeId) -> bool {
         match self.get(id) {
             Type::Any { .. } | Type::Unknown => true,
-            Type::List(inner) | Type::Maybe(inner) => self.is_open(inner),
+            Type::List(inner) | Type::Maybe(inner) | Type::Set(inner) => self.is_open(inner),
+            Type::Map(key, value) => self.is_open(key) || self.is_open(value),
             _ => (self.made_from(id))
                 .is_some_and(|(_, types)| types.iter().any(|ty| self.is_open(*ty))),
         }
@@ -461,7 +550,12 @@ impl Types {
     pub fn same(&self, a: TypeId, b: TypeId) -> bool {
         match (self.get(a), self.get(b)) {
             (Type::Unknown, _) | (_, Type::Unknown) => true,
-            (Type::List(a), Type::List(b)) | (Type::Maybe(a), Type::Maybe(b)) => self.same(a, b),
+            (Type::List(a), Type::List(b))
+            | (Type::Maybe(a), Type::Maybe(b))
+            | (Type::Set(a), Type::Set(b)) => self.same(a, b),
+            (Type::Map(key, value), Type::Map(other_key, other_value)) => {
+                self.same(key, other_key) && self.same(value, other_value)
+            }
             _ => a == b,
         }
     }
@@ -475,7 +569,8 @@ impl Types {
     /// Whether part of the type is unknown.
     pub fn is_unknown(&self, id: TypeId) -> bool {
         match self.get(id) {
-            Type::List(inner) | Type::Maybe(inner) => self.is_unknown(inner),
+            Type::List(inner) | Type::Maybe(inner) | Type::Set(inner) => self.is_unknown(inner),
+            Type::Map(key, value) => self.is_unknown(key) || self.is_unknown(value),
             kind => kind == Type::Unknown,
         }
     }

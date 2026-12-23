@@ -12,3 +12,12 @@ public to random_part returns Float
 # After this, the same numbers come every time.
 public to seed_random with number: Int
     foreign flowt_random_seed
+
+# Nothing if the list is empty.
+public to random_item of list: List of any Item returns Item or nothing
+    if count of list is 0, return nothing
+    return copy of list[random from 0 to (count of list - 1)]
+
+# Puts the items in an order that nobody can predict.
+public to shuffle changing list: List of any Item
+    foreign flowt_list_shuffle

@@ -1,0 +1,14 @@
+# error: E0111 line 8
+# error: E0111 line 9
+# error: E0111 line 10
+# error: E0111 line 11
+# error: E0121 line 12
+# error: E0121 line 13
+# error: E0121 line 14
+a = ["x": 1, 2]
+b = [1, "x": 2]
+c = ["x": ]
+d = ["x": 1
+remove 5 changing seen
+remove 5 from seen
+x = remove 5 from changing seen

@@ -1,0 +1,45 @@
+E0305 tests/reject/map_owners.flowt line 12
+        prices[name] = 2
+        ^^^^^^
+The loop on line 11 is still going through prices, so it can't change here.
+Fix: keep what has to change in a list, and change it after the loop.
+E0305 tests/reject/map_owners.flowt line 14
+        prices["x"] = nothing
+        ^^^^^^
+The loop on line 13 is still going through prices, so it can't change here.
+Fix: keep what has to change in a list, and change it after the loop.
+E0302 tests/reject/map_owners.flowt line 15
+        kept = name
+               ^^^^
+Flowt doesn't copy text unless you ask for it, so this can't store name in kept.
+Fix: write "kept = copy of name".
+E0305 tests/reject/map_owners.flowt line 19
+        add "b" to changing seen
+                            ^^^^
+The loop on line 18 is still going through seen, so it can't change here.
+Fix: keep what has to change in a list, and change it after the loop.
+E0305 tests/reject/map_owners.flowt line 20
+        remove "a" from changing seen
+                                 ^^^^
+The loop on line 18 is still going through seen, so it can't change here.
+Fix: keep what has to change in a list, and change it after the loop.
+E0302 tests/reject/map_owners.flowt line 22
+    add word to changing seen
+        ^^^^
+Flowt doesn't copy text unless you ask for it, so word can't go in here.
+Fix: write "give word" to hand it over, or "(copy of word)" to keep both.
+E0302 tests/reject/map_owners.flowt line 23
+    others = seen
+             ^^^^
+Flowt doesn't copy sets unless you ask for it, so this can't store seen in others.
+Fix: write "others = give seen" to hand it over, or "others = copy of seen" to keep both.
+E0304 tests/reject/map_owners.flowt line 26
+        taken = give lists["a"]
+                ^^^^^^^^^^^^^^^
+lists["a"] is part of a map, and part of a map can't be given away.
+Fix: write "copy of lists["a"]".
+E0301 tests/reject/map_owners.flowt line 28
+    print prices
+          ^^^^^^
+You gave prices away on line 27, so you can't use it here.
+Fix: use "given = copy of prices" on line 27.

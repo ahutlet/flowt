@@ -539,9 +539,15 @@ impl<'a> Checker<'a> {
         false
     }
 
+    /// The constant with this name, for code in the same file.
+    fn constant_for(&self, name: &str, span: Span) -> Option<&Constant<'a>> {
+        let constant = self.constants.get(name)?;
+        (constant.span.file == span.file).then_some(constant)
+    }
+
     /// The value of a constant, if there is one with this name.
     pub(super) fn constant(&mut self, name: &str, span: Span) -> Option<Expression> {
-        let constant = self.constants.get(name)?;
+        let constant = self.constant_for(name, span)?;
         let (value, ty, place) = (constant.value, constant.ty, constant.place);
         let Some(place) = place else {
             let errors = self.errors.len();
@@ -560,7 +566,7 @@ impl<'a> Checker<'a> {
 
     /// Reports a value that gets the name of a constant.
     pub(super) fn check_not_constant(&mut self, name: &str, span: Span) -> bool {
-        let Some(constant) = self.constants.get(name) else {
+        let Some(constant) = self.constant_for(name, span) else {
             return true;
         };
         let line = self.line(constant.span);
@@ -575,7 +581,7 @@ impl<'a> Checker<'a> {
 
     /// Whether this is the name of a constant, which can't change.
     pub(super) fn constant_changes(&mut self, name: &str, span: Span) -> bool {
-        let Some(constant) = self.constants.get(name) else {
+        let Some(constant) = self.constant_for(name, span) else {
             return false;
         };
         let is_number = constant.place.is_none();

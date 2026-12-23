@@ -1,10 +1,8 @@
-# error: E0121 line 7
+# error: E0121 line 6
+# error: E0124 line 7
 # error: E0121 line 8
-# error: E0124 line 9
-# error: E0121 line 10
 numbers = [1, 2, 3]
 names = ["a", "b"]
 remove at 0 from numbers
-remove 0 from changing numbers
 remove at count of names - 1 from changing names
 remove at 0

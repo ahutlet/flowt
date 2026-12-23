@@ -1,4 +1,4 @@
-# Flowt language spec, v0.13
+# Flowt language spec, v0.14
 
 Files end in `.flowt`.
 
@@ -421,7 +421,7 @@ Finish each one before starting the next.
 6. **Missing values and errors:** a value that may not be there, and functions that can fail. Neither can be ignored by accident.
 7. **Text, input and files:** the letters of a text, taking text apart and joining it, numbers from text, input, files, the clock, and what the program was started with. These are the first library functions, so this includes `use` for the library. Built with it: a file tool.
 8. **Choice types:** a value that is one of several shapes, `match`, and constants that every function can see. Built with it: a small game in the terminal.
-9. **Maps and any type:** things and functions that work with any type and say what they need from it, and maps and sets made with them. Built with it: a small database.
+9. **Maps and any type:** things and functions that work with any type and say what they need from it, and maps and sets, which are built in like lists so that a value in a map can be used where it is. Built with it: a small database.
 10. **Agent benchmark:** 50 small tasks in Flowt, Python and C, including tasks with input, text and files. Count total tokens to a working program, including the language guide and retries. Record which mistakes agents make most, and use that to improve the syntax. The Flowt guide must stay under about 2,000 tokens. Also give ten of the Flowt programs to someone who doesn't program and ask what each one does; what they get wrong counts as much as the token count.
 11. **Larger programs:** functions as values, with their connectors written in their type so the parser knows the pattern, code in several files, and libraries. Built with it: the first stage of the Flowt compiler, the lexer, checked against the one in Rust on every test program.
 12. **Tools:** formatter, outline, VS Code highlighting and inline errors. The formatter decides when a one-action `if` goes on one line.
@@ -786,7 +786,7 @@ for name, price in prices
 
 - The type is `Map of Text to Float`. An empty one is `[]`, and needs its type written, like an empty list.
 - `prices["eggs"]` may be missing, so its type is `Float or nothing`, with the same rules as in section 17.
-- Storing a value adds the key or replaces what it had. Storing `nothing` takes the key out.
+- Storing a value adds the key or replaces what it had. Storing `nothing` takes the key out. The map keeps its own copy of a new key.
 - `for` goes through a map in the order in which the keys were added. It gives the keys, or the keys and the values.
 - `count of` counts the keys, and `is in` looks for a key.
 - Any type can be a key, except maps, sets and what has them inside.

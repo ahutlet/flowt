@@ -5,7 +5,7 @@ use crate::ast::{TypeName, TypeNameKind};
 use crate::headers;
 use crate::library::Part;
 use crate::token::Word;
-use crate::types::{Field, Shape, Type};
+use crate::types::{Field, Shape};
 
 /// The most bytes a thing can hold directly, counting 8 for a number and 24
 /// for a list or text. Values this size sit on the stack.
@@ -147,6 +147,7 @@ impl<'a> Checker<'a> {
             path.push((id, at));
             let size = match self.types.get(present) {
                 Type::List(_) | Type::Text | Type::Any { .. } => 24,
+                Type::Map(..) | Type::Set(_) => 40,
                 Type::Thing | Type::Choice => {
                     let is_open = |making: &Making| making.look == Look::Open;
                     match self.making.get(&present).is_some_and(is_open) {
@@ -266,6 +267,13 @@ impl<'a> Checker<'a> {
     /// `Stack of Int`
     fn made_type(&mut self, name: &str, parts: &[(Word, TypeName)], span: Span) -> TypeId {
         let types: Vec<TypeId> = parts.iter().map(|(_, ty)| self.written_type(ty)).collect();
+        let words: Vec<Word> = parts.iter().map(|(word, _)| *word).collect();
+        match name {
+            "Map" if words == [Word::Of, Word::To] => return self.map_type(&types, span),
+            "Map" => return self.map_type(&[], span),
+            "Set" => return self.set_type(&types, span),
+            _ => {}
+        }
         let Some(at) = self.headers.thing_number(name) else {
             let ty = match self.frame.type_names.get(name) {
                 Some(ty) => *ty,
@@ -315,6 +323,17 @@ impl<'a> Checker<'a> {
             "array" | "vector" | "vec" => Some("a type such as List of Int"),
             _ => similar(name, self.types.names()),
         };
+        if matches!(name, "Map" | "Set") {
+            let form = if name == "Map" {
+                "Map of Text to Int"
+            } else {
+                "Set of Text"
+            };
+            let message = format!("{name} has to say what is in it.");
+            let error = Diagnostic::new(Code::E0265, span, message);
+            self.error(error.fix(format!("write it like \"{form}\".")));
+            return Types::UNKNOWN;
+        }
         if let Some(thing) = self
             .headers
             .thing(name)

@@ -52,7 +52,7 @@ E0210 tests/reject/nothing_does_not_fit.flowt line 33
 E0241 tests/reject/nothing_does_not_fit.flowt line 34
     for n in nothing
              ^^^^^^^
-"for" goes through a list, a text or a range, but this is nothing.
+"for" goes through a list, a map, a set, a text or a range, but this is nothing.
 E0223 tests/reject/nothing_does_not_fit.flowt line 36
     print count of nothing
                    ^^^^^^^

@@ -101,7 +101,9 @@ impl<'a> Checker<'a> {
                 _ if mode == Mode::Change => match self.place(argument) {
                     // It gets the whole place if it may store nothing there.
                     Some(place) if written.is_some_and(|ty| self.types.inside(ty).is_some()) => {
-                        Self::whole_place(place)
+                        let place = Self::whole_place(place);
+                        self.check_can_change(&place);
+                        place
                     }
                     Some(place) => place,
                     None => self.unknown(argument.span),
@@ -266,6 +268,7 @@ impl<'a> Checker<'a> {
         };
         let id = match function {
             Function::Defined(id) => id,
+            Function::RemoveValue => return self.remove_value(arguments),
             Function::Remove => {
                 let value = self.remove(call.span, arguments);
                 return Some(StatementKind::Call(value));
@@ -409,6 +412,13 @@ impl<'a> Checker<'a> {
             locals: frame.locals,
             block,
             foreign,
+            any: (header.any.iter())
+                .map(|name| {
+                    let compares = header.compares.iter().any(|other| other.text == name.text);
+                    let ty = frame.type_names.get(&name.text);
+                    (ty.copied().unwrap_or(Types::UNKNOWN), compares)
+                })
+                .collect(),
             constants: frame.constants.into_iter().collect(),
         });
         instance

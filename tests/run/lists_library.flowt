@@ -1,0 +1,59 @@
+use lists
+use random
+
+print sorted of [3, 1, 2]
+print sorted of ["pear", "apple", "fig", "Fig"]
+print sorted of [2.5, -1.0, 0.0]
+numbers: List of UInt8 = [200, 3, 100]
+sort changing numbers
+print numbers
+empty: List of Int = []
+sort changing empty
+print empty
+print reversed of [1, 2, 3]
+words = ["a{1}", "b", "c"]
+print reversed of words
+print words
+print position of "b" in words otherwise -1
+print position of "z" in words is nothing
+print items of words from 1 to 5
+print items of words from -3 to 0
+print items of words from 2 to 1
+ages = ["Ann": 41, "Bo": 7]
+print keys of ages
+print values of ages
+print sorted of (keys of ages)
+
+# Many, and with ties that stay in their order.
+seed_random with 5
+large: List of Int = []
+for n in 1 to 5000
+    add (random from 1 to 1000) to changing large
+sum_before = sum of large
+sort changing large
+print count of large
+print sum of large is sum_before
+is_right = true
+for i in 1 to count of large - 1
+    if large[i - 1] > large[i], is_right = false
+print is_right
+texts: List of Text = []
+for n in large
+    add "{n}" to changing texts
+sort changing texts
+for i in 1 to count of texts - 1
+    if texts[i - 1] > texts[i], is_right = false
+print is_right
+
+print random_item of [5] otherwise 0
+print random_item of empty is nothing
+picked = random_item of words otherwise "none"
+print picked is in words
+cards = [1, 2, 3, 4, 5, 6, 7, 8]
+mixed = copy of cards
+shuffle changing mixed
+print mixed is cards
+print sorted of mixed is cards
+names = ["x{1}", "y{2}", "z{3}"]
+shuffle changing names
+print count of names

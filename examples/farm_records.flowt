@@ -1,0 +1,119 @@
+# A small database: the animals of a farm, kept in a file between runs.
+# folder: new
+# input: add Bella cow 612.5
+# input: add Henry hen 2.1
+# input: add Clara cow 588
+# input: add Bella goat 60
+# input: add Odd duck
+# input: list
+# input: find Clara
+# input: remove Henry
+# input: find Henry
+# input: kinds
+# input: heavier 600
+# input: fly
+# input: quit
+
+use files
+use input
+use lists
+use text
+
+constant path = "farm.txt"
+
+thing Animal
+    kind: Text
+    weight: Float
+
+choice Command
+    Add
+        name: Text
+        animal: Animal
+    Find
+        name: Text
+    Remove
+        name: Text
+    ListAll
+    Kinds
+    Heavier
+        limit: Float
+    Quit
+
+# Reads what comes after "add", which is also a line in the file.
+to animal from fields: List of Text returns Animal or fails
+    if count of fields is not 3, fail "an animal needs a name, a kind and a weight"
+    weight = Float from fields[2] otherwise fail
+    return Animal(kind: copy of fields[1], weight: weight)
+
+to command from line: Text returns Command or fails
+    fields = words of line
+    if count of fields is 0, fail "there is no command"
+    verb = remove at 0 from changing fields
+    if verb is "list", return ListAll
+    if verb is "kinds", return Kinds
+    if verb is "quit", return Quit
+    if verb is not in ["add", "find", "heavier", "remove"], fail "there is no command {verb}"
+    if count of fields is 0, fail "{verb} needs something after it"
+    first = copy of fields[0]
+    if verb is "find", return Find(name: give first)
+    if verb is "remove", return Remove(name: give first)
+    if verb is "heavier"
+        limit = Float from first otherwise fail
+        return Heavier(limit: limit)
+    new = animal from fields otherwise fail
+    return Add(name: give first, animal: give new)
+
+to load returns Map of Text to Animal or fails
+    animals: Map of Text to Animal = []
+    if not is_file at path, return animals
+    page = contents of path otherwise fail
+    for line in lines of page
+        fields = words of line
+        animals[fields[0]] = animal from fields otherwise fail
+    return animals
+
+to store animals: Map of Text to Animal returns nothing or fails
+    page = ""
+    for name, animal in animals
+        page = "{page}{name} {animal.kind} {animal.weight}\n"
+    save page to path otherwise fail
+
+to show animal: Animal at name: Text
+    print "{left_aligned name in 8}{left_aligned animal.kind in 6}{right_aligned "{animal.weight}" in 7} kg"
+
+animals = load otherwise fail
+while true
+    line = next_line otherwise break
+    print "> {line}"
+    command = command from line otherwise
+        print "Sorry, {problem}."
+        continue
+    match command
+        Add
+            if command.name is in animals
+                print "There is already a {command.name}."
+                continue
+            animals[command.name] = copy of command.animal
+            store animals otherwise fail
+        Find
+            found = copy of animals[command.name]
+            if found is nothing
+                print "There is no {command.name}."
+            else
+                show found at command.name
+        Remove
+            animals[command.name] = nothing
+            store animals otherwise fail
+        ListAll
+            for name in sorted of (keys of animals)
+                if animals[name] is not nothing, show animals[name] at name
+        Kinds
+            kinds: Map of Text to Int = []
+            for name, animal in animals
+                kinds[animal.kind] = (kinds[animal.kind] otherwise 0) + 1
+            print kinds
+        Heavier
+            for name, animal in animals
+                if animal.weight > command.limit, show animal at name
+        Quit, break
+print "The file has {count of animals} animals."

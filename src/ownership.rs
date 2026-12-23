@@ -111,7 +111,7 @@ struct ListLoop {
     variables: Vec<Local>,
     /// Missing in a function that nothing calls, when its type isn't known.
     list: Option<Place>,
-    is_text: bool,
+    ty: TypeId,
     span: Span,
 }
 
@@ -172,7 +172,7 @@ impl Place {
                     steps.push(Step::Field(*field));
                     inner
                 }
-                ExpressionKind::Item(inner, _) => {
+                ExpressionKind::Item(inner, _) | ExpressionKind::Entry(inner, _) => {
                     steps.push(Step::Item);
                     inner
                 }
@@ -490,6 +490,17 @@ impl<'a> Checker<'a> {
                     self.fill(*id, &stored);
                 }
             }
+            StatementKind::StoreEntry { map, key, value } => {
+                self.positions(map);
+                self.look(key);
+                self.keep_whole(value, Into::Part);
+                self.change(map);
+            }
+            StatementKind::RemoveValue { set, value } => {
+                self.look(value);
+                self.positions(set);
+                self.change(set);
+            }
             StatementKind::SetConstant(_, value) => self.keep(value, Into::Part),
             StatementKind::Add { list, value } => {
                 self.keep(value, Into::Call);
@@ -560,7 +571,7 @@ impl<'a> Checker<'a> {
                 self.loops.push(ListLoop {
                     variables: item.iter().chain(at).copied().collect(),
                     list: Place::of(list),
-                    is_text: list.ty == Types::TEXT,
+                    ty: list.ty,
                     span: list.span,
                 });
                 self.loop_body(body);
@@ -759,6 +770,7 @@ impl<'a> Checker<'a> {
             }
             ExpressionKind::Compare(_, left, right)
             | ExpressionKind::IsIn(left, right)
+            | ExpressionKind::Entry(left, right)
             | ExpressionKind::Item(left, right) => {
                 let start = self.in_use.len();
                 self.borrow(left);
@@ -777,9 +789,16 @@ impl<'a> Checker<'a> {
                 self.hidden_change(value);
                 self.remove(item);
             }
-            ExpressionKind::List(items) => {
+            ExpressionKind::List(items) | ExpressionKind::Set(items) => {
                 for item in items {
                     self.keep(item, Into::Part);
+                }
+            }
+            ExpressionKind::Map(entries) => {
+                for (key, value) in entries {
+                    // The map makes its own copy of a key.
+                    self.look(key);
+                    self.keep(value, Into::Part);
                 }
             }
             ExpressionKind::Thing(fields) | ExpressionKind::Shape(_, fields) => {
@@ -933,7 +952,9 @@ impl<'a> Checker<'a> {
         let mut after = place.steps.len().saturating_sub(empty.steps.len());
         while after > 0 {
             value = match &value.kind {
-                ExpressionKind::Field(inner, _) | ExpressionKind::Item(inner, _) => {
+                ExpressionKind::Field(inner, _)
+                | ExpressionKind::Item(inner, _)
+                | ExpressionKind::Entry(inner, _) => {
                     after -= 1;
                     inner
                 }
@@ -1083,6 +1104,8 @@ impl<'a> Checker<'a> {
     fn kind_of(&self, ty: TypeId) -> &'static str {
         match self.types.get(self.types.present(ty)) {
             Type::List(_) => "lists",
+            Type::Map(..) => "maps",
+            Type::Set(_) => "sets",
             Type::Thing => "things that hold text or lists",
             Type::Choice => "choices that hold text or lists",
             Type::Any { .. } => "values of any type",
@@ -1172,8 +1195,11 @@ impl<'a> Checker<'a> {
         }
         let looped = self.loop_with(place.local);
         if place.is_in_list() || looped.is_some() {
-            let whole = match looped {
-                Some(open) if open.is_text => "text",
+            let whole = match looped.map(|open| self.types.get(open.ty)) {
+                Some(Type::Text) => "text",
+                Some(Type::Map(..)) => "map",
+                Some(Type::Set(_)) => "set",
+                None if self.is_in_map(value) => "map",
                 _ => "list",
             };
             let message = format!(
@@ -1182,6 +1208,17 @@ impl<'a> Checker<'a> {
             return Some(Diagnostic::new(Code::E0304, span, message));
         }
         None
+    }
+
+    /// Whether the last list or map that a value is in is a map.
+    fn is_in_map(&self, value: &Expression) -> bool {
+        match &value.kind {
+            ExpressionKind::Field(inner, _) | ExpressionKind::Inside(inner) => {
+                self.is_in_map(inner)
+            }
+            ExpressionKind::Entry(..) => true,
+            _ => false,
+        }
     }
 
     /// The loop over a list or a text that this is the variable of.
@@ -1336,7 +1373,7 @@ impl<'a> Checker<'a> {
             ExpressionKind::Field(inner, _) | ExpressionKind::Inside(inner) => {
                 self.positions(inner);
             }
-            ExpressionKind::Item(inner, position) => {
+            ExpressionKind::Item(inner, position) | ExpressionKind::Entry(inner, position) => {
                 self.positions(inner);
                 self.look(position);
             }
@@ -1393,9 +1430,12 @@ impl<'a> Checker<'a> {
                 self.sources.line(list.span)
             ),
         );
-        self.errors.push(error.fix(match list.is_text {
-            true => "make the changes in another name.".into(),
-            false => format!(
+        self.errors.push(error.fix(match self.types.get(list.ty) {
+            Type::Text => "make the changes in another name.".into(),
+            Type::Map(..) | Type::Set(_) => {
+                "keep what has to change in a list, and change it after the loop.".into()
+            }
+            _ => format!(
                 "make the changes in another list, or go through the positions: \"for i in 0 to count of {source} - 1\"."
             ),
         }));

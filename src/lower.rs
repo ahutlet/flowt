@@ -7,7 +7,7 @@ use crate::ir::*;
 use crate::ownership::{self, Frees};
 use crate::source::Span;
 use crate::typed::{self, Body, ExpressionKind, Local, StatementKind};
-use crate::types::{TypeId, Types};
+use crate::types::{Type, TypeId, Types};
 
 /// `frees` belongs to the top level first, and then to each function.
 pub fn lower(program: &typed::Program, frees: &[Frees], types: &Types) -> Program {
@@ -190,6 +190,8 @@ enum Step {
     Field(u32),
     /// What is in a place that may have nothing.
     Inside,
+    /// The value with this key in a map.
+    Entry(Slot),
     Item {
         position: Operand,
         position_ty: TypeId,
@@ -383,6 +385,8 @@ impl Lowering<'_> {
                 false => Argument::Value(self.load(slot), self.type_of(slot)),
             });
         }
+        let any = body.any.iter();
+        arguments.extend(any.map(|&(ty, compares)| Argument::Type { ty, compares }));
         let ty = match body.can_fail {
             true => Types::BOOL,
             false => body.result,
@@ -451,8 +455,44 @@ impl Lowering<'_> {
                 self.replace(*id, value, |_| slot);
             }
             StatementKind::StoreInto { id, place, value } => {
-                let (slot, steps) = self.steps(place);
+                let mut temporaries = Vec::new();
+                let (slot, steps) = self.steps(place, &mut temporaries);
                 self.replace(*id, value, |lowering| lowering.reach(slot, steps));
+                self.done(temporaries);
+            }
+            StatementKind::StoreEntry { map, key, value } => {
+                let mut temporaries = Vec::new();
+                let (slot, steps) = self.steps(map, &mut temporaries);
+                let new = match &value.kind {
+                    ExpressionKind::There(inner) => inner,
+                    _ => value,
+                };
+                // A call can change the name that has the key.
+                let may_change = matches!(
+                    new.kind,
+                    ExpressionKind::Call(..)
+                        | ExpressionKind::Otherwise(_)
+                        | ExpressionKind::Remove(_)
+                );
+                let key = match may_change {
+                    true => self.new_value(key, &mut temporaries),
+                    false => self.key(key, &mut temporaries),
+                };
+                let from = self.temporary(value.ty);
+                self.build(from, value);
+                let map = self.reach(slot, steps);
+                let value = from;
+                self.push(Instruction::MapStore { map, key, value });
+                self.moved_out(from);
+                self.done(temporaries);
+            }
+            StatementKind::RemoveValue { set, value } => {
+                let mut temporaries = Vec::new();
+                let item = self.key(value, &mut temporaries);
+                let (slot, steps) = self.steps(set, &mut temporaries);
+                let set = self.reach(slot, steps);
+                self.push(Instruction::SetRemove { set, item });
+                self.done(temporaries);
             }
             StatementKind::SetConstant(constant, value) => {
                 let to = self.view(value.ty);
@@ -566,9 +606,11 @@ impl Lowering<'_> {
             StatementKind::Call(call) => match &call.kind {
                 ExpressionKind::Otherwise(otherwise) => self.otherwise(None, otherwise, How::New),
                 ExpressionKind::Remove(item) => {
-                    let (list, item) = self.found(item);
+                    let mut temporaries = Vec::new();
+                    let (list, item) = self.found(item, &mut temporaries);
                     self.free(item);
                     self.push(Instruction::ListClose { list, item });
+                    self.done(temporaries);
                 }
                 _ => {
                     self.call(call, Vec::new(), false);
@@ -688,12 +730,18 @@ impl Lowering<'_> {
         list: &typed::Expression,
         body: &typed::Block,
     ) {
-        let local = item.expect("lists and texts have items");
         let mut temporaries = Vec::new();
         let list = self.borrow(list, &mut temporaries);
         let next = self.new_block();
         let done = self.new_block();
         let after = self.new_block();
+        if self.types.key(self.type_of(list)).is_some() {
+            self.each_entry(at, item, list, body, [next, done, after]);
+            self.loop_done(body, done, after);
+            self.done(temporaries);
+            return;
+        }
+        let local = item.expect("lists and texts have items");
         if self.type_of(list) == Types::TEXT {
             self.each_letter(at, local, list, body, [next, done, after]);
             self.loop_done(body, done, after);
@@ -706,15 +754,7 @@ impl Lowering<'_> {
                 let value = position;
                 lowering.push(Instruction::Store { to, value });
             }
-            if lowering.types.is_single(lowering.type_of(item)) {
-                let value = lowering.load(item);
-                let to = lowering.slot_of(local);
-                lowering.push(Instruction::Store { to, value });
-            } else {
-                // The list can't change during the loop, so its items stay
-                // where they are.
-                lowering.places[local.0 as usize] = item;
-            }
+            lowering.name_item(local, item);
             lowering.loop_body(body, next, after);
         });
         self.loop_done(body, done, after);
@@ -775,6 +815,86 @@ impl Lowering<'_> {
         }
         self.moved_out(letter);
         self.moved_out(at);
+    }
+
+    /// `for name, price in prices`, or a loop over a set.
+    fn each_entry(
+        &mut self,
+        at: Option<Local>,
+        item: Option<Local>,
+        map: Slot,
+        body: &typed::Block,
+        [next, done, after]: [BlockId; 3],
+    ) {
+        let is_map = matches!(self.types.get(self.type_of(map)), Type::Map(..));
+        let key_type = self.types.key(self.type_of(map)).expect("it has keys");
+        let (key_name, value_name) = match is_map {
+            true => (at, item),
+            false => (item, None),
+        };
+        let place = self.temporary(Types::INT);
+        let value = Operand::Whole(0);
+        self.push(Instruction::Store { to: place, value });
+        // Two names for a set are for the position and the value.
+        let counts = at.filter(|_| !is_map);
+        let counter = counts.map(|counts| (counts, self.temporary(Types::INT)));
+        if let Some((_, counter)) = counter {
+            self.push(Instruction::Store { to: counter, value });
+        }
+        let inside = self.new_block();
+        self.end(End::Jump(next));
+
+        self.current = next;
+        let key = self.view(key_type);
+        let value = value_name.map(|name| {
+            let Type::Map(_, value) = self.types.get(self.type_of(map)) else {
+                unreachable!("only maps have values");
+            };
+            (name, self.view(value))
+        });
+        let to = self.value();
+        self.push(Instruction::NextEntry {
+            to,
+            map,
+            at: place,
+            key,
+            value: value.map(|(_, slot)| slot),
+        });
+        self.end(End::Branch {
+            condition: Operand::Value(to),
+            yes: inside,
+            no: done,
+        });
+
+        self.current = inside;
+        if let Some((counts, counter)) = counter {
+            let value = self.load(counter);
+            let to = self.slot_of(counts);
+            self.push(Instruction::Store { to, value });
+            self.count_up(counter, Types::INT, value);
+        }
+        for (name, slot) in key_name.map(|name| (name, key)).into_iter().chain(value) {
+            self.name_item(name, slot);
+        }
+        self.loop_body(body, next, after);
+        self.end(End::Jump(next));
+        self.current = done;
+        if let Some((_, counter)) = counter {
+            self.moved_out(counter);
+        }
+        self.moved_out(place);
+    }
+
+    /// Gives a loop's name what is in this place. What goes through a list or a
+    /// map can't change it, so nothing in it moves.
+    fn name_item(&mut self, name: Local, item: Slot) {
+        if self.types.is_single(self.type_of(item)) {
+            let value = self.load(item);
+            let to = self.slot_of(name);
+            self.push(Instruction::Store { to, value });
+        } else {
+            self.places[name.0 as usize] = item;
+        }
     }
 
     /// Runs `inner` with each item of a list from position `first` on. It can
@@ -845,6 +965,23 @@ impl Lowering<'_> {
     }
 
     fn add(&mut self, list: &typed::Expression, value: &typed::Expression) {
+        if self.types.key(list.ty).is_some() {
+            let item = self.temporary(value.ty);
+            match self.types.is_single(value.ty) {
+                true => {
+                    let value = self.expression(value);
+                    self.push(Instruction::Store { to: item, value });
+                }
+                false => self.build(item, value),
+            }
+            let mut temporaries = Vec::new();
+            let (slot, steps) = self.steps(list, &mut temporaries);
+            let set = self.reach(slot, steps);
+            self.push(Instruction::SetAdd { set, item });
+            self.moved_out(item);
+            self.done(temporaries);
+            return;
+        }
         let single = self.types.is_single(value.ty);
         let item = match single {
             true => Ok(self.expression(value)),
@@ -855,7 +992,8 @@ impl Lowering<'_> {
                 Err(slot)
             }
         };
-        let (slot, steps) = self.steps(list);
+        let mut temporaries = Vec::new();
+        let (slot, steps) = self.steps(list, &mut temporaries);
         let list = self.reach(slot, steps);
         let to = self.view(value.ty);
         self.push(Instruction::ListAdd { to, list });
@@ -866,11 +1004,16 @@ impl Lowering<'_> {
                 self.moved_out(from);
             }
         }
+        self.done(temporaries);
     }
 
     /// The list that an item is taken out of, and where the item is.
-    fn found(&mut self, item: &typed::Expression) -> (Slot, Slot) {
-        let (slot, mut steps) = self.steps(item);
+    fn found(
+        &mut self,
+        item: &typed::Expression,
+        temporaries: &mut Vec<Temporary>,
+    ) -> (Slot, Slot) {
+        let (slot, mut steps) = self.steps(item, temporaries);
         let at = steps.pop();
         let list = self.reach(slot, steps);
         let item = self.reach(list, at.into_iter().collect());
@@ -950,26 +1093,35 @@ impl Lowering<'_> {
 
     /// Works out the positions in a place that will change. Finding the place
     /// waits until the new value is ready.
-    fn steps(&mut self, place: &typed::Expression) -> (Slot, Vec<Step>) {
+    fn steps(
+        &mut self,
+        place: &typed::Expression,
+        temporaries: &mut Vec<Temporary>,
+    ) -> (Slot, Vec<Step>) {
         match &place.kind {
             ExpressionKind::Local(local) => (self.slot_of(*local), Vec::new()),
             ExpressionKind::Field(inner, field) => {
-                let (slot, mut steps) = self.steps(inner);
+                let (slot, mut steps) = self.steps(inner, temporaries);
                 steps.push(Step::Field(*field));
                 (slot, steps)
             }
             ExpressionKind::Inside(inner) => {
-                let (slot, mut steps) = self.steps(inner);
+                let (slot, mut steps) = self.steps(inner, temporaries);
                 steps.push(Step::Inside);
                 (slot, steps)
             }
             ExpressionKind::Item(inner, position) => {
-                let (slot, mut steps) = self.steps(inner);
+                let (slot, mut steps) = self.steps(inner, temporaries);
                 steps.push(Step::Item {
                     position: self.expression(position),
                     position_ty: position.ty,
                     span: place.span,
                 });
+                (slot, steps)
+            }
+            ExpressionKind::Entry(inner, key) => {
+                let (slot, mut steps) = self.steps(inner, temporaries);
+                steps.push(Step::Entry(self.key(key, temporaries)));
                 (slot, steps)
             }
             _ => unreachable!("the type checker allows only names and parts of them"),
@@ -980,6 +1132,7 @@ impl Lowering<'_> {
         steps.into_iter().fold(slot, |slot, step| match step {
             Step::Field(field) => self.field(slot, field),
             Step::Inside => self.inside(slot),
+            Step::Entry(key) => self.entry(slot, key),
             Step::Item {
                 position,
                 position_ty,
@@ -1001,6 +1154,15 @@ impl Lowering<'_> {
                 let list = self.borrow(list, temporaries);
                 let at = self.expression(position);
                 self.checked_item(list, at, position.ty, value.span)
+            }
+            ExpressionKind::Entry(map, key) => {
+                let map = self.borrow(map, temporaries);
+                // Once the entry is found, nothing needs the key.
+                let mut own = Vec::new();
+                let key = self.key(key, &mut own);
+                let entry = self.entry(map, key);
+                self.done(own);
+                entry
             }
             ExpressionKind::Inside(maybe) => {
                 let maybe = self.borrow(maybe, temporaries);
@@ -1024,9 +1186,32 @@ impl Lowering<'_> {
 
     fn new_value(&mut self, value: &typed::Expression, temporaries: &mut Vec<Temporary>) -> Slot {
         let slot = self.temporary(value.ty);
-        self.build(slot, value);
+        if self.types.is_single(value.ty) {
+            let value = self.expression(value);
+            self.push(Instruction::Store { to: slot, value });
+        } else {
+            self.build(slot, value);
+        }
         temporaries.push(Temporary { slot, is_new: None });
         slot
+    }
+
+    /// A value to look something up with, which has to be in a slot.
+    fn key(&mut self, value: &typed::Expression, temporaries: &mut Vec<Temporary>) -> Slot {
+        match self.types.is_single(value.ty) {
+            true => self.new_value(value, temporaries),
+            false => self.borrow(value, temporaries),
+        }
+    }
+
+    fn entry(&mut self, map: Slot, key: Slot) -> Slot {
+        let Type::Map(_, value) = self.types.get(self.type_of(map)) else {
+            unreachable!("only maps have entries");
+        };
+        let ty = self.types.known_maybe(value);
+        let to = self.view(ty);
+        self.push(Instruction::Entry { to, map, key });
+        to
     }
 
     // Values
@@ -1076,6 +1261,7 @@ impl Lowering<'_> {
             ExpressionKind::Local(_)
             | ExpressionKind::Field(..)
             | ExpressionKind::Item(..)
+            | ExpressionKind::Entry(..)
             | ExpressionKind::Inside(_) => {
                 let mut temporaries = Vec::new();
                 let slot = self.borrow(expression, &mut temporaries);
@@ -1126,19 +1312,7 @@ impl Lowering<'_> {
             }
             ExpressionKind::IsIn(wanted, within) => {
                 let mut temporaries = Vec::new();
-                let wanted = match self.types.is_single(wanted.ty) {
-                    true => {
-                        let to = self.temporary(wanted.ty);
-                        let value = self.expression(wanted);
-                        self.push(Instruction::Store { to, value });
-                        temporaries.push(Temporary {
-                            slot: to,
-                            is_new: None,
-                        });
-                        to
-                    }
-                    false => self.borrow(wanted, &mut temporaries),
-                };
+                let wanted = self.key(wanted, &mut temporaries);
                 let within = self.borrow(within, &mut temporaries);
                 let to = self.value();
                 self.push(Instruction::IsIn { to, wanted, within });
@@ -1161,9 +1335,11 @@ impl Lowering<'_> {
                 result
             }
             ExpressionKind::Remove(item) => {
-                let (list, item) = self.found(item);
+                let mut temporaries = Vec::new();
+                let (list, item) = self.found(item, &mut temporaries);
                 let value = self.load(item);
                 self.push(Instruction::ListClose { list, item });
+                self.done(temporaries);
                 value
             }
             ExpressionKind::Call(..) => self
@@ -1203,6 +1379,8 @@ impl Lowering<'_> {
             | ExpressionKind::There(_)
             | ExpressionKind::HandOver(_)
             | ExpressionKind::List(_)
+            | ExpressionKind::Map(_)
+            | ExpressionKind::Set(_)
             | ExpressionKind::Thing(_)
             | ExpressionKind::Shape(..)
             | ExpressionKind::Unknown => {
@@ -1593,6 +1771,7 @@ impl Lowering<'_> {
             ExpressionKind::Local(_)
             | ExpressionKind::Field(..)
             | ExpressionKind::Item(..)
+            | ExpressionKind::Entry(..)
             | ExpressionKind::Inside(_) => {
                 let mut temporaries = Vec::new();
                 let from = self.borrow(value, &mut temporaries);
@@ -1603,9 +1782,11 @@ impl Lowering<'_> {
                 self.call(value, vec![to], false);
             }
             ExpressionKind::Remove(item) => {
-                let (list, from) = self.found(item);
+                let mut temporaries = Vec::new();
+                let (list, from) = self.found(item, &mut temporaries);
                 self.push(Instruction::Move { to, from });
                 self.push(Instruction::ListClose { list, item: from });
+                self.done(temporaries);
             }
             ExpressionKind::List(items) => {
                 let count = items.len();
@@ -1619,6 +1800,36 @@ impl Lowering<'_> {
                 for (field, value) in fields {
                     let slot = self.field(to, *field);
                     self.build(slot, value);
+                }
+            }
+            ExpressionKind::Map(entries) => {
+                self.push(Instruction::MapMake { to });
+                for (key, value) in entries {
+                    let mut temporaries = Vec::new();
+                    let key = self.key(key, &mut temporaries);
+                    let from = self.temporary(self.types.known_maybe(value.ty));
+                    let place = self.room_for(value.ty, from);
+                    match self.types.is_single(value.ty) {
+                        true => {
+                            let value = self.expression(value);
+                            self.push(Instruction::Store { to: place, value });
+                        }
+                        false => self.build(place, value),
+                    }
+                    let map = to;
+                    let value = from;
+                    self.push(Instruction::MapStore { map, key, value });
+                    self.moved_out(from);
+                    self.done(temporaries);
+                }
+            }
+            ExpressionKind::Set(items) => {
+                self.push(Instruction::MapMake { to });
+                for item in items {
+                    let mut own = Vec::new();
+                    let item = self.new_value(item, &mut own);
+                    self.push(Instruction::SetAdd { set: to, item });
+                    self.moved_out(item);
                 }
             }
             ExpressionKind::Shape(shape, fields) => {
@@ -1698,6 +1909,7 @@ fn root(value: &typed::Expression) -> Option<Local> {
         ExpressionKind::Local(local) => Some(*local),
         ExpressionKind::Field(inner, _)
         | ExpressionKind::Item(inner, _)
+        | ExpressionKind::Entry(inner, _)
         | ExpressionKind::Inside(inner) => root(inner),
         _ => None,
     }

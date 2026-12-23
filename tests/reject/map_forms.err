@@ -1,0 +1,33 @@
+E0111 tests/reject/map_forms.flowt line 8
+    a = ["x": 1, 2]
+                  ^
+Every key of a map has a value after it.
+Fix: write a colon and then the value, like "[1: 5, 2: 6]".
+E0111 tests/reject/map_forms.flowt line 9
+    b = [1, "x": 2]
+               ^
+This has a value for its key, and what is before it doesn't.
+Fix: write a list like "[1, 2]", or a map like "[1: 5, 2: 6]".
+E0111 tests/reject/map_forms.flowt line 10
+    c = ["x": ]
+              ^
+A value should come here, not ].
+E0111 tests/reject/map_forms.flowt line 11
+    d = ["x": 1
+        ^
+This [ is never closed.
+Fix: add ] where it should end.
+E0121 tests/reject/map_forms.flowt line 12
+    remove 5 changing seen
+             ^^^^^^^^
+"remove" says what to take out, and then "from changing" and the set.
+Fix: write "remove at 0 from changing list" for a list, or "remove value from changing set" for a set.
+E0121 tests/reject/map_forms.flowt line 13
+    remove 5 from seen
+                  ^^^^
+"remove" says what to take out, and then "from changing" and the set.
+Fix: write "remove at 0 from changing list" for a list, or "remove value from changing set" for a set.
+E0121 tests/reject/map_forms.flowt line 14
+    x = remove 5 from changing seen
+               ^
+remove is written "remove at _ from changing _", so "at" should come here.

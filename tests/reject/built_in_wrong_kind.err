@@ -26,7 +26,7 @@ E0223 tests/reject/built_in_wrong_kind.flowt line 16
 E0223 tests/reject/built_in_wrong_kind.flowt line 17
     add 1 to changing n
                       ^
-"add" puts a value at the end of a list, but this is an Int (a whole number).
+"add" puts a value at the end of a list or in a set, but this is an Int (a whole number).
 E0223 tests/reject/built_in_wrong_kind.flowt line 18
     add 5 to changing names
         ^

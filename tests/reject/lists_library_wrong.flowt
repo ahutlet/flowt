@@ -1,0 +1,14 @@
+# error: E0266 line 9
+# error: E0266 line 10
+# error: E0223 line 11
+# error: E0266 line 13
+# error: E0223 line 14
+use lists
+thing Point
+    x: Int
+print sorted of [Point(x: 1)]
+print sorted of [[1]]
+print sorted of 5
+flags = [true, false]
+sort changing flags
+print keys of [1]

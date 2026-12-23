@@ -5,7 +5,6 @@ use std::ops::Range;
 
 use super::*;
 use crate::headers::DEEPEST_TYPE;
-use crate::types::Type;
 
 impl<'a> Checker<'a> {
     pub(super) fn expression(&mut self, value: &'a ast::Expression) -> Expression {
@@ -125,6 +124,7 @@ impl<'a> Checker<'a> {
                     return self.unknown(span);
                 }
                 Function::Remove => return self.remove(span, arguments),
+                Function::RemoveValue => unreachable!("the parser makes it a line of its own"),
                 Function::Defined(id) => {
                     return self.call(span, *id, arguments, Handles::default());
                 }
@@ -138,6 +138,7 @@ impl<'a> Checker<'a> {
             }
             Ast::Convert { to, value } => return self.convert(span, to, value),
             Ast::List(items) => return self.list(span, items, wanted),
+            Ast::Map { keys, values } => return self.map(span, keys, values, wanted),
             Ast::Thing { name, fields } => return self.thing(span, name, fields, wanted),
             Ast::Field(inner, name) => return self.field(span, inner, name),
             Ast::Item(list, position) => return self.item(span, list, position),
@@ -244,7 +245,11 @@ impl<'a> Checker<'a> {
         let wanted = self.types.present(wanted);
         match (self.types.get(natural), self.types.get(wanted)) {
             (Type::Unknown | Type::Nothing, _) | (_, Type::Unknown) => true,
-            (Type::List(natural), Type::List(wanted)) => self.adapts(natural, wanted),
+            (Type::List(natural), Type::List(wanted) | Type::Set(wanted)) => {
+                self.adapts(natural, wanted)
+            }
+            // An empty list can be an empty map.
+            (Type::List(natural), Type::Map(..)) => natural == Types::UNKNOWN,
             (Type::Whole { .. }, _) => self.types.is_number(wanted),
             (Type::Decimal { .. }, _) => self.types.is_decimal(wanted),
             _ => false,
@@ -281,8 +286,60 @@ impl<'a> Checker<'a> {
         items: &'a [ast::Expression],
         wanted: Option<TypeId>,
     ) -> Expression {
+        let kind = wanted.map(|wanted| self.types.get(wanted));
+        if let Some(Type::Map(key, value)) = kind
+            && items.is_empty()
+        {
+            return Expression {
+                kind: ExpressionKind::Map(Vec::new()),
+                ty: self.types.map_of(key, value),
+                span,
+            };
+        }
+        let is_set = matches!(kind, Some(Type::Set(_)));
+        let wanted = match kind {
+            Some(Type::List(item) | Type::Set(item)) => Some(item),
+            _ => None,
+        };
+        let what = match is_set {
+            true => ("values of a set", "This set holds"),
+            false => ("items of a list", "This list holds"),
+        };
+        let (items, item) = self.alike(span, items, wanted, what);
+        if self.types.depth(item) >= DEEPEST_TYPE {
+            self.error(
+                Diagnostic::new(
+                    Code::E0118,
+                    span,
+                    "This list has too many lists inside each other to follow.",
+                )
+                .fix("put the inner lists in a thing."),
+            );
+            return self.unknown(span);
+        }
+        Expression {
+            kind: match is_set {
+                true => ExpressionKind::Set(items),
+                false => ExpressionKind::List(items),
+            },
+            ty: match is_set {
+                true => self.types.set_of(item),
+                false => self.types.list_of(item),
+            },
+            span,
+        }
+    }
+
+    /// Values that all have to be of the same type, and that type. `what` says
+    /// what they are, for the errors.
+    pub(super) fn alike(
+        &mut self,
+        span: Span,
+        items: &'a [ast::Expression],
+        wanted: Option<TypeId>,
+        (what, these): (&str, &str),
+    ) -> (Vec<Expression>, TypeId) {
         let mut checked: Vec<Option<Expression>> = items.iter().map(|_| None).collect();
-        let wanted = wanted.and_then(|wanted| self.types.item(wanted));
         let mut item = match wanted {
             Some(wanted) => wanted,
             None => match self.deciding_item(items) {
@@ -324,7 +381,7 @@ impl<'a> Checker<'a> {
                 Code::E0238,
                 value.span,
                 format!(
-                    "All items of a list have the same type. This list holds {}, but this is {}.",
+                    "All {what} have the same type. {these} {}, but this is {}.",
                     self.types.described(item),
                     self.types.described(value.ty)
                 ),
@@ -339,23 +396,8 @@ impl<'a> Checker<'a> {
             }
             self.error_with_conversion(error, item, value);
         }
-        if self.types.depth(item) >= DEEPEST_TYPE {
-            self.error(
-                Diagnostic::new(
-                    Code::E0118,
-                    span,
-                    "This list has too many lists inside each other to follow.",
-                )
-                .fix("put the inner lists in a thing."),
-            );
-            return self.unknown(span);
-        }
         let fitted = items.into_iter().map(|value| self.fitted(value, item));
-        Expression {
-            kind: ExpressionKind::List(fitted.collect()),
-            ty: self.types.list_of(item),
-            span,
-        }
+        (fitted.collect(), item)
     }
 
     /// The first item whose type can't change.
@@ -414,6 +456,9 @@ impl<'a> Checker<'a> {
     ) -> Expression {
         let list = self.expression(list);
         let list = self.present(list);
+        if let Type::Map(..) = self.types.get(list.ty) {
+            return self.entry(span, list, position);
+        }
         let position = self.expression(position);
         let source = self.sources.text(list.span);
         if !matches!(self.types.get(list.ty), Type::List(_) | Type::Unknown) {
@@ -421,7 +466,7 @@ impl<'a> Checker<'a> {
             let error = Diagnostic::new(
                 Code::E0236,
                 list.span,
-                format!("Only a list has numbered items, but this is {described}."),
+                format!("Only lists and maps have items, but this is {described}."),
             );
             let at = self.sources.text(position.span);
             self.error(match list.ty {
@@ -752,6 +797,7 @@ impl<'a> Checker<'a> {
         let list = self.present(list);
         let item = match self.types.get(list.ty) {
             Type::List(item) => item,
+            Type::Map(..) | Type::Set(_) if function == BuiltIn::Count => Types::UNKNOWN,
             Type::Unknown => Types::UNKNOWN,
             _ => {
                 self.wrong_built_in(name, "a list", &list);
@@ -1101,7 +1147,7 @@ impl<'a> Checker<'a> {
         let within = self.present(within);
         let item = match within.ty {
             Types::TEXT => Some(Types::TEXT),
-            ty => self.types.item(ty),
+            ty => self.types.item(ty).or(self.types.key(ty)),
         };
         let wanted = self.next_to(wanted, item.unwrap_or(Types::UNKNOWN));
         if let Some(item) = item {
@@ -1123,7 +1169,7 @@ impl<'a> Checker<'a> {
                 Code::E0257,
                 within.span,
                 format!(
-                    "\"is in\" looks in a list or a text, but this is {}.",
+                    "\"is in\" looks in a list, a map, a set or a text, but this is {}.",
                     self.types.described(within.ty)
                 ),
             );

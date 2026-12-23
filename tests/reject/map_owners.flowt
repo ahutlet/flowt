@@ -1,0 +1,28 @@
+# error: E0305 line 12
+# error: E0305 line 14
+# error: E0302 line 15
+# error: E0305 line 19
+# error: E0305 line 20
+# error: E0302 line 22
+# error: E0302 line 23
+# error: E0304 line 26
+# error: E0301 line 28
+prices = ["eggs": 1]
+for name in prices
+    prices[name] = 2
+for name, price in prices
+    prices["x"] = nothing
+    kept = name
+    print kept
+seen: Set of Text = ["a"]
+for word in seen
+    add "b" to changing seen
+    remove "a" from changing seen
+word = "x{1}"
+add word to changing seen
+others = seen
+lists = ["a": [1]]
+if lists["a"] is not nothing
+    taken = give lists["a"]
+given = give prices
+print prices

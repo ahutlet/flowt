@@ -1,0 +1,74 @@
+E0265 tests/reject/map_types.flowt line 17
+    a: Map = ["x": 1]
+       ^^^
+Map has to say what is in it.
+Fix: write it like "Map of Text to Int".
+E0265 tests/reject/map_types.flowt line 18
+    b: Map of Text = ["x": 1]
+       ^^^^^^^^^^^
+Map is written "Map of _ to _", with the type of its keys and the type of its values.
+E0265 tests/reject/map_types.flowt line 19
+    c: Map of Text with Int = ["x": 1]
+       ^^^^^^^^^^^^^^^^^^^^
+Map is written "Map of _ to _", with the type of its keys and the type of its values.
+E0265 tests/reject/map_types.flowt line 20
+    d: Set = [1]
+       ^^^
+Set has to say what is in it.
+Fix: write it like "Set of Text".
+E0267 tests/reject/map_types.flowt line 21
+    f: Map of Text to (Int or nothing) = ["x": 1]
+       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+The values of a map may always be missing, so they need no "or nothing".
+Fix: leave it out.
+E0267 tests/reject/map_types.flowt line 22
+    g: Map of Map of Text to Int to Text = []
+       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+A Map of Text to Int can't be a key or be in a set, because it is a map or a set, or has one inside.
+E0267 tests/reject/map_types.flowt line 23
+    h: Set of List of Set of Int = []
+       ^^^^^^^^^^^^^^^^^^^^^^^^^
+A List of Set of Int can't be a key or be in a set, because it is a map or a set, or has one inside.
+E0267 tests/reject/map_types.flowt line 26
+    i: Set of Shelf = []
+       ^^^^^^^^^^^^
+A Shelf can't be a key or be in a set, because it is a map or a set, or has one inside.
+E0267 tests/reject/map_types.flowt line 27
+    j = [["x": 1]: 2]
+        ^^^^^^^^^^^^^
+A Map of Text to Int can't be a key or be in a set, because it is a map or a set, or has one inside.
+E0239 tests/reject/map_types.flowt line 28
+    k = []
+        ^^
+This list is empty, so Flowt can't tell what it will hold.
+Fix: write its type where it is first stored: "k: List of Text = []".
+E0248 tests/reject/map_types.flowt line 29
+    l = ["x": nothing]
+        ^^^^^^^^^^^^^^
+This list only has nothing in it, so Flowt can't tell what else it will hold.
+Fix: write its type where it is first stored: "l: List of (Text or nothing) = ...".
+E0203 tests/reject/map_types.flowt line 30
+    m: Map of Text to Int = ["x": "y"]
+                            ^^^^^^^^^^
+m is written as a Map of Text to Int, but this value is a Map of Text to Text.
+Fix: write "m: Map of Text to Text", or store another kind of value.
+E0203 tests/reject/map_types.flowt line 31
+    n: Map of Text to Int = [1: 2]
+                            ^^^^^^
+n is written as a Map of Text to Int, but this value is a Map of Int to Int.
+Fix: write "n: Map of Int to Int", or store another kind of value.
+E0203 tests/reject/map_types.flowt line 32
+    o: Map of Text to Int = [1, 2]
+                            ^^^^^^
+o is written as a Map of Text to Int, but this value is a List of Int.
+Fix: write "o: List of Int", or store another kind of value.
+E0203 tests/reject/map_types.flowt line 33
+    p: Set of Int = ["a": 1]
+                    ^^^^^^^^
+p is written as a Set of Int, but this value is a Map of Text to Int.
+Fix: write "p: Map of Text to Int", or store another kind of value.
+E0203 tests/reject/map_types.flowt line 34
+    q: Set of Int = ["a"]
+                    ^^^^^
+q is written as a Set of Int, but this value is a Set of Text.
+Fix: write "q: Set of Text", or store another kind of value.

@@ -26,6 +26,8 @@ pub struct Options {
 const RUNTIME: &str = "\
 %Text = type { ptr, i64, i64 }
 %List = type { ptr, i64, i64 }
+%Map = type { ptr, i64, i64, i64, ptr }
+%MapKind = type { i64, i64, i64, i64, i64, ptr, ptr, ptr, ptr, ptr, ptr, ptr, ptr, ptr }
 
 @flowt_stack_limit = external global ptr
 
@@ -60,6 +62,21 @@ declare void @flowt_list_free(ptr nocapture, i64, ptr nocapture) nounwind
 declare zeroext i1 @flowt_list_equal(ptr nocapture, ptr nocapture, i64, ptr nocapture) nounwind
 declare void @flowt_list_show(ptr nocapture, ptr nocapture, i64, ptr nocapture) nounwind
 declare zeroext i1 @flowt_list_has(ptr nocapture, ptr nocapture, i64, ptr nocapture) nounwind
+declare nonnull ptr @flowt_map_find(ptr nocapture, ptr nocapture, ptr nocapture) nounwind
+declare ptr @flowt_map_next(ptr nocapture, ptr nocapture, ptr nocapture) nounwind
+declare zeroext i1 @flowt_map_has(ptr nocapture, ptr nocapture, ptr nocapture) nounwind
+declare void @flowt_map_store(ptr nocapture, ptr nocapture, ptr nocapture, ptr nocapture) nounwind
+declare void @flowt_set_add(ptr nocapture, ptr nocapture, ptr nocapture) nounwind
+declare void @flowt_map_remove(ptr nocapture, ptr nocapture, ptr nocapture) nounwind
+declare void @flowt_map_copy(ptr nocapture, ptr nocapture, ptr nocapture) nounwind
+declare void @flowt_map_free(ptr nocapture, ptr nocapture) nounwind
+declare zeroext i1 @flowt_map_equal(ptr nocapture, ptr nocapture, ptr nocapture) nounwind
+declare void @flowt_map_show(ptr nocapture, ptr nocapture, ptr nocapture) nounwind
+declare i64 @flowt_hash_whole(i64) nounwind
+declare i64 @flowt_hash_decimal(double) nounwind
+declare i64 @flowt_hash_both(i64, i64) nounwind
+declare i64 @flowt_text_hash(ptr nocapture) nounwind
+declare i64 @flowt_list_hash(ptr nocapture, i64, ptr nocapture) nounwind
 declare void @flowt_list_close(ptr nocapture, ptr nocapture, i64) nounwind
 declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1 immarg)
 ";
@@ -250,6 +267,7 @@ fn type_name(types: &Types, ty: TypeId) -> String {
         Type::Bool => "i1".into(),
         Type::Text => "%Text".into(),
         Type::List(_) => "%List".into(),
+        Type::Map(..) | Type::Set(_) => "%Map".into(),
         Type::Thing | Type::Choice => {
             let name = types.base_name(ty);
             format!("%thing.{name}.{}", ty.number())
@@ -308,6 +326,7 @@ fn layout(types: &Types, ty: TypeId) -> (u64, u64) {
         Type::Whole { bits, .. } | Type::Decimal { bits } => single(u64::from(bits / 8)),
         Type::Bool => single(1),
         Type::Text | Type::List(_) => (24, 8),
+        Type::Map(..) | Type::Set(_) => (40, 8),
         Type::Maybe(inner) => laid_out([single(1), layout(types, inner)].into_iter()),
         Type::Thing => laid_out(types.fields(ty).iter().map(|field| layout(types, field.ty))),
         Type::Choice if types.fields(ty).is_empty() => single(2),
@@ -356,6 +375,10 @@ enum Action {
     Equal,
     /// Adds it to a text, the way it is written in code.
     Show,
+    /// Works out a number for a map to find it by.
+    Hash,
+    /// Which of two comes first.
+    Order,
 }
 
 impl Action {
@@ -365,6 +388,8 @@ impl Action {
             Action::Free => "free",
             Action::Equal => "equal",
             Action::Show => "show",
+            Action::Hash => "hash",
+            Action::Order => "order",
         }
     }
 }
@@ -388,6 +413,7 @@ fn action(
 ) -> String {
     let result = match action {
         Action::Equal => "zeroext i1",
+        Action::Hash | Action::Order => "i64",
         _ => "void",
     };
     let name = action.name();
@@ -403,6 +429,11 @@ fn action(
             let size = size(types, item);
             format!("call {result} @flowt_list_{name}({values}, {size}, ptr {for_items})")
         }
+        Type::Map(..) | Type::Set(_) => {
+            helpers.insert((Action::Hash, ty));
+            let kind = map_kind(ty);
+            format!("call {result} @flowt_map_{name}({values}, ptr {kind})")
+        }
         _ if action == Action::Copy && types.copies_freely(ty) => {
             let size = size(types, ty);
             format!("call void @llvm.memcpy.p0.p0.i64({values}, {size}, i1 false)")
@@ -414,6 +445,68 @@ fn action(
     }
 }
 
+/// The constant that says what is in a map or a set, and what to do with that.
+fn map_kind(ty: TypeId) -> String {
+    format!("@map.{}", ty.number())
+}
+
+/// The type of one entry: its hash, its key, and its value for a map.
+fn entry_type(types: &Types, ty: TypeId) -> String {
+    match types.get(ty) {
+        Type::Map(key, value) => {
+            let value = types.known_maybe(value);
+            format!(
+                "{{ i64, {}, {} }}",
+                type_name(types, key),
+                type_name(types, value)
+            )
+        }
+        Type::Set(item) => format!("{{ i64, {} }}", type_name(types, item)),
+        _ => unreachable!("only maps and sets have entries"),
+    }
+}
+
+/// Defines `map_kind`, which is MapKind in `runtime/flowt.c`.
+fn write_map_kind(ty: TypeId, types: &Types, helpers: &mut Helpers, out: &mut String) {
+    let entry = entry_type(types, ty);
+    let (key, value) = match types.get(ty) {
+        Type::Map(key, value) => (key, Some(types.known_maybe(value))),
+        Type::Set(item) => (item, None),
+        _ => unreachable!("only maps and sets have entries"),
+    };
+    let offset = |field: u32| {
+        format!("i64 ptrtoint (ptr getelementptr ({entry}, ptr null, i32 0, i32 {field}) to i64)")
+    };
+    let mut does = |what: Action, ty: TypeId| {
+        let is_plain = matches!(what, Action::Copy | Action::Free) && types.copies_freely(ty);
+        match is_plain {
+            true => "ptr null".to_string(),
+            false => format!("ptr {}", helper(what, ty, helpers)),
+        }
+    };
+    let mut parts = vec![
+        format!("i64 ptrtoint (ptr getelementptr ({entry}, ptr null, i64 1) to i64)"),
+        offset(1),
+        value.map_or("i64 0".into(), |_| offset(2)),
+        size(types, key),
+        value.map_or("i64 0".into(), |value| size(types, value)),
+        does(Action::Hash, key),
+        does(Action::Equal, key),
+        does(Action::Copy, key),
+        does(Action::Free, key),
+        does(Action::Show, key),
+    ];
+    for what in [Action::Equal, Action::Copy, Action::Free, Action::Show] {
+        parts.push(value.map_or("ptr null".into(), |value| does(what, value)));
+    }
+    let _ = writeln!(
+        out,
+        "\n{} = internal constant %MapKind {{ {} }}",
+        map_kind(ty),
+        parts.join(", ")
+    );
+}
+
 /// Writes the functions that copy, free and compare things, and the ones that
 /// lists use for their items.
 fn write_helpers(mut waiting: Helpers, types: &Types, options: &Options, out: &mut String) {
@@ -422,11 +515,18 @@ fn write_helpers(mut waiting: Helpers, types: &Types, options: &Options, out: &m
         if !written.insert((what, ty)) {
             continue;
         }
+        if what == Action::Hash && types.key(ty).is_some() {
+            // A map is never a key itself. This asks for what it needs.
+            write_map_kind(ty, types, &mut waiting, out);
+            continue;
+        }
         let sanitize = sanitize(options);
         let (result, parameters, pointers) = match what {
             Action::Free => ("void", "ptr %a", "ptr %a"),
             Action::Copy | Action::Show => ("void", "ptr %a, ptr %b", "ptr %a, ptr %b"),
             Action::Equal => ("zeroext i1", "ptr %a, ptr %b", "ptr %a, ptr %b"),
+            Action::Hash => ("i64", "ptr %a", "ptr %a"),
+            Action::Order => ("i64", "ptr %a, ptr %b", "ptr %a, ptr %b"),
         };
         let _ = writeln!(
             out,
@@ -447,6 +547,25 @@ fn write_helpers(mut waiting: Helpers, types: &Types, options: &Options, out: &m
             maybe(what, ty, inner, types, &mut waiting, out);
             continue;
         }
+        if types.is_single(ty) && what == Action::Hash {
+            hash_single(ty, types, out);
+            continue;
+        }
+        if types.is_single(ty) && what == Action::Order {
+            order_single(ty, types, out);
+            continue;
+        }
+        if types.is_single(ty) && what != Action::Equal {
+            // Only lists and maps ask for this, for plain items.
+            let _ = match what {
+                Action::Copy => writeln!(
+                    out,
+                    "  %value = load {name}, ptr %b\n  store {name} %value, ptr %a\n  ret void\n}}"
+                ),
+                _ => writeln!(out, "  ret void\n}}"),
+            };
+            continue;
+        }
         if types.is_single(ty) {
             let _ = writeln!(out, "  %left = load {name}, ptr %a");
             let _ = writeln!(out, "  %right = load {name}, ptr %b");
@@ -459,6 +578,9 @@ fn write_helpers(mut waiting: Helpers, types: &Types, options: &Options, out: &m
             let call = action(what, ty, pointers, types, &mut waiting);
             let _ = match what {
                 Action::Equal => writeln!(out, "  %equal = {call}\n  ret i1 %equal\n}}"),
+                Action::Hash | Action::Order => {
+                    writeln!(out, "  %result = {call}\n  ret i64 %result\n}}")
+                }
                 _ => writeln!(out, "  {call}\n  ret void\n}}"),
             };
             continue;
@@ -482,12 +604,14 @@ fn choice(
     let (result, values, parameters) = match what {
         Action::Free => ("void", "ptr %a", "ptr %a"),
         Action::Equal => ("zeroext i1", "ptr %a, ptr %b", "ptr %a, ptr %b"),
+        Action::Hash => ("i64", "ptr %a", "ptr %a"),
         _ => ("void", "ptr %a, ptr %b", "ptr %a, ptr %b"),
     };
     // Copying and showing take the value second.
     let from = match what {
-        Action::Free | Action::Equal => "a",
+        Action::Free | Action::Equal | Action::Hash => "a",
         Action::Copy | Action::Show => "b",
+        Action::Order => unreachable!("only numbers and texts have an order"),
     };
     let _ = writeln!(out, "  %shape = load {tag}, ptr %{from}{NUMBER}");
     match what {
@@ -500,7 +624,11 @@ fn choice(
             let _ = writeln!(out, "  br i1 %alike, label %both, label %different");
             let _ = writeln!(out, "different:\n  ret i1 false\nboth:");
         }
-        Action::Free | Action::Show => {}
+        Action::Hash => {
+            let _ = writeln!(out, "  %wide = zext {tag} %shape to i64");
+            let _ = writeln!(out, "  %first = call i64 @flowt_hash_whole(i64 %wide)");
+        }
+        Action::Free | Action::Show | Action::Order => {}
     }
     let shapes = types.shapes(ty);
     // Every shape shows its name, but only fields need anything else.
@@ -519,6 +647,10 @@ fn choice(
                 out,
                 "shape{at}:\n  %equal{at} = call {result} {name}({values})\n  ret i1 %equal{at}"
             ),
+            Action::Hash => writeln!(
+                out,
+                "shape{at}:\n  %hash{at} = call {result} {name}({values})\n  %both{at} = call i64 @flowt_hash_both(i64 %first, i64 %hash{at})\n  ret i64 %both{at}"
+            ),
             _ => writeln!(
                 out,
                 "shape{at}:\n  call void {name}({values})\n  br label %done"
@@ -527,6 +659,7 @@ fn choice(
     }
     let _ = match what {
         Action::Equal => writeln!(out, "done:\n  ret i1 true\n}}"),
+        Action::Hash => writeln!(out, "done:\n  ret i64 %first\n}}"),
         _ => writeln!(out, "done:\n  ret void\n}}"),
     };
     for at in busy {
@@ -565,6 +698,8 @@ fn parts(
     waiting: &mut Helpers,
     out: &mut String,
 ) {
+    // The hash of the fields before this one.
+    let mut so_far = "0".to_string();
     for at in range {
         let field = &types.fields(ty)[at as usize];
         let (name, place) = field_place(types, ty, at);
@@ -572,7 +707,7 @@ fn parts(
             continue;
         }
         for side in ["a", "b"] {
-            if side == "b" && what == Action::Free {
+            if side == "b" && matches!(what, Action::Free | Action::Hash) {
                 continue;
             }
             let _ = writeln!(
@@ -597,16 +732,21 @@ fn parts(
             }
             _ => {
                 let values = match what {
-                    Action::Free => format!("ptr %a{at}"),
+                    Action::Free | Action::Hash => format!("ptr %a{at}"),
                     _ => format!("ptr %a{at}, ptr %b{at}"),
                 };
                 let call = action(what, field.ty, &values, types, waiting);
                 let _ = match what {
                     Action::Equal => writeln!(out, "  %equal{at} = {call}"),
+                    Action::Hash => writeln!(
+                        out,
+                        "  %hash{at} = {call}\n  %both{at} = call i64 @flowt_hash_both(i64 {so_far}, i64 %hash{at})"
+                    ),
                     _ => writeln!(out, "  {call}"),
                 };
             }
         }
+        so_far = format!("%both{at}");
         if what == Action::Equal {
             let _ = writeln!(
                 out,
@@ -618,8 +758,42 @@ fn parts(
         Action::Equal => {
             writeln!(out, "  ret i1 true\ndifferent:\n  ret i1 false\n}}")
         }
+        Action::Hash => writeln!(out, "  ret i64 {so_far}\n}}"),
         _ => writeln!(out, "  ret void\n}}"),
     };
+}
+
+/// The rest of the helper that compares two numbers.
+fn order_single(ty: TypeId, types: &Types, out: &mut String) {
+    let name = type_name(types, ty);
+    let less = comparison(types, Compare::Less, ty);
+    let more = comparison(types, Compare::Greater, ty);
+    let _ = writeln!(out, "  %left = load {name}, ptr %a");
+    let _ = writeln!(out, "  %right = load {name}, ptr %b");
+    let _ = writeln!(out, "  %less = {less} {name} %left, %right");
+    let _ = writeln!(out, "  %more = {more} {name} %left, %right");
+    let _ = writeln!(out, "  %after = zext i1 %more to i64");
+    let _ = writeln!(out, "  %order = select i1 %less, i64 -1, i64 %after");
+    let _ = writeln!(out, "  ret i64 %order\n}}");
+}
+
+/// The rest of the helper that hashes one number or a `Bool`.
+fn hash_single(ty: TypeId, types: &Types, out: &mut String) {
+    let name = type_name(types, ty);
+    let _ = writeln!(out, "  %value = load {name}, ptr %a");
+    let call = match types.get(ty) {
+        Type::Decimal { bits: 64 } => "@flowt_hash_decimal(double %value)".to_string(),
+        Type::Decimal { .. } => {
+            let _ = writeln!(out, "  %wide = fpext {name} %value to double");
+            "@flowt_hash_decimal(double %wide)".into()
+        }
+        Type::Whole { bits: 64, .. } => "@flowt_hash_whole(i64 %value)".into(),
+        _ => {
+            let _ = writeln!(out, "  %wide = zext {name} %value to i64");
+            "@flowt_hash_whole(i64 %wide)".into()
+        }
+    };
+    let _ = writeln!(out, "  %hash = call i64 {call}\n  ret i64 %hash\n}}");
 }
 
 /// The rest of a helper for a value that may be missing. Only what is there
@@ -635,10 +809,11 @@ fn maybe(
     let name = type_name(types, ty);
     // Copying and showing take the value second.
     let (from, values) = match what {
-        Action::Free => ("a", "ptr %a.inside"),
+        Action::Free | Action::Hash => ("a", "ptr %a.inside"),
         Action::Copy => ("b", "ptr %a.inside, ptr %b.inside"),
         Action::Show => ("b", "ptr %a, ptr %b.inside"),
         Action::Equal => ("a", "ptr %a.inside, ptr %b.inside"),
+        Action::Order => unreachable!("only numbers and texts have an order"),
     };
     let _ = writeln!(out, "  %there = load i1, ptr %{from}{NUMBER}");
     match what {
@@ -651,7 +826,7 @@ fn maybe(
             let _ = writeln!(out, "  br i1 %alike, label %both, label %different");
             let _ = writeln!(out, "different:\n  ret i1 false\nboth:");
         }
-        Action::Free | Action::Show => {}
+        Action::Free | Action::Show | Action::Hash | Action::Order => {}
     }
     let _ = writeln!(
         out,
@@ -679,6 +854,10 @@ fn maybe(
         Action::Equal => writeln!(
             out,
             "  %equal = {call}\n  ret i1 %equal\nmissing:\n  ret i1 true\n}}"
+        ),
+        Action::Hash => writeln!(
+            out,
+            "  %hash = {call}\n  ret i64 %hash\nmissing:\n  ret i64 1\n}}"
         ),
         Action::Show => {
             let letters = format!("@show.{}.nothing", ty.number());
@@ -1298,7 +1477,85 @@ impl Writer<'_> {
                 at.0,
                 letter.0
             ),
+            Instruction::MapMake { to } => {
+                line!(self, "  store %Map zeroinitializer, ptr %s{}", to.0);
+            }
+            Instruction::Entry { to, map, key } => {
+                let kind = self.map_kind(*map);
+                line!(
+                    self,
+                    "  %s{} = call ptr @flowt_map_find(ptr %s{}, ptr %s{}, ptr {kind})",
+                    to.0,
+                    map.0,
+                    key.0
+                );
+            }
+            Instruction::MapStore { map, key, value } => {
+                let kind = self.map_kind(*map);
+                line!(
+                    self,
+                    "  call void @flowt_map_store(ptr %s{}, ptr %s{}, ptr %s{}, ptr {kind})",
+                    map.0,
+                    key.0,
+                    value.0
+                );
+            }
+            Instruction::SetAdd { set, item } | Instruction::SetRemove { set, item } => {
+                let kind = self.map_kind(*set);
+                let name = match instruction {
+                    Instruction::SetAdd { .. } => "flowt_set_add",
+                    _ => "flowt_map_remove",
+                };
+                line!(
+                    self,
+                    "  call void @{name}(ptr %s{}, ptr %s{}, ptr {kind})",
+                    set.0,
+                    item.0
+                );
+            }
+            Instruction::NextEntry {
+                to,
+                map,
+                at,
+                key,
+                value,
+            } => {
+                let kind = self.map_kind(*map);
+                let entry = entry_type(self.types, self.slot_type(*map));
+                let found = format!("%v{}.entry", to.0);
+                line!(
+                    self,
+                    "  {found} = call ptr @flowt_map_next(ptr %s{}, ptr %s{}, ptr {kind})",
+                    map.0,
+                    at.0
+                );
+                line!(self, "  %v{} = icmp ne ptr {found}, null", to.0);
+                // At the end these are never looked at.
+                line!(
+                    self,
+                    "  %s{} = getelementptr {entry}, ptr {found}, i32 0, i32 1",
+                    key.0
+                );
+                if let Some(value) = value {
+                    line!(
+                        self,
+                        "  %s{} = getelementptr {entry}, ptr {found}, i32 0, i32 2, i32 1",
+                        value.0
+                    );
+                }
+            }
             Instruction::IsIn { to, wanted, within } => {
+                if self.types.key(self.slot_type(*within)).is_some() {
+                    let kind = self.map_kind(*within);
+                    line!(
+                        self,
+                        "  %v{} = call zeroext i1 @flowt_map_has(ptr %s{}, ptr %s{}, ptr {kind})",
+                        to.0,
+                        within.0,
+                        wanted.0
+                    );
+                    return;
+                }
                 let (to, wanted, within) = (to.0, wanted.0, within.0);
                 let values = format!("ptr %s{within}, ptr %s{wanted}");
                 let Some(item) = self.types.item(self.slot_type(Slot(within))) else {
@@ -1327,6 +1584,7 @@ impl Writer<'_> {
                 types.extend(arguments.iter().map(|argument| match argument {
                     Argument::Value(_, ty) => self.ty(*ty),
                     Argument::Place(_) => "ptr nocapture".into(),
+                    Argument::Type { .. } => "i64, ptr nocapture".into(),
                 }));
                 let types = types.join(", ");
                 self.intrinsics
@@ -1703,13 +1961,27 @@ impl Writer<'_> {
     }
 
     /// What goes between the parentheses of a call.
-    fn passed(&self, into: &[Slot], arguments: &[Argument]) -> String {
+    fn passed(&mut self, into: &[Slot], arguments: &[Argument]) -> String {
         let into = into.iter().map(|slot| format!("ptr %s{}", slot.0));
         let arguments = arguments.iter().map(|argument| match argument {
             Argument::Value(value, ty) => format!("{} {}", self.ty(*ty), self.operand(value, *ty)),
             Argument::Place(slot) => format!("ptr %s{}", slot.0),
+            Argument::Type { ty, compares } => {
+                let order = match compares {
+                    true => helper(Action::Order, *ty, self.helpers),
+                    false => "null".into(),
+                };
+                format!("{}, ptr {order}", size(self.types, *ty))
+            }
         });
         into.chain(arguments).collect::<Vec<_>>().join(", ")
+    }
+
+    /// The constant for a map or a set, which has to be written then.
+    fn map_kind(&mut self, map: Slot) -> String {
+        let ty = self.slot_type(map);
+        self.helpers.insert((Action::Hash, ty));
+        map_kind(ty)
     }
 
     /// Hands each piece to the runtime function `flowt_<action>_<kind>`.

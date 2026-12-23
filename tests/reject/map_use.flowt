@@ -1,0 +1,53 @@
+# error: E0246 line 21
+# error: E0267 line 22
+# error: E0203 line 23
+# error: E0267 line 24
+# error: E0235 line 25
+# error: E0223 line 26
+# error: E0223 line 27
+# error: E0223 line 28
+# error: E0223 line 29
+# error: E0257 line 30
+# error: E0246 line 33
+# error: E0246 line 37
+# error: E0246 line 40
+# error: E0267 line 46
+# error: E0236 line 48
+# error: E0223 line 49
+# error: E0267 line 50
+# error: E0223 line 51
+# error: E0223 line 53
+prices = ["eggs": 0.5]
+print prices["eggs"] + 1
+print prices[0]
+prices["hay"] = "x"
+prices[1] = 2.0
+prices.eggs = 1.0
+add 5.0 to changing prices
+remove "eggs" from changing prices
+old = remove at 0 from changing prices
+print sum of prices
+print 5 is in prices
+if prices["eggs"] is not nothing
+    prices["eggs"] = nothing
+    print prices["eggs"] + 1
+name = "eggs"
+if prices[name] is not nothing
+    name = "hay"
+    print prices[name] + 1
+if prices[name] is not nothing
+    prices["eggs"] = nothing
+    print prices[name] + 1
+if prices["eggs"] is not nothing
+    prices["hay"] = nothing
+    print prices["eggs"] + 1
+to change_it changing price: Float or nothing
+    price = 1.0
+change_it changing prices["eggs"]
+seen: Set of Text = ["a"]
+print seen[0]
+add 5 to changing seen
+remove 5 from changing seen
+remove "a" from changing name
+list = [1]
+remove 1 from changing list

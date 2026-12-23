@@ -218,6 +218,44 @@ pub enum Instruction {
         choice: Slot,
         shapes: Vec<u32>,
     },
+    /// Makes a map or a set without anything in it.
+    MapMake {
+        to: Slot,
+    },
+    /// Finds the value with this key in a map. If there is none, it finds a
+    /// place that has nothing.
+    Entry {
+        to: Slot,
+        map: Slot,
+        key: Slot,
+    },
+    /// Moves a value into a map, which makes a copy of the key if it is new. If
+    /// the value isn't there, this takes out the key.
+    MapStore {
+        map: Slot,
+        key: Slot,
+        value: Slot,
+    },
+    /// Moves a value into a set.
+    SetAdd {
+        set: Slot,
+        item: Slot,
+    },
+    /// Takes a value out of a set.
+    SetRemove {
+        set: Slot,
+        item: Slot,
+    },
+    /// Finds the next key at or after the position in `at`, and what goes with
+    /// it. Moves `at` on.
+    NextEntry {
+        /// Whether there was one.
+        to: Value,
+        map: Slot,
+        at: Slot,
+        key: Slot,
+        value: Option<Slot>,
+    },
     /// Gives a choice its shape. The fields are built after that.
     SetShape {
         choice: Slot,
@@ -346,6 +384,12 @@ pub enum Argument {
     /// Where the value is. What the function does with it is in its
     /// parameters.
     Place(Slot),
+    /// How large a value of this type is, and how to compare two of them if
+    /// that is needed. Only for functions in C.
+    Type {
+        ty: TypeId,
+        compares: bool,
+    },
 }
 
 #[derive(Clone, Copy, Debug)]

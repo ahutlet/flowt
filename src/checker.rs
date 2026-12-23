@@ -14,13 +14,14 @@ use crate::parser;
 use crate::similar::similar;
 use crate::source::{FileId, Sources, Span};
 use crate::typed::*;
-use crate::types::{TypeId, Types};
+use crate::types::{Type, TypeId, Types};
 use facts::{Facts, Losses, meet};
 
 mod any;
 mod choices;
 mod facts;
 mod functions;
+mod maps;
 mod missing;
 mod things;
 mod values;
@@ -80,6 +81,7 @@ pub fn check<'a>(
         locals: frame.locals,
         block,
         foreign: None,
+        any: Vec::new(),
         constants: frame.constants.into_iter().collect(),
     };
     let called = checker.instances.len();
@@ -795,7 +797,11 @@ impl<'a> Checker<'a> {
     ) -> StatementKind {
         let list = self.expression(list);
         let mut list = self.present(list);
-        let item = match self.types.item(list.ty) {
+        let entries = match self.types.get(list.ty) {
+            Type::Map(key, value) => Some((key, value)),
+            _ => None,
+        };
+        let item = match self.types.item(list.ty).or(self.types.key(list.ty)) {
             Some(item) => item,
             // Each letter is a text.
             None if list.ty == Types::TEXT => Types::TEXT,
@@ -809,16 +815,27 @@ impl<'a> Checker<'a> {
             ty,
             through: Some((list.span, list.ty == Types::TEXT)),
         };
-        let mut names = vec![through(name, item)];
-        names.extend(at.map(|name| LoopName {
-            name,
-            ty: Types::INT,
-            through: None,
-        }));
+        let names = match (entries, at) {
+            (Some((key, value)), Some(at)) => vec![through(name, value), through(at, key)],
+            (_, Some(at)) => {
+                let counts = LoopName {
+                    name: at,
+                    ty: Types::INT,
+                    through: None,
+                };
+                vec![through(name, item), counts]
+            }
+            (_, None) => vec![through(name, item)],
+        };
         let (locals, body) = self.loop_body(span, names, body);
+        // One name in a loop over a map is for the keys.
+        let (item, at) = match (entries, &locals[..]) {
+            (Some(_), [key]) => (None, Some(*key)),
+            _ => (Some(locals[0]), locals.get(1).copied()),
+        };
         StatementKind::ForEach {
-            item: Some(locals[0]),
-            at: locals.get(1).copied(),
+            item,
+            at,
             holder: self.hold(&mut list),
             list,
             body,
@@ -833,7 +850,9 @@ impl<'a> Checker<'a> {
         let error = Diagnostic::new(
             Code::E0241,
             value.span,
-            format!("\"for\" goes through a list, a text or a range, but this is {described}."),
+            format!(
+                "\"for\" goes through a list, a map, a set, a text or a range, but this is {described}."
+            ),
         );
         let source = self.sources.text(value.span);
         self.error(match self.types.is_whole(value.ty) {
@@ -849,6 +868,7 @@ impl<'a> Checker<'a> {
             ExpressionKind::Local(_) | ExpressionKind::Unknown => None,
             ExpressionKind::Field(inner, _)
             | ExpressionKind::Item(inner, _)
+            | ExpressionKind::Entry(inner, _)
             | ExpressionKind::Inside(inner) => self.hold(inner),
             _ => {
                 let local = Local(self.frame.locals.len() as u32);
@@ -1196,6 +1216,9 @@ impl<'a> Checker<'a> {
             return None;
         };
         let place = Self::whole_place(place);
+        if let ExpressionKind::Entry(..) = place.kind {
+            return Some(self.store_entry(source, place, value));
+        }
         let value = self.next_to(value, place.ty);
         self.check_field(source, place.ty, &value);
         let value = self.fitted(value, place.ty);
@@ -1212,16 +1235,30 @@ impl<'a> Checker<'a> {
             return None;
         };
         let list = self.present(list);
-        let item = self.types.item(list.ty).unwrap_or(Types::UNKNOWN);
+        let holds = match self.types.get(list.ty) {
+            Type::List(item) | Type::Set(item) => Some(item),
+            _ => None,
+        };
+        let item = holds.unwrap_or(Types::UNKNOWN);
         let value = self.next_to(&arguments[0], item);
-        if item == Types::UNKNOWN && self.types.item(list.ty).is_none() {
+        if holds.is_none() {
             if list.ty != Types::UNKNOWN {
                 let described = self.types.described(list.ty);
-                self.error(Diagnostic::new(
+                let error = Diagnostic::new(
                     Code::E0223,
                     list.span,
-                    format!("\"add\" puts a value at the end of a list, but this is {described}."),
-                ));
+                    format!(
+                        "\"add\" puts a value at the end of a list or in a set, but this is {described}."
+                    ),
+                );
+                let source = self.sources.text(list.span);
+                self.error(match self.types.get(list.ty) {
+                    Type::Map(..) => error.fix(format!(
+                        "give a key its value: \"{source}[key] = {}\".",
+                        self.sources.text(value.span)
+                    )),
+                    _ => error,
+                });
             }
             return None;
         }

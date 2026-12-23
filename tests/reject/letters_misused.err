@@ -6,12 +6,12 @@ Fix: store the new value in another name.
 E0241 tests/reject/letters_misused.flowt line 8
     for letter in 5
                   ^
-"for" goes through a list, a text or a range, but this is an Int (a whole number).
+"for" goes through a list, a map, a set, a text or a range, but this is an Int (a whole number).
 Fix: write "for letter in 1 to 5".
 E0236 tests/reject/letters_misused.flowt line 10
     print word[0]
           ^^^^
-Only a list has numbered items, but this is Text.
+Only lists and maps have items, but this is Text.
 Fix: go through its letters with "for", or write "part of word from 0 to 0", which needs "use text".
 E0202 tests/reject/letters_misused.flowt line 11
     print letter

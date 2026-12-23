@@ -29,6 +29,8 @@ pub enum Function {
     Add,
     /// `remove at _ from changing _`
     Remove,
+    /// `remove _ from changing _`, for sets
+    RemoveValue,
     /// Defined by the program.
     Defined(FunctionId),
     /// Defined by a header with an error in it, which is already reported.
@@ -489,7 +491,8 @@ impl<'a> Reader<'a> {
             let names = PARTS.iter().map(|part| part.name);
             return self.error(match similar(name, names) {
                 Some(similar) => error.fix(format!("did you mean {similar}?")),
-                None => error.fix("use \"files\", \"input\", \"random\", \"text\" or \"time\"."),
+                None => error
+                    .fix("use \"files\", \"input\", \"lists\", \"random\", \"text\" or \"time\"."),
             });
         };
         if let Some(first) = before.iter().find(|other| other.part.name == name) {
@@ -1395,10 +1398,12 @@ fn read_parts(
     at: &mut usize,
     code: Code,
     depth: u32,
+    most: usize,
 ) -> Result<Vec<(Word, TypeName)>, Diagnostic> {
     let mut parts = Vec::new();
     while let TokenKind::Word(word) = tokens[*at].kind
         && word.is_connector()
+        && parts.len() < most
     {
         // `with b: Int` is the next parameter of a function.
         let is_type = is_any(tokens, *at + 1)
@@ -1454,7 +1459,12 @@ fn read_lists(
                 *at += 1;
                 let mut parts = Vec::new();
                 if tokens[*at].kind == TokenKind::Word(Word::Of) {
-                    parts = read_parts(tokens, at, code, depth + lists.len() as u32 + 1)?;
+                    let most = match &name[..] {
+                        "Map" => 2,
+                        "Set" => 1,
+                        _ => usize::MAX,
+                    };
+                    parts = read_parts(tokens, at, code, depth + lists.len() as u32 + 1, most)?;
                 }
                 TypeName {
                     span: parts.last().map_or(span, |(_, last)| span.to(last.span)),

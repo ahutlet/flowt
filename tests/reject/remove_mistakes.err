@@ -33,4 +33,4 @@ Fix: write "word: Int", or store another kind of value.
 E0223 tests/reject/remove_mistakes.flowt line 22
     add 1 to changing name
                       ^^^^
-"add" puts a value at the end of a list, but this is Text.
+"add" puts a value at the end of a list or in a set, but this is Text.

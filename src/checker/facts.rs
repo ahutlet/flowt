@@ -7,16 +7,19 @@
 //! what holds on all of them is left.
 
 use std::collections::BTreeMap;
+use std::rc::Rc;
 
 use super::*;
 
 /// A step from a name into what it holds.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(super) enum Step {
     Field(u32),
-    /// The item at this position.
+    /// The item at this position, or the value with this number as its key.
     Item(i128),
-    /// The item at the position that a name holds.
+    /// The value with this text as its key.
+    Key(Rc<str>),
+    /// The item at the position or with the key that a name holds.
     ItemAt(Local),
     /// An item at a position that takes some math.
     AnyItem,
@@ -27,10 +30,11 @@ pub(super) enum Step {
 
 impl Step {
     /// Whether two steps from the same place can lead to the same one.
-    fn may_be(self, other: Step) -> bool {
+    fn may_be(&self, other: &Step) -> bool {
         match (self, other) {
             (Step::Field(a), Step::Field(b)) => a == b,
             (Step::Item(a), Step::Item(b)) => a == b,
+            (Step::Key(a), Step::Key(b)) => a == b,
             (Step::Inside, Step::Inside) => true,
             (Step::Field(_) | Step::Inside, _) | (_, Step::Field(_) | Step::Inside) => false,
             _ => true,
@@ -112,7 +116,7 @@ pub(super) fn meet(a: Option<Facts>, b: Option<Facts>) -> Option<Facts> {
 fn forget(facts: &mut Facts, lost: &mut Losses, (local, path): &Key, whole: bool, change: Span) {
     facts.retain(|key, fact| {
         let (other, steps) = key;
-        let may_be = |(a, b): (&Step, &Step)| a.may_be(*b);
+        let may_be = |(a, b): (&Step, &Step)| a.may_be(b);
         let is_part =
             other == local && steps.len() >= path.len() && steps.iter().zip(path).all(may_be);
         let is_moved = path.is_empty() && steps.contains(&Step::ItemAt(*local));
@@ -131,7 +135,9 @@ fn place_of(value: &Expression) -> Option<Key> {
         ExpressionKind::Local(local) => return Some((*local, Vec::new())),
         ExpressionKind::Inside(inner) => return place_of(inner),
         ExpressionKind::Field(inner, field) => (inner, Step::Field(*field)),
-        ExpressionKind::Item(list, position) => (list, step_to(position)),
+        ExpressionKind::Item(list, position) | ExpressionKind::Entry(list, position) => {
+            (list, step_to(position))
+        }
         _ => return None,
     };
     let (local, mut steps) = place_of(inner)?;
@@ -142,8 +148,15 @@ fn place_of(value: &Expression) -> Option<Key> {
 fn step_to(position: &Expression) -> Step {
     match &position.kind {
         ExpressionKind::Whole(n) => Step::Item(*n),
+        ExpressionKind::Text(pieces) => match &pieces[..] {
+            [] => Step::Key("".into()),
+            [Piece::Letters(letters)] => Step::Key(letters[..].into()),
+            _ => Step::AnyItem,
+        },
         ExpressionKind::Local(local) => Step::ItemAt(*local),
-        ExpressionKind::Convert(inner) | ExpressionKind::Inside(inner) => step_to(inner),
+        ExpressionKind::Convert(inner)
+        | ExpressionKind::Inside(inner)
+        | ExpressionKind::There(inner) => step_to(inner),
         _ => Step::AnyItem,
     }
 }
@@ -281,7 +294,8 @@ impl<'a> Checker<'a> {
             }
             ExpressionKind::Inside(inner)
             | ExpressionKind::Field(inner, _)
-            | ExpressionKind::Item(inner, _) => self.still_there(inner),
+            | ExpressionKind::Item(inner, _)
+            | ExpressionKind::Entry(inner, _) => self.still_there(inner),
             _ => {}
         }
     }
@@ -343,7 +357,10 @@ impl<'a> Checker<'a> {
                 let Some(ty) = ty else {
                     return Some(((local, steps), None));
                 };
-                let item = self.types.item(self.types.present(ty))?;
+                let item = match self.types.get(self.types.present(ty)) {
+                    Type::List(item) | Type::Map(_, item) => item,
+                    _ => return None,
+                };
                 steps.push(self.written_step(position));
                 Some(((local, steps), Some(item)))
             }
@@ -354,6 +371,11 @@ impl<'a> Checker<'a> {
     fn written_step(&self, position: &ast::Expression) -> Step {
         match &position.kind {
             ast::ExpressionKind::Whole(n) => Step::Item(*n),
+            ast::ExpressionKind::Text(pieces) => match &pieces[..] {
+                [] => Step::Key("".into()),
+                [ast::TextPiece::Letters(letters)] => Step::Key(letters[..].into()),
+                _ => Step::AnyItem,
+            },
             ast::ExpressionKind::Name(name) => self
                 .binding(name)
                 .map_or(Step::AnyItem, |binding| Step::ItemAt(binding.local)),
@@ -448,7 +470,7 @@ impl<'a> Checker<'a> {
                 }
                 Function::Remove => self.add_change(&arguments[1], false, found),
                 // The other items stay where they are.
-                Function::Add => {}
+                Function::Add | Function::RemoveValue => {}
                 Function::Copy | Function::BuiltIn(_) | Function::Broken => {}
             },
             _ => {}

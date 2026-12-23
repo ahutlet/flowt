@@ -523,6 +523,10 @@ impl<'a> Parser<'a> {
     /// A line that starts with a name but doesn't store into it.
     fn other_name(&mut self, name: &str) -> Result<StatementKind> {
         let start = self.span();
+        let is_position = *self.next_kind() == TokenKind::Word(Word::At);
+        if name == "remove" && !is_position && !matches!(self.next_kind(), TokenKind::Symbol(_)) {
+            return self.remove_value();
+        }
         if matches!(name, "elif" | "elseif" | "elsif") {
             return self.error(
                 Diagnostic::new(Code::E0117, start, format!("Flowt has no \"{name}\"."))
@@ -583,6 +587,27 @@ impl<'a> Parser<'a> {
             return result;
         }
         self.unused_value()
+    }
+
+    /// `remove "hen" from changing seen`
+    fn remove_value(&mut self) -> Result<StatementKind> {
+        const FORM: &str = "write \"remove at 0 from changing list\" for a list, or \"remove value from changing set\" for a set.";
+        let start = self.advance();
+        let value = self.argument()?;
+        if !self.eat_word(Word::From) || !self.eat_word(Word::Changing) {
+            let message =
+                "\"remove\" says what to take out, and then \"from changing\" and the set.";
+            let error = Diagnostic::new(Code::E0121, self.span(), message);
+            return self.error(error.fix(FORM));
+        }
+        let set = self.argument()?;
+        Ok(StatementKind::Call(Expression {
+            span: start.to(self.before()),
+            kind: ExpressionKind::Call {
+                function: Function::RemoveValue,
+                arguments: vec![value, set],
+            },
+        }))
     }
 
     /// A value at the start of a line. It is a call, or a place to store into.
@@ -1634,14 +1659,39 @@ impl<'a> Parser<'a> {
     fn list(&mut self) -> Result<Expression> {
         let open = self.advance();
         let mut items = Vec::new();
+        let mut values = Vec::new();
         let mut more = !self.is_symbol(Symbol::CloseList);
         while more {
             items.push(self.expression()?);
+            let span = self.span();
+            let is_map = self.eat_symbol(Symbol::Colon);
+            if is_map != (items.len() == values.len() + 1 && (is_map || !values.is_empty())) {
+                let (message, fix) = match is_map {
+                    true => (
+                        "This has a value for its key, and what is before it doesn't.",
+                        "write a list like \"[1, 2]\", or a map like \"[1: 5, 2: 6]\".",
+                    ),
+                    false => (
+                        "Every key of a map has a value after it.",
+                        "write a colon and then the value, like \"[1: 5, 2: 6]\".",
+                    ),
+                };
+                return self.error(Diagnostic::new(Code::E0111, span, message).fix(fix));
+            }
+            if is_map {
+                values.push(self.expression()?);
+            }
             more = self.another(open, Symbol::CloseList)?;
         }
         let end = self.advance();
         self.after_value(Expression {
-            kind: ExpressionKind::List(items),
+            kind: match values.is_empty() {
+                true => ExpressionKind::List(items),
+                false => ExpressionKind::Map {
+                    keys: items,
+                    values,
+                },
+            },
             span: open.to(end),
         })
     }

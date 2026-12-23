@@ -1,0 +1,83 @@
+E0246 tests/reject/map_use.flowt line 21
+    print prices["eggs"] + 1
+          ^^^^^^^^^^^^^^
+prices["eggs"] may be nothing, so it needs a check before this.
+Fix: put this under "if prices["eggs"] is not nothing", or write what to use instead: "prices["eggs"] otherwise 0.0".
+E0267 tests/reject/map_use.flowt line 22
+    print prices[0]
+                 ^
+Each key of prices is Text, but this is an Int (a whole number).
+E0203 tests/reject/map_use.flowt line 23
+    prices["hay"] = "x"
+                    ^^^
+prices["hay"] holds a Float (a decimal number) or nothing, but this is Text.
+E0267 tests/reject/map_use.flowt line 24
+    prices[1] = 2.0
+           ^
+Each key of prices is Text, but this is an Int (a whole number).
+E0235 tests/reject/map_use.flowt line 25
+    prices.eggs = 1.0
+           ^^^^
+Only a thing has fields, but prices is a Map of Text to Float.
+E0223 tests/reject/map_use.flowt line 26
+    add 5.0 to changing prices
+                        ^^^^^^
+"add" puts a value at the end of a list or in a set, but this is a Map of Text to Float.
+Fix: give a key its value: "prices[key] = 5.0".
+E0223 tests/reject/map_use.flowt line 27
+    remove "eggs" from changing prices
+                                ^^^^^^
+"remove _ from" takes a value out of a set, but this is a Map of Text to Float.
+Fix: write "prices["eggs"] = nothing".
+E0223 tests/reject/map_use.flowt line 28
+    old = remove at 0 from changing prices
+                                    ^^^^^^
+"remove" takes an item out of a list, but this is a Map of Text to Float.
+E0223 tests/reject/map_use.flowt line 29
+    print sum of prices
+                 ^^^^^^
+"sum of" needs a list, but this is a Map of Text to Float.
+E0257 tests/reject/map_use.flowt line 30
+    print 5 is in prices
+          ^
+prices holds Text, so an Int (a whole number) can never be in it.
+E0246 tests/reject/map_use.flowt line 33
+        print prices["eggs"] + 1
+              ^^^^^^^^^^^^^^
+prices["eggs"] is nothing here. Line 32 makes sure of that.
+E0246 tests/reject/map_use.flowt line 37
+        print prices[name] + 1
+              ^^^^^^^^^^^^
+prices[name] may be nothing here. Line 35 makes sure that it isn't, but line 36 can change it after that.
+Fix: put this under "if prices[name] is not nothing", or write what to use instead: "prices[name] otherwise 0.0".
+E0246 tests/reject/map_use.flowt line 40
+        print prices[name] + 1
+              ^^^^^^^^^^^^
+prices[name] may be nothing here. Line 38 makes sure that it isn't, but line 39 can change it after that.
+Fix: put this under "if prices[name] is not nothing", or write what to use instead: "prices[name] otherwise 0.0".
+E0267 tests/reject/map_use.flowt line 46
+    change_it changing prices["eggs"]
+                       ^^^^^^^^^^^^^^
+prices["eggs"] may not be in the map, so a function can't put something in its place.
+Fix: store it in a name, change that, and store it back in prices["eggs"].
+E0236 tests/reject/map_use.flowt line 48
+    print seen[0]
+          ^^^^
+Only lists and maps have items, but this is a Set of Text.
+E0223 tests/reject/map_use.flowt line 49
+    add 5 to changing seen
+        ^
+seen holds Text, but this is an Int (a whole number).
+E0267 tests/reject/map_use.flowt line 50
+    remove 5 from changing seen
+           ^
+seen holds Text, but this is an Int (a whole number).
+E0223 tests/reject/map_use.flowt line 51
+    remove "a" from changing name
+                             ^^^^
+"remove _ from" takes a value out of a set, but this is Text.
+E0223 tests/reject/map_use.flowt line 53
+    remove 1 from changing list
+                           ^^^^
+"remove _ from" takes a value out of a set, but this is a List of Int.
+Fix: say which position it is at: "remove at 0 from changing list".

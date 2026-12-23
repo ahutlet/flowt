@@ -2,7 +2,6 @@
 
 use super::*;
 use crate::ast::{Name, TypeName, TypeNameKind};
-use crate::types::Type;
 
 /// What the names after `any` stand for.
 pub(super) type TypeNames = HashMap<String, TypeId>;
@@ -62,6 +61,16 @@ impl<'a> Checker<'a> {
                 }
                 let present = self.types.present(ty);
                 self.fits_any(inner, present, any, known)
+            }
+            TypeNameKind::Made(name, parts) if matches!(&name[..], "Map" | "Set") => {
+                let types = match self.types.get(ty) {
+                    Type::Map(key, value) if name == "Map" => vec![key, value],
+                    Type::Set(item) if name == "Set" => vec![item],
+                    _ => return false,
+                };
+                parts.len() == types.len()
+                    && (parts.iter().zip(types))
+                        .all(|((_, part), ty)| self.fits_any(part, ty, any, known))
             }
             TypeNameKind::Made(name, parts) => {
                 let Some((thing, types)) = self.types.made_from(ty).cloned() else {

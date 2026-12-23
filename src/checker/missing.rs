@@ -3,7 +3,6 @@
 
 use super::facts::{Fact, Lost, What, has_name, key};
 use super::*;
-use crate::types::Type;
 
 /// The name of the reason after an `otherwise`. It is a reserved word, so no
 /// other name is the same.

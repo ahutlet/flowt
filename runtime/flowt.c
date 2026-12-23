@@ -777,6 +777,320 @@ void flowt_list_close(List *list, void *gap, int64_t size) {
     list->count--;
 }
 
+/* Maps and sets
+ *
+ * The entries are in one piece of memory, in the order in which they were
+ * added. An entry is its hash, its key and its value, and the hash of one that
+ * was taken out is 0. The table next to it finds an entry by its hash: each
+ * place has the number of an entry plus one, or 0 if it was never used.
+ */
+
+typedef struct {
+    char *entries;
+    int64_t count; /* where a list has it too */
+    int64_t used;  /* with the ones that were taken out */
+    int64_t room;
+    int64_t *table; /* twice as many places as there is room for entries */
+} Map;
+
+typedef int64_t HashItem(const void *item);
+
+/* What is in a map, written by the compiler. A set has no values. The functions
+ * that copy and free are missing for plain memory. */
+typedef struct {
+    int64_t entry_size;
+    int64_t key_at;
+    int64_t value_at;
+    int64_t key_size;
+    int64_t value_size;
+    HashItem *hash;
+    EqualItems *equal_keys;
+    CopyItem *copy_key;
+    FreeItem *free_key;
+    ShowItem *show_key;
+    EqualItems *equal_values;
+    CopyItem *copy_value;
+    FreeItem *free_value;
+    ShowItem *show_value;
+} MapKind;
+
+/* Found for a key that isn't there. It reads as nothing, whatever the type of
+ * the value is, and no thing is larger than this. */
+static const char no_value[64 << 10];
+
+int64_t flowt_hash_whole(int64_t value) {
+    uint64_t mixed = (uint64_t)value * 0x9E3779B97F4A7C15;
+    mixed = (mixed ^ (mixed >> 32)) * 0xD6E8FEB86659FD93;
+    return (int64_t)(mixed ^ (mixed >> 32));
+}
+
+int64_t flowt_hash_decimal(double value) {
+    /* 0.0 and -0.0 are equal. */
+    double number = value == 0 ? 0 : value;
+    int64_t bits;
+    memcpy(&bits, &number, sizeof bits);
+    return flowt_hash_whole(bits);
+}
+
+int64_t flowt_hash_both(int64_t first, int64_t second) {
+    return flowt_hash_whole((int64_t)((uint64_t)first * 31 + (uint64_t)second));
+}
+
+int64_t flowt_text_hash(const Text *text) {
+    uint64_t hash = (uint64_t)text->length;
+    const char *at = text->letters;
+    int64_t left = text->length;
+    for (; left >= 8; left -= 8, at += 8) {
+        uint64_t part;
+        memcpy(&part, at, 8);
+        hash = (hash ^ part) * 0x9E3779B97F4A7C15;
+        hash ^= hash >> 32;
+    }
+    uint64_t part = 0;
+    memcpy(&part, at, (size_t)left);
+    return flowt_hash_whole((int64_t)(hash ^ part));
+}
+
+int64_t flowt_list_hash(const List *list, int64_t size, HashItem *hash_item) {
+    check_depth();
+    int64_t hash = list->count;
+    for (int64_t at = 0; at < list->count; at++) {
+        hash = flowt_hash_both(hash, hash_item((const char *)list->items + at * size));
+    }
+    return hash;
+}
+
+static int64_t entry_hash(const char *entry) {
+    int64_t hash;
+    memcpy(&hash, entry, sizeof hash);
+    return hash;
+}
+
+/* The place in the table for this key, or for a new entry with it. */
+static int64_t table_place(const Map *map, const void *key, int64_t hash, const MapKind *kind) {
+    int64_t mask = map->room * 2 - 1;
+    int64_t place = hash & mask;
+    while (map->table[place] != 0) {
+        const char *entry = map->entries + (map->table[place] - 1) * kind->entry_size;
+        if (entry_hash(entry) == hash && kind->equal_keys(entry + kind->key_at, key)) {
+            break;
+        }
+        place = (place + 1) & mask;
+    }
+    return place;
+}
+
+/* 0 is for entries that were taken out. */
+static int64_t key_hash(const void *key, const MapKind *kind) {
+    int64_t hash = kind->hash(key);
+    return hash == 0 ? 1 : hash;
+}
+
+/* The entry with this key, or NULL. */
+static char *find_entry(const Map *map, const void *key, const MapKind *kind) {
+    if (map->count == 0) {
+        return NULL;
+    }
+    int64_t number = map->table[table_place(map, key, key_hash(key, kind), kind)];
+    return number == 0 ? NULL : map->entries + (number - 1) * kind->entry_size;
+}
+
+const void *flowt_map_find(const Map *map, const void *key, const MapKind *kind) {
+    const char *entry = find_entry(map, key, kind);
+    return entry == NULL ? no_value : entry + kind->value_at;
+}
+
+bool flowt_map_has(const Map *map, const void *key, const MapKind *kind) {
+    return find_entry(map, key, kind) != NULL;
+}
+
+/* The first entry at or after `at` that is there. */
+const char *flowt_map_next(const Map *map, int64_t *at, const MapKind *kind) {
+    while (*at < map->used) {
+        const char *entry = map->entries + (*at)++ * kind->entry_size;
+        if (entry_hash(entry) != 0) {
+            return entry;
+        }
+    }
+    return NULL;
+}
+
+/* Makes room for one more entry. The ones that were taken out go away here. */
+static void grow_map(Map *map, const MapKind *kind) {
+    int64_t room = map->room;
+    if (map->count >= room / 2) {
+        room = room == 0 ? 8 : room * 2;
+    }
+    Map grown = {list_memory(NULL, room, kind->entry_size), map->count, 0, room,
+                 list_memory(NULL, room * 2, sizeof(int64_t))};
+    memset(grown.table, 0, (size_t)(room * 2) * sizeof(int64_t));
+    int64_t mask = room * 2 - 1;
+    int64_t at = 0;
+    const char *entry;
+    while ((entry = flowt_map_next(map, &at, kind)) != NULL) {
+        memcpy(grown.entries + grown.used * kind->entry_size, entry, (size_t)kind->entry_size);
+        int64_t place = entry_hash(entry) & mask;
+        while (grown.table[place] != 0) {
+            place = (place + 1) & mask;
+        }
+        grown.table[place] = ++grown.used;
+    }
+    free(map->entries);
+    free(map->table);
+    *map = grown;
+}
+
+static void copy_item(void *to, const void *from, int64_t size, CopyItem *copy) {
+    if (copy == NULL) {
+        memcpy(to, from, (size_t)size);
+    } else {
+        copy(to, from);
+    }
+}
+
+/* Adds an entry without its key and its value. */
+static char *new_entry(Map *map, const void *key, const MapKind *kind) {
+    if (map->used == map->room) {
+        grow_map(map, kind);
+    }
+    int64_t hash = key_hash(key, kind);
+    int64_t place = table_place(map, key, hash, kind);
+    char *entry = map->entries + map->used * kind->entry_size;
+    memcpy(entry, &hash, sizeof hash);
+    map->table[place] = ++map->used;
+    map->count++;
+    return entry;
+}
+
+static void free_entry(char *entry, const MapKind *kind) {
+    if (kind->free_key != NULL) {
+        kind->free_key(entry + kind->key_at);
+    }
+    if (kind->free_value != NULL) {
+        kind->free_value(entry + kind->value_at);
+    }
+}
+
+void flowt_map_remove(Map *map, const void *key, const MapKind *kind) {
+    char *entry = find_entry(map, key, kind);
+    if (entry == NULL) {
+        return;
+    }
+    /* The table still leads here, so that it finds what comes after. */
+    memset(entry, 0, sizeof(int64_t));
+    free_entry(entry, kind);
+    map->count--;
+}
+
+/* Moves the value in. It begins with whether it is there. */
+void flowt_map_store(Map *map, const void *key, const void *value, const MapKind *kind) {
+    if (!*(const bool *)value) {
+        flowt_map_remove(map, key, kind);
+        return;
+    }
+    char *entry = find_entry(map, key, kind);
+    if (entry != NULL) {
+        if (kind->free_value != NULL) {
+            kind->free_value(entry + kind->value_at);
+        }
+    } else {
+        entry = new_entry(map, key, kind);
+        copy_item(entry + kind->key_at, key, kind->key_size, kind->copy_key);
+    }
+    memcpy(entry + kind->value_at, value, (size_t)kind->value_size);
+}
+
+/* Moves the item in, or frees it if there is one like it. */
+void flowt_set_add(Map *set, void *item, const MapKind *kind) {
+    if (find_entry(set, item, kind) != NULL) {
+        if (kind->free_key != NULL) {
+            kind->free_key(item);
+        }
+        return;
+    }
+    char *entry = new_entry(set, item, kind);
+    memcpy(entry + kind->key_at, item, (size_t)kind->key_size);
+}
+
+void flowt_map_copy(Map *to, const Map *from, const MapKind *kind) {
+    *to = (Map){0};
+    if (from->count == 0) {
+        return;
+    }
+    check_depth();
+    int64_t room = 8;
+    while (room < from->count) {
+        room *= 2;
+    }
+    to->entries = list_memory(NULL, room, kind->entry_size);
+    to->table = list_memory(NULL, room * 2, sizeof(int64_t));
+    memset(to->table, 0, (size_t)(room * 2) * sizeof(int64_t));
+    to->room = room;
+    int64_t at = 0;
+    const char *entry;
+    while ((entry = flowt_map_next(from, &at, kind)) != NULL) {
+        char *copy = new_entry(to, entry + kind->key_at, kind);
+        copy_item(copy + kind->key_at, entry + kind->key_at, kind->key_size, kind->copy_key);
+        copy_item(copy + kind->value_at, entry + kind->value_at, kind->value_size,
+                  kind->copy_value);
+    }
+}
+
+void flowt_map_free(Map *map, const MapKind *kind) {
+    if (map->room == 0) {
+        return;
+    }
+    if (kind->free_key != NULL || kind->free_value != NULL) {
+        check_depth();
+        int64_t at = 0;
+        const char *entry;
+        while ((entry = flowt_map_next(map, &at, kind)) != NULL) {
+            free_entry((char *)entry, kind);
+        }
+    }
+    free(map->entries);
+    free(map->table);
+}
+
+/* The order doesn't matter. */
+bool flowt_map_equal(const Map *a, const Map *b, const MapKind *kind) {
+    if (a->count != b->count) {
+        return false;
+    }
+    check_depth();
+    int64_t at = 0;
+    const char *entry;
+    while ((entry = flowt_map_next(a, &at, kind)) != NULL) {
+        const char *other = find_entry(b, entry + kind->key_at, kind);
+        if (other == NULL || (kind->equal_values != NULL &&
+                              !kind->equal_values(entry + kind->value_at, other + kind->value_at))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/* Adds a map or a set to a text the way it is written in code. */
+void flowt_map_show(Text *text, const Map *map, const MapKind *kind) {
+    check_depth();
+    flowt_text_add_letters(text, "[", 1);
+    int64_t at = 0;
+    bool is_first = true;
+    const char *entry;
+    while ((entry = flowt_map_next(map, &at, kind)) != NULL) {
+        if (!is_first) {
+            flowt_text_add_letters(text, ", ", 2);
+        }
+        is_first = false;
+        kind->show_key(text, entry + kind->key_at);
+        if (kind->show_value != NULL) {
+            flowt_text_add_letters(text, ": ", 2);
+            kind->show_value(text, entry + kind->value_at);
+        }
+    }
+    flowt_text_add_letters(text, "]", 1);
+}
+
 /* Stops because a list has no item at `position`. The message has places for
  * the position and the count, which are only known now. */
 _Noreturn void flowt_stop_item(const char *message, int64_t length, int64_t position_at,

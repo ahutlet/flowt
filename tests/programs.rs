@@ -26,7 +26,7 @@ use std::time::Duration;
 use flowt::diagnostic::Code;
 
 /// The milestone the compiler has reached (SPEC.md section 14).
-const MILESTONE: u32 = 8;
+const MILESTONE: u32 = 9;
 
 /// How long one program may take before it counts as stuck.
 const TIME_LIMIT: Duration = Duration::from_secs(60);

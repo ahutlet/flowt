@@ -155,6 +155,11 @@ pub enum ExpressionKind {
     },
     /// `[1, 2, 3]`
     List(Vec<Expression>),
+    /// `["eggs": 3, "hay": 7]`
+    Map {
+        keys: Vec<Expression>,
+        values: Vec<Expression>,
+    },
     /// `Reading(temp: 21.5, time: 0)`
     Thing {
         name: Name,

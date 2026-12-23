@@ -700,11 +700,11 @@ fn stores(instruction: &Instruction) -> Vec<Slot> {
         } => {
             let places = arguments.iter().filter_map(|argument| match argument {
                 Argument::Place(slot) => Some(*slot),
-                Argument::Value(..) => None,
+                Argument::Value(..) | Argument::Type { .. } => None,
             });
             places.chain(into.iter().copied()).collect()
         }
-        Instruction::NextLetter { at, .. } => vec![*at],
+        Instruction::NextLetter { at, .. } | Instruction::NextEntry { at, .. } => vec![*at],
         // These only write to slots with text, lists and things.
         Instruction::Load { .. }
         | Instruction::WholeMath { .. }
@@ -719,6 +719,11 @@ fn stores(instruction: &Instruction) -> Vec<Slot> {
         | Instruction::StopWith { .. }
         | Instruction::IsShape { .. }
         | Instruction::SetShape { .. }
+        | Instruction::MapMake { .. }
+        | Instruction::Entry { .. }
+        | Instruction::MapStore { .. }
+        | Instruction::SetAdd { .. }
+        | Instruction::SetRemove { .. }
         | Instruction::Constant { .. }
         | Instruction::IsThere { .. }
         | Instruction::SetThere { .. }
@@ -761,7 +766,8 @@ fn made(
         | Instruction::IsThere { to, .. }
         | Instruction::Equal { to, .. }
         | Instruction::IsIn { to, .. }
-        | Instruction::NextLetter { to, .. } => Some((*to, Types::BOOL)),
+        | Instruction::NextLetter { to, .. }
+        | Instruction::NextEntry { to, .. } => Some((*to, Types::BOOL)),
         Instruction::CallForeign { to, .. } => *to,
         Instruction::ListCount { to, .. } | Instruction::Order { to, .. } => {
             Some((*to, Types::INT))
@@ -777,6 +783,11 @@ fn made(
         | Instruction::StopWith { .. }
         | Instruction::SetThere { .. }
         | Instruction::SetShape { .. }
+        | Instruction::MapMake { .. }
+        | Instruction::Entry { .. }
+        | Instruction::MapStore { .. }
+        | Instruction::SetAdd { .. }
+        | Instruction::SetRemove { .. }
         | Instruction::Constant { .. }
         | Instruction::Inside { .. }
         | Instruction::TextLetters { .. }
@@ -813,7 +824,7 @@ fn uses(instruction: &Instruction, used: &mut Vec<Operand>) {
         Instruction::Call { arguments, .. } | Instruction::CallForeign { arguments, .. } => {
             used.extend(arguments.iter().filter_map(|argument| match argument {
                 Argument::Value(value, _) => Some(*value),
-                Argument::Place(_) => None,
+                Argument::Place(_) | Argument::Type { .. } => None,
             }));
         }
         Instruction::TextBuild { pieces, .. }
@@ -828,6 +839,11 @@ fn uses(instruction: &Instruction, used: &mut Vec<Operand>) {
         | Instruction::StopWith { .. }
         | Instruction::IsShape { .. }
         | Instruction::SetShape { .. }
+        | Instruction::MapMake { .. }
+        | Instruction::Entry { .. }
+        | Instruction::MapStore { .. }
+        | Instruction::SetAdd { .. }
+        | Instruction::SetRemove { .. }
         | Instruction::Constant { .. }
         | Instruction::IsThere { .. }
         | Instruction::SetThere { .. }
@@ -836,6 +852,7 @@ fn uses(instruction: &Instruction, used: &mut Vec<Operand>) {
         | Instruction::IsIn { .. }
         | Instruction::Order { .. }
         | Instruction::NextLetter { .. }
+        | Instruction::NextEntry { .. }
         | Instruction::TextLetters { .. }
         | Instruction::Field { .. }
         | Instruction::ListMake { .. }
@@ -1064,7 +1081,7 @@ impl<'a> Walk<'a> {
                 let at = function.0 as usize;
                 let ranges = arguments.iter().map(|argument| match argument {
                     Argument::Value(value, _) => self.range(value),
-                    Argument::Place(_) => ANYTHING,
+                    Argument::Place(_) | Argument::Type { .. } => ANYTHING,
                 });
                 let ranges = ranges.collect();
                 self.calls.push((at, ranges));
@@ -1082,7 +1099,8 @@ impl<'a> Walk<'a> {
             } => self.make(*to, Some(Range::of(self.types, *ty))),
             Instruction::Copy { .. }
             | Instruction::Move { .. }
-            | Instruction::NextLetter { .. } => {
+            | Instruction::NextLetter { .. }
+            | Instruction::NextEntry { .. } => {
                 for slot in stores(instruction) {
                     self.forget(slot);
                 }
@@ -1093,6 +1111,11 @@ impl<'a> Walk<'a> {
             | Instruction::Root { .. }
             | Instruction::IsShape { .. }
             | Instruction::SetShape { .. }
+            | Instruction::MapMake { .. }
+            | Instruction::Entry { .. }
+            | Instruction::MapStore { .. }
+            | Instruction::SetAdd { .. }
+            | Instruction::SetRemove { .. }
             | Instruction::Constant { .. }
             | Instruction::IsThere { .. }
             | Instruction::SetThere { .. }

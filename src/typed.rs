@@ -45,6 +45,9 @@ pub struct Body {
     pub block: Block,
     /// The C function that is behind it, in the library. The block is empty.
     pub foreign: Option<String>,
+    /// What the names after `any` stand for, and whether it compares them. A C
+    /// function has to be told.
+    pub any: Vec<(TypeId, bool)>,
     /// The names of constants that it uses, and which ones they are.
     pub constants: Vec<(Local, u32)>,
 }
@@ -90,9 +93,20 @@ pub enum StatementKind {
         place: Expression,
         value: Expression,
     },
+    /// Gives a key of a map this value, or takes the key out if there is none.
+    StoreEntry {
+        map: Expression,
+        key: Expression,
+        value: Expression,
+    },
+    /// Takes a value out of a set.
+    RemoveValue {
+        set: Expression,
+        value: Expression,
+    },
     /// Gives a constant its value, before anything else runs.
     SetConstant(u32, Expression),
-    /// Puts a value at the end of a list.
+    /// Puts a value at the end of a list, or in a set.
     Add {
         list: Expression,
         value: Expression,
@@ -176,6 +190,9 @@ pub enum ExpressionKind {
     Remove(Box<Expression>),
     Call(Instance, Vec<Argument>),
     List(Vec<Expression>),
+    /// Keys with their values. A key that comes again gets the last value.
+    Map(Vec<(Expression, Expression)>),
+    Set(Vec<Expression>),
     /// The number of each field with its value, in the order they are written.
     Thing(Vec<(u32, Expression)>),
     /// The same for a choice, with its shape.
@@ -185,6 +202,8 @@ pub enum ExpressionKind {
     Field(Box<Expression>, u32),
     /// A list, and a position in it.
     Item(Box<Expression>, Box<Expression>),
+    /// A map, and a key. The value may be missing.
+    Entry(Box<Expression>, Box<Expression>),
     /// `nothing`, where a value may be missing.
     Nothing,
     /// A value that is there, where one may be missing.
@@ -263,8 +282,12 @@ impl Expression {
             | IsIn(left, right)
             | And(left, right)
             | Or(left, right)
-            | Item(left, right) => left.uses(local) || right.uses(local),
-            List(items) => items.iter().any(|item| item.uses(local)),
+            | Item(left, right)
+            | Entry(left, right) => left.uses(local) || right.uses(local),
+            List(items) | Set(items) => items.iter().any(|item| item.uses(local)),
+            Map(entries) => {
+                (entries.iter()).any(|(key, value)| key.uses(local) || value.uses(local))
+            }
             Thing(fields) | Shape(_, fields) => fields.iter().any(|(_, value)| value.uses(local)),
             Call(_, arguments) => arguments.iter().any(|argument| argument.value.uses(local)),
             Otherwise(otherwise) => {
@@ -305,6 +328,7 @@ impl Expression {
             ExpressionKind::Local(_)
                 | ExpressionKind::Field(..)
                 | ExpressionKind::Item(..)
+                | ExpressionKind::Entry(..)
                 | ExpressionKind::Inside(_)
         )
     }
