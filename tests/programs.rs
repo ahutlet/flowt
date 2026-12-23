@@ -17,7 +17,7 @@ use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Mutex, mpsc};
+use std::sync::{Mutex, OnceLock, mpsc};
 use std::time::Duration;
 
 use flowt::diagnostic::Code;
@@ -82,7 +82,20 @@ fn read_program(path: &Path) -> Program {
 fn flowt(arguments: &[&str]) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_flowt"));
     command.args(arguments).current_dir(root());
+    command.env("FLOWT_BUILT_RUNTIMES", built_runtimes());
     command
+}
+
+/// Building the runtime once is much faster than building it for every program.
+fn built_runtimes() -> &'static Path {
+    static FOLDER: OnceLock<PathBuf> = OnceLock::new();
+    FOLDER.get_or_init(|| {
+        let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("runtimes");
+        // It may have changed since the last time.
+        let _ = fs::remove_dir_all(&folder);
+        fs::create_dir_all(&folder).unwrap();
+        folder
+    })
 }
 
 /// Runs a command to its end. One that is stuck is stopped, together with the

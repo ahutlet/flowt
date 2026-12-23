@@ -28,11 +28,14 @@ pub struct Compiler {
     pub format: Format,
     /// Build with AddressSanitizer, to test the compiler itself.
     pub sanitize: bool,
+    /// A folder that keeps the built runtime for the next program. The tests
+    /// build hundreds of them.
+    pub built_runtimes: Option<PathBuf>,
     pub sources: Sources,
     types: Types,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Speed {
     /// Build quickly, for `flowt run`.
     Quick,
@@ -45,6 +48,7 @@ impl Compiler {
         Compiler {
             format,
             sanitize: false,
+            built_runtimes: None,
             sources: Sources::default(),
             types: Types::built_in(),
         }
@@ -115,14 +119,35 @@ impl Compiler {
         let folder = Scratch::new().map_err(|error| {
             Failure::Other(format!("Flowt couldn't make a temporary folder: {error}."))
         })?;
-        let code_path = folder.path.join("program.ll");
-        let runtime_path = folder.path.join("flowt.c");
-        fs::write(&code_path, code)
-            .and_then(|()| fs::write(&runtime_path, RUNTIME))
-            .map_err(|error| {
+        let write = |name: &str, contents: &str| {
+            let path = folder.path.join(name);
+            fs::write(&path, contents).map_err(|error| {
                 Failure::Other(format!("Flowt couldn't write a temporary file: {error}."))
             })?;
+            Ok(path)
+        };
+        let code_path = write("program.ll", &code)?;
+        let runtime_path = write("flowt.c", RUNTIME)?;
+        let Some(built) = &self.built_runtimes else {
+            return self.clang(speed, &[&code_path, &runtime_path], output);
+        };
+        let name = format!("flowt-{speed:?}-{}.o", self.sanitize);
+        let object = built.join(&name);
+        if !object.exists() {
+            let new = folder.path.join(&name);
+            self.clang(speed, &[Path::new("-c"), &runtime_path], &new)?;
+            // Another build may be doing the same, so it appears all at once.
+            let beside = built.join(format!("{name}-{}", std::process::id()));
+            fs::copy(&new, &beside)
+                .and_then(|_| fs::rename(&beside, &object))
+                .map_err(|error| {
+                    Failure::Other(format!("Flowt couldn't keep its runtime: {error}."))
+                })?;
+        }
+        self.clang(speed, &[&code_path, &object], output)
+    }
 
+    fn clang(&self, speed: Speed, inputs: &[&Path], output: &Path) -> Result<(), Failure> {
         let mut clang = Command::new("clang");
         clang
             .arg(match speed {
@@ -131,7 +156,7 @@ impl Compiler {
             })
             // The IR leaves the target machine to clang.
             .arg("-Wno-override-module")
-            .args([&code_path, &runtime_path])
+            .args(inputs)
             .arg("-o")
             .arg(output);
         if self.sanitize {

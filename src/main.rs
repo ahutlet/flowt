@@ -71,6 +71,7 @@ fn command() -> ExitCode {
 
     let mut compiler = Compiler::new(format);
     compiler.sanitize = std::env::var_os("FLOWT_SANITIZE").is_some();
+    compiler.built_runtimes = std::env::var_os("FLOWT_BUILT_RUNTIMES").map(Into::into);
     let result = match command.as_str() {
         "check" => compiler.check(path).map(|_| ExitCode::SUCCESS),
         "build" => build(&mut compiler, path, Path::new(name)),
