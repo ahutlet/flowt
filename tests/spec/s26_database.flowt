@@ -1,0 +1,17 @@
+# folder: new
+use database
+
+thing Hen
+    name: Text
+    eggs: Int
+
+farm = open_database at "farm.db" otherwise fail
+run_sql "create table if not exists hens (name text, eggs integer)" in farm otherwise fail
+
+bella = Hen(name: "Bella", eggs: 5)
+run_sql_with bella by "insert into hens values (:name, :eggs)" in farm otherwise fail
+
+hens: List of Hen = []
+read_rows_with 4 by "select * from hens where eggs > ? order by name" in farm into changing hens otherwise fail
+for hen in hens
+    print "{hen.name}: {hen.eggs} eggs"

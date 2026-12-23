@@ -1,11 +1,13 @@
 //! Runs the stages in order, from a source file to a native program.
 
+use std::collections::hash_map::DefaultHasher;
 use std::ffi::OsString;
 use std::fs;
+use std::hash::{Hash, Hasher};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::ast;
 use crate::c_header::{self, Export};
@@ -32,6 +34,33 @@ const PARALLEL: &str = include_str!("../runtime/parallel.c");
 
 /// What only programs that use the network need, at the end.
 const NETWORK: &str = include_str!("../runtime/network.c");
+
+/// What only programs with databases need: Flowt's part, and SQLite itself.
+const DATABASE: &str = include_str!("../runtime/database.c");
+const SQLITE: &str = include_str!("../runtime/sqlite/sqlite3.c");
+const SQLITE_VERSION: &str = "3.55.0";
+
+/// How SQLite is built: what its makers recommend, with looking for words in
+/// texts, and with references between tables that mean something.
+const SQLITE_SETTINGS: [&str; 14] = [
+    "-O2",
+    "-w",
+    "-fPIC",
+    "-DSQLITE_DQS=0",
+    "-DSQLITE_THREADSAFE=1",
+    "-DSQLITE_DEFAULT_FOREIGN_KEYS=1",
+    "-DSQLITE_DEFAULT_MEMSTATUS=0",
+    "-DSQLITE_DEFAULT_WAL_SYNCHRONOUS=1",
+    "-DSQLITE_LIKE_DOESNT_MATCH_BLOBS",
+    "-DSQLITE_OMIT_DEPRECATED",
+    "-DSQLITE_OMIT_LOAD_EXTENSION",
+    "-DSQLITE_OMIT_SHARED_CACHE",
+    "-DSQLITE_ENABLE_FTS5",
+    "-DSQLITE_ENABLE_MATH_FUNCTIONS",
+];
+
+/// How long another Flowt may take to build SQLite, before this one does it.
+const SQLITE_LIMIT: Duration = Duration::from_secs(300);
 
 /// What only programs that read or write JSON need.
 const JSON: &str = include_str!("../runtime/json.c");
@@ -580,7 +609,9 @@ impl Compiler {
             })
         };
         let uses_network = calls("flowt_net_");
-        let uses_json = calls("flowt_json_");
+        let uses_database = calls("flowt_database_");
+        // Values go into a database the way they go into JSON.
+        let uses_json = calls("flowt_json_") || uses_database;
         // A library brings text to C too.
         let calls_c = calls_c || self.is_library;
         let uses_library = uses_library || self.is_library;
@@ -609,20 +640,28 @@ impl Compiler {
             RUNTIME,
             if uses_library { LIBRARY } else { "" },
             if uses_json { JSON } else { "" },
+            if uses_database { DATABASE } else { "" },
             if is_parallel { PARALLEL } else { "" },
             if uses_network { NETWORK } else { "" },
             if calls_c { FOREIGN } else { "" },
         ];
         let runtime_path = write("flowt.c", &runtime.concat())?;
+        let sqlite = match uses_database {
+            true => Some(self.sqlite(&folder.path)?),
+            false => None,
+        };
         let Some(built) = &self.built_runtimes else {
-            return self.clang(speed, &[&code_path, &runtime_path], output);
+            let mut inputs = vec![&code_path, &runtime_path];
+            inputs.extend(&sqlite);
+            let inputs: Vec<&Path> = inputs.into_iter().map(PathBuf::as_path).collect();
+            return self.clang(speed, &inputs, output);
         };
         let gives = program.gives_functions;
         let parts = (
             uses_library,
             is_parallel,
             uses_network,
-            uses_json,
+            (uses_json, uses_database),
             is_guarded,
             calls_c,
             gives,
@@ -642,7 +681,90 @@ impl Compiler {
                     Failure::Other(format!("Flowt couldn't keep its runtime: {error}."))
                 })?;
         }
-        self.clang(speed, &[&code_path, &object], output)
+        let mut inputs = vec![&code_path, &object];
+        inputs.extend(&sqlite);
+        let inputs: Vec<&Path> = inputs.into_iter().map(PathBuf::as_path).collect();
+        self.clang(speed, &inputs, output)
+    }
+
+    /// SQLite, built. That takes a while, so it happens once for each computer,
+    /// and again after an update of clang.
+    fn sqlite(&self, scratch: &Path) -> Result<PathBuf, Failure> {
+        let version = Command::new("clang").arg("--version").output();
+        let version = version.map_or(Vec::new(), |output| output.stdout);
+        let mut hasher = DefaultHasher::new();
+        (version, SQLITE_SETTINGS).hash(&mut hasher);
+        let name = format!("sqlite-{SQLITE_VERSION}-{:016x}.o", hasher.finish());
+        let Some(kept) = cache_folder().filter(|folder| fs::create_dir_all(folder).is_ok()) else {
+            return self.build_sqlite(scratch, &name);
+        };
+        let object = kept.join(&name);
+        let mark = kept.join(format!("{name}.busy"));
+        loop {
+            if object.exists() {
+                return Ok(object);
+            }
+            let made = fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&mark);
+            match made {
+                Ok(_) => break,
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                    let since = fs::metadata(&mark).and_then(|mark| mark.modified()).ok();
+                    let age = since.and_then(|since| since.elapsed().ok());
+                    if age.is_some_and(|age| age > SQLITE_LIMIT) {
+                        // Whoever wanted to do it is gone.
+                        let _ = fs::remove_file(&mark);
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                Err(_) => return self.build_sqlite(scratch, &name),
+            }
+        }
+        let result = self.build_sqlite(scratch, &name).map(|new| {
+            // It appears all at once, or this program uses its own.
+            let beside = kept.join(format!("{name}-{}", std::process::id()));
+            let moved = fs::copy(&new, &beside).and_then(|_| fs::rename(&beside, &object));
+            match moved {
+                Ok(()) => object,
+                Err(_) => {
+                    let _ = fs::remove_file(&beside);
+                    new
+                }
+            }
+        });
+        let _ = fs::remove_file(&mark);
+        result
+    }
+
+    fn build_sqlite(&self, scratch: &Path, name: &str) -> Result<PathBuf, Failure> {
+        if self.built_runtimes.is_none() && self.format == Format::Person {
+            eprintln!(
+                "Building SQLite, which Flowt does once on this computer. It takes about 20 seconds."
+            );
+        }
+        let source = scratch.join("sqlite3.c");
+        let object = scratch.join(name);
+        fs::write(&source, SQLITE).map_err(|error| {
+            Failure::Other(format!("Flowt couldn't write a temporary file: {error}."))
+        })?;
+        let built = Command::new("clang")
+            .args(SQLITE_SETTINGS)
+            .arg("-c")
+            .arg(&source)
+            .arg("-o")
+            .arg(&object)
+            .output();
+        let _ = fs::remove_file(&source);
+        match built {
+            Ok(result) if result.status.success() => Ok(object),
+            Ok(result) => Err(Failure::Other(format!(
+                "clang couldn't build SQLite, which this program needs for its database.\n{}",
+                String::from_utf8_lossy(&result.stderr)
+            ))),
+            Err(error) => Err(no_clang(&error)),
+        }
     }
 
     fn clang(&self, speed: Speed, inputs: &[&Path], output: &Path) -> Result<(), Failure> {
@@ -678,7 +800,7 @@ impl Compiler {
             .arg(output);
         // Where older systems keep what opens a library while a program runs.
         #[cfg(target_os = "linux")]
-        clang.arg("-ldl");
+        clang.args(["-ldl", "-lm"]);
         if self.is_library {
             clang.args(["-shared", "-fPIC", "-fvisibility=hidden"]);
             #[cfg(target_os = "macos")]
@@ -717,10 +839,7 @@ impl Compiler {
                 "clang couldn't build this program. That is a bug in Flowt, not in your code.\n{}",
                 String::from_utf8_lossy(&result.stderr)
             ))),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Err(Failure::Other(
-                "Flowt needs clang to build programs, and it isn't installed. On Ubuntu and Debian, \"sudo apt install clang\" gets it, and on a Mac \"xcode-select --install\".".into(),
-            )),
-            Err(error) => Err(Failure::Other(format!("clang couldn't start: {error}."))),
+            Err(error) => Err(no_clang(&error)),
         }
     }
 
@@ -762,6 +881,28 @@ impl Compiler {
 /// A temporary folder that is removed when it goes out of use.
 pub struct Scratch {
     pub path: PathBuf,
+}
+
+fn no_clang(error: &io::Error) -> Failure {
+    Failure::Other(match error.kind() {
+        io::ErrorKind::NotFound => {
+            "Flowt needs clang to build programs, and it isn't installed. On Ubuntu and Debian, \"sudo apt install clang\" gets it, and on a Mac \"xcode-select --install\".".into()
+        }
+        _ => format!("clang couldn't start: {error}."),
+    })
+}
+
+/// Where Flowt keeps what takes long to build. It can be deleted at any time.
+fn cache_folder() -> Option<PathBuf> {
+    let set = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
+    if let Some(folder) = set("FLOWT_CACHE") {
+        return Some(folder.into());
+    }
+    let folder = match set("XDG_CACHE_HOME") {
+        Some(folder) => PathBuf::from(folder),
+        None => PathBuf::from(set("HOME")?).join(".cache"),
+    };
+    Some(folder.join("flowt"))
 }
 
 impl Scratch {

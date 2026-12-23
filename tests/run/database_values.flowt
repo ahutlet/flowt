@@ -1,0 +1,101 @@
+use database
+
+choice Payment
+    Cash
+        amount: Float
+    Unpaid
+
+thing Order
+    id: UInt16
+    picture: List of UInt8
+    payment: Payment
+    tags: List of Text
+    note: Text or nothing
+    size: Float32
+
+shop = open_database at ":memory:" otherwise fail
+run_sql "create table orders (id integer, picture blob, payment text, tags text, note text, size real)" in shop otherwise fail
+orders = [
+    Order(id: 1, picture: [0, 255, 0], payment: Unpaid, tags: ["a", "é \"b\""], note: nothing, size: 0.5),
+    Order(id: 65535, picture: [], payment: Cash(amount: 2.5), tags: [], note: "two\nlines", size: 1),
+]
+run_sql_with orders by "insert into orders values (?, ?, ?, ?, ?, ?)" in shop otherwise fail
+back: List of Order = []
+read_rows "select * from orders" in shop into changing back otherwise fail
+print back is orders
+for order in back
+    print order
+kinds: List of Text = []
+read_rows "select payment || ' ' || typeof(picture) || ' ' || length(picture) || ' ' || typeof(note) from orders" in shop into changing kinds otherwise fail
+print kinds
+picture: List of UInt8 = []
+read_rows "select picture from orders where id = 1" in shop into changing picture otherwise fail
+print picture
+
+to attempt words: Text in shop: Database
+    orders: List of Order = []
+    read_rows words in shop into changing orders otherwise
+        print problem
+        return
+    print count of orders
+
+attempt "select id from orders" in shop
+attempt "select 70000 as id, picture, payment, tags, size from orders" in shop
+attempt "select 'one' as id, picture, payment, tags, size from orders" in shop
+attempt "select null as id, picture, payment, tags, size from orders" in shop
+attempt "select 1.5 as id, picture, payment, tags, size from orders" in shop
+attempt "select 1 as id, picture, 'Gold' as payment, tags, size from orders" in shop
+attempt "select 1 as id, picture, payment, '[1' as tags, size from orders" in shop
+attempt "select 1 as id, 'text' as picture, payment, tags, size from orders" in shop
+attempt "select 2.0 as id, picture, payment, tags, 3 as size from orders where id = 1" in shop
+attempt "select nonsense" in shop
+attempt "select * from nowhere" in shop
+attempt "selec" in shop
+attempt "" in shop
+attempt "select 1; select 2" in shop
+attempt "select * from orders where id = ?" in shop
+
+to run_for number: Int by words: Text in shop: Database
+    run_sql_with number by words in shop otherwise
+        print problem
+        return
+    print "done"
+
+run_for 1 by "delete from orders where id = ? or id = ?" in shop
+run_for 1 by "delete from orders" in shop
+run_for 1 by "delete from orders where id = :a or id + 1 = :a" in shop
+run_for 1 by "delete from orders where id = ?; delete from orders" in shop
+
+to run_thing order: Order by words: Text in shop: Database
+    run_sql_with order by words in shop otherwise
+        print problem
+        return
+    print "done"
+
+run_thing orders[0] by "delete from orders where id = :number" in shop
+run_thing orders[0] by "insert into orders values (?, ?)" in shop
+run_thing orders[0] by "delete from orders where id = @id and size = $size" in shop
+
+to number_from words: Text in shop: Database
+    number = 5
+    read_rows words in shop into changing number otherwise
+        print "{problem} {number}"
+        return
+    print number
+
+number_from "select id from orders" in shop
+number_from "select 1 where 1 = 2" in shop
+number_from "select sum(id) from orders where id < 0" in shop
+huge: UInt64 = 18446744073709551615
+for turn in 1 to 1
+    run_sql_with huge by "select ?" in shop otherwise
+        print problem
+        continue
+
+close_database shop
+number_from "select 1" in shop
+for path in ["nowhere/farm.db", "", "."]
+    other = open_database at path otherwise
+        print problem
+        continue
+    close_database other

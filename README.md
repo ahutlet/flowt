@@ -52,7 +52,8 @@ C, values that may be missing, values that have one of several shapes,
 functions for any type, loops on several cores, calling C, and a library for
 text, files, input, sorting, web pages and the clock. Since then a program can
 also have [tests](https://ahutlet.github.io/flowt/learn/tests), read and write
-JSON, and count with dates. The examples show what that is enough for:
+JSON, count with dates, and keep things in a database. The examples show what
+that is enough for:
 
 - [a tool that searches files](examples/find_text.flowt)
 - [a small database](examples/farm_records.flowt)
@@ -228,4 +229,5 @@ Flowt is written with Claude Code, and I direct it.
 ## Licence
 
 Copyright © 2026 Alexander Hutlet. Flowt is free software under the MIT
-licence: see [LICENSE](LICENSE).
+licence: see [LICENSE](LICENSE). It brings [SQLite](runtime/sqlite) along, which
+is in the public domain.

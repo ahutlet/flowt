@@ -66,7 +66,8 @@ print file_bytes of "start.gif" otherwise fail
 ## Keeping things
 
 The shortest way to keep a list of things until the next time is a file with
-[JSON](/learn/json), which `json_of` writes and `read_json` reads.
+[JSON](/learn/json), which `json_of` writes and `read_json` reads. For much data, or for a site
+where several people change things, there are [databases](/learn/database).
 
 The [library page](/reference/library#files) has everything about files, folders, the
 clock and random numbers.

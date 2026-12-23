@@ -90,6 +90,7 @@ export default defineConfig({
           { text: "Input and files", link: "/learn/files" },
           { text: "Dates", link: "/learn/dates" },
           { text: "JSON", link: "/learn/json" },
+          { text: "Databases", link: "/learn/database" },
           { text: "A web page", link: "/learn/web" },
           { text: "Larger programs", link: "/learn/larger" },
         ],

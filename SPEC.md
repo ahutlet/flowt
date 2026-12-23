@@ -1,4 +1,4 @@
-# Flowt language spec, v0.24
+# Flowt language spec, v0.25
 
 Files end in `.flowt`.
 
@@ -576,7 +576,7 @@ print "It has {count of (lines of report)} lines."
 ```
 
 - The `use` lines come first in a file, one part to a line. So the top of a program shows what it touches.
-- The parts are `files`, `input`, `json` (section 25), `lists` (sections 20 and 21), `network` (section 22), `random` (section 19), `text` and `time`. They hold functions, and `time` also a thing. A file of one's own can be used too (section 21).
+- The parts are `database` (section 26), `files`, `input`, `json` (section 25), `lists` (sections 20 and 21), `network` (section 22), `random` (section 19), `text` and `time`. They hold functions, and `time` also a thing. A file of one's own can be used too (section 21).
 - A `use` that nothing in the file needs does no harm. Writing the same one twice is an error.
 - Calling a library function without its `use` is an error that says which line to add.
 - Your own functions and things can't have the name of one that a `use` brings in.
@@ -1155,3 +1155,45 @@ print "{days_from due to new_year} days"
 - `in_months 1` from 31 January is the last day of February.
 - `in_days 1` is the same time on the next day, also when the clocks change that night. `in_seconds 86400` is 24 hours later, which can be another time of day.
 - No date and no number stops a program. Years far beyond what anyone needs are cut to something sensible.
+
+## 26. Databases
+
+The part `database` keeps things in a file, with SQLite. What to do is written in SQL, the language that nearly all databases have:
+
+```flowt
+use database
+
+thing Hen
+    name: Text
+    eggs: Int
+
+farm = open_database at "farm.db" otherwise fail
+run_sql "create table if not exists hens (name text, eggs integer)" in farm otherwise fail
+
+bella = Hen(name: "Bella", eggs: 5)
+run_sql_with bella by "insert into hens values (:name, :eggs)" in farm otherwise fail
+
+hens: List of Hen = []
+read_rows_with 4 by "select * from hens where eggs > ? order by name" in farm into changing hens otherwise fail
+for hen in hens
+    print "{hen.name}: {hen.eggs} eggs"
+```
+
+| Function | Does |
+|---|---|
+| `open_database at "farm.db"` | opens the file, or makes it, and gives a `Database`, or fails. `":memory:"` is one that is gone when the program ends |
+| `run_sql words in farm` | does what the SQL says. It can have several statements |
+| `run_sql_with values by words in farm` | the same for one statement, with values from outside |
+| `read_rows words in farm into changing hens` | reads what a `select` gives |
+| `read_rows_with values by words in farm into changing hens` | the same with values from outside |
+| `last_id in farm` | the number of the row that was added last |
+| `close_database farm` | closes it. At the end of a program that happens by itself |
+
+- **Values never go into the SQL itself**, because a name like `'); drop table hens; --` would then be a part of it. In the SQL stands `:name` for the field with that name, of a thing or a map, or `?` for the next value. A single value fills a single `?`, and the items of a list or the fields of a thing fill several, in their order.
+- With a list of things, `run_sql_with` does the statement for each of them. If one fails, none of them counts.
+- When reading, the columns go into the fields with the same names, also `eggs_per_day` and `eggsPerDay`. Columns that the thing doesn't have are left out. A list gets all rows. Anything else gets the first one, and it is a failure if there is none, unless it can be `nothing`. A value that isn't a thing or a map gets the first column.
+- Numbers, texts and `nothing` are what they are in SQL. A `Bool` is 0 or 1, a `List of UInt8` is a blob, and a shape of a choice without fields is its name. Everything else is a text with JSON (section 25).
+- Nothing is guessed, as with JSON: `[2].eggs is a text, and not a number.` If reading fails, the value is as it was before.
+- `run_sql "begin"` and `run_sql "commit"` make several changes one, and `run_sql "rollback"` takes them back. Meanwhile other threads that use the same `Database` wait.
+- On a site, all answers can share one `Database`, for example with `serve_sharing`. What an answer began and didn't finish is taken back, also if it stopped with an error, and what it opened is closed.
+- Flowt brings SQLite along, and a program with a database has it inside, so it needs nothing from the computer. The first such program on a computer takes about 20 seconds longer to build. The result is kept in `~/.cache/flowt`, or in the folder that the environment variable `FLOWT_CACHE` names.

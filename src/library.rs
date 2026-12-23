@@ -16,7 +16,11 @@ pub const ALWAYS: Part = Part {
     source: include_str!("../library/numbers.flowt"),
 };
 
-pub const PARTS: [Part; 8] = [
+pub const PARTS: [Part; 9] = [
+    Part {
+        name: "database",
+        source: include_str!("../library/database.flowt"),
+    },
     Part {
         name: "files",
         source: include_str!("../library/files.flowt"),

@@ -1,0 +1,37 @@
+# A site whose visitors change a database, some of them badly, for
+# tests/database.rs.
+use database
+use input
+use network
+
+thing Visit
+    page: Text
+    number: Int
+
+to beyond list: List of Int at place: Int returns Int
+    return list[place]
+
+to note page: Text in farm: Database returns nothing or fails
+    run_sql "begin immediate" in farm otherwise fail
+    number = 0
+    read_rows "select count(*) from visits" in farm into changing number otherwise fail
+    run_sql_with Visit(page: copy of page, number: number) by "insert into visits values (:page, :number)" in farm otherwise fail
+    if page is "/stop", print beyond [1] at 5
+    if page is "/forget", return
+    run_sql "commit" in farm otherwise fail
+
+to respond to request: Request with farm: Database returns Response
+    if request.path is "/count"
+        numbers: List of Int = []
+        read_rows "select number from visits order by number" in farm into changing numbers otherwise return plain_page of problem with 500
+        return plain_page of "{numbers}" with 200
+    # One that opens the file for itself, and never closes it.
+    own = copy of farm
+    if request.path is "/own" or request.path is "/stop"
+        own = open_database at (request.query["file"] otherwise "") otherwise return plain_page of problem with 500
+    note request.path in own otherwise return plain_page of problem with 500
+    return plain_page of "noted" with 200
+
+farm = open_database at arguments[1] otherwise fail
+run_sql "create table if not exists visits (page text, number integer unique)" in farm otherwise fail
+serve_sharing farm at arguments[0] by respond otherwise fail

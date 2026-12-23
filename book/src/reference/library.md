@@ -82,6 +82,22 @@ Files and folders. A path is a text, such as `"photos/2026/hen.jpg"`.
 | `delete_file at path` | or fails | Deletes a file for good. |
 | `make_folder at path` | or fails | Also makes the folders it is in. It is fine if the folder is already there. |
 
+## database
+
+Databases in a file, with SQLite. [Databases](/learn/database) shows how.
+
+| Call | Gives | |
+|---|---|---|
+| `open_database at path` | Database or fails | Opens a file, or makes it if there is none. ":memory:" is a database that is gone when the program ends, which is good for tests. |
+| `close_database database` |  | It is fine if that has already happened. At the end of a program they all close. |
+| `run_sql words in database` | or fails | Does what the SQL says, such as making a table. It can have several statements, with ; between them. |
+| `run_sql_with values by words in database` | or fails | The same with values from outside, which never belong into the SQL itself. A ":name" in the SQL gets the field with that name, and each "?" the next value. With a list of things it does that for each of them, and if one fails, none of them counts. |
+| `read_rows words in database into changing result` | or fails | Reads what a "select" gives. A list gets all rows, and a thing or a number the first one. The columns go into the fields with the same names. If it fails, nothing changes. |
+| `read_rows_with values by words in database into changing result` | or fails | The same for a "select" with values from outside, as in run_sql_with. |
+| `last_id in database` | Int | The number of the row that was added last. |
+
+A **`Database`** has `number: Int`. An open database. Copies of it are still the same one.
+
 ## input
 
 What a person types, and the words after the program's name.

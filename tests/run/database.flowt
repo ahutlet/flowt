@@ -1,0 +1,84 @@
+# folder: new
+use database
+
+thing Hen
+    name: Text
+    eggs: Int
+    weight: Float or nothing
+    is_tame: Bool
+
+thing Id
+    id: Int
+    name: Text
+
+farm = open_database at "farm.db" otherwise fail
+run_sql "create table hens (id integer primary key, name text not null unique, eggs integer, weight real, is_tame integer)" in farm otherwise fail
+constant adding = "insert into hens (name, eggs, weight, is_tame) values (:name, :eggs, :weight, :is_tame)"
+
+run_sql_with Hen(name: "Bella", eggs: 5, weight: 2.5, is_tame: true) by adding in farm otherwise fail
+print last_id in farm
+
+# With a list of things, it does that for each of them.
+more = [
+    Hen(name: "Zoë'); drop table hens; --", eggs: 7, weight: nothing, is_tame: false),
+    Hen(name: "", eggs: -9223372036854775807, weight: 1.0e300, is_tame: true),
+]
+run_sql_with more by adding in farm otherwise fail
+print last_id in farm
+
+hens: List of Hen = []
+read_rows "select * from hens order by id" in farm into changing hens otherwise fail
+for hen in hens
+    print hen
+
+# One value fills a "?", and a list fills several.
+read_rows_with 6 by "select * from hens where eggs > ?" in farm into changing hens otherwise fail
+print hens
+names: List of Text = []
+read_rows_with ["Bella", ""] by "select name from hens where name in (?, ?) order by name" in farm into changing names otherwise fail
+print names
+print count of names
+
+# A single value or thing takes one row.
+number = 0
+read_rows "select count(*) from hens" in farm into changing number otherwise fail
+print number
+bella = Id(id: 0, name: "")
+read_rows_with "Bella" by "select name, id from hens where name = :any_name" in farm into changing bella otherwise fail
+print bella
+found: Id or nothing = nothing
+read_rows_with "Bella" by "select name, id from hens where name = ?" in farm into changing found otherwise fail
+print found otherwise Id(id: -1, name: "nobody")
+read_rows_with "Nobody" by "select name, id from hens where name = ?" in farm into changing found otherwise fail
+print found is nothing
+row: Map of Text to Int = []
+read_rows "select eggs, id as number from hens where id = 1" in farm into changing row otherwise fail
+print row
+
+# Names from a map, and several statements in one text.
+run_sql_with ["name": "Bella", "new_name": "Bella II"] by "update hens set name = :new_name where name = :name" in farm otherwise fail
+run_sql "delete from hens where eggs < 0; insert into hens (name, eggs, is_tame) values ('Ada', 1, 0);" in farm otherwise fail
+read_rows "select name from hens order by id" in farm into changing names otherwise fail
+print names
+
+# All or nothing.
+wrong = [Hen(name: "New", eggs: 1, weight: nothing, is_tame: true), Hen(name: "Ada", eggs: 1, weight: nothing, is_tame: true)]
+for turn in 1 to 1
+    run_sql_with wrong by adding in farm otherwise
+        print problem
+        continue
+read_rows "select count(*) from hens" in farm into changing number otherwise fail
+print number
+
+run_sql "begin" in farm otherwise fail
+run_sql "delete from hens" in farm otherwise fail
+run_sql "rollback" in farm otherwise fail
+read_rows "select count(*) from hens" in farm into changing number otherwise fail
+print number
+
+# It is all still there for whoever opens the file next.
+close_database farm
+close_database farm
+again = open_database at "farm.db" otherwise fail
+read_rows "select name from hens order by id" in again into changing names otherwise fail
+print names

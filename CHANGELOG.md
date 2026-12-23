@@ -1,5 +1,12 @@
 # Changes
 
+## 0.4.0
+
+- **Databases:** `use database` keeps things in a file, with SQLite. `run_sql_with`
+  puts a thing or a list of them in, and `read_rows` fills a list from a table. SQLite
+  comes with Flowt and goes into your program, so nothing has to be installed. The
+  first program with a database takes about 20 seconds longer to build.
+
 ## 0.3.0
 
 - **Tests:** a program can say what has to be true, in lines like

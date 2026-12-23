@@ -29,6 +29,7 @@ if the program stopped with an error while it ran.
 | Variable | Does |
 |---|---|
 | `FLOWT_THREADS=4` | how many threads a parallel loop uses |
+| `FLOWT_CACHE=folder` | where Flowt keeps SQLite once it is built. Without this it is `~/.cache/flowt` |
 | `FLOWT_TEST_SECONDS=5` | how long a test can take. Without this it is 60 seconds |
 
 There is an extension for VS Code in

@@ -539,6 +539,13 @@ static void describe(char *shown, size_t room, const Text *head) {
     shown[length] = '\0';
 }
 
+/* What an answer to a visitor leaves behind, whether it stopped or not. */
+static void finish_answer(void) {
+#ifdef FLOWT_DATABASE
+    leave_all_databases();
+#endif
+}
+
 /* Works out an answer. If that stops, everything goes back that it had taken,
  * and this fails. The step only changes what is its own, so nothing else can
  * be left half done. */
@@ -558,10 +565,12 @@ static __attribute__((noinline)) bool guarded(void *result, Text *reason, Step *
         }
         way_out = NULL;
         clear(&taken, true);
+        finish_answer();
         return false;
     }
     way_out = NULL;
     clear(&taken, false);
+    finish_answer();
     flowt_text_start(reason);
     return true;
 }

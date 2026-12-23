@@ -1,0 +1,55 @@
+# Databases in a file, with SQLite. What to do is written in SQL, and Flowt brings
+# SQLite along, so nothing has to be installed.
+
+# An open database. Copies of it are still the same one.
+public thing Database
+    number: Int
+
+# Opens a file, or makes it if there is none. ":memory:" is a database that is gone
+# when the program ends, which is good for tests.
+public to open_database at path: Text returns Database or fails
+    number = opened at path otherwise fail
+    return Database(number: number)
+
+# It is fine if that has already happened. At the end of a program they all close.
+public to close_database database: Database
+    foreign flowt_database_close
+
+# Does what the SQL says, such as making a table. It can have several statements,
+# with ; between them.
+public to run_sql words: Text in database: Database returns nothing or fails
+    foreign flowt_database_run
+
+# The same with values from outside, which never belong into the SQL itself. A
+# ":name" in the SQL gets the field with that name, and each "?" the next value.
+# With a list of things it does that for each of them, and if one fails, none of
+# them counts.
+public to run_sql_with values: any Values by words: Text in database: Database returns nothing or fails
+    foreign flowt_database_run_with
+
+# Reads what a "select" gives. A list gets all rows, and a thing or a number the
+# first one. The columns go into the fields with the same names. If it fails,
+# nothing changes.
+public to read_rows words: Text in database: Database into changing result: any Result returns nothing or fails
+    new = copy of result
+    fill_rows changing new from words in database otherwise fail
+    result = give new
+
+# The same for a "select" with values from outside, as in run_sql_with.
+public to read_rows_with values: any Values by words: Text in database: Database into changing result: any Result returns nothing or fails
+    new = copy of result
+    fill_with changing new with values by words in database otherwise fail
+    result = give new
+
+# The number of the row that was added last.
+public to last_id in database: Database returns Int
+    foreign flowt_database_last
+
+to opened at path: Text returns Int or fails
+    foreign flowt_database_open
+
+to fill_rows changing result: any Result from words: Text in database: Database returns nothing or fails
+    foreign flowt_database_read
+
+to fill_with changing result: any Result with values: any Values by words: Text in database: Database returns nothing or fails
+    foreign flowt_database_read_with

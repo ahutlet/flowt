@@ -2571,7 +2571,10 @@ impl Writer<'_> {
                 format!("{} {}", self.taken(*ty), self.operand(value, *ty))
             }
             Argument::Place(slot) => format!("ptr %s{}", slot.0),
-            Argument::Type { ty, .. } if function.starts_with("flowt_json_") => {
+            Argument::Type { ty, .. }
+                if function.starts_with("flowt_json_")
+                    || function.starts_with("flowt_database_") =>
+            {
                 let described = helper(Action::Describe, *ty, self.helpers);
                 format!("{}, ptr {described}", size(self.types, *ty))
             }

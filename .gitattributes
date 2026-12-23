@@ -4,3 +4,6 @@ tests/files/** -text
 # GitHub doesn't know Flowt yet. The colours of Python fit it best, and it
 # doesn't count as Python in the statistics.
 *.flowt linguist-language=Python linguist-detectable=false
+
+# SQLite isn't ours.
+runtime/sqlite/sqlite3.c linguist-vendored -diff

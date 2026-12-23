@@ -212,6 +212,7 @@ fn the_library_builds_without_warnings() {
         "letters.c",
         "library.c",
         "json.c",
+        "database.c",
         "parallel.c",
         "network.c",
         "foreign.c",

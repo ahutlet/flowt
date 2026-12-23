@@ -17,6 +17,7 @@ PARTS = [
     ("text", "Taking text apart, joining it, and finding things in it. Positions count letters from 0."),
     ("lists", "Putting lists in order, and finding things in them."),
     ("files", "Files and folders. A path is a text, such as `\"photos/2026/hen.jpg\"`."),
+    ("database", "Databases in a file, with SQLite. [Databases](/learn/database) shows how."),
     ("input", "What a person types, and the words after the program's name."),
     ("time", "The clock, dates, and waiting."),
     ("json", "The text that most programs on the web answer with."),

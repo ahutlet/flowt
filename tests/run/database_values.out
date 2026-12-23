@@ -1,0 +1,35 @@
+true
+Order(id: 1, picture: [0, 255, 0], payment: Unpaid, tags: ["a", "é \"b\""], note: nothing, size: 0.5)
+Order(id: 65535, picture: [], payment: Cash(amount: 2.5), tags: [], note: "two\nlines", size: 1.0)
+["Unpaid blob 3 null", "{{\"Cash\": {{\"amount\": 2.5}}}} blob 0 text"]
+[0, 255, 0]
+[0].picture has no column.
+[0].id is a number that doesn't fit here.
+[0].id is a text, and not a number.
+[0].id is empty, and not a number.
+[0].id isn't a whole number.
+[0].payment can't be "Gold".
+[0].tags[0] is a number, and not a text.
+[0].picture is a text, and not a list of bytes.
+1
+The database says: no such column: nonsense.
+The database says: no such table: nowhere.
+The database says: near "selec": syntax error.
+This SQL is empty.
+This SQL has more than one statement. Only run_sql can do several at once.
+This SQL has places for values. read_rows_with fills them.
+This SQL needs 2 values, and gets 1.
+This SQL needs 0 values, and gets 1.
+done
+This SQL has more than one statement. Only run_sql can do several at once.
+There is no value for :number here.
+The database says: table orders has 6 columns but 2 values were supplied.
+done
+65535
+There is no row for this. 5
+This is empty, and not a number. 5
+A database can't have numbers over 9223372036854775807.
+This database is closed. 5
+The database nowhere/farm.db can't be opened: unable to open database file.
+The path is empty.
+The database . can't be opened: unable to open database file.

@@ -2248,8 +2248,14 @@ fn root(value: &typed::Expression) -> Option<Local> {
     }
 }
 
-/// Whether this is the function that writes a value of any type as JSON. The
-/// others only get such a value to change it, and then it has a place anyway.
+/// Whether this is a function that looks at a value of any type. The others only
+/// get such a value to change it, and then it has a place anyway.
 fn writes_any(foreign: &typed::Foreign) -> bool {
-    matches!(foreign, typed::Foreign::Library(function) if function == "flowt_json_write")
+    let typed::Foreign::Library(function) = foreign else {
+        return false;
+    };
+    matches!(
+        &function[..],
+        "flowt_json_write" | "flowt_database_run_with" | "flowt_database_read_with"
+    )
 }
