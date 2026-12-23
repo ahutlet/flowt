@@ -1,0 +1,34 @@
+E0257 tests/reject/is_in_types.flowt line 13
+    print 1 is in 5
+                  ^
+"is in" looks in a list or a text, but this is an Int (a whole number).
+E0257 tests/reject/is_in_types.flowt line 14
+    print 5 is in "5"
+          ^
+"5" holds Text, so an Int (a whole number) can never be in it.
+E0257 tests/reject/is_in_types.flowt line 15
+    print "a" is in [1, 2]
+          ^^^
+[1, 2] holds an Int (a whole number), so Text can never be in it.
+E0257 tests/reject/is_in_types.flowt line 17
+    print x is in [1, 2]
+          ^
+[1, 2] holds an Int (a whole number), so a Float (a decimal number) can never be in it.
+E0246 tests/reject/is_in_types.flowt line 19
+    print found is in [3]
+          ^^^^^
+found may be nothing, so it needs a check before this.
+Fix: put this under "if found is not nothing", or write what to use instead: "found otherwise 0".
+E0246 tests/reject/is_in_types.flowt line 20
+    print 1 is in found
+                  ^^^^^
+found may be nothing, so it needs a check before this.
+Fix: put this under "if found is not nothing", or write what to use instead: "found otherwise 0".
+E0257 tests/reject/is_in_types.flowt line 21
+    print "a" is in nothing
+                    ^^^^^^^
+"is in" looks in a list or a text, but this is nothing.
+E0257 tests/reject/is_in_types.flowt line 22
+    if 1 is not in "one", print 1
+       ^
+"one" holds Text, so an Int (a whole number) can never be in it.

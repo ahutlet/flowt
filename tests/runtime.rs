@@ -154,7 +154,7 @@ fn decimals_print_and_round_correctly() {
         .args(["-O2", "-Wall", "-Wextra", "-Werror", "-fsanitize=undefined"])
         .arg("-fno-sanitize-recover=all")
         .arg(root.join("runtime/flowt.c"))
-        .arg(root.join("tests/decimals.c"))
+        .arg(root.join("tests/runtime.c"))
         .arg("-o")
         .arg(&program)
         .status()
@@ -201,4 +201,20 @@ fn decimals_print_and_round_correctly() {
         values.len(),
         wrong[..wrong.len().min(10)].join("\n")
     );
+}
+
+/// Programs are built without showing warnings, so this is where they show.
+#[test]
+fn the_library_builds_without_warnings() {
+    let runtime = Path::new(env!("CARGO_MANIFEST_DIR")).join("runtime");
+    let parts = ["flowt.c", "letters.c", "library.c"];
+    let source = parts.map(|part| fs::read_to_string(runtime.join(part)).unwrap());
+    let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join("whole_runtime.c");
+    fs::write(&path, source.concat()).unwrap();
+    let built = Command::new("clang")
+        .args(["-Wall", "-Wextra", "-Wshadow", "-Werror", "-fsyntax-only"])
+        .arg(&path)
+        .status()
+        .unwrap();
+    assert!(built.success());
 }

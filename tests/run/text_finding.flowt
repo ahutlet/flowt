@@ -1,0 +1,40 @@
+# Finding things in a text, and changing them.
+use text
+
+word = "caf{"é"} crème"
+print part of word from 0 to 2
+print part of word from 3 to 3
+print part of word from 5 to 100
+print "<{part of word from 20 to 30}>"
+print "<{part of word from 4 to 2}>"
+print part of word from -5 to 1
+print place of "é" in word otherwise -1
+print place of "crème" in word otherwise -1
+print place of "tea" in word is nothing
+print place of "" in word otherwise -1
+
+print starts word with "caf"
+print starts word with "afé"
+print starts word with ""
+print ends word with "ème"
+print ends word with "a long text before crème"
+print ends "" with ""
+
+print replace "a" with "o" in "banana"
+print replace "an" with "" in "banana"
+print replace "x" with "y" in "banana"
+print replace "" with "y" in "banana"
+print replace "é" with "ee" in word
+
+print "<{trimmed of "  a b \t\n"}>"
+print "<{trimmed of "   "}>"
+print "<{trimmed of "done"}>"
+print uppercase of "Straße, café ñ ωμ жук ÿ 日1"
+print lowercase of "ÉCOLE Àü ΩΜ ЖУК Ÿ İ 日1"
+print repeated "-" by 5
+print "<{repeated "ab" by 0}>"
+print "<{repeated "ab" by -1}>"
+print "<{left_aligned "hen" in 6}>"
+print "<{right_aligned "é1" in 6}>"
+print "<{left_aligned "chicken" in 3}>"
+print "<{right_aligned "chicken" in 3}>"

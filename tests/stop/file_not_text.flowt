@@ -1,0 +1,6 @@
+# error: E0910 line 6
+# folder: tests/files
+use files
+
+print is_file at "not_text.bin"
+print contents of "not_text.bin" otherwise fail

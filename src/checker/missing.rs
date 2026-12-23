@@ -348,7 +348,7 @@ impl<'a> Checker<'a> {
                 Ast::For { body, .. } | Ast::ForEach { body, .. } | Ast::While { body, .. } => {
                     self.changes(body, found);
                 }
-                Ast::Break | Ast::Continue => {}
+                Ast::Break | Ast::Continue | Ast::Foreign(_) => {}
             }
         }
     }

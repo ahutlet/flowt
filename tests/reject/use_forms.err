@@ -1,0 +1,35 @@
+E0132 tests/reject/use_forms.flowt line 8
+    use
+    ^^^
+The name of a part of the library should follow "use".
+Fix: write one part of the library on each line, like "use files".
+E0132 tests/reject/use_forms.flowt line 9
+    use text files
+             ^^^^^
+Only one name goes after "use", and text is it.
+Fix: write one part of the library on each line, like "use files".
+E0132 tests/reject/use_forms.flowt line 10
+    use "text"
+        ^^^^^^
+The name of a part of the library should follow "use".
+Fix: write one part of the library on each line, like "use files".
+E0132 tests/reject/use_forms.flowt line 11
+    use text, files
+            ^
+Only one name goes after "use", and text is it.
+Fix: write one part of the library on each line, like "use files".
+E0133 tests/reject/use_forms.flowt line 12
+    use Text
+        ^^^^
+The library has no part called Text.
+Fix: did you mean text?
+E0132 tests/reject/use_forms.flowt line 13
+    use changing
+        ^^^^^^^^
+The name of a part of the library should follow "use".
+Fix: write one part of the library on each line, like "use files".
+E0132 tests/reject/use_forms.flowt line 14
+    use text.lines
+            ^
+Only one name goes after "use", and text is it.
+Fix: write one part of the library on each line, like "use files".

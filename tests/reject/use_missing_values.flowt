@@ -1,0 +1,11 @@
+# error: E0201 line 6
+# error: E0201 line 7
+# error: E0214 line 8
+# error: E0201 line 10
+# error: E0201 line 11
+line = next_line otherwise ""
+print now
+to show time: Time
+    print time.hour
+start = seconds_running
+print arguments

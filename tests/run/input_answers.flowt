@@ -1,0 +1,14 @@
+# arguments: Bo --loud ünï
+# input: Ada
+# input: 41
+use input
+
+name = answer to "Name? " otherwise "nobody"
+print name
+line = answer to "Age? " otherwise fail "There is no answer."
+age = Int from line otherwise 0
+print age + 1
+print answer to "More? " is nothing
+print arguments
+for word in arguments
+    if word is "--loud", print "LOUD"

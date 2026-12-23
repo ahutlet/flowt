@@ -6,7 +6,7 @@ thing Reading
 reading = Reading(temp: 1.0)
 for n in 10
     print n
-for letter in "abc"
+for letter in true
     print letter
 for r in reading
     print r

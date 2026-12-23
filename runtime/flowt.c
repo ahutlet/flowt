@@ -21,8 +21,13 @@
 typedef struct {
     const char *letters;
     int64_t length;
-    int64_t room; /* 0 when the letters are part of the program and never freed */
+    /* How many bytes of its own it has. LETTERS_IN_PROGRAM means that they are
+     * part of the program, and never go. LETTERS_IN_TEXT means that they are
+     * part of another text, which is why a copy needs its own. */
+    int64_t room;
 } Text;
+
+enum { LETTERS_IN_PROGRAM = 0, LETTERS_IN_TEXT = -1 };
 
 typedef struct {
     void *items;
@@ -105,8 +110,13 @@ static void find_stack_limit(char **arguments) {
     flowt_stack_limit = top - size + reserve;
 }
 
+/* What the program was started with, for the library. */
+int flowt_argument_count;
+char **flowt_arguments_given;
+
 int main(int count, char **arguments) {
-    (void)count;
+    flowt_argument_count = count;
+    flowt_arguments_given = arguments;
     find_stack_limit(arguments);
     flowt_main();
     if (fflush(stdout) != 0) {
@@ -526,8 +536,12 @@ void flowt_text_add_letters(Text *text, const char *letters, int64_t length) {
     int64_t needed = text->length + length;
     char *memory = (char *)text->letters;
     if (needed > text->room) {
+        bool is_own = text->room > 0;
         int64_t room = text->room * 2 > needed ? text->room * 2 : needed;
-        memory = resize(text->room == 0 ? NULL : memory, room);
+        memory = resize(is_own ? memory : NULL, room);
+        if (!is_own) {
+            memcpy(memory, text->letters, (size_t)text->length);
+        }
         text->letters = memory;
         text->room = room;
     }
@@ -560,7 +574,7 @@ void flowt_text_add_bool(Text *text, bool value) {
 }
 
 void flowt_text_copy(Text *to, const Text *from) {
-    if (from->room == 0) {
+    if (from->room == LETTERS_IN_PROGRAM) {
         *to = *from;
         return;
     }
@@ -569,7 +583,7 @@ void flowt_text_copy(Text *to, const Text *from) {
 }
 
 void flowt_text_free(Text *text) {
-    if (text->room != 0) {
+    if (text->room > 0) {
         free((char *)text->letters);
     }
 }
@@ -577,6 +591,50 @@ void flowt_text_free(Text *text) {
 bool flowt_text_equal(const Text *a, const Text *b) {
     return a->length == b->length &&
            memcmp(a->letters, b->letters, (size_t)a->length) == 0;
+}
+
+/* How many bytes the letter that starts with this one takes. */
+static int64_t letter_size(char first) {
+    unsigned char byte = (unsigned char)first;
+    return byte < 0x80 ? 1 : byte < 0xE0 ? 2 : byte < 0xF0 ? 3 : 4;
+}
+
+/* Finds the letter at `at` and moves on. It borrows from the text. */
+bool flowt_text_next(const Text *text, int64_t *at, Text *letter) {
+    if (*at >= text->length) {
+        return false;
+    }
+    const char *letters = text->letters + *at;
+    int64_t size = letter_size(*letters);
+    int64_t room = text->room == LETTERS_IN_PROGRAM ? LETTERS_IN_PROGRAM : LETTERS_IN_TEXT;
+    *letter = (Text){letters, size, room};
+    *at += size;
+    return true;
+}
+
+/* Where `wanted` first is in the text from `start` on, or -1. */
+static int64_t find_letters(const Text *text, const Text *wanted, int64_t start) {
+    if (wanted->length == 0) {
+        return start;
+    }
+    const char *at = text->letters + start;
+    /* The last place where it could start. */
+    const char *last = text->letters + text->length - wanted->length;
+    while (at <= last) {
+        at = memchr(at, wanted->letters[0], (size_t)(last - at + 1));
+        if (at == NULL) {
+            break;
+        }
+        if (memcmp(at, wanted->letters, (size_t)wanted->length) == 0) {
+            return at - text->letters;
+        }
+        at++;
+    }
+    return -1;
+}
+
+bool flowt_text_has(const Text *text, const Text *wanted) {
+    return find_letters(text, wanted, 0) >= 0;
 }
 
 /* Adds a text the way it is written in code, with its quotes. */
@@ -679,6 +737,15 @@ bool flowt_list_equal(const List *a, const List *b, int64_t size, EqualItems *eq
         }
     }
     return true;
+}
+
+bool flowt_list_has(const List *list, const void *wanted, int64_t size, EqualItems *equal_items) {
+    for (int64_t at = 0; at < list->count; at++) {
+        if (equal_items((const char *)list->items + at * size, wanted)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 /* Adds a list to a text the way it is written in code. */

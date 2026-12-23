@@ -1,0 +1,10 @@
+# error: E0112 line 6
+# error: E0111 line 7
+# error: E0111 line 8
+# error: E0111 line 9
+# error: E0111 line 10
+print "a" is in ["a", "b"] is true
+print 1 in [1]
+print not 1 in [1]
+print 1 is in
+print 1 is not in not true

@@ -1,0 +1,15 @@
+# error: E0223 line 10
+# error: E0223 line 11
+# error: E0223 line 12
+# error: E0249 line 13
+# error: E0249 line 14
+# error: E0223 line 15
+use files
+use text
+
+print length of 5
+print length of ["a"]
+print joined from "abc" with ","
+print contents of "a.txt"
+save "x" to "a.txt"
+print count of "abc"

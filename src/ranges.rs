@@ -704,6 +704,7 @@ fn stores(instruction: &Instruction) -> Vec<Slot> {
             });
             places.chain(into.iter().copied()).collect()
         }
+        Instruction::NextLetter { at, .. } => vec![*at],
         // These only write to slots with text, lists and things.
         Instruction::Load { .. }
         | Instruction::WholeMath { .. }
@@ -720,6 +721,9 @@ fn stores(instruction: &Instruction) -> Vec<Slot> {
         | Instruction::SetThere { .. }
         | Instruction::Inside { .. }
         | Instruction::Equal { .. }
+        | Instruction::IsIn { .. }
+        | Instruction::CallForeign { .. }
+        | Instruction::TextAdd { .. }
         | Instruction::TextLetters { .. }
         | Instruction::TextBuild { .. }
         | Instruction::Field { .. }
@@ -750,7 +754,10 @@ fn made(
         Instruction::Not { to, .. }
         | Instruction::Compare { to, .. }
         | Instruction::IsThere { to, .. }
-        | Instruction::Equal { to, .. } => Some((*to, Types::BOOL)),
+        | Instruction::Equal { to, .. }
+        | Instruction::IsIn { to, .. }
+        | Instruction::NextLetter { to, .. } => Some((*to, Types::BOOL)),
+        Instruction::CallForeign { to, .. } => *to,
         Instruction::ListCount { to, .. } => Some((*to, Types::INT)),
         Instruction::Call {
             to: Some(to),
@@ -765,6 +772,7 @@ fn made(
         | Instruction::Inside { .. }
         | Instruction::TextLetters { .. }
         | Instruction::TextBuild { .. }
+        | Instruction::TextAdd { .. }
         | Instruction::Field { .. }
         | Instruction::Item { .. }
         | Instruction::ListMake { .. }
@@ -793,13 +801,15 @@ fn uses(instruction: &Instruction, used: &mut Vec<Operand>) {
         Instruction::WholeMath { left, right, .. }
         | Instruction::DecimalMath { left, right, .. }
         | Instruction::Compare { left, right, .. } => used.extend([*left, *right]),
-        Instruction::Call { arguments, .. } => {
+        Instruction::Call { arguments, .. } | Instruction::CallForeign { arguments, .. } => {
             used.extend(arguments.iter().filter_map(|argument| match argument {
                 Argument::Value(value, _) => Some(*value),
                 Argument::Place(_) => None,
             }));
         }
-        Instruction::TextBuild { pieces, .. } | Instruction::Print { pieces } => {
+        Instruction::TextBuild { pieces, .. }
+        | Instruction::TextAdd { pieces, .. }
+        | Instruction::Print { pieces } => {
             used.extend(pieces.iter().filter_map(|piece| match piece {
                 Piece::Value(value, _) | Piece::Rounded(value, ..) => Some(*value),
                 Piece::Letters(_) | Piece::Text(_) | Piece::Parts(_) => None,
@@ -811,6 +821,8 @@ fn uses(instruction: &Instruction, used: &mut Vec<Operand>) {
         | Instruction::SetThere { .. }
         | Instruction::Inside { .. }
         | Instruction::Equal { .. }
+        | Instruction::IsIn { .. }
+        | Instruction::NextLetter { .. }
         | Instruction::TextLetters { .. }
         | Instruction::Field { .. }
         | Instruction::ListMake { .. }
@@ -1052,7 +1064,12 @@ impl<'a> Walk<'a> {
                     None => true,
                 }
             }
-            Instruction::Copy { .. } | Instruction::Move { .. } => {
+            Instruction::CallForeign {
+                to: Some((to, ty)), ..
+            } => self.make(*to, Some(Range::of(self.types, *ty))),
+            Instruction::Copy { .. }
+            | Instruction::Move { .. }
+            | Instruction::NextLetter { .. } => {
                 for slot in stores(instruction) {
                     self.forget(slot);
                 }
@@ -1065,6 +1082,9 @@ impl<'a> Walk<'a> {
             | Instruction::SetThere { .. }
             | Instruction::Inside { .. }
             | Instruction::Equal { .. }
+            | Instruction::IsIn { .. }
+            | Instruction::CallForeign { to: None, .. }
+            | Instruction::TextAdd { .. }
             | Instruction::TextLetters { .. }
             | Instruction::TextBuild { .. }
             | Instruction::Field { .. }

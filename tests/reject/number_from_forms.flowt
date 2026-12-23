@@ -1,0 +1,8 @@
+# error: E0111 line 5
+# error: E0111 line 6
+# error: E0111 line 7
+# error: E0218 line 8
+z = Text from "12" otherwise ""
+w = Bool from "true" otherwise false
+a = Int from otherwise 3
+b = int from "3" otherwise 3

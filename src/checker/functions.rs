@@ -39,9 +39,11 @@ impl<'a> Checker<'a> {
 
     /// Functions that nothing calls are checked too, as far as that is
     /// possible without knowing their argument types.
-    pub(super) fn check_uncalled(&mut self) {
+    pub(super) fn check_uncalled(&mut self, file: FileId) {
         for id in (0..self.headers.count_defined()).map(FunctionId) {
-            if self.checked.contains(&id) {
+            // The library has its own tests.
+            let is_here = (self.headers.defined(id).span).is_some_and(|span| span.file == file);
+            if self.checked.contains(&id) || !is_here {
                 continue;
             }
             let written = &self.signatures[id.0 as usize].parameters;
@@ -108,15 +110,16 @@ impl<'a> Checker<'a> {
                     argument.span,
                     format!(
                         "{} needs {} for {}, but this is {}.",
-                        header.name,
+                        header.shown(),
                         self.types.described(ty),
                         header.parameters[at].name,
                         self.types.described(argument.ty)
                     ),
                 );
                 // A converted number is a new one, so it can't be changed.
+                let is_library = self.is_library(id);
                 match mode {
-                    _ if argument.ty == Types::NOTHING => self.error(error.fix(format!(
+                    _ if argument.ty == Types::NOTHING && !is_library => self.error(error.fix(format!(
                         "write \"{}: {} or nothing\" in the first line of {}, if it may be missing.",
                         header.parameters[at].name,
                         self.types.name(ty),
@@ -143,7 +146,7 @@ impl<'a> Checker<'a> {
         }
         let instance = self.instance(id, types, Some(span));
         let result = self.instances[instance.0 as usize].result;
-        let name = &header.name;
+        let name = &header.shown();
         let ty = match result {
             Some(Types::NOTHING) if needs_value => {
                 self.error(
@@ -181,6 +184,11 @@ impl<'a> Checker<'a> {
             ty,
             span,
         }
+    }
+
+    fn is_library(&self, id: FunctionId) -> bool {
+        let span = self.headers.defined(id).span;
+        span.is_some_and(|span| self.sources.file(span.file).is_library)
     }
 
     pub(super) fn call_statement(&mut self, call: &'a ast::Expression) -> Option<StatementKind> {
@@ -280,14 +288,29 @@ impl<'a> Checker<'a> {
         }
         let name = header.span.expect("defined functions have a place");
         let written = self.bodies[&id];
-        let errors = self.errors.len();
-        let (block, inside) = self.block(name, written, None);
-        if self.errors.len() == errors {
-            self.check_seems_to_change(header, written, parameters.len());
-        }
-        if !inside.leaves {
-            self.check_end(header, instance, name);
-        }
+        let (block, foreign) = match &written.statements[..] {
+            [
+                ast::Statement {
+                    kind: ast::StatementKind::Foreign(function),
+                    ..
+                },
+            ] => {
+                let id = self.block_id();
+                let statements = Vec::new();
+                (Block { id, statements }, Some(function.clone()))
+            }
+            _ => {
+                let errors = self.errors.len();
+                let (block, inside) = self.block(name, written, None);
+                if self.errors.len() == errors {
+                    self.check_seems_to_change(header, written, parameters.len());
+                }
+                if !inside.leaves {
+                    self.check_end(header, instance, name);
+                }
+                (block, None)
+            }
+        };
         let state = &mut self.instances[instance.0 as usize];
         let result = *state.result.get_or_insert(Types::NOTHING);
         if !matches!(result, Types::NOTHING | Types::UNKNOWN) {
@@ -305,6 +328,7 @@ impl<'a> Checker<'a> {
             can_fail: header.can_fail,
             locals: frame.locals,
             block,
+            foreign,
         });
         instance
     }

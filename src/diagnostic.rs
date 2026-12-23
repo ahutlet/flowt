@@ -93,6 +93,12 @@ codes! {
     E0130,
     /// `or nothing` or `or fails` written wrongly in a type.
     E0131,
+    /// A `use` line that is written wrongly, or isn't at the top.
+    E0132,
+    /// The library has no part with this name.
+    E0133,
+    /// A `use` line that isn't needed.
+    E0134,
     /// Part of Flowt, but not built yet.
     E0199,
 
@@ -208,6 +214,8 @@ codes! {
     E0255,
     /// `problem`, or `fail` without a reason, where nothing failed.
     E0256,
+    /// `is in` with something that can't be there, or that nothing can be in.
+    E0257,
 
     // Ownership.
     /// Using a value after giving it away.

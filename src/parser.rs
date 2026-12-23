@@ -6,6 +6,7 @@
 use crate::ast::*;
 use crate::diagnostic::{Code, Diagnostic};
 use crate::headers::{self, Function, FunctionId, Header, Headers, Parameter};
+use crate::library::Part;
 use crate::source::{Sources, Span};
 use crate::token::{Piece, Symbol, Token, TokenKind, Word};
 use crate::types;
@@ -31,6 +32,10 @@ pub fn parse(tokens: &[Token], headers: &Headers, sources: &Sources) -> (Program
         after_comma: false,
         block_word: None,
     };
+    // These were read before the headers.
+    while parser.is_word(Word::Use) && !parser.next_is_store() {
+        parser.skip_line();
+    }
     let block = parser.statements();
     let program = Program {
         functions: parser.functions,
@@ -335,6 +340,22 @@ impl<'a> Parser<'a> {
                 ));
                 self.skip_definition();
                 return result;
+            }
+            TokenKind::Word(Word::Use) if !self.next_is_store() => {
+                return self.error(
+                    Diagnostic::new(
+                        Code::E0132,
+                        start,
+                        "The \"use\" lines come first, so that the top of a program shows what it uses.",
+                    )
+                    .fix("move this line to the top of the file."),
+                );
+            }
+            TokenKind::Word(Word::Foreign) if self.sources.file(start.file).is_library => {
+                self.advance();
+                let name = self.name("a C function")?;
+                self.end_of_line()?;
+                StatementKind::Foreign(name.text)
             }
             TokenKind::Word(Word::Otherwise) if !self.next_is_store() => {
                 return self.error(
@@ -805,6 +826,7 @@ impl<'a> Parser<'a> {
             TokenKind::Name(name) if name == "then" => {
                 Diagnostic::new(Code::E0111, span, "Flowt has no \"then\".").fix("leave it out.")
             }
+            _ if self.unknown_before().is_some() => self.unknown_before().expect("just checked"),
             _ => match self.function_before() {
                 Some(header) => self.wrong_connector(header, header.first_connector()),
                 None => Diagnostic::new(
@@ -818,6 +840,19 @@ impl<'a> Parser<'a> {
             },
         };
         self.error(error)
+    }
+
+    /// The error for a library function without its `use`, if that is what the
+    /// token before this one is.
+    fn unknown_before(&self) -> Option<Diagnostic> {
+        let before = &self.tokens[self.at.checked_sub(1)?];
+        match &before.kind {
+            TokenKind::Name(name) if self.headers.get(name).is_none() => {
+                Part::with(name)?;
+                Some(self.headers.unknown(name, before.span))
+            }
+            _ => None,
+        }
     }
 
     /// The function whose name is the token before this one.
@@ -850,9 +885,22 @@ impl<'a> Parser<'a> {
                 "A range such as \"1 to 10\" only works in \"for\".",
             );
         }
+        if word == Word::In {
+            let error = Diagnostic::new(
+                Code::E0111,
+                span,
+                "\"in\" needs an \"is\" before it to look for a value.",
+            );
+            return error.fix("write \"is in\", or \"is not in\".");
+        }
         // In `double of x by 3`, x belongs to the call before it.
-        let is_argument = self.at >= 2
-            && matches!(&self.tokens[self.at - 2].kind, TokenKind::Word(word) if word.is_connector());
+        let is_connector =
+            |token: &Token| matches!(token.kind, TokenKind::Word(word) if word.is_connector());
+        let is_argument = match &self.tokens[..self.at] {
+            [.., first, _, _, _] if first.kind == TokenKind::Word(Word::For) => false,
+            [.., word, _] => is_connector(word),
+            _ => false,
+        };
         if let TokenKind::Name(name) = &before.kind
             && !is_argument
         {
@@ -1061,17 +1109,21 @@ impl<'a> Parser<'a> {
                     .fix("compare two values at a time and join them: \"a < b and b < c\"."),
             );
         }
-        Ok(binary(Operator::Compare(operator), left, right))
+        Ok(binary(operator, left, right))
     }
 
-    fn compare_operator(&mut self) -> Option<Compare> {
+    fn compare_operator(&mut self) -> Option<Operator> {
         let span = self.span();
         let operator = match self.kind() {
             TokenKind::Word(Word::Is) => {
                 self.advance();
-                return Some(match self.eat_word(Word::Not) {
-                    true => Compare::IsNot,
-                    false => Compare::Is,
+                let is_not = self.eat_word(Word::Not);
+                let is_in = self.eat_word(Word::In);
+                return Some(match (is_in, is_not) {
+                    (true, true) => Operator::IsNotIn,
+                    (true, false) => Operator::IsIn,
+                    (false, true) => Operator::Compare(Compare::IsNot),
+                    (false, false) => Operator::Compare(Compare::Is),
                 });
             }
             TokenKind::Symbol(Symbol::EqualEqual) => {
@@ -1103,7 +1155,7 @@ impl<'a> Parser<'a> {
             _ => return None,
         };
         self.advance();
-        Some(operator)
+        Some(Operator::Compare(operator))
     }
 
     fn sum(&mut self) -> Result<Expression> {
@@ -1226,7 +1278,8 @@ impl<'a> Parser<'a> {
 
     /// The function that is called here, if the next tokens start a call.
     fn call_header(&self) -> Option<&'a Header> {
-        let TokenKind::Name(name) = self.kind() else {
+        // `Int from line` is a call too.
+        let (TokenKind::Name(name) | TokenKind::TypeName(name)) = self.kind() else {
             return None;
         };
         let header = self.headers.get(name)?;
@@ -1686,6 +1739,14 @@ impl<'a> Parser<'a> {
                         )
                         .fix(format!("write {known}.")),
                     );
+                }
+                if *self.next_kind() == TokenKind::Word(Word::From) {
+                    let error = Diagnostic::new(
+                        Code::E0111,
+                        span,
+                        format!("Only a number can be read from a text, and {name} isn't a type of number."),
+                    );
+                    return self.error(error.fix("write it like \"Int from line\"."));
                 }
                 self.name("a value").and(Err(Reported))
             }

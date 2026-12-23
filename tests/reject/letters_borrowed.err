@@ -1,0 +1,20 @@
+E0305 tests/reject/letters_borrowed.flowt line 7
+        word = "{word}x"
+        ^^^^^^^^^^^^^^^^
+The loop on line 6 is still going through word, so it can't change here.
+Fix: make the changes in another name.
+E0302 tests/reject/letters_borrowed.flowt line 10
+        kept = letter
+               ^^^^^^
+Flowt doesn't copy text unless you ask for it, so this can't store letter in kept.
+Fix: write "kept = copy of letter".
+E0304 tests/reject/letters_borrowed.flowt line 11
+        kept = give letter
+               ^^^^^^^^^^^
+letter is part of a text, and part of a text can't be given away.
+Fix: write "copy of letter".
+E0304 tests/reject/letters_borrowed.flowt line 15
+            return letter
+                   ^^^^^^
+letter is part of a text, and part of a text can't be given away.
+Fix: write "return copy of letter".

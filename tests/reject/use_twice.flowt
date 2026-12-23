@@ -1,0 +1,6 @@
+# error: E0134 line 4
+use text
+use files
+use text
+print length of "a"
+print is_file at "a"

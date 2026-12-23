@@ -49,12 +49,15 @@ declare void @flowt_text_copy(ptr nocapture, ptr nocapture) nounwind
 declare void @flowt_text_free(ptr nocapture) nounwind
 declare zeroext i1 @flowt_text_equal(ptr nocapture, ptr nocapture) nounwind
 declare void @flowt_text_show(ptr nocapture, ptr nocapture) nounwind
+declare zeroext i1 @flowt_text_has(ptr nocapture, ptr nocapture) nounwind
+declare zeroext i1 @flowt_text_next(ptr nocapture, ptr nocapture, ptr nocapture) nounwind
 declare noalias nonnull ptr @flowt_list_memory(i64, i64) nounwind
 declare void @flowt_list_grow(ptr nocapture, i64) nounwind
 declare void @flowt_list_copy(ptr nocapture, ptr nocapture, i64, ptr nocapture) nounwind
 declare void @flowt_list_free(ptr nocapture, i64, ptr nocapture) nounwind
 declare zeroext i1 @flowt_list_equal(ptr nocapture, ptr nocapture, i64, ptr nocapture) nounwind
 declare void @flowt_list_show(ptr nocapture, ptr nocapture, i64, ptr nocapture) nounwind
+declare zeroext i1 @flowt_list_has(ptr nocapture, ptr nocapture, i64, ptr nocapture) nounwind
 declare void @flowt_list_close(ptr nocapture, ptr nocapture, i64) nounwind
 declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1 immarg)
 ";
@@ -1031,6 +1034,59 @@ impl Writer<'_> {
                     to.0
                 );
             }
+            Instruction::TextAdd { to, pieces } => {
+                self.pieces(pieces, "text_add", &format!("ptr %s{}, ", to.0));
+            }
+            Instruction::NextLetter {
+                to,
+                text,
+                at,
+                letter,
+            } => line!(
+                self,
+                "  %v{} = call zeroext i1 @flowt_text_next(ptr %s{}, ptr %s{}, ptr %s{})",
+                to.0,
+                text.0,
+                at.0,
+                letter.0
+            ),
+            Instruction::IsIn { to, wanted, within } => {
+                let (to, wanted, within) = (to.0, wanted.0, within.0);
+                let values = format!("ptr %s{within}, ptr %s{wanted}");
+                let Some(item) = self.types.item(self.slot_type(Slot(within))) else {
+                    line!(self, "  %v{to} = call zeroext i1 @flowt_text_has({values})");
+                    return;
+                };
+                let equal = helper(Action::Equal, item, self.helpers);
+                let size = size(self.types, item);
+                line!(
+                    self,
+                    "  %v{to} = call zeroext i1 @flowt_list_has({values}, {size}, ptr {equal})"
+                );
+            }
+            Instruction::CallForeign {
+                to,
+                into,
+                function,
+                arguments,
+            } => {
+                let result = match to {
+                    Some((_, Types::BOOL)) => "zeroext i1".to_string(),
+                    Some((_, ty)) => self.ty(*ty),
+                    None => "void".into(),
+                };
+                let mut types = vec!["ptr nocapture".to_string(); into.len()];
+                types.extend(arguments.iter().map(|argument| match argument {
+                    Argument::Value(_, ty) => self.ty(*ty),
+                    Argument::Place(_) => "ptr nocapture".into(),
+                }));
+                let types = types.join(", ");
+                self.intrinsics
+                    .insert(format!("{result} @{function}({types}) nounwind"));
+                let to = to.map_or(String::new(), |(to, _)| format!("%v{} = ", to.0));
+                let passed = self.passed(into, arguments);
+                line!(self, "  {to}call {result} @{function}({passed})");
+            }
             Instruction::TextBuild { to, pieces } => {
                 line!(self, "  call void @flowt_text_start(ptr %s{})", to.0);
                 self.pieces(pieces, "text_add", &format!("ptr %s{}, ", to.0));
@@ -1384,14 +1440,7 @@ impl Writer<'_> {
         let function = &self.program.functions[at];
         let result = self.result(function);
         let (_, name) = self.name(at);
-        let mut passed: Vec<String> = into
-            .iter()
-            .map(|slot| format!("ptr %s{}", slot.0))
-            .collect();
-        passed.extend(arguments.iter().map(|argument| match argument {
-            Argument::Value(value, ty) => format!("{} {}", self.ty(*ty), self.operand(value, *ty)),
-            Argument::Place(slot) => format!("ptr %s{}", slot.0),
-        }));
+        let passed = self.passed(into, arguments);
         let to = to.map_or(String::new(), |to| format!("%v{} = ", to.0));
         // LLVM would turn some recursion into loops, and a loop never runs out
         // of room. Endless recursion has to stop, so it may not do that here.
@@ -1400,11 +1449,17 @@ impl Writer<'_> {
         } else {
             ""
         };
-        line!(
-            self,
-            "  {to}{keep}call {result} {name}({})",
-            passed.join(", ")
-        );
+        line!(self, "  {to}{keep}call {result} {name}({passed})");
+    }
+
+    /// What goes between the parentheses of a call.
+    fn passed(&self, into: &[Slot], arguments: &[Argument]) -> String {
+        let into = into.iter().map(|slot| format!("ptr %s{}", slot.0));
+        let arguments = arguments.iter().map(|argument| match argument {
+            Argument::Value(value, ty) => format!("{} {}", self.ty(*ty), self.operand(value, *ty)),
+            Argument::Place(slot) => format!("ptr %s{}", slot.0),
+        });
+        into.chain(arguments).collect::<Vec<_>>().join(", ")
     }
 
     /// Hands each piece to the runtime function `flowt_<action>_<kind>`.

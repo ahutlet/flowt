@@ -1,3 +1,4 @@
+use std::ffi::OsString;
 use std::fs;
 use std::path::Path;
 use std::process::{Command, ExitCode, ExitStatus};
@@ -8,7 +9,7 @@ use flowt::driver::{Compiler, Failure, Scratch, Speed};
 const USAGE: &str = "\
 Usage: flowt <command> [--json] <file.flowt>
 
-  run      build a program and run it
+  run      build a program and run it. What follows the file goes to the program
   build    make an optimized program in the current folder
   check    look for mistakes without building
 
@@ -30,7 +31,8 @@ fn main() -> ExitCode {
 fn command() -> ExitCode {
     let mut words = Vec::new();
     let mut format = Format::Person;
-    for argument in std::env::args_os().skip(1) {
+    let mut arguments = std::env::args_os().skip(1);
+    for argument in arguments.by_ref() {
         let Ok(argument) = argument.into_string() else {
             return wrong("File names have to be UTF-8.");
         };
@@ -49,7 +51,11 @@ fn command() -> ExitCode {
             }
             _ => words.push(argument),
         }
+        if words.len() == 2 && words[0] == "run" {
+            break;
+        }
     }
+    let for_program: Vec<OsString> = arguments.collect();
     let [command, path] = &words[..] else {
         return wrong(USAGE.trim_end());
     };
@@ -75,7 +81,7 @@ fn command() -> ExitCode {
     let result = match command.as_str() {
         "check" => compiler.check(path).map(|_| ExitCode::SUCCESS),
         "build" => build(&mut compiler, path, Path::new(name)),
-        _ => run(&mut compiler, path, Path::new(name)),
+        _ => run(&mut compiler, path, Path::new(name), &for_program),
     };
     match result {
         Ok(code) => code,
@@ -118,13 +124,19 @@ fn is_program(file: &fs::Metadata) -> bool {
     file.is_file()
 }
 
-fn run(compiler: &mut Compiler, path: &str, name: &Path) -> Result<ExitCode, Failure> {
+fn run(
+    compiler: &mut Compiler,
+    path: &str,
+    name: &Path,
+    arguments: &[OsString],
+) -> Result<ExitCode, Failure> {
     let folder = Scratch::new().map_err(|error| {
         Failure::Other(format!("Flowt couldn't make a temporary folder: {error}."))
     })?;
     let program = folder.path.join(name);
     compiler.build(path, &program, Speed::Quick)?;
     let status = Command::new(&program)
+        .args(arguments)
         .status()
         .map_err(|error| Failure::Other(format!("The program couldn't start: {error}.")))?;
     Ok(ExitCode::from(status_code(status)))

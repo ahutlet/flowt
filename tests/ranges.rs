@@ -670,6 +670,10 @@ impl Machine<'_> {
             | Instruction::Negate { .. }
             | Instruction::Root { .. }
             | Instruction::Field { .. }
+            | Instruction::IsIn { .. }
+            | Instruction::NextLetter { .. }
+            | Instruction::TextAdd { .. }
+            | Instruction::CallForeign { .. }
             | Instruction::ListClose { .. } => panic!("these programs don't have this"),
         }
         Ok(())

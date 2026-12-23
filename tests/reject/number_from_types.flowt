@@ -1,0 +1,17 @@
+# error: E0249 line 10
+# error: E0223 line 11
+# error: E0242 line 12
+# error: E0249 line 13
+# error: E0254 line 14
+# error: E0246 line 16
+# error: E0223 line 17
+use input
+
+print Int from "12"
+x = Int from 12 otherwise 0
+y = Int of "12"
+v = 1 + Int from "2"
+u = Int from "2" otherwise "none"
+line = next_line
+t = Int from line otherwise 0
+s = Int from nothing otherwise 0

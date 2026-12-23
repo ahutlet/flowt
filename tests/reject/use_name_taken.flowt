@@ -1,0 +1,14 @@
+# error: E0220 line 7
+# error: E0231 line 10
+# error: E0217 line 13
+use text
+use time
+
+to lines of page
+    return 1
+
+thing Time
+    hour: Int
+
+now = 3
+print length of "a"

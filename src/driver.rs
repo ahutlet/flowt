@@ -8,13 +8,19 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::ast;
 use crate::diagnostic::{Code, Diagnostic, Format};
-use crate::headers::Headers;
+use crate::headers::{FunctionId, Headers};
 use crate::ir;
+use crate::library::{self, Part, Use};
 use crate::source::{FileId, SourceFile, Sources, Span};
 use crate::types::Types;
 use crate::{checker, headers, lexer, llvm, lower, ownership, parser, ranges};
 
 const RUNTIME: &str = include_str!("../runtime/flowt.c");
+/// What only programs that use the library need, to go after it.
+const LIBRARY: &str = concat!(
+    include_str!("../runtime/letters.c"),
+    include_str!("../runtime/library.c")
+);
 
 /// How many steps of math in a row clang follows when it looks for work to do
 /// in pairs. By itself it stops at 12, where C counts a multiplication and an
@@ -39,6 +45,8 @@ pub struct Compiler {
     pub built_runtimes: Option<PathBuf>,
     pub sources: Sources,
     types: Types,
+    /// The parts of the library that were needed so far.
+    parts: Vec<(&'static str, FileId)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,6 +65,7 @@ impl Compiler {
             built_runtimes: None,
             sources: Sources::default(),
             types: Types::built_in(),
+            parts: Vec::new(),
         }
     }
 
@@ -71,10 +80,32 @@ impl Compiler {
         let lexed = lexer::lex(file, self.sources.file(file));
         let mut mistakes = lexed.errors;
         if !lexed.broken_layout {
-            let (headers, errors) = headers::collect(&lexed.tokens, &self.sources);
+            let (uses, errors) = headers::uses(&lexed.tokens, &self.sources);
             mistakes.extend(errors);
-            let (program, errors) = parser::parse(&lexed.tokens, &headers, &self.sources);
+            let mut headers = Headers::default();
+            let mut functions = Vec::new();
+            let used = uses.iter().map(|used| used.part);
+            let used: Vec<FileId> = std::iter::once(&library::ALWAYS)
+                .chain(used)
+                .map(|part| self.library(part, &mut headers, &mut functions))
+                .collect();
+            mistakes.extend(headers.read(&lexed.tokens, &used, &self.sources));
+            let (mut program, errors) = parser::parse(&lexed.tokens, &headers, &self.sources);
+            program.functions.append(&mut functions);
             mistakes.extend(errors);
+            if mistakes.is_empty() {
+                let last = uses.last().map_or(0, |used| used.span.end);
+                let program = lexed.tokens.iter().filter(|token| token.span.start > last);
+                let is_idle = |used: &&Use| !used.part.is_used_in(program.clone());
+                mistakes.extend(uses.iter().filter(is_idle).map(|used| {
+                    Diagnostic::new(
+                        Code::E0134,
+                        used.span,
+                        format!("Nothing in this file needs {}.", used.part.name),
+                    )
+                    .fix("leave out this line.")
+                }));
+            }
             if mistakes.is_empty() {
                 match self.check_meaning(file, &program, &headers) {
                     Ok(program) => return Ok(program),
@@ -86,6 +117,34 @@ impl Compiler {
         // A function checked for several types finds the same mistake each time.
         mistakes.dedup_by_key(|mistake| (mistake.code, mistake.span));
         Err(mistakes)
+    }
+
+    /// Reads a part of the library, and returns its file.
+    fn library(
+        &mut self,
+        part: &'static Part,
+        headers: &mut Headers,
+        functions: &mut Vec<(FunctionId, ast::Block)>,
+    ) -> FileId {
+        let known = self.parts.iter().find(|(name, _)| *name == part.name);
+        let file = known.map(|(_, file)| *file).unwrap_or_else(|| {
+            let mut source = SourceFile::new(part.name.into(), part.source.into());
+            source.is_library = true;
+            let file = self.sources.add(source);
+            self.parts.push((part.name, file));
+            file
+        });
+        let lexed = lexer::lex(file, self.sources.file(file));
+        let mut mistakes = lexed.errors;
+        mistakes.extend(headers.read(&lexed.tokens, &[], &self.sources));
+        let (program, errors) = parser::parse(&lexed.tokens, headers, &self.sources);
+        mistakes.extend(errors);
+        if let Some(mistake) = mistakes.first() {
+            let shown = Format::Person.render(mistake, &self.sources);
+            panic!("the library has a mistake\n{shown}");
+        }
+        functions.extend(program.functions);
+        file
     }
 
     /// The stages after parsing. Each one only runs if the one before it found
@@ -135,11 +194,22 @@ impl Compiler {
             Ok(path)
         };
         let code_path = write("program.ll", &code)?;
-        let runtime_path = write("flowt.c", RUNTIME)?;
+        let is_foreign =
+            |step: &ir::Instruction| matches!(step, ir::Instruction::CallForeign { .. });
+        let blocks = program
+            .functions
+            .iter()
+            .flat_map(|function| &function.blocks);
+        let uses_library = blocks.flat_map(|block| &block.instructions).any(is_foreign);
+        let runtime = match uses_library {
+            true => &format!("{RUNTIME}{LIBRARY}"),
+            false => RUNTIME,
+        };
+        let runtime_path = write("flowt.c", runtime)?;
         let Some(built) = &self.built_runtimes else {
             return self.clang(speed, &[&code_path, &runtime_path], output);
         };
-        let name = format!("flowt-{speed:?}-{}.o", self.sanitize);
+        let name = format!("flowt-{speed:?}-{}-{uses_library}.o", self.sanitize);
         let object = built.join(&name);
         if !object.exists() {
             let new = folder.path.join(&name);

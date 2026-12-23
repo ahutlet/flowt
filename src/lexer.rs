@@ -629,19 +629,23 @@ impl<'a> Lexer<'a> {
         loop {
             let start = self.at;
             // A quote right after a value can't start another text, so it ends
-            // the outer one and the brace was never closed.
-            let after_value = matches!(
-                self.tokens.last().map(|token| &token.kind),
-                Some(
-                    TokenKind::Name(_)
-                        | TokenKind::TypeName(_)
-                        | TokenKind::Whole(_)
-                        | TokenKind::Decimal(_)
-                        | TokenKind::Text(_)
-                        | TokenKind::Word(Word::True | Word::False)
-                        | TokenKind::Symbol(Symbol::Close | Symbol::CloseList)
-                )
-            );
+            // the outer one and the brace was never closed. After a name it can,
+            // if the name is a function, and then the brace is closed later.
+            let last = self.tokens.last().map(|token| &token.kind);
+            let rest = self.rest().lines().next().unwrap_or_default();
+            let after_name = matches!(last, Some(TokenKind::Name(_))) && !rest.contains('}');
+            let after_value = after_name
+                || matches!(
+                    last,
+                    Some(
+                        TokenKind::TypeName(_)
+                            | TokenKind::Whole(_)
+                            | TokenKind::Decimal(_)
+                            | TokenKind::Text(_)
+                            | TokenKind::Word(Word::True | Word::False)
+                            | TokenKind::Symbol(Symbol::Close | Symbol::CloseList)
+                    )
+                );
             match self.peek() {
                 Some('}') if self.tokens.is_empty() => {
                     self.at += 1;

@@ -1,1 +1,2 @@
-tests/run/windows_lines.flowt -text
+# These have to stay exactly as they are.
+tests/files/** -text

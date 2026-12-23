@@ -1,0 +1,18 @@
+# The time itself is different every time, so this only looks at its form.
+use text
+use time
+
+time = Time(year: 2026, month: 2, day: 5, hour: 9, minute: 5, second: 0)
+print date of time
+print clock of time
+early = Time(year: 33, month: 12, day: 25, hour: 23, minute: 59, second: 59)
+print date of early
+print clock of early
+
+here = now
+print here.year > 2025
+print length of (date of here)
+print seconds_since_1970 > 1766400000
+start = seconds_running
+print start >= 0
+print seconds_running >= start

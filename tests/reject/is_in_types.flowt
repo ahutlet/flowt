@@ -1,0 +1,22 @@
+# error: E0257 line 13
+# error: E0257 line 14
+# error: E0257 line 15
+# error: E0257 line 17
+# error: E0246 line 19
+# error: E0246 line 20
+# error: E0257 line 21
+# error: E0257 line 22
+to find of n: Int returns Int or nothing
+    if n > 0, return n
+    return nothing
+
+print 1 is in 5
+print 5 is in "5"
+print "a" is in [1, 2]
+x = 2.5
+print x is in [1, 2]
+found = find of 3
+print found is in [3]
+print 1 is in found
+print "a" is in nothing
+if 1 is not in "one", print 1

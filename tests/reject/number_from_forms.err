@@ -1,0 +1,19 @@
+E0111 tests/reject/number_from_forms.flowt line 5
+    z = Text from "12" otherwise ""
+        ^^^^
+Only a number can be read from a text, and Text isn't a type of number.
+Fix: write it like "Int from line".
+E0111 tests/reject/number_from_forms.flowt line 6
+    w = Bool from "true" otherwise false
+        ^^^^
+Only a number can be read from a text, and Bool isn't a type of number.
+Fix: write it like "Int from line".
+E0111 tests/reject/number_from_forms.flowt line 7
+    a = Int from otherwise 3
+                 ^^^^^^^^^
+A value is missing here, before "otherwise".
+E0218 tests/reject/number_from_forms.flowt line 8
+    b = int from "3" otherwise 3
+        ^^^
+There is no function called int.
+Fix: did you mean Int?

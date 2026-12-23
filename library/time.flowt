@@ -1,0 +1,36 @@
+# The clock, and how long things take.
+
+thing Time
+    year: Int
+    month: Int
+    day: Int
+    hour: Int
+    minute: Int
+    second: Int
+
+# The time on the clock where the program runs.
+public to now returns Time
+    foreign flowt_now
+
+public to date of time: Time returns Text
+    return "{padded time.year to 4}-{padded time.month to 2}-{padded time.day to 2}"
+
+public to clock of time: Time returns Text
+    return "{padded time.hour to 2}:{padded time.minute to 2}:{padded time.second to 2}"
+
+public to seconds_since_1970 returns Int
+    foreign flowt_seconds_since_1970
+
+# How long the program has been running. It never goes back.
+public to seconds_running returns Float
+    foreign flowt_seconds_running
+
+# A number with zeros before it, up to this many digits.
+to padded number: Int to digits: Int returns Text
+    text = "{number}"
+    limit = 10
+    for i in 2 to digits
+        if number < limit
+            text = "0{text}"
+        limit = limit * 10
+    return text

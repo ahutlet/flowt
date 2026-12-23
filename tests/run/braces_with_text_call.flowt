@@ -1,0 +1,9 @@
+# A function can take a text right after its name, also inside braces.
+to shout word
+    return "{word}!"
+
+to both first with second
+    return "{first}+{second}"
+
+print "{shout "a"}"
+print "<{both "a" with "b"}> {shout "{shout "c"}"}"

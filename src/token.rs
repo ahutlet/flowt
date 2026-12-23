@@ -35,8 +35,9 @@ spelled! {
         // Connectors. `to` also starts a function, and `in` and `to` are used by `for`.
         Of "of", About "about", To "to", From "from", With "with", In "in", By "by",
         Into "into", At "at",
-        // Kept for later (SPEC.md section 15).
-        Use "use", Match "match", Choice "choice", Parallel "parallel", Unsafe "unsafe",
+        Use "use",
+        // Kept for later (SPEC.md section 15). The library already has `foreign`.
+        Match "match", Choice "choice", Parallel "parallel", Unsafe "unsafe",
         Async "async", Wait "wait", Share "share", Try "try", As "as", Needs "needs",
         Foreign "foreign",
     }
@@ -51,10 +52,8 @@ impl Word {
     /// Whether it will start a line in a later version.
     pub fn is_planned(self) -> bool {
         use Word::*;
-        matches!(
-            self,
-            Use | Match | Choice | Parallel | Unsafe | Async | Wait
-        ) || matches!(self, Share | Foreign)
+        matches!(self, Match | Choice | Parallel | Unsafe | Async | Wait)
+            || matches!(self, Share | Foreign)
     }
 }
 

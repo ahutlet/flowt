@@ -1,0 +1,10 @@
+["one", "two"]
+true
+["animals.txt"]
+["barn"]
+["?"]
+What is in not_text.bin isn't UTF-8 text.
+animals.txt
+["There is no folder at nowhere."]
+["report.txt is a file, not a folder."]
+farm is a folder, not a file.

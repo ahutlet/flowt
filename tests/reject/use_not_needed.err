@@ -1,0 +1,10 @@
+E0134 tests/reject/use_not_needed.flowt line 3
+    use files
+        ^^^^^
+Nothing in this file needs files.
+Fix: leave out this line.
+E0134 tests/reject/use_not_needed.flowt line 5
+    use time
+        ^^^^
+Nothing in this file needs time.
+Fix: leave out this line.

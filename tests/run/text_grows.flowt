@@ -1,0 +1,38 @@
+# Adding to a text over and over doesn't copy it every time.
+line = ""
+for n in 1 to 300000
+    line = "{line}ab"
+count = 0
+for letter in line
+    if letter is "a", count = count + 1
+print count
+
+# What is added can be made from the text itself.
+word = "ab"
+word = "{word}{word}"
+print word
+word = "{word}-{word}"
+print word
+word = "x{word}"
+print word
+word = "{word}"
+print word
+other = "lit"
+other = "{other}!"
+again = copy of other
+other = "{other}?"
+print "{again} {other}"
+list = ["a", "b"]
+for i in 0 to 1
+    list[i] = "{list[i]}{i}{list[1 - i]}"
+print list
+
+to grow changing text: Text
+    text = "{text}+"
+grow changing word
+grow changing list[0]
+print "{word} {list[0]}"
+maybe: Text or nothing = "m"
+if maybe is not nothing
+    maybe = "{maybe}n"
+    print maybe

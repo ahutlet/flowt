@@ -1,0 +1,32 @@
+E0249 tests/reject/number_from_types.flowt line 10
+    print Int from "12"
+          ^^^^^^^^^^^^^
+"Int from" can fail, so this line has to say what happens then.
+Fix: write "otherwise" after the call, and then a value or an action such as "fail".
+E0223 tests/reject/number_from_types.flowt line 11
+    x = Int from 12 otherwise 0
+                 ^^
+"Int from" needs Text for line, but this is an Int (a whole number).
+E0242 tests/reject/number_from_types.flowt line 12
+    y = Int of "12"
+               ^^^^
+Only numbers can be converted, but this is Text.
+Fix: write "Int from "12"" to read a number that is written in a text.
+E0249 tests/reject/number_from_types.flowt line 13
+    v = 1 + Int from "2"
+            ^^^^^^^^^^^^
+"Int from" can fail, so this line has to say what happens then.
+Fix: write "otherwise" after the call, and then a value or an action such as "fail".
+E0254 tests/reject/number_from_types.flowt line 14
+    u = Int from "2" otherwise "none"
+                               ^^^^^^
+This takes the place of an Int (a whole number), but it is Text.
+E0246 tests/reject/number_from_types.flowt line 16
+    t = Int from line otherwise 0
+                 ^^^^
+line may be nothing, so it needs a check before this.
+Fix: put this under "if line is not nothing", or write what to use instead: "line otherwise "none"".
+E0223 tests/reject/number_from_types.flowt line 17
+    s = Int from nothing otherwise 0
+                 ^^^^^^^
+"Int from" needs Text for line, but this is nothing.

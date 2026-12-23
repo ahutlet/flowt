@@ -1,0 +1,25 @@
+E0201 tests/reject/use_missing_values.flowt line 6
+    line = next_line otherwise ""
+           ^^^^^^^^^
+There is no value called next_line.
+Fix: write "use input" at the top of the file. That part of the library has next_line.
+E0201 tests/reject/use_missing_values.flowt line 7
+    print now
+          ^^^
+There is no value called now.
+Fix: write "use time" at the top of the file. That part of the library has now.
+E0214 tests/reject/use_missing_values.flowt line 8
+    to show time: Time
+                  ^^^^
+There is no type called Time.
+Fix: write "use time" at the top of the file. That part of the library has Time.
+E0201 tests/reject/use_missing_values.flowt line 10
+    start = seconds_running
+            ^^^^^^^^^^^^^^^
+There is no value called seconds_running.
+Fix: write "use time" at the top of the file. That part of the library has seconds_running.
+E0201 tests/reject/use_missing_values.flowt line 11
+    print arguments
+          ^^^^^^^^^
+There is no value called arguments.
+Fix: write "use input" at the top of the file. That part of the library has arguments.

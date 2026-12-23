@@ -105,12 +105,13 @@ struct Given {
     around: Span,
 }
 
-/// A loop over a list that is going on.
+/// A loop over a list or a text that is going on.
 struct ListLoop {
     /// Its variable, which borrows from the list.
     variable: Local,
     /// Missing in a function that nothing calls, when its type isn't known.
     list: Option<Place>,
+    is_text: bool,
     span: Span,
 }
 
@@ -547,6 +548,7 @@ impl<'a> Checker<'a> {
                 self.loops.push(ListLoop {
                     variable: *local,
                     list: Place::of(list),
+                    is_text: list.ty == Types::TEXT,
                     span: list.span,
                 });
                 self.loop_body(body);
@@ -742,7 +744,9 @@ impl<'a> Checker<'a> {
                 self.look(left);
                 self.look(right);
             }
-            ExpressionKind::Compare(_, left, right) | ExpressionKind::Item(left, right) => {
+            ExpressionKind::Compare(_, left, right)
+            | ExpressionKind::IsIn(left, right)
+            | ExpressionKind::Item(left, right) => {
                 let start = self.in_use.len();
                 self.borrow(left);
                 self.borrow(right);
@@ -1138,17 +1142,23 @@ impl<'a> Checker<'a> {
             );
             return Some(Diagnostic::new(Code::E0303, span, message));
         }
-        if place.is_in_list() || self.is_item(place.local) {
-            let message =
-                format!("{source} is part of a list, and part of a list can't be given away.");
+        let looped = self.loop_with(place.local);
+        if place.is_in_list() || looped.is_some() {
+            let whole = match looped {
+                Some(open) if open.is_text => "text",
+                _ => "list",
+            };
+            let message = format!(
+                "{source} is part of a {whole}, and part of a {whole} can't be given away."
+            );
             return Some(Diagnostic::new(Code::E0304, span, message));
         }
         None
     }
 
-    /// Whether it is the variable of a loop over a list.
-    fn is_item(&self, local: Local) -> bool {
-        self.loops.iter().any(|list| list.variable == local)
+    /// The loop over a list or a text that this is the variable of.
+    fn loop_with(&self, variable: Local) -> Option<&ListLoop> {
+        self.loops.iter().find(|open| open.variable == variable)
     }
 
     /// Why a place can't give its value away at this point, if it can't.
@@ -1191,7 +1201,7 @@ impl<'a> Checker<'a> {
         // Without written types the same code may also run with lists. That
         // isn't so for the number that a loop counts with.
         let counts = local.is_some_and(|local| {
-            !self.is_own(local) && !self.is_item(local) && self.mode(local).is_none()
+            !self.is_own(local) && self.loop_with(local).is_none() && self.mode(local).is_none()
         });
         if self.types.copies_freely(value.ty) && (self.body.types_written || counts) {
             let error = Diagnostic::new(
@@ -1352,8 +1362,11 @@ impl<'a> Checker<'a> {
                 self.sources.line(list.span)
             ),
         );
-        self.errors.push(error.fix(format!(
-            "make the changes in another list, or go through the positions: \"for i in 0 to count of {source} - 1\"."
-        )));
+        self.errors.push(error.fix(match list.is_text {
+            true => "make the changes in another name.".into(),
+            false => format!(
+                "make the changes in another list, or go through the positions: \"for i in 0 to count of {source} - 1\"."
+            ),
+        }));
     }
 }

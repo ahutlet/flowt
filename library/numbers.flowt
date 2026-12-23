@@ -1,0 +1,31 @@
+# Reading numbers that are written in a text. Every program has this part.
+
+public to Int from line: Text returns Int or fails
+    foreign flowt_read_int
+
+public to Int8 from line: Text returns Int8 or fails
+    foreign flowt_read_int8
+
+public to Int16 from line: Text returns Int16 or fails
+    foreign flowt_read_int16
+
+public to Int32 from line: Text returns Int32 or fails
+    foreign flowt_read_int32
+
+public to UInt8 from line: Text returns UInt8 or fails
+    foreign flowt_read_uint8
+
+public to UInt16 from line: Text returns UInt16 or fails
+    foreign flowt_read_uint16
+
+public to UInt32 from line: Text returns UInt32 or fails
+    foreign flowt_read_uint32
+
+public to UInt64 from line: Text returns UInt64 or fails
+    foreign flowt_read_uint64
+
+public to Float from line: Text returns Float or fails
+    foreign flowt_read_float
+
+public to Float32 from line: Text returns Float32 or fails
+    foreign flowt_read_float32

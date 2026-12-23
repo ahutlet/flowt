@@ -1,0 +1,34 @@
+["one", "two", "three"]
+é日
+5
+first
+
+<>
+true
+false
+false
+true
+false
+["A.txt", "copy.txt", "moved.txt"]
+["b"]
+["a"]
+[]
+["A.txt", "moved.txt"]
+There is no file at missing.txt.
+a is a folder, not a file.
+The path is empty.
+There is no folder at no/such.
+a is a folder, not a file.
+There is no file at missing.txt.
+There is already a file at a/moved.txt.
+a is a folder, not a file.
+There is already a file at a/A.txt.
+There is no file at missing.txt.
+a is a folder, not a file.
+There is no file at missing.txt.
+a is a folder, not a file.
+There is already a file at notes.txt.
+There is already a file at notes.txt.
+-1
+-1
+done

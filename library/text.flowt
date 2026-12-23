@@ -1,0 +1,76 @@
+# Taking text apart, joining it, and finding things in it. A letter is one
+# Unicode character, and positions count letters from 0.
+
+public to length of word: Text returns Int
+    foreign flowt_text_length
+
+public to letters of word: Text returns List of Text
+    list: List of Text = []
+    for letter in word
+        add (copy of letter) to changing list
+    return list
+
+# The lines without their ends. An end after the last line starts no new one.
+public to lines of page: Text returns List of Text
+    foreign flowt_text_lines
+
+# What is between the spaces, tabs and ends of lines.
+public to words of line: Text returns List of Text
+    foreign flowt_text_words
+
+# What is between the marks. Without any mark in it, that is the whole text.
+public to parts of line: Text by mark: Text returns List of Text
+    foreign flowt_text_parts
+
+public to joined from parts: List of Text with mark: Text returns Text
+    line = ""
+    for i in 0 to count of parts - 1
+        if i > 0
+            line = "{line}{mark}"
+        line = "{line}{parts[i]}"
+    return line
+
+# Positions that the text doesn't have are left out.
+public to part of word: Text from first: Int to last: Int returns Text
+    foreign flowt_text_part
+
+public to place of wanted: Text in word: Text returns Int or nothing
+    foreign flowt_text_place
+
+public to starts word: Text with start: Text returns Bool
+    foreign flowt_text_starts
+
+public to ends word: Text with end: Text returns Bool
+    foreign flowt_text_ends
+
+public to replace old: Text with new: Text in word: Text returns Text
+    if old is "", return copy of word
+    return joined from (parts of word by old) with new
+
+# Without the spaces, tabs and ends of lines around it.
+public to trimmed of line: Text returns Text
+    foreign flowt_text_trimmed
+
+public to uppercase of word: Text returns Text
+    foreign flowt_text_uppercase
+
+public to lowercase of word: Text returns Text
+    foreign flowt_text_lowercase
+
+public to repeated word: Text by times: Int returns Text
+    line = ""
+    for i in 1 to times
+        line = "{line}{word}"
+    return line
+
+public to left_aligned word: Text in width: Int returns Text
+    line = copy of word
+    for i in length of word + 1 to width
+        line = "{line} "
+    return line
+
+public to right_aligned word: Text in width: Int returns Text
+    line = ""
+    for i in length of word + 1 to width
+        line = "{line} "
+    return "{line}{word}"

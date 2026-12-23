@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::ast::{TypeName, TypeNameKind};
+use crate::library::Part;
 use crate::types::{Field, Type};
 
 /// The most bytes a thing can hold directly, counting 8 for a number and 24
@@ -174,6 +175,9 @@ impl<'a> Checker<'a> {
             _ => similar(name, self.types.names()),
         };
         let fix = match meant {
+            _ if Part::with(name).is_some() => {
+                Part::with(name).expect("just checked").missing_use(name)
+            }
             Some(meant) => format!("write {meant}."),
             None => format!(
                 "use a type such as Int, Float, Bool or Text, or define this one with \"thing {name}\"."

@@ -1,0 +1,13 @@
+# input: first line
+# input: 
+# input: ünï 日
+# input: last
+use input
+
+line = next_line otherwise fail "There is no input."
+print "<{line}>"
+while true
+    line = next_line otherwise break
+    print "<{line}>"
+print next_line is nothing
+print count of arguments

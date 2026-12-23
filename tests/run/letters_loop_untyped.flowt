@@ -1,0 +1,8 @@
+# A function without written types works for lists and texts.
+to show parts
+    for part in parts
+        print part
+
+show [1, 2]
+show "ab"
+show ["x", "yz"]

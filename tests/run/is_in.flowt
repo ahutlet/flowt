@@ -1,0 +1,38 @@
+# Looks for a text in a text, or an item in a list.
+print "ell" is in "hello"
+print "l" is not in "hello"
+print "" is in "hello"
+print "hello" is in "ell"
+print "é" is in "caf{"é"}"
+print 3 is in [1, 2, 3]
+print 3 is not in [1, 2]
+
+empty: List of Int = []
+print 1 is in empty
+names = ["Ann", "B{1 + 1}"]
+name = "B2"
+print name is in names
+print "b2" is in names or name is in names
+print not (name is in names)
+
+thing Point
+    x: Int
+    y: Float
+
+points = [Point(x: 1, y: 0.5)]
+print Point(x: 1, y: 0.5) is in points
+print Point(x: 1, y: 0.0) is in points
+print [1] is in [[1], [2]]
+print 2.0 is in [1.5, 2]
+gaps: List of (Int or nothing) = [1, nothing]
+print nothing is in gaps
+print 1 is in gaps
+print 2 is in gaps
+small = UInt8 of 7
+print small is in [small]
+print 7 is in [small]
+
+if name is in names and "2" is in name, print "both"
+while name is not in ["B2222"]
+    name = "{name}2"
+print name

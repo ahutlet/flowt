@@ -6,6 +6,7 @@ E0223 tests/reject/built_in_wrong_kind.flowt line 12
     print count of "abc"
                    ^^^^^
 "count of" needs a list, but this is Text.
+Fix: write "length of "abc"" to count its letters, which needs "use text".
 E0223 tests/reject/built_in_wrong_kind.flowt line 13
     print sum of names
                  ^^^^^

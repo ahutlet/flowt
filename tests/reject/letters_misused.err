@@ -1,0 +1,20 @@
+E0211 tests/reject/letters_misused.flowt line 7
+        letter = "b"
+        ^^^^^^
+letter is a letter of the text that the loop on line 6 goes through, so it can only be looked at.
+Fix: store the new value in another name.
+E0241 tests/reject/letters_misused.flowt line 8
+    for letter in 5
+                  ^
+"for" goes through a list, a text or a range, but this is an Int (a whole number).
+Fix: write "for letter in 1 to 5".
+E0236 tests/reject/letters_misused.flowt line 10
+    print word[0]
+          ^^^^
+Only a list has numbered items, but this is Text.
+Fix: go through its letters with "for", or write "part of word from 0 to 0", which needs "use text".
+E0202 tests/reject/letters_misused.flowt line 11
+    print letter
+          ^^^^^^
+letter belongs to the loop on line 8 and is gone after it.
+Fix: store it in another name inside the loop, and give that name a value before the loop.

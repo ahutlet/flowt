@@ -1,0 +1,47 @@
+# A loop goes through the letters of a text. Each one is a text too.
+for letter in "aé日🐓"
+    print letter
+
+for letter in ""
+    print "never"
+
+to name returns Text
+    return "h{1}n"
+
+kept: List of Text = []
+for letter in name
+    if letter is "1", continue
+    add (copy of letter) to changing kept
+print kept
+
+word = "a-b-c"
+count = 0
+for a in word
+    if a is "-", break
+    for b in word
+        if a is b, count = count + 1
+print count
+
+thing Sign
+    text: Text
+
+signs = [Sign(text: "up"), Sign(text: "{"do"}wn")]
+for letter in signs[1].text
+    print "<{letter}>"
+
+to shout letter: Text returns Text
+    return "{letter}!"
+
+last = ""
+for letter in "{word}{word}"
+    print shout letter
+    last = copy of letter
+    if letter is "b", break
+print last
+
+to vowels of word: Text returns Int
+    found = 0
+    for letter in word
+        if letter is in "aeiou", found = found + 1
+    return found
+print vowels of "chickens and geese"

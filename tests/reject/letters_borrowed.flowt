@@ -1,0 +1,17 @@
+# error: E0305 line 7
+# error: E0302 line 10
+# error: E0304 line 11
+# error: E0304 line 15
+word = "abc"
+for letter in word
+    word = "{word}x"
+kept = ""
+for letter in word
+    kept = letter
+    kept = give letter
+
+to first_of word: Text returns Text
+    for letter in word
+        return letter
+    return ""
+print first_of "abc"

@@ -2,8 +2,7 @@
 
 use std::ops::Range;
 
-/// Which file a span is in. There is only one until `use` arrives, but spans
-/// carry it so that later stages don't have to change.
+/// Which file a span is in: the program, or a part of the library.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FileId(pub u32);
 
@@ -29,9 +28,11 @@ impl Span {
 }
 
 pub struct SourceFile {
-    /// The path as the person typed it.
+    /// The path as the person typed it, or the name of a part of the library.
     pub path: String,
     pub text: String,
+    /// Only the library can have functions that are written in C.
+    pub is_library: bool,
     /// The byte offset where each line starts.
     lines: Vec<usize>,
 }
@@ -50,7 +51,12 @@ impl SourceFile {
     pub fn new(path: String, text: String) -> SourceFile {
         let after_breaks = text.match_indices('\n').map(|(at, _)| at + 1);
         let lines = std::iter::once(0).chain(after_breaks).collect();
-        SourceFile { path, text, lines }
+        SourceFile {
+            path,
+            text,
+            is_library: false,
+            lines,
+        }
     }
 
     fn line(&self, offset: usize) -> usize {

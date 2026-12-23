@@ -1,0 +1,25 @@
+E0218 tests/reject/use_missing.flowt line 6
+    print length of "abc"
+          ^^^^^^
+There is no function called length.
+Fix: write "use text" at the top of the file. That part of the library has length.
+E0218 tests/reject/use_missing.flowt line 7
+    for line in lines of "a\nb"
+                ^^^^^
+There is no function called lines.
+Fix: write "use text" at the top of the file. That part of the library has lines.
+E0218 tests/reject/use_missing.flowt line 9
+    page = contents of "a.txt" otherwise fail
+           ^^^^^^^^
+There is no function called contents.
+Fix: write "use files" at the top of the file. That part of the library has contents.
+E0218 tests/reject/use_missing.flowt line 10
+    save "a" to "b.txt" otherwise fail
+    ^^^^
+There is no function called save.
+Fix: write "use files" at the top of the file. That part of the library has save.
+E0218 tests/reject/use_missing.flowt line 11
+    print is_file at "a.txt"
+          ^^^^^^^
+There is no function called is_file.
+Fix: write "use files" at the top of the file. That part of the library has is_file.

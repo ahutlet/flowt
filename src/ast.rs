@@ -57,6 +57,8 @@ pub enum StatementKind {
     Fail(Option<Expression>),
     /// A function call on its own line, with any `otherwise` after it.
     Call(Expression),
+    /// The whole body of a function that is written in C.
+    Foreign(String),
 }
 
 pub struct Branch {
@@ -207,6 +209,8 @@ pub enum TextPiece {
 pub enum Operator {
     Math(Math),
     Compare(Compare),
+    IsIn,
+    IsNotIn,
     And,
     Or,
 }

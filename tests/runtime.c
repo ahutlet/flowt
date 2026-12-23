@@ -1,6 +1,6 @@
 /* Reads pairs of a decimal and whether it is a Float32 (1 or 0), and prints
  * each decimal in full, and with 0, 2 and 20 decimals.
- * Built with the runtime by decimals.rs. */
+ * Built with the runtime by runtime.rs. */
 
 #include <stdbool.h>
 #include <stdint.h>

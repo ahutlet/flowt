@@ -1,0 +1,28 @@
+42
+-7
+0
+0
+7
+9223372036854775807
+-9223372036854775808
+"" isn't a whole number.
+" 1" isn't a whole number.
+"1 " isn't a whole number.
+"+1" isn't a whole number.
+"1.0" isn't a whole number.
+"4o" isn't a whole number.
+"--1" isn't a whole number.
+"-" isn't a whole number.
+"1_000" isn't a whole number.
+"1,000" isn't a whole number.
+"½" isn't a whole number.
+"x\ny" isn't a whole number.
+"9223372036854775808" doesn't fit in an Int. An Int goes from -9223372036854775808 to 9223372036854775807.
+"-99999999999999999999999999" doesn't fit in an Int. An Int goes from -9223372036854775808 to 9223372036854775807.
+255
+0
+-128
+"-129" doesn't fit in an Int8. An Int8 goes from -128 to 127.
+"128" doesn't fit in an Int8. An Int8 goes from -128 to 127.
+18446744073709551615
+"-1" doesn't fit in a UInt64. A UInt64 goes from 0 to 18446744073709551615.

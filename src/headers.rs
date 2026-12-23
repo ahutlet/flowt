@@ -5,8 +5,9 @@ use std::collections::{HashMap, HashSet};
 
 use crate::ast::{BuiltIn, Mode, Name, TypeName, TypeNameKind};
 use crate::diagnostic::{Code, Diagnostic};
+use crate::library::{PARTS, Part, Use};
 use crate::similar::similar;
-use crate::source::{Sources, Span};
+use crate::source::{FileId, Sources, Span};
 use crate::token::{Symbol, Token, TokenKind, Word};
 use crate::types;
 
@@ -88,6 +89,14 @@ impl Header {
         self.first_connector().is_none()
     }
 
+    /// The name as errors show it. `Int` alone would look like the type.
+    pub fn shown(&self) -> String {
+        match self.name.starts_with(char::is_uppercase) {
+            true => format!("\"{} from\"", self.name),
+            false => self.name.clone(),
+        }
+    }
+
     /// How a call looks, such as `area of _ by _`.
     pub fn pattern(&self) -> String {
         let mut pattern = self.name.clone();
@@ -137,14 +146,19 @@ pub struct Definition {
     pub end: usize,
 }
 
+/// The headers of a program and of the library that it uses. The files are read
+/// one after the other, the program last. What names mean and where definitions
+/// are is about the file that was read last.
+#[derive(Default)]
 pub struct Headers {
     headers: Vec<Header>,
-    by_name: HashMap<String, usize>,
     defined: Vec<usize>,
-    /// By the token each definition starts with.
-    definitions: HashMap<usize, Definition>,
     pub things: Vec<Thing>,
     things_by_name: HashMap<String, usize>,
+    /// What this file can call.
+    by_name: HashMap<String, usize>,
+    /// By the token each definition starts with.
+    definitions: HashMap<usize, Definition>,
     /// The token each thing's definition starts with.
     thing_starts: HashSet<usize>,
 }
@@ -181,6 +195,9 @@ impl Headers {
             span,
             format!("There is no function called {name}."),
         );
+        if let Some(part) = Part::with(name) {
+            return error.fix(part.missing_use(name));
+        }
         // What other languages call the built-in functions.
         let own = match name {
             "len" | "length" | "size" => "count of _",
@@ -203,84 +220,114 @@ impl Headers {
         self.by_name.insert(header.name.clone(), self.headers.len());
         self.headers.push(header);
     }
+
+    /// Reads the headers in one more file, which can call the public functions
+    /// in the files that it `uses`.
+    pub fn read(
+        &mut self,
+        tokens: &[Token],
+        uses: &[FileId],
+        sources: &Sources,
+    ) -> Vec<Diagnostic> {
+        if self.headers.is_empty() {
+            self.headers = built_in();
+        }
+        self.by_name.clear();
+        self.definitions.clear();
+        self.thing_starts.clear();
+        let first = self.headers.len();
+        for (at, header) in self.headers.iter().enumerate() {
+            let is_used = |span: Span| header.is_public && uses.contains(&span.file);
+            if header.span.is_none_or(is_used) {
+                self.by_name.insert(header.name.clone(), at);
+            }
+        }
+
+        let mut reader = Reader {
+            tokens,
+            at: 0,
+            sources,
+            errors: Vec::new(),
+        };
+        let mut depth = 0;
+        let mut line_start = true;
+        while *reader.kind() != TokenKind::End {
+            let start = reader.at;
+            let starts = line_start && depth == 0 && !reader.next_is_store();
+            match reader.kind() {
+                TokenKind::Indent => depth += 1,
+                TokenKind::Outdent => depth -= 1,
+                TokenKind::NewLine => {
+                    line_start = true;
+                    reader.at += 1;
+                    continue;
+                }
+                TokenKind::Word(Word::To | Word::Public) if starts => {
+                    reader.definition(start, self);
+                }
+                TokenKind::Word(Word::Thing) if starts => reader.thing(start, self),
+                _ => {}
+            }
+            if reader.at == start {
+                line_start = matches!(reader.kind(), TokenKind::Indent | TokenKind::Outdent);
+                reader.at += 1;
+            }
+        }
+        let mut errors = reader.errors;
+        self.check_parameters(first, &mut errors);
+        errors
+    }
+
+    /// Parameters can't take the name of a function that keeps its name, and
+    /// that is only known once every header is read.
+    fn check_parameters(&self, first: usize, errors: &mut Vec<Diagnostic>) {
+        for header in &self.headers[first..] {
+            for parameter in &header.parameters {
+                let taken = self.get(&parameter.name).is_some_and(Header::owns_name);
+                if let Some(span) = parameter.span.filter(|_| taken) {
+                    errors.push(name_taken(&parameter.name, span));
+                }
+            }
+        }
+    }
 }
 
-pub fn collect(tokens: &[Token], sources: &Sources) -> (Headers, Vec<Diagnostic>) {
-    let mut headers = Headers {
-        headers: Vec::new(),
-        by_name: HashMap::new(),
-        defined: Vec::new(),
-        definitions: HashMap::new(),
-        things: Vec::new(),
-        things_by_name: HashMap::new(),
-        thing_starts: HashSet::new(),
-    };
-    headers.add(Header::built_in("copy", &[Some(Word::Of)], Function::Copy));
-    for function in BuiltIn::ALL {
-        headers.add(Header::built_in(
-            function.name(),
-            &[Some(Word::Of)],
-            Function::BuiltIn(function),
-        ));
-    }
+/// The functions that every program has.
+fn built_in() -> Vec<Header> {
+    let of = [Some(Word::Of)];
+    let mut headers = vec![Header::built_in("copy", &of, Function::Copy)];
+    headers.extend(
+        BuiltIn::ALL
+            .map(|function| Header::built_in(function.name(), &of, Function::BuiltIn(function))),
+    );
     let mut add = Header::built_in("add", &[None, Some(Word::To)], Function::Add);
     add.parameters[0].mode = Mode::Take;
     add.parameters[1].mode = Mode::Change;
-    headers.add(add);
+    headers.push(add);
     let places = [Some(Word::At), Some(Word::From)];
     let mut remove = Header::built_in("remove", &places, Function::Remove);
     remove.parameters[1].mode = Mode::Change;
-    headers.add(remove);
+    headers.push(remove);
+    headers
+}
 
+/// The `use` lines at the start of a file.
+pub fn uses(tokens: &[Token], sources: &Sources) -> (Vec<Use>, Vec<Diagnostic>) {
     let mut reader = Reader {
         tokens,
         at: 0,
         sources,
         errors: Vec::new(),
     };
-    let mut depth = 0;
-    let mut line_start = true;
-    while *reader.kind() != TokenKind::End {
-        let start = reader.at;
-        match reader.kind() {
-            TokenKind::Indent => depth += 1,
-            TokenKind::Outdent => depth -= 1,
-            TokenKind::NewLine => {
-                line_start = true;
-                reader.at += 1;
-                continue;
-            }
-            TokenKind::Word(Word::To | Word::Public)
-                if line_start && depth == 0 && !reader.next_is_store() =>
-            {
-                reader.definition(start, &mut headers);
-            }
-            TokenKind::Word(Word::Thing) if line_start && depth == 0 && !reader.next_is_store() => {
-                reader.thing(start, &mut headers);
-            }
-            _ => {}
+    let mut uses: Vec<Use> = Vec::new();
+    while *reader.kind() == TokenKind::Word(Word::Use) && !reader.next_is_store() {
+        if let Ok(found) = reader.use_line(&uses) {
+            uses.push(found);
         }
-        if reader.at == start {
-            line_start = matches!(reader.kind(), TokenKind::Indent | TokenKind::Outdent);
-            reader.at += 1;
-        }
+        reader.skip_to_line_end();
+        reader.at += usize::from(*reader.kind() == TokenKind::NewLine);
     }
-    let mut errors = reader.errors;
-    check_parameters(&headers, &mut errors);
-    (headers, errors)
-}
-
-/// Parameters can't take the name of a function that keeps its name, and that
-/// is only known once every header is read.
-fn check_parameters(headers: &Headers, errors: &mut Vec<Diagnostic>) {
-    for header in &headers.headers {
-        for parameter in &header.parameters {
-            let taken = headers.get(&parameter.name).is_some_and(Header::owns_name);
-            if let Some(span) = parameter.span.filter(|_| taken) {
-                errors.push(name_taken(&parameter.name, span));
-            }
-        }
-    }
+    (uses, reader.errors)
 }
 
 /// The error for a value named like a function that keeps its name.
@@ -356,6 +403,43 @@ impl<'a> Reader<'a> {
         Err(Reported)
     }
 
+    /// `use files`
+    fn use_line(&mut self, before: &[Use]) -> Result<Use, Reported> {
+        const FORM: &str = "write one part of the library on each line, like \"use files\".";
+        self.at += 1;
+        let span = self.span();
+        let name = match self.kind() {
+            TokenKind::Name(name) | TokenKind::TypeName(name) => name,
+            _ => {
+                let message = "The name of a part of the library should follow \"use\".";
+                let error = Diagnostic::new(Code::E0132, self.here_or_before(), message);
+                return self.error(error.fix(FORM));
+            }
+        };
+        self.at += 1;
+        if !matches!(self.kind(), TokenKind::NewLine | TokenKind::End) {
+            let message = format!("Only one name goes after \"use\", and {name} is it.");
+            let error = Diagnostic::new(Code::E0132, self.span(), message);
+            return self.error(error.fix(FORM));
+        }
+        let Some(part) = Part::find(name) else {
+            let message = format!("The library has no part called {name}.");
+            let error = Diagnostic::new(Code::E0133, span, message);
+            let names = PARTS.iter().map(|part| part.name);
+            return self.error(match similar(name, names) {
+                Some(similar) => error.fix(format!("did you mean {similar}?")),
+                None => error.fix("use \"files\", \"input\", \"text\" or \"time\"."),
+            });
+        };
+        if let Some(first) = before.iter().find(|other| other.part.name == name) {
+            let line = self.sources.line(first.span);
+            let message = format!("Line {line} already says to use {name}.");
+            let error = Diagnostic::new(Code::E0134, span, message);
+            return self.error(error.fix("leave out this line."));
+        }
+        Ok(Use { part, span })
+    }
+
     fn definition(&mut self, start: usize, headers: &mut Headers) {
         let mut name = None;
         let result = self.header(&mut name);
@@ -374,6 +458,10 @@ impl<'a> Reader<'a> {
             let existing = headers.get(&name).map(|existing| existing.span);
             if let Some(first) = existing {
                 let message = match first {
+                    Some(first) if first.file != span.file => format!(
+                        "\"use {}\" already brings in a function called {name}.",
+                        self.sources.file(first.file).path
+                    ),
                     Some(first) => format!(
                         "There is already a function called {name}, on line {}.",
                         self.sources.line(first)
@@ -438,6 +526,10 @@ impl<'a> Reader<'a> {
         let Some(thing) = thing else { return };
         let Name { text, span } = &thing.name;
         let taken = match headers.thing(text) {
+            Some(first) if first.name.span.file != span.file => Some(format!(
+                "\"use {}\" already brings in a thing called {text}.",
+                self.sources.file(first.name.span.file).path
+            )),
             Some(first) => Some(format!(
                 "There is already a thing called {text}, on line {}.",
                 self.sources.line(first.name.span)
@@ -617,6 +709,8 @@ impl<'a> Reader<'a> {
         let function_name = match self.kind() {
             TokenKind::Name(function_name) => function_name.clone(),
             TokenKind::Word(word) => return self.error(reserved(*word, span, "a function")),
+            // `Int from line` is a function in the library.
+            TokenKind::TypeName(name) if self.sources.file(span.file).is_library => name.clone(),
             TokenKind::TypeName(name) => return self.error(capital_letter(name, span)),
             _ => {
                 return self.header_error(

@@ -1,0 +1,8 @@
+# error: E0132 line 5
+# error: E0132 line 7
+use text
+x = 1
+use files
+if x is 1
+    use time
+print length of "a"

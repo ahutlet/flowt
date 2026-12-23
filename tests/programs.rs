@@ -5,6 +5,9 @@
 //! ```text
 //! # milestone: 3            needs a later milestone, so it must not compile yet
 //! # error: E0201 line 3     must be rejected, or stopped, with exactly these errors
+//! # arguments: a b            started with these
+//! # input: Ada                a line of input
+//! # folder: tests/files       runs there, or in an empty one if it says "new"
 //! ```
 //!
 //! A `.out` file next to it holds the expected output, and a `.err` file the
@@ -23,7 +26,7 @@ use std::time::Duration;
 use flowt::diagnostic::Code;
 
 /// The milestone the compiler has reached (SPEC.md section 14).
-const MILESTONE: u32 = 6;
+const MILESTONE: u32 = 7;
 
 /// How long one program may take before it counts as stuck.
 const TIME_LIMIT: Duration = Duration::from_secs(60);
@@ -33,6 +36,11 @@ struct Program {
     path: PathBuf,
     milestone: u32,
     errors: Vec<String>,
+    /// What comes after the program's name.
+    arguments: Vec<String>,
+    input: String,
+    /// Where it runs: a folder in the repository, or `new` for an empty one.
+    folder: String,
 }
 
 fn root() -> &'static Path {
@@ -66,12 +74,21 @@ fn read_program(path: &Path) -> Program {
         path: path.strip_prefix(root()).unwrap().to_path_buf(),
         milestone: 0,
         errors: Vec::new(),
+        arguments: Vec::new(),
+        input: String::new(),
+        folder: ".".into(),
     };
     for line in source.lines() {
         if let Some(number) = line.strip_prefix("# milestone: ") {
             program.milestone = number.parse().unwrap();
         } else if let Some(error) = line.strip_prefix("# error: ") {
             program.errors.push(error.to_string());
+        } else if let Some(arguments) = line.strip_prefix("# arguments: ") {
+            program.arguments = arguments.split(' ').map(String::from).collect();
+        } else if let Some(line) = line.strip_prefix("# input: ") {
+            program.input += &format!("{line}\n");
+        } else if let Some(folder) = line.strip_prefix("# folder: ") {
+            program.folder = folder.into();
         } else {
             break;
         }
@@ -101,9 +118,13 @@ fn built_runtimes() -> &'static Path {
 /// Runs a command to its end. One that is stuck is stopped, together with the
 /// programs it started.
 fn finish(command: &mut Command) -> Result<Output, String> {
+    finish_with(command, Stdio::null())
+}
+
+fn finish_with(command: &mut Command, input: Stdio) -> Result<Output, String> {
     let child = command
         .process_group(0)
-        .stdin(Stdio::null())
+        .stdin(input)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -209,22 +230,50 @@ fn test(program: &Program, scratch: &Path) -> Result<(), String> {
         return check_exact_message(program, &output);
     }
 
-    let output = finish(&mut flowt(&["run", path]))?;
+    let folder = scratch.join(program.path.file_stem().unwrap());
+    fs::create_dir_all(&folder).unwrap();
+    // Runs the program the way its first lines ask for.
+    let start = |command: &mut Command| {
+        let own = folder.join("own");
+        match program.folder.as_str() {
+            "." => {}
+            "new" => {
+                let _ = fs::remove_dir_all(&own);
+                fs::create_dir(&own).unwrap();
+                command.current_dir(&own);
+            }
+            other => {
+                command.current_dir(root().join(other));
+            }
+        }
+        let input = folder.join("input");
+        fs::write(&input, &program.input).unwrap();
+        finish_with(
+            command.args(&program.arguments),
+            fs::File::open(&input).unwrap().into(),
+        )
+    };
+    // Errors show the path as it was given.
+    let absolute = root().join(path);
+    let path = match program.folder.as_str() {
+        "." => path,
+        _ => absolute.to_str().unwrap(),
+    };
+
+    let output = start(&mut flowt(&["run", path]))?;
     check_run("run", program, &output)?;
     check_exact_message(program, &output)?;
 
-    let folder = scratch.join(program.path.file_stem().unwrap());
-    fs::create_dir_all(&folder).unwrap();
     let mut build = flowt(&["build", root().join(path).to_str().unwrap()]);
     let built = finish(build.current_dir(&folder))?;
     if !built.status.success() {
         return Err(format!("build failed\n{}", text(&built.stderr)));
     }
     let binary = folder.join(program.path.file_stem().unwrap());
-    let output = finish(&mut Command::new(binary))?;
+    let output = start(&mut Command::new(binary))?;
     check_run("build", program, &output)?;
 
-    let output = finish(flowt(&["run", path]).env("FLOWT_SANITIZE", "1"))?;
+    let output = start(flowt(&["run", path]).env("FLOWT_SANITIZE", "1"))?;
     check_run("sanitizer", program, &output)
 }
 

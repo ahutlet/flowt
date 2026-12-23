@@ -1,0 +1,66 @@
+# folder: new
+use files
+use text
+
+save "one\ntwo\n" to "notes.txt" otherwise fail
+append "three" to "notes.txt" otherwise fail
+notes = contents of "notes.txt" otherwise fail
+print lines of notes
+save "é日" to "notes.txt" otherwise fail
+print contents of "notes.txt" otherwise "?"
+print file_size of "notes.txt" otherwise -1
+append "first\n" to "log.txt" otherwise fail
+print contents of "log.txt" otherwise "?"
+save "" to "empty.txt" otherwise fail
+print "<{contents of "empty.txt" otherwise "?"}>"
+
+print is_file at "notes.txt"
+print is_folder at "notes.txt"
+print is_file at "missing.txt"
+make_folder at "a/b/c" otherwise fail
+make_folder at "a/b" otherwise fail
+print is_folder at "a/b/c"
+copy_file from "notes.txt" to "a/copy.txt" otherwise fail
+move_file from "log.txt" to "a/moved.txt" otherwise fail
+print is_file at "log.txt"
+save "x" to "a/A.txt" otherwise fail
+print files in "a" otherwise []
+print folders in "a" otherwise ["?"]
+print folders in "." otherwise ["?"]
+print files in "a/b/c" otherwise ["?"]
+delete_file at "a/copy.txt" otherwise fail
+print files in "a" otherwise []
+
+# What goes wrong comes with a reason.
+nothing_there = contents of "missing.txt" otherwise "{problem}"
+print nothing_there
+print contents of "a" otherwise problem
+print contents of "" otherwise problem
+save "x" to "no/such/folder.txt" otherwise
+    print problem
+save "x" to "a" otherwise
+    print problem
+copy_file from "missing.txt" to "b.txt" otherwise
+    print problem
+copy_file from "notes.txt" to "a/moved.txt" otherwise
+    print problem
+copy_file from "a" to "b.txt" otherwise
+    print problem
+move_file from "notes.txt" to "a/A.txt" otherwise
+    print problem
+move_file from "missing.txt" to "b.txt" otherwise
+    print problem
+move_file from "a" to "b" otherwise
+    print problem
+delete_file at "missing.txt" otherwise
+    print problem
+delete_file at "a" otherwise
+    print problem
+make_folder at "notes.txt" otherwise
+    print problem
+make_folder at "notes.txt/deep" otherwise
+    print problem
+file_size_shown = file_size of "missing.txt" otherwise -1
+print file_size_shown
+print file_size of "a" otherwise -1
+print "done"

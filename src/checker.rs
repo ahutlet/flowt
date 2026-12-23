@@ -9,6 +9,7 @@ use std::collections::{HashMap, HashSet};
 use crate::ast::{self, BuiltIn, Compare, Math, Mode, Operator};
 use crate::diagnostic::{Code, Diagnostic};
 use crate::headers::{Function, FunctionId, Header, Headers};
+use crate::library::Part;
 use crate::parser;
 use crate::similar::similar;
 use crate::source::{FileId, Sources, Span};
@@ -63,9 +64,10 @@ pub fn check<'a>(
         can_fail: false,
         locals: std::mem::take(&mut checker.frame).locals,
         block,
+        foreign: None,
     };
     let called = checker.instances.len();
-    checker.check_uncalled();
+    checker.check_uncalled(file);
     let functions = checker
         .instances
         .into_iter()
@@ -98,12 +100,17 @@ struct Binding {
 enum Kind {
     Name,
     LoopVariable,
+    /// A loop variable that goes through the letters of a text.
+    Letter,
     Parameter(Mode),
 }
 
 impl Kind {
     fn can_change(self) -> bool {
-        !matches!(self, Kind::LoopVariable | Kind::Parameter(Mode::Look))
+        !matches!(
+            self,
+            Kind::LoopVariable | Kind::Letter | Kind::Parameter(Mode::Look)
+        )
     }
 }
 
@@ -345,6 +352,9 @@ impl<'a> Checker<'a> {
             span,
             format!("There is no value called {name}."),
         );
+        if let Some(part) = Part::with(name) {
+            return error.fix(part.missing_use(name));
+        }
         // What other languages call it.
         if matches!(name, "null" | "none" | "nil" | "undefined") {
             return error.fix("write \"nothing\" for what isn't there.");
@@ -540,6 +550,7 @@ impl<'a> Checker<'a> {
                 return (Some(self.fail(statement.span, reason.as_ref())), true);
             }
             Ast::Call(call) => return (self.call_statement(call), false),
+            Ast::Foreign(_) => unreachable!("it is a whole function by itself"),
         };
         (Some(kind), false)
     }
@@ -562,7 +573,7 @@ impl<'a> Checker<'a> {
     fn leave_loop(&mut self, start: Span, scope: Scope) {
         for (name, binding) in scope {
             let gone = match binding.kind {
-                Kind::LoopVariable => Gone::LoopVariable { start },
+                Kind::LoopVariable | Kind::Letter => Gone::LoopVariable { start },
                 _ => Gone::Loop { start },
             };
             self.frame.gone.insert(name, gone);
@@ -733,12 +744,14 @@ impl<'a> Checker<'a> {
         let mut list = self.present(list);
         let item = match self.types.item(list.ty) {
             Some(item) => item,
+            // Each letter is a text.
+            None if list.ty == Types::TEXT => Types::TEXT,
             None => {
                 self.not_a_list(name, &list);
                 Types::UNKNOWN
             }
         };
-        let (local, body) = self.loop_body(span, name, item, Some(list.span), body);
+        let (local, body) = self.loop_body(span, name, item, Some(&list), body);
         StatementKind::ForEach {
             local,
             holder: self.hold(&mut list),
@@ -755,7 +768,7 @@ impl<'a> Checker<'a> {
         let error = Diagnostic::new(
             Code::E0241,
             value.span,
-            format!("\"for\" goes through a list or a range, but this is {described}."),
+            format!("\"for\" goes through a list, a text or a range, but this is {described}."),
         );
         let source = self.sources.text(value.span);
         self.error(match self.types.is_whole(value.ty) {
@@ -793,7 +806,7 @@ impl<'a> Checker<'a> {
         span: Span,
         name: &ast::Name,
         ty: TypeId,
-        list: Option<Span>,
+        list: Option<&Expression>,
         body: &'a ast::Block,
     ) -> (Local, Block) {
         if let Some(existing) = self.binding(&name.text) {
@@ -812,10 +825,13 @@ impl<'a> Checker<'a> {
             local,
             ty,
             span: name.span,
-            kind: Kind::LoopVariable,
+            kind: match list {
+                Some(list) if list.ty == Types::TEXT => Kind::Letter,
+                _ => Kind::LoopVariable,
+            },
             type_written: false,
             first_number: None,
-            list,
+            list: list.map(|list| list.span),
         };
         self.before_loop(body);
         let before = self.frame.facts.clone();
@@ -1030,6 +1046,14 @@ impl<'a> Checker<'a> {
                 format!("{name} counts for the loop on line {line}, so it can't be stored into."),
             )
             .fix("use another name."),
+            Some(_) if binding.kind == Kind::Letter => Diagnostic::new(
+                Code::E0211,
+                span,
+                format!(
+                    "{name} is a letter of the text that the loop on line {line} goes through, so it can only be looked at."
+                ),
+            )
+            .fix("store the new value in another name."),
             Some(list) => {
                 let is_new = self.sources.text(list).starts_with(['[', '(']);
                 let list = self.as_argument(list);
@@ -1181,7 +1205,7 @@ fn find_store(statements: &[ast::Statement], name: &str) -> Option<FoundStore> {
             | Ast::Print(value)
             | Ast::Return(Some(value))
             | Ast::Call(value) => under(value),
-            Ast::Return(None) | Ast::Fail(_) | Ast::Break | Ast::Continue => None,
+            Ast::Return(None) | Ast::Fail(_) | Ast::Break | Ast::Continue | Ast::Foreign(_) => None,
         })
 }
 

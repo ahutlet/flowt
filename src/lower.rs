@@ -64,12 +64,17 @@ fn function(body: &Body, frees: &Frees, types: &Types, shared: &mut Shared) -> F
         let slot = lowering.view(Types::TEXT);
         lowering.result_slots.push(slot);
     }
-    lowering.block(&body.block);
-    // The type checker made sure that a function with a result never gets here.
-    lowering.end(match body.result {
-        Types::NOTHING => End::Return(body.can_fail.then_some(Operand::Bool(false))),
-        _ => End::Unreachable,
-    });
+    if let Some(foreign) = &body.foreign {
+        lowering.foreign(foreign, body);
+    } else {
+        lowering.block(&body.block);
+        // The type checker made sure that a function with a result never gets
+        // here.
+        lowering.end(match body.result {
+            Types::NOTHING => End::Return(body.can_fail.then_some(Operand::Bool(false))),
+            _ => End::Unreachable,
+        });
+    }
     Function {
         name: body.name_text.clone(),
         parameters: body
@@ -353,6 +358,31 @@ impl Lowering<'_> {
         }
     }
 
+    /// A function that only calls one in C.
+    fn foreign(&mut self, function: &str, body: &Body) {
+        let mut arguments = Vec::new();
+        for parameter in &body.parameters {
+            let slot = self.slot_of(parameter.local);
+            arguments.push(match self.slots[slot.0 as usize].is_view {
+                true => Argument::Place(slot),
+                false => Argument::Value(self.load(slot), self.type_of(slot)),
+            });
+        }
+        let ty = match body.can_fail {
+            true => Types::BOOL,
+            false => body.result,
+        };
+        let has_value = body.can_fail || (self.types.is_single(ty) && ty != Types::NOTHING);
+        let to = has_value.then(|| (self.value(), ty));
+        self.push(Instruction::CallForeign {
+            to,
+            into: self.result_slots.clone(),
+            function: function.into(),
+            arguments,
+        });
+        self.end(End::Return(to.map(|(value, _)| Operand::Value(value))));
+    }
+
     fn type_of(&self, slot: Slot) -> TypeId {
         self.slots[slot.0 as usize].ty
     }
@@ -381,6 +411,14 @@ impl Lowering<'_> {
                 id, local, value, ..
             } => {
                 let slot = self.slot_of(*local);
+                if let Some(added) = value.added_to(*local) {
+                    // Copying the whole text each time would take ever longer.
+                    let mut temporaries = Vec::new();
+                    let pieces = self.pieces(added, &mut temporaries);
+                    self.push(Instruction::TextAdd { to: slot, pieces });
+                    self.done(temporaries);
+                    return;
+                }
                 self.replace(*id, value, |_| slot);
             }
             StatementKind::StoreInto { id, place, value } => {
@@ -607,6 +645,12 @@ impl Lowering<'_> {
         let next = self.new_block();
         let done = self.new_block();
         let after = self.new_block();
+        if self.type_of(list) == Types::TEXT {
+            self.each_letter(local, list, body, [next, done, after]);
+            self.loop_done(body, done, after);
+            self.done(temporaries);
+            return;
+        }
         self.each_item(list, 0, next, done, |lowering, item| {
             if lowering.types.is_single(lowering.type_of(item)) {
                 let value = lowering.load(item);
@@ -621,6 +665,47 @@ impl Lowering<'_> {
         });
         self.loop_done(body, done, after);
         self.done(temporaries);
+    }
+
+    /// `for letter in word`, with blocks for the next round, for the end of the
+    /// text, and for after the loop.
+    fn each_letter(
+        &mut self,
+        local: Local,
+        text: Slot,
+        body: &typed::Block,
+        [next, done, after]: [BlockId; 3],
+    ) {
+        let at = self.temporary(Types::INT);
+        self.push(Instruction::Store {
+            to: at,
+            value: Operand::Whole(0),
+        });
+        let letter = self.temporary(Types::TEXT);
+        self.places[local.0 as usize] = letter;
+        let inside = self.new_block();
+        self.end(End::Jump(next));
+
+        self.current = next;
+        let to = self.value();
+        self.push(Instruction::NextLetter {
+            to,
+            text,
+            at,
+            letter,
+        });
+        self.end(End::Branch {
+            condition: Operand::Value(to),
+            yes: inside,
+            no: done,
+        });
+
+        self.current = inside;
+        self.loop_body(body, next, after);
+        self.end(End::Jump(next));
+        self.current = done;
+        self.moved_out(letter);
+        self.moved_out(at);
     }
 
     /// Runs `inner` with each item of a list from position `first` on. It can
@@ -969,6 +1054,27 @@ impl Lowering<'_> {
                     return self.compare(*compare, ty, left, right);
                 }
                 self.compare_parts(*compare, left, right)
+            }
+            ExpressionKind::IsIn(wanted, within) => {
+                let mut temporaries = Vec::new();
+                let wanted = match self.types.is_single(wanted.ty) {
+                    true => {
+                        let to = self.temporary(wanted.ty);
+                        let value = self.expression(wanted);
+                        self.push(Instruction::Store { to, value });
+                        temporaries.push(Temporary {
+                            slot: to,
+                            is_new: None,
+                        });
+                        to
+                    }
+                    false => self.borrow(wanted, &mut temporaries),
+                };
+                let within = self.borrow(within, &mut temporaries);
+                let to = self.value();
+                self.push(Instruction::IsIn { to, wanted, within });
+                self.done(temporaries);
+                Operand::Value(to)
             }
             ExpressionKind::And(left, right) => self.either_side(left, right, false),
             ExpressionKind::Or(left, right) => self.either_side(left, right, true),

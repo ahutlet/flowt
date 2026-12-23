@@ -1,0 +1,13 @@
+# What comes in from outside: lines that are typed or sent in, and the words
+# after the program's name.
+
+# Nothing at the end of the input.
+public to next_line returns Text or nothing
+    foreign flowt_next_line
+
+# Shows the question first, and waits on the same line.
+public to answer to question: Text returns Text or nothing
+    foreign flowt_answer
+
+public to arguments returns List of Text
+    foreign flowt_arguments

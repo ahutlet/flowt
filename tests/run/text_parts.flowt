@@ -1,0 +1,36 @@
+# Taking text apart, and joining it.
+use text
+
+print length of "hello"
+print length of "é日🐓"
+print length of ""
+print letters of "a日c"
+print count of (letters of "")
+
+print lines of "one\ntwo\n"
+print lines of "one\n\n two"
+print lines of ""
+print lines of "\n"
+print words of "  two   words\tand more\n"
+print words of "   "
+print parts of "a,b,,c" by ","
+print parts of "" by ","
+print parts of "a, b, c" by ", "
+print parts of "abc" by "x"
+print parts of ",a," by ","
+print parts of "a日b" by "日"
+print parts of "abc" by ""
+
+print joined from ["a", "b", "c"] with ", "
+print joined from ["one"] with ", "
+nobody: List of Text = []
+print "<{joined from nobody with ", "}>"
+print joined from (parts of "a,b" by ",") with ""
+
+line = "Name: Ada"
+halves = parts of line by ": "
+print halves[1]
+count = 0
+for word in words of "the cat and the hen"
+    if word is "the", count = count + 1
+print count

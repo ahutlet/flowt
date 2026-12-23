@@ -216,6 +216,29 @@ pub enum Instruction {
         left: Slot,
         right: Slot,
     },
+    /// Whether a list has an item that is equal to this value, or a text has
+    /// this text in it.
+    IsIn {
+        to: Value,
+        wanted: Slot,
+        within: Slot,
+    },
+    /// Finds the letter that starts at the position in `at`, and moves `at` to
+    /// the next one. The letter still belongs to the text.
+    NextLetter {
+        /// Whether there was one.
+        to: Value,
+        text: Slot,
+        at: Slot,
+        letter: Slot,
+    },
+    /// Calls a function that is written in C.
+    CallForeign {
+        to: Option<(Value, TypeId)>,
+        into: Vec<Slot>,
+        function: String,
+        arguments: Vec<Argument>,
+    },
     Call {
         /// Where a result that is a value goes.
         to: Option<Value>,
@@ -230,6 +253,11 @@ pub enum Instruction {
         letters: Letters,
     },
     TextBuild {
+        to: Slot,
+        pieces: Vec<Piece>,
+    },
+    /// Adds to the end of a text. None of the pieces is part of it.
+    TextAdd {
         to: Slot,
         pieces: Vec<Piece>,
     },

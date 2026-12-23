@@ -68,12 +68,16 @@ enum Expression {
     Bool(bool),
     Text(&'static str),
     Insert(Box<Expression>),
+    /// The text in a place, with this value after it.
+    Longer(Place, Box<Expression>),
     Place(Place),
     Copy(Place),
     Give(Place),
     Changing(Place),
     Math(char, Box<Expression>, Box<Expression>),
     Is(Box<Expression>, Box<Expression>),
+    /// Whether something is in a list or a text.
+    IsIn(Box<Expression>, Place),
     Count(Place),
     List(Vec<Expression>),
     Thing(usize, Vec<Expression>),
@@ -101,6 +105,7 @@ enum Statement {
     Do(Expression),
     If(Expression, Vec<Statement>, Option<Vec<Statement>>),
     Repeat(String, usize, Vec<Statement>),
+    /// Through a list, or the letters of a text.
     ForEach(String, Expression, Vec<Statement>),
     While(String, usize, Vec<Statement>),
     Break,
@@ -307,6 +312,10 @@ fn source(value: &Expression) -> String {
         Expression::Bool(value) => value.to_string(),
         Expression::Text(text) => show_text(text),
         Expression::Insert(value) => format!("\"<{{{}}}>\"", source(value)),
+        Expression::Longer(place, value) => {
+            format!("\"{{{}}}<{{{}}}>\"", written(place), source(value))
+        }
+        Expression::IsIn(wanted, place) => format!("{} is in {}", source(wanted), written(place)),
         Expression::Place(place) => written(place),
         Expression::Copy(place) => format!("copy of {}", written(place)),
         Expression::Give(place) => format!("give {}", written(place)),
@@ -361,6 +370,7 @@ fn argument(value: &Expression) -> String {
         | Expression::Copy(_)
         | Expression::Math(..)
         | Expression::Is(..)
+        | Expression::IsIn(..)
         | Expression::Count(_)
         | Expression::Call(..)
         | Expression::IsNothing(..)
@@ -559,6 +569,18 @@ impl Machine<'_> {
             Expression::Insert(value) => {
                 Value::Text(format!("<{}>", self.value(names, value)?.print()))
             }
+            Expression::Longer(place, value) => {
+                let text = self.read(names, place)?.print();
+                Value::Text(format!("{text}<{}>", self.value(names, value)?.print()))
+            }
+            Expression::IsIn(wanted, place) => {
+                let wanted = self.value(names, wanted)?;
+                Value::Bool(match (self.read(names, place)?, wanted) {
+                    (Value::Text(text), Value::Text(wanted)) => text.contains(&wanted),
+                    (Value::List(items), wanted) => items.contains(&wanted),
+                    _ => unreachable!("only these have something in them"),
+                })
+            }
             Expression::Place(place) | Expression::Copy(place) => self.read(names, place)?,
             Expression::Give(place) => {
                 let value = self.read(names, place)?;
@@ -744,8 +766,13 @@ impl Machine<'_> {
                 }
             }
             Statement::ForEach(name, list, body) => {
-                let Value::List(items) = self.value(names, list)? else {
-                    unreachable!("loops go through lists");
+                let items = match self.value(names, list)? {
+                    Value::List(items) => items,
+                    Value::Text(text) => {
+                        let letters = text.chars().map(|letter| Value::Text(letter.into()));
+                        letters.collect()
+                    }
+                    _ => unreachable!("loops go through lists and texts"),
                 };
                 for item in items {
                     names.insert(name.clone(), item);
@@ -1209,7 +1236,15 @@ impl Generator {
             5..=8 => {
                 let places = self.places(&ty, Use::Fill);
                 let place = self.random.pick(places)?;
-                let value = self.whole_or_own(&ty);
+                let grows = ty == Type::Text && self.random.chance(40);
+                let value = match grows && self.allows(&place, Use::Look) {
+                    true => {
+                        let added = self.present_type(1);
+                        let added = self.clear(&added, 0).unwrap_or(Expression::Whole(7));
+                        Expression::Longer(place.clone(), Box::new(added))
+                    }
+                    false => self.whole_or_own(&ty),
+                };
                 if let Expression::Give(given) = &value
                     && written(given) == written(&place)
                 {
@@ -1536,6 +1571,8 @@ impl Generator {
         let looped = self.looped.len();
         let mut kind = self.random.below(3);
         let mut list = None;
+        let is_text = kind == 0 && self.random.chance(30);
+        let ty = if is_text { Type::Text } else { ty };
         if has_gaps(&ty) {
             // Written out, the list wouldn't say what is missing.
             let of = Type::List(Box::new(ty.clone()));
@@ -1544,13 +1581,17 @@ impl Generator {
             }
         }
         if kind == 0 {
-            let of = Type::List(Box::new(ty.clone()));
+            let of = match is_text {
+                true => Type::Text,
+                false => Type::List(Box::new(ty.clone())),
+            };
             let places = self.places(&of, Use::Look);
             list = Some(match self.random.pick(places) {
                 Some(place) => {
                     self.looped.push(fields_of(&place));
                     Expression::Place(place)
                 }
+                None if is_text => self.new_value(&Type::Text, 1),
                 None => Expression::List(vec![self.own(&ty, 1), self.own(&ty, 1)]),
             });
         } else if kind == 1 {
@@ -1898,6 +1939,21 @@ impl Generator {
                 self.math(ty, deeper)
             }
             Type::Float if depth > 0 && self.random.chance(40) => self.math(ty, deeper),
+            Type::Bool if depth > 0 && self.random.chance(20) => {
+                let (item, whole) = match self.random.chance(40) {
+                    true => (Type::Text, Type::Text),
+                    false => {
+                        let item = self.present_type(1);
+                        (item.clone(), Type::List(Box::new(item)))
+                    }
+                };
+                let places = self.places(&whole, Use::Look);
+                let Some(place) = self.random.pick(places) else {
+                    return Expression::Bool(true);
+                };
+                self.used(&place, &whole);
+                Expression::IsIn(Box::new(self.look(&item, 0)), place)
+            }
             Type::Bool if depth > 0 && self.random.chance(80) => {
                 let ty = self.any_type(2);
                 let places = self.places(&ty, Use::Look);

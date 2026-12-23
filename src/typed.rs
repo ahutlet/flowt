@@ -41,6 +41,8 @@ pub struct Body {
     pub can_fail: bool,
     pub locals: Vec<LocalInfo>,
     pub block: Block,
+    /// The C function that is behind it, in the library. The block is empty.
+    pub foreign: Option<String>,
 }
 
 #[derive(Clone, Copy)]
@@ -108,7 +110,7 @@ pub enum StatementKind {
         /// A place for a new value that only the loop uses, such as the
         /// result of a call.
         holder: Option<(Local, Expression)>,
-        /// A name, or part of one.
+        /// A name, or part of one. It is a list or a text.
         list: Expression,
         body: Block,
     },
@@ -145,6 +147,8 @@ pub enum ExpressionKind {
     Math(Math, Box<Expression>, Box<Expression>),
     /// Both sides have the same type.
     Compare(Compare, Box<Expression>, Box<Expression>),
+    /// Whether the first one is an item of a list, or part of a text.
+    IsIn(Box<Expression>, Box<Expression>),
     And(Box<Expression>, Box<Expression>),
     Or(Box<Expression>, Box<Expression>),
     Copy(Box<Expression>),
@@ -203,7 +207,67 @@ pub enum Piece {
     Rounded(Expression, u8),
 }
 
+impl Piece {
+    fn uses(&self, local: Local) -> bool {
+        match self {
+            Piece::Letters(_) => false,
+            Piece::Value(value) | Piece::Rounded(value, _) => value.uses(local),
+        }
+    }
+}
+
 impl Expression {
+    /// Whether working this out can use what is in a name.
+    fn uses(&self, local: Local) -> bool {
+        use ExpressionKind::*;
+        let any = |parts: &[Piece]| parts.iter().any(|piece| piece.uses(local));
+        match &self.kind {
+            Local(other) | HandOver(other) => *other == local,
+            Whole(_) | Decimal(_) | Bool(_) | Nothing | Unknown => false,
+            Text(pieces) => any(pieces),
+            Convert(inner)
+            | Negate(inner)
+            | Not(inner)
+            | Copy(inner)
+            | Give(inner)
+            | BuiltIn(_, inner)
+            | Remove(inner)
+            | Field(inner, _)
+            | There(inner)
+            | Inside(inner)
+            | IsThere(inner) => inner.uses(local),
+            Math(_, left, right)
+            | Compare(_, left, right)
+            | IsIn(left, right)
+            | And(left, right)
+            | Or(left, right)
+            | Item(left, right) => left.uses(local) || right.uses(local),
+            List(items) => items.iter().any(|item| item.uses(local)),
+            Thing(fields) => fields.iter().any(|(_, value)| value.uses(local)),
+            Call(_, arguments) => arguments.iter().any(|argument| argument.value.uses(local)),
+            Otherwise(otherwise) => {
+                otherwise.value.uses(local)
+                    || match &otherwise.instead {
+                        Instead::Value(_, value) => value.uses(local),
+                        Instead::Block(_) => true,
+                    }
+            }
+        }
+    }
+
+    /// What is added, if this is the text in a name with more after it.
+    pub fn added_to(&self, local: Local) -> Option<&[Piece]> {
+        let ExpressionKind::Text(pieces) = &self.kind else {
+            return None;
+        };
+        let (Piece::Value(first), added) = pieces.split_first()? else {
+            return None;
+        };
+        let is_same = matches!(first.kind, ExpressionKind::Local(other) if other == local);
+        let uses_it = added.iter().any(|piece| piece.uses(local));
+        (is_same && !uses_it).then_some(added)
+    }
+
     /// Whether it is an existing value, or part of one, and not a new one.
     /// The value itself, if this only says that it is there.
     pub fn bare(&self) -> &Expression {

@@ -50,6 +50,13 @@ impl<'a> Checker<'a> {
                 right,
             } => match operator {
                 Operator::And | Operator::Or => return self.reasoned(value).0,
+                Operator::IsIn => return self.is_in(span, left, right),
+                Operator::IsNotIn => {
+                    let is_in = self.is_in(span, left, right);
+                    let kind = ExpressionKind::Not(Box::new(is_in));
+                    let ty = Types::BOOL;
+                    return Expression { kind, ty, span };
+                }
                 Operator::Compare(compare @ (Compare::Is | Compare::IsNot))
                     if matches!(right.kind, Ast::Nothing) =>
                 {
@@ -385,16 +392,23 @@ impl<'a> Checker<'a> {
         let list = self.expression(list);
         let list = self.present(list);
         let position = self.expression(position);
+        let source = self.sources.text(list.span);
         if !matches!(self.types.get(list.ty), Type::List(_) | Type::Unknown) {
             let described = self.types.described(list.ty);
-            self.error(Diagnostic::new(
+            let error = Diagnostic::new(
                 Code::E0236,
                 list.span,
                 format!("Only a list has numbered items, but this is {described}."),
-            ));
+            );
+            let at = self.sources.text(position.span);
+            self.error(match list.ty {
+                Types::TEXT => error.fix(format!(
+                    "go through its letters with \"for\", or write \"part of {source} from {at} to {at}\", which needs \"use text\"."
+                )),
+                _ => error,
+            });
             return self.unknown(span);
         }
-        let source = self.sources.text(list.span);
         let last = |back| format!("{source}[count of {source} - {back}]");
         let item = self.item_at(span, list, position, last);
         self.narrowed(item)
@@ -692,11 +706,18 @@ impl<'a> Checker<'a> {
     fn wrong_built_in(&mut self, name: &str, needs: &str, value: &Expression) {
         if value.ty != Types::UNKNOWN {
             let described = self.types.described(value.ty);
-            self.error(Diagnostic::new(
+            let error = Diagnostic::new(
                 Code::E0223,
                 value.span,
                 format!("\"{name} of\" needs {needs}, but this is {described}."),
-            ));
+            );
+            let source = self.as_argument(value.span);
+            self.error(match (name, value.ty) {
+                ("count", Types::TEXT) => error.fix(format!(
+                    "write \"length of {source}\" to count its letters, which needs \"use text\"."
+                )),
+                _ => error,
+            });
         }
     }
 
@@ -740,11 +761,19 @@ impl<'a> Checker<'a> {
         if !self.types.is_number(value.ty) {
             if value.ty != Types::UNKNOWN {
                 let described = self.types.described(value.ty);
-                self.error(Diagnostic::new(
+                let error = Diagnostic::new(
                     Code::E0242,
                     value.span,
                     format!("Only numbers can be converted, but this is {described}."),
-                ));
+                );
+                self.error(match value.ty {
+                    Types::TEXT => error.fix(format!(
+                        "write \"{} from {}\" to read a number that is written in a text.",
+                        to.text,
+                        self.as_argument(value.span)
+                    )),
+                    _ => error,
+                });
             }
             return Expression {
                 ty,
@@ -989,6 +1018,53 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// `"ell" is in word` or `3 is in numbers`
+    fn is_in(
+        &mut self,
+        span: Span,
+        wanted: &'a ast::Expression,
+        within: &'a ast::Expression,
+    ) -> Expression {
+        let within = self.expression(within);
+        let within = self.present(within);
+        let item = match within.ty {
+            Types::TEXT => Some(Types::TEXT),
+            ty => self.types.item(ty),
+        };
+        let wanted = self.next_to(wanted, item.unwrap_or(Types::UNKNOWN));
+        if let Some(item) = item {
+            if !self.types.accepts(item, wanted.ty) && !self.only_unchecked(item, &wanted) {
+                let source = self.sources.text(within.span);
+                let error = Diagnostic::new(
+                    Code::E0257,
+                    wanted.span,
+                    format!(
+                        "{source} holds {}, so {} can never be in it.",
+                        self.types.described(item),
+                        self.types.described(wanted.ty)
+                    ),
+                );
+                self.error_with_conversion(error, item, &wanted);
+            }
+        } else if within.ty != Types::UNKNOWN {
+            let error = Diagnostic::new(
+                Code::E0257,
+                within.span,
+                format!(
+                    "\"is in\" looks in a list or a text, but this is {}.",
+                    self.types.described(within.ty)
+                ),
+            );
+            self.error(error);
+        }
+        let wanted = self.fitted(wanted, item.unwrap_or(Types::UNKNOWN));
+        Expression {
+            kind: ExpressionKind::IsIn(Box::new(wanted), Box::new(within)),
+            ty: Types::BOOL,
+            span,
+        }
+    }
+
     fn compare(
         &mut self,
         span: Span,
@@ -1075,15 +1151,17 @@ impl<'a> Checker<'a> {
     pub(super) fn as_argument(&self, span: Span) -> String {
         let source = self.sources.text(span);
         let mut depth = 0;
-        let single = source.char_indices().all(|(at, c)| {
-            match c {
-                '(' | '[' => depth += 1,
-                ')' | ']' => depth -= 1,
-                _ => {}
-            }
-            let inside = depth > 0 || matches!(c, ')' | ']' | '.' | '_');
-            inside || c.is_ascii_alphanumeric() || (at == 0 && c == '-')
-        });
+        let is_text = source.starts_with('"') && source.matches('"').count() == 2;
+        let single = is_text
+            || source.char_indices().all(|(at, c)| {
+                match c {
+                    '(' | '[' => depth += 1,
+                    ')' | ']' => depth -= 1,
+                    _ => {}
+                }
+                let inside = depth > 0 || matches!(c, ')' | ']' | '.' | '_');
+                inside || c.is_ascii_alphanumeric() || (at == 0 && c == '-')
+            });
         match single {
             true => source.to_string(),
             false => format!("({source})"),

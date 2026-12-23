@@ -1,0 +1,11 @@
+# error: E0211 line 7
+# error: E0241 line 8
+# error: E0236 line 10
+# error: E0202 line 11
+word = "abc"
+for letter in word
+    letter = "b"
+for letter in 5
+    print letter
+print word[0]
+print letter

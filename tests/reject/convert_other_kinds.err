@@ -2,6 +2,7 @@ E0242 tests/reject/convert_other_kinds.flowt line 8
     print Int of "5"
                  ^^^
 Only numbers can be converted, but this is Text.
+Fix: write "Int from "5"" to read a number that is written in a text.
 E0242 tests/reject/convert_other_kinds.flowt line 9
     print Text of 5
           ^^^^

@@ -5,6 +5,7 @@
 //! | Stage | Module | Produces |
 //! |---|---|---|
 //! | Lexer | [`lexer`] | [`token`] |
+//! | Library | [`library`] | the Flowt files that `use` brings in |
 //! | Header pass | [`headers`] | function patterns |
 //! | Parser | [`parser`] | [`ast`] |
 //! | Type checker | [`checker`] | [`typed`] |
@@ -20,6 +21,7 @@ pub mod driver;
 pub mod headers;
 pub mod ir;
 pub mod lexer;
+pub mod library;
 pub mod llvm;
 pub mod lower;
 pub mod ownership;

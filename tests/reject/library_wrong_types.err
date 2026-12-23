@@ -1,0 +1,27 @@
+E0223 tests/reject/library_wrong_types.flowt line 10
+    print length of 5
+                    ^
+length needs Text for word, but this is an Int (a whole number).
+E0223 tests/reject/library_wrong_types.flowt line 11
+    print length of ["a"]
+                    ^^^^^
+length needs Text for word, but this is a List of Text.
+E0223 tests/reject/library_wrong_types.flowt line 12
+    print joined from "abc" with ","
+                      ^^^^^
+joined needs a List of Text for parts, but this is Text.
+E0249 tests/reject/library_wrong_types.flowt line 13
+    print contents of "a.txt"
+          ^^^^^^^^^^^^^^^^^^^
+contents can fail, so this line has to say what happens then.
+Fix: write "otherwise" after the call, and then a value or an action such as "fail".
+E0249 tests/reject/library_wrong_types.flowt line 14
+    save "x" to "a.txt"
+    ^^^^^^^^^^^^^^^^^^^
+save can fail, so this line has to say what happens then.
+Fix: write "otherwise" after the call, and then a value or an action such as "fail".
+E0223 tests/reject/library_wrong_types.flowt line 15
+    print count of "abc"
+                   ^^^^^
+"count of" needs a list, but this is Text.
+Fix: write "length of "abc"" to count its letters, which needs "use text".

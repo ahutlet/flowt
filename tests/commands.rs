@@ -214,3 +214,44 @@ print \"done\"
     let error = text(&output.stderr);
     assert!(error.starts_with("E0909 chain.flowt\n"), "{error}");
 }
+
+/// The clock follows the time zone of the place where the program runs.
+#[test]
+fn the_clock_shows_local_time() {
+    let folder = folder("clock");
+    let source = "\
+use time
+
+here = now
+print seconds_since_1970
+print date of here
+print clock of here
+print here.hour * 3600 + here.minute * 60 + here.second
+";
+    fs::write(folder.join("clock.flowt"), source).unwrap();
+    let built = flowt(&["build", "clock.flowt"], &folder);
+    assert_eq!(built.status.code(), Some(0), "{}", text(&built.stderr));
+    // Five hours ahead of UTC.
+    let output = Command::new(folder.join("clock"))
+        .env("TZ", "XYZ-5")
+        .output()
+        .unwrap();
+    let printed = text(&output.stdout);
+    let lines: Vec<&str> = printed.lines().collect();
+    let [seconds, date, clock, of_day] = lines[..] else {
+        panic!("{printed}");
+    };
+    let seconds: i64 = seconds.parse().unwrap();
+    let of_day: i64 = of_day.parse().unwrap();
+    // The clock is read twice, and a second can pass in between.
+    let late = (seconds + 5 * 3600 - of_day).rem_euclid(86_400);
+    assert!(late <= 5, "{printed}");
+    let hours = format!(
+        "{:02}:{:02}:{:02}",
+        of_day / 3600,
+        of_day / 60 % 60,
+        of_day % 60
+    );
+    assert_eq!(clock, hours);
+    assert!(date.len() == 10 && date > "2026", "{printed}");
+}

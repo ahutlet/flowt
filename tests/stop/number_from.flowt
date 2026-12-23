@@ -1,0 +1,29 @@
+# error: E0910 line 28
+# Reads numbers that are written in a text.
+to show line: Text
+    number = Int from line otherwise
+        print problem
+        return
+    print number
+
+for line in ["42", "-7", "0", "-0", "007", "9223372036854775807", "-9223372036854775808"]
+    show line
+for line in ["", " 1", "1 ", "+1", "1.0", "4o", "--1", "-", "1_000", "1,000", "½", "x\ny"]
+    show line
+show "9223372036854775808"
+show "-99999999999999999999999999"
+
+print UInt8 from "255" otherwise 0
+print UInt8 from "256" otherwise 0
+small = Int8 from "-128" otherwise 0
+print small
+for line in ["-129", "128"]
+    fits = Int8 from line otherwise
+        print problem
+        continue
+    print fits
+print UInt64 from "18446744073709551615" otherwise 0
+big = UInt64 from "-1" otherwise
+    print problem
+    fail "It ends here."
+print big
