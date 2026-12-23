@@ -13,6 +13,7 @@ cargo build --release
 |---|---|
 | `cargo test` | runs all tests |
 | `FLOWT_TEST=for_ cargo test --test programs` | runs only the test programs with "for_" in their path |
+| `./target/release/flowt test examples` | does the tests that the examples have themselves |
 | `cargo bench` | compares the speed with C, on a quiet computer |
 | `python3 tools/book_pages.py` | makes the pages about the library and the errors |
 | `cd book && npm ci && npm run dev` | shows this book while you write on it |

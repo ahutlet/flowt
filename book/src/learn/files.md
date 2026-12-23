@@ -63,5 +63,10 @@ print file_bytes of "start.gif" otherwise fail
 [71, 73, 70]
 ```
 
+## Keeping things
+
+The shortest way to keep a list of things until the next time is a file with
+[JSON](/learn/json), which `json_of` writes and `read_json` reads.
+
 The [library page](/reference/library#files) has everything about files, folders, the
 clock and random numbers.

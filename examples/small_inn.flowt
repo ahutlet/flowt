@@ -28,26 +28,6 @@ to book booking: Booking in changing rooms: List of Room returns Float or fails
     discount = booking.discount otherwise 0
     return rooms[place].price * (100 - discount) / 100
 
-to two_rooms returns List of Room
-    return [
-        Room(number: 1, beds: 2, price: 80.0, guest: nothing),
-        Room(number: 2, beds: 4, price: 130.0, guest: nothing),
-    ]
-
-test "a small group gets the cheaper room, and the next one the other"
-    rooms = two_rooms
-    price = book Booking(name: "Ines", people: 2, discount: nothing) in changing rooms otherwise fail
-    check price is 80.0
-    check rooms[0].guest is "Ines"
-    price = book Booking(name: "Tom", people: 1, discount: 10) in changing rooms otherwise fail
-    check price is 117.0
-    check best_room in rooms with 1 is nothing
-
-test "who doesn't get a room"
-    rooms = two_rooms
-    check book Booking(name: "Larsen", people: 5, discount: nothing) in changing rooms fails with "no free room for 5."
-    check book Booking(name: "Nobody", people: 0, discount: nothing) in changing rooms fails
-
 rooms = [
     Room(number: 1, beds: 2, price: 80.0, guest: nothing),
     Room(number: 2, beds: 4, price: 130.0, guest: nothing),

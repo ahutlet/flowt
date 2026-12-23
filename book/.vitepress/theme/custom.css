@@ -14,4 +14,5 @@
 }
 
 /* What a program prints, under the program. */
-.vp-doc div[class*="language-text"] { background: transparent; border: 1px solid var(--vp-c-divider); }
+.vp-doc div[class*="language-text"],
+.vp-doc div[class*="language-txt"] { background: transparent; border: 1px solid var(--vp-c-divider); }

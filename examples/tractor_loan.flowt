@@ -6,6 +6,10 @@ yearly_rate = 6.5
 to interest of balance at yearly_rate
     return balance * yearly_rate / 100 / 12
 
+test "a month of interest"
+    check interest of 12000.0 at 10.0 is 100.0
+    check interest of 14500.0 at 0.0 is 0.0
+
 to compare payment with loan at yearly_rate
     if payment <= interest of loan at yearly_rate
         print "${payment with 2 decimals} a month would never pay it off."

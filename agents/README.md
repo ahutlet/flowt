@@ -3,14 +3,15 @@
 50 small tasks, each solved in Flowt, Python and C by the same model. Some read
 input, some work with text and files, and some are small programs: a bank, a
 maze, the game of life. The model gets the task and one example. For Flowt it
-also gets the [guide](../docs/guide.md), about 1,900 tokens long, because it has
-never seen the language. It has no tools. A Flowt program goes through `flowt
+also gets the [guide](../docs/guide.md), because it has never seen the language. It has no tools. A Flowt program goes through `flowt
 fix` first, which costs no tokens. A program that is wrong comes back with the
 error, up to five times.
 
 Tokens are everything the model read and wrote until the program was right, the
 guide and the retries included. Measured with Claude Haiku 5.5, one run for each
-language, Flowt on 2026-12-23 and the others the day before:
+language, Flowt on 2026-12-23 and the others the day before. The guide had about
+1,900 tokens then. With tests, JSON, dates and the network it has 2,400 now, and
+nobody has measured with that one yet:
 
 | Language | Solved | At the first try | Tokens per task | Of them written |
 |---|---|---|---|---|

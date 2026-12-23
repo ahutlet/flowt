@@ -20,7 +20,7 @@ test "fewer than none"
 
 `flowt test eggs.flowt` does them:
 
-```sh
+```txt
 eggs.flowt
   passed  a dozen eggs, and none
   passed  fewer than none
@@ -30,7 +30,7 @@ All 2 tests passed.
 
 If somebody breaks the function later, the test says what came out instead:
 
-```sh
+```txt
 eggs.flowt line 5, "a dozen eggs, and none"
 E0911 eggs.flowt line 6
         check price of 12 at 45 is 5.4

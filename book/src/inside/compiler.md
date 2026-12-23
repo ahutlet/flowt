@@ -26,9 +26,10 @@ version without those checks, and picks one of the two each time.
 
 ## The library
 
-Most of the library is
-[written in Flowt](https://github.com/ahutlet/flowt/tree/main/library). What needs the system,
-like files and the network, is a small amount of C.
+About half of the functions in the library are
+[written in Flowt](https://github.com/ahutlet/flowt/tree/main/library). The others go straight
+to [C](https://github.com/ahutlet/flowt/tree/main/runtime), because they need the system, like
+files and the network, or would be slow in Flowt, like sorting and JSON.
 
 ## Tested on itself
 

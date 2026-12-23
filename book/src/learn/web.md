@@ -86,13 +86,16 @@ print "The picture has {count of picture} bytes."
 `send_request` sends something to a program on the web:
 
 ```flowt
+use json
 use network
 
 headers = ["Content-Type": "application/json"]
-order = "{{\"eggs\": 12}}"
+order = json_of ["eggs": 12]
 answer = send_request "POST" to "https://example.com/orders" with headers with order otherwise fail
 print answer.status
 ```
+
+Most programs on the web want [JSON](/learn/json) and answer with it.
 
 ## Programs that aren't websites
 

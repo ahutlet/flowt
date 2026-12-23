@@ -19,6 +19,7 @@ cargo clippy --all-targets -- -D warnings
 cargo fmt --check
 ./target/release/flowt fmt examples library compiler
 ./target/release/flowt fix my_program.flowt  # writes what its errors say to write
+./target/release/flowt test examples         # the tests inside of our own programs
 ./target/release/flowt run examples/thermostat.flowt
 ```
 

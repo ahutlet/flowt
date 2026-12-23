@@ -23,7 +23,8 @@ An agent writes working Flowt from two pages of guide. It costs about ten times 
 Python, half of it for reading the guide. An agent that writes several programs reads it
 only once.
 
-Measured with Claude Haiku 5.5 on 2026-12-22 and 23. The tasks, every program that was
+Measured with Claude Haiku 5.5 on 2026-12-22 and 23, before Flowt 0.2.0. The guide had
+about 1,900 tokens then and has 2,400 now, so Flowt costs a little more today. The tasks, every program that was
 written, and how to repeat it are in
 [agents](https://github.com/ahutlet/flowt/tree/main/agents).
 

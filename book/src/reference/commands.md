@@ -15,13 +15,14 @@
 ## For tools
 
 - `--json` writes each error as one JSON object on a line, with `code`, `file`, `line`,
-  `column`, `length`, `message` and `fix`.
+  `column`, `length`, `message` and `fix`. `flowt test --json` does that for each check that
+  isn't true, and ends with a line like `{"tests":2,"failed":0}`.
 - `flowt fmt --check` changes nothing, and says which files aren't in the format.
   `flowt fmt -` turns the input into the output.
 - `flowt build --library file.flowt` makes a library for C programs, and its header.
 
-The status is 0 if all went well, 1 for mistakes in a program, and 2 if the program
-stopped with an error while it ran.
+The status is 0 if all went well, 1 for mistakes in a program or a test that failed, and 2
+if the program stopped with an error while it ran.
 
 ## Settings
 

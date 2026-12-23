@@ -50,8 +50,9 @@ the first plan are done: numbers, text, loops, your own functions, lists, maps,
 sets, things, memory that is checked when the program is built, speed close to
 C, values that may be missing, values that have one of several shapes,
 functions for any type, loops on several cores, calling C, and a library for
-text, files, input, sorting, web pages, JSON, dates and tests. The examples show what
-that is enough for:
+text, files, input, sorting, web pages and the clock. Since then a program can
+also have [tests](https://ahutlet.github.io/flowt/learn/tests), read and write
+JSON, and count with dates. The examples show what that is enough for:
 
 - [a tool that searches files](examples/find_text.flowt)
 - [a small database](examples/farm_records.flowt)
@@ -110,7 +111,8 @@ Flowt is meant to be written by agents, so [50 small tasks](agents) measure how
 well that goes. With only a short [guide](docs/guide.md) and `flowt fix`, Claude
 Haiku solved all 50 in Flowt, 47 of them at the first try. That took 3,590
 tokens a task, and about half of them are the guide. C took 1,031 and Python
-353, but the model already knows those.
+353, but the model already knows those. That was before 0.2.0, and the guide has
+grown by a quarter since then.
 
 The other half is a person reading it. Whether that works, only people who
 don't program can say: [ten questions](docs/reading_test.md) to try.
@@ -196,6 +198,7 @@ own data:
 | LLVM IR | `src/llvm.rs` |
 | Runtime, in C | `runtime/` |
 | Formatter and outline | `src/format.rs` |
+| `flowt test` | `src/checker/tests.rs`, `src/testing.rs` |
 
 ## Tests
 

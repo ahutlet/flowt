@@ -77,6 +77,24 @@ does what is indented under it.
 | `nothing` | there is no value |
 | `changing` | this function changes what it gets |
 | `copy of` | another one of the same, so that both can change separately |
+| `test`, `check` | an example of what has to be true |
+
+## Examples that are checked
+
+Some programs have lines like these. Read them first, because they say what the program
+promises:
+
+```flowt
+to price of nights: Int returns Float
+    return nights * 80.0
+
+test "three nights"
+    check price of 3 is 240.0
+```
+
+They don't do anything when the program runs. The command `flowt test` goes through them
+and says which ones are true. If an example isn't what you meant, you have found a mistake
+without reading the rest. [Tests](/learn/tests) says more.
 
 ## Now direct it
 

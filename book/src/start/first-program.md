@@ -57,7 +57,8 @@ You can't break anything this way. A program with a mistake in it doesn't start.
 
 `flowt fix hens.flowt` repairs what is only forgotten, and puts the file into the
 usual format. `flowt check hens.flowt` looks for mistakes without running
-anything.
+anything. Later, `flowt test hens.flowt` can go through
+[examples of what has to be true](/learn/tests).
 
 Next: [Values and text](/learn/values), or let [an agent](/agents/skills) write
 and [read along](/read/reading).

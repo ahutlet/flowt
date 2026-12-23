@@ -1,8 +1,8 @@
 # The library
 
 Each part comes in with a line like `use text` at the top of a program. `flowt fix` adds
-it for you. This page is made from the library itself, which is
-[written in Flowt](https://github.com/ahutlet/flowt/tree/main/library).
+it for you. This page is made from
+[the library itself](https://github.com/ahutlet/flowt/tree/main/library).
 
 `or fails` means that the call needs an `otherwise`, and `or nothing` that there may be
 no value. [Missing and failing](/learn/missing) explains both.
