@@ -680,12 +680,17 @@ let openTopic = null;
 
 function drawLook(seen) {
   drawScale(seen);
-  find("total").textContent = signed(seen.total);
+  const total = signed(seen.total);
+  find("total").textContent = total;
+  find("total").classList.toggle("long", total.length > 6);
   find("verdict").textContent = describe(seen.total);
-  let phase = `Middlegame, with ${seen.middlegame}% of the pieces`;
+  // These have to fit on one line, so that nothing moves.
+  let phase = `Middlegame, ${seen.middlegame}% of pieces`;
   if (seen.middlegame === 100) phase = "All pieces are still there";
   if (seen.middlegame < 25) phase = "Endgame";
-  find("phase").textContent = seen.percent < 100 ? `Hard to win, so only ${seen.percent}% of the lead counts` : phase;
+  if (seen.percent < 100) phase = `Hard to win, ${seen.percent}% counts`;
+  find("phase").textContent = phase;
+  find("phase").title = seen.percent < 100 ? `This is hard to win, so only ${seen.percent}% of the lead counts.` : "";
 
   const list = find("topics");
   if (list.children.length !== seen.topics.length) list.replaceChildren(...seen.topics.map(makeTopic));
@@ -698,7 +703,7 @@ function drawLook(seen) {
     const words = [`A quick look ${seen.depth} ${seen.depth === 1 ? "half-move" : "half-moves"} ahead says `];
     if (seen.mate) words.push(tag("b", `${seen.mate > 0 ? "White" : "Black"} gives checkmate in ${Math.abs(seen.mate)}`));
     else words.push(tag("b", signed(seen.score)));
-    seen.line.slice(0, 6).forEach((move, place) => {
+    seen.line.slice(0, 5).forEach((move, place) => {
       const half = shown + place;
       const number = `${Math.floor(half / 2) + 1}${half % 2 ? "\u2026" : "."} `;
       words.push(place === 0 ? ", with " : " ", tag("span", half % 2 === 0 || place === 0 ? number + move : move));
