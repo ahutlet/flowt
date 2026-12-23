@@ -1,0 +1,238 @@
+# The board: where the pieces stand, whose turn it is, and what else counts for
+# the rules. moves.flowt changes it, and rules.flowt says what is allowed.
+
+# A piece is a number. White has these, and black the same below zero, so a
+# black rook is -4.
+public constant pawn = 1
+public constant knight = 2
+public constant bishop = 3
+public constant rook = 4
+public constant queen = 5
+public constant king = 6
+public constant empty = 0
+
+# The 64 squares lie in a grid that is 10 wide and 12 high, so there is a border
+# around them. A piece that goes off the board finds "outside" there. a1 is
+# square 21, h1 is 28, a2 is 31, and h8 is 98.
+public constant outside = 7
+public constant forward = 10
+public constant sideways = 1
+
+public constant white = 1
+public constant black = -1
+
+public thing Move
+    start: Int
+    target: Int
+    # The piece that a pawn becomes, or 0.
+    promotion: Int
+    # How good it looks before thinking about it. The search tries the moves
+    # that look best first.
+    promise: Int
+
+# Who may still castle, and to which side.
+public thing Castling
+    white_short: Bool
+    white_long: Bool
+    black_short: Bool
+    black_long: Bool
+
+# What a move changes and can't be found out afterwards, to take it back.
+public thing Past
+    move: Move
+    taken: Int
+    taken_at: Int
+    taken_number: Int
+    castling: Castling
+    skipped: Int
+    quiet_moves: Int
+    key: Int
+
+public thing Board
+    # What stands on each square of the grid.
+    squares: List of Int
+    # Where each piece stands, or 0 if it was taken. White has the numbers 0 to
+    # 15, and black 16 to 31. The kings are 0 and 16.
+    places: List of Int
+    # The number of the piece on each square, and 0 on empty ones too.
+    numbers: List of Int
+    # How many pawns each side has on each file: white in 0 to 9 and black in 10
+    # to 19. The files a to h are 1 to 8, so there is always one next to them.
+    pawns: List of Int
+    turn: Int
+    castling: Castling
+    # The square that a pawn just jumped over, if it can be taken there now.
+    skipped: Int
+    # Moves without a capture or a pawn move, counted for each side.
+    quiet_moves: Int
+    # A number that stands for the whole position. The same position always has
+    # the same key, and another one nearly always another.
+    key: Int
+    past: List of Past
+    # A large number for each piece on each square. The key is their sum.
+    key_parts: List of Int
+
+# Files and ranks go from 1 to 8.
+public to file_of square: Int returns Int
+    return square % 10
+
+public to rank_of square: Int returns Int
+    return square // 10 - 1
+
+public to square_at file: Int by rank: Int returns Int
+    return rank * 10 + 10 + file
+
+public to size_of number: Int returns Int
+    if number < 0, return -number
+    return number
+
+# The number of the first piece of a side.
+public to first_piece of side: Int returns Int
+    if side is white, return 0
+    return 16
+
+public to king_square of side: Int in board: Board returns Int
+    if side is white, return board.places[0]
+    return board.places[16]
+
+public to empty_board returns Board
+    squares: List of Int = []
+    numbers: List of Int = []
+    for square in 0 to 119
+        file = square % 10
+        is_on_board = square > 20 and square < 99 and file > 0 and file < 9
+        if is_on_board
+            add empty to changing squares
+        else
+            add outside to changing squares
+        add 0 to changing numbers
+    places: List of Int = []
+    for number in 0 to 31
+        add 0 to changing places
+    pawns: List of Int = []
+    for file in 0 to 19
+        add 0 to changing pawns
+    nobody = Castling(white_short: false, white_long: false, black_short: false, black_long: false)
+    return Board(
+        squares: give squares,
+        places: give places,
+        numbers: give numbers,
+        pawns: give pawns,
+        turn: white,
+        castling: nobody,
+        skipped: 0,
+        quiet_moves: 0,
+        key: 0,
+        past: [],
+        key_parts: new_key_parts,
+    )
+
+# These look random, and are the same every time. Each has 54 bits, so all the
+# parts of one position together aren't too large for a number.
+to new_key_parts returns List of Int
+    parts: List of Int = []
+    seed = 2024
+    for i in 1 to 14 * 120
+        part = 0
+        for third in 1 to 3
+            seed = (seed * 1103515245 + 12345) % 2147483648
+            part = part * 262144 + seed // 8192
+        add part to changing parts
+    return parts
+
+to key_of piece: Int at square: Int in board: Board returns Int
+    return board.key_parts[(piece + 6) * 120 + square]
+
+# What doesn't stand on a square needs parts of the key too: the turn, castling
+# and a skipped square. They take the parts of the empty squares, which no piece
+# uses. The first ones belong to the border.
+constant part_for_turn = 0
+
+to key_of_castling castling: Castling in board: Board returns Int
+    key = 0
+    if castling.white_short, key = key + (key_of empty at 1 in board)
+    if castling.white_long, key = key + (key_of empty at 2 in board)
+    if castling.black_short, key = key + (key_of empty at 3 in board)
+    if castling.black_long, key = key + (key_of empty at 4 in board)
+    return key
+
+public to set_castling to castling: Castling in changing board: Board
+    board.key = board.key - (key_of_castling board.castling in board) + (key_of_castling castling in board)
+    board.castling = castling
+
+public to set_skipped to square: Int in changing board: Board
+    if board.skipped is not 0
+        board.key = board.key - (key_of empty at board.skipped in board)
+    if square is not 0
+        board.key = board.key + (key_of empty at square in board)
+    board.skipped = square
+
+public to switch_turn in changing board: Board
+    part = key_of empty at part_for_turn in board
+    if board.turn is white
+        board.key = board.key + part
+    else
+        board.key = board.key - part
+    board.turn = -board.turn
+
+# Putting pieces on the board and taking them off. Everything else goes through
+# these two, so what the board knows always fits together.
+
+public to put piece: Int with number: Int at square: Int in changing board: Board
+    board.squares[square] = piece
+    board.numbers[square] = number
+    board.places[number] = square
+    board.key = board.key + key_of piece at square in board
+    if piece is pawn, board.pawns[square % 10] = board.pawns[square % 10] + 1
+    if piece is -pawn
+        board.pawns[square % 10 + 10] = board.pawns[square % 10 + 10] + 1
+
+public to lift from square: Int in changing board: Board
+    piece = board.squares[square]
+    board.squares[square] = empty
+    board.places[board.numbers[square]] = 0
+    board.numbers[square] = 0
+    board.key = board.key - key_of piece at square in board
+    if piece is pawn, board.pawns[square % 10] = board.pawns[square % 10] - 1
+    if piece is -pawn
+        board.pawns[square % 10 + 10] = board.pawns[square % 10 + 10] - 1
+
+public to move_piece from start: Int to target: Int in changing board: Board
+    piece = board.squares[start]
+    number = board.numbers[start]
+    lift from start in changing board
+    put piece with number at target in changing board
+
+# Attacks
+
+public constant straight_steps = [10, 1, -10, -1]
+public constant diagonal_steps = [11, 9, -9, -11]
+public constant all_steps = [10, 1, -10, -1, 11, 9, -9, -11]
+public constant knight_steps = [21, 19, 12, 8, -8, -12, -19, -21]
+
+# Whether a side could take something on this square.
+public to is_attacked square: Int by side: Int in board: Board returns Bool
+    behind = square - side * forward
+    if board.squares[behind - sideways] is pawn * side, return true
+    if board.squares[behind + sideways] is pawn * side, return true
+    for step in knight_steps
+        if board.squares[square + step] is knight * side, return true
+    for step in straight_steps
+        attacker = first_seen from square by step in board * side
+        if attacker is rook or attacker is queen, return true
+    for step in diagonal_steps
+        attacker = first_seen from square by step in board * side
+        if attacker is bishop or attacker is queen, return true
+    for step in all_steps
+        if board.squares[square + step] is king * side, return true
+    return false
+
+# The first piece in one direction, or "outside".
+to first_seen from square: Int by step: Int in board: Board returns Int
+    place = square + step
+    while board.squares[place] is empty
+        place = place + step
+    return board.squares[place]
+
+public to is_in_check side: Int in board: Board returns Bool
+    return is_attacked (king_square of side in board) by -side in board

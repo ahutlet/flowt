@@ -1,0 +1,541 @@
+# Who stands better, and by how much, without looking ahead. Each side gets a
+# sheet with points for one topic after the other. The search uses the total,
+# and the page shows the sheets, so what you see there is what the engine sees.
+#
+# What everything is worth is in values.flowt.
+
+use text
+use "board.flowt"
+use "values.flowt"
+
+public thing Sheet
+    material: Score
+    places: Score
+    mobility: Score
+    pawns: Score
+    passed_pawns: Score
+    bishops: Score
+    rooks: Score
+    outposts: Score
+    king_safety: Score
+    under_attack: Score
+    cornering: Score
+    turn: Score
+
+public thing Evaluation
+    white: Sheet
+    black: Sheet
+    # How much of the middlegame is left: 64 with all pieces, 0 without any.
+    middlegame: Int
+    # Less than 100 if the better side will hardly be able to win.
+    percent: Int
+    # White's points minus Black's, in hundredths of a pawn.
+    total: Int
+
+# What the evaluation writes down on the way. Making this takes a moment, so the
+# search makes it once and uses it again. The lists have a page for each side:
+# White's starts at 0, and Black's in the middle.
+public thing Notes
+    # How many pieces look at each square, and how many pawns.
+    looks: List of Int
+    pawn_looks: List of Int
+    # How many pieces of each kind there are.
+    pieces: List of Int
+    # The tables for where pieces like to stand, with 120 squares for each kind.
+    middle_places: List of Int
+    end_places: List of Int
+
+public to evaluation of board: Board with changing notes: Notes returns Evaluation
+    white_sheet = blank_sheet
+    black_sheet = blank_sheet
+    clear changing notes
+    look_with_pawns of white in board with changing notes
+    look_with_pawns of black in board with changing notes
+    judge_pieces of white in board with changing notes into changing white_sheet
+    judge_pieces of black in board with changing notes into changing black_sheet
+    judge_position of white in board with notes into changing white_sheet
+    judge_position of black in board with notes into changing black_sheet
+    if board.turn is white
+        white_sheet.turn = to_move
+    else
+        black_sheet.turn = to_move
+
+    middlegame = 0
+    for kind in knight to queen
+        number = notes.pieces[kind] + notes.pieces[piece_page of black + kind]
+        middlegame = middlegame + number * middlegame_weights[kind]
+    if middlegame > full_middlegame, middlegame = full_middlegame
+    total = (points in white_sheet with middlegame) - (points in black_sheet with middlegame)
+    percent = chance_to_win with total in board with notes
+    return Evaluation(
+        white: white_sheet,
+        black: black_sheet,
+        middlegame: middlegame,
+        percent: percent,
+        total: total * percent // 100,
+    )
+
+# One topic with the points of both sides, in hundredths of a pawn, for people to
+# read.
+public thing Topic
+    name: Text
+    meaning: Text
+    white: Int
+    black: Int
+
+public to topics_of seen: Evaluation returns List of Topic
+    return [
+        topic about "Material" with "What the pieces are worth." from seen.white.material to seen.black.material in seen,
+        topic about "Placement" with "How well the pieces stand on their squares." from seen.white.places to seen.black.places in seen,
+        topic about "Mobility" with "How many safe squares the pieces can go to, more or less than usual." from seen.white.mobility to seen.black.mobility in seen,
+        topic about "King safety" with "Pawns in front of the king, open files next to it, and pieces that look at it." from seen.white.king_safety to seen.black.king_safety in seen,
+        topic about "Pawn structure" with "Pawns that protect each other help. Doubled, isolated and backward ones cost." from seen.white.pawns to seen.black.pawns in seen,
+        topic about "Passed pawns" with "Pawns that no other pawn can stop, and how far they are." from seen.white.passed_pawns to seen.black.passed_pawns in seen,
+        topic about "Under attack" with "Own pieces that are attacked by a pawn, or attacked and not protected." from seen.white.under_attack to seen.black.under_attack in seen,
+        topic about "Bishop pair" with "Two bishops cover squares of both colours." from seen.white.bishops to seen.black.bishops in seen,
+        topic about "Rooks" with "Rooks on open files and on the seventh rank." from seen.white.rooks to seen.black.rooks in seen,
+        topic about "Outposts" with "Knights and bishops far up the board that no pawn can chase away." from seen.white.outposts to seen.black.outposts in seen,
+        topic about "Cornering" with "Driving a king that is left alone to the edge." from seen.white.cornering to seen.black.cornering in seen,
+        topic about "Turn" with "Being the one to move." from seen.white.turn to seen.black.turn in seen,
+    ]
+
+to topic about name: Text with meaning: Text from white_score: Score to black_score: Score in seen: Evaluation returns Topic
+    white_points = mix of white_score with seen.middlegame
+    black_points = mix of black_score with seen.middlegame
+    return Topic(name: copy of name, meaning: copy of meaning, white: white_points, black: black_points)
+
+# The pieces of a side, one after the other
+
+to judge_pieces of side: Int in board: Board with changing notes: Notes into changing sheet: Sheet
+    first = first_piece of side
+    for number in first to first + 15
+        square = board.places[number]
+        if square is 0, continue
+        kind = board.squares[square] * side
+        counted = piece_page of side + kind
+        notes.pieces[counted] = notes.pieces[counted] + 1
+        add_score piece_values[kind] to changing sheet.material
+        place = kind * 120 + upright square by side
+        liked = Score(middle: notes.middle_places[place], end: notes.end_places[place])
+        add_score liked to changing sheet.places
+        if kind is pawn
+            judge_pawn at square by side in board with notes into changing sheet
+        else if kind is knight
+            moves = look_by_steps from square by side in board with changing notes
+            add_scores knight_move by (moves - usual_knight_moves) to changing sheet.mobility
+            if is_outpost square by side in board with notes
+                add_score knight_outpost to changing sheet.outposts
+        else if kind is bishop
+            moves = look_along diagonal_steps from square by side in board with changing notes
+            add_scores bishop_move by (moves - usual_bishop_moves) to changing sheet.mobility
+            if is_outpost square by side in board with notes
+                add_score bishop_outpost to changing sheet.outposts
+        else if kind is rook
+            moves = look_along straight_steps from square by side in board with changing notes
+            add_scores rook_move by (moves - usual_rook_moves) to changing sheet.mobility
+            judge_rook at square by side in board into changing sheet
+        else if kind is queen
+            moves = look_along all_steps from square by side in board with changing notes
+            add_scores queen_move by (moves - usual_queen_moves) to changing sheet.mobility
+        else
+            for step in all_steps
+                look at square + step by side with changing notes
+    if notes.pieces[piece_page of side + bishop] > 1
+        add_score bishop_pair to changing sheet.bishops
+
+to judge_pawn at square: Int by side: Int in board: Board with notes: Notes into changing sheet: Sheet
+    own = piece_page of side + file_of square
+    has_neighbours = board.pawns[own - 1] > 0 or board.pawns[own + 1] > 0
+    is_protected = notes.pawn_looks[square_page of side + square] > 0
+    is_beside = board.squares[square - sideways] is pawn * side or board.squares[square + sideways] is pawn * side
+    if board.pawns[own] > 1, add_score doubled_pawn to changing sheet.pawns
+    if not has_neighbours
+        add_score isolated_pawn to changing sheet.pawns
+    else if is_protected or is_beside
+        add_score connected_pawn to changing sheet.pawns
+    else if is_backward square by side in board with notes
+        add_score backward_pawn to changing sheet.pawns
+
+# Whether the square in front is guarded by a pawn of the other side, and all
+# pawns that could help have gone past.
+to is_backward square: Int by side: Int in board: Board with notes: Notes returns Bool
+    if notes.pawn_looks[square_page of (-side) + square + side * forward] is 0
+        return false
+    beside = square - side * forward
+    while board.squares[beside] is not outside
+        if board.squares[beside - sideways] is pawn * side, return false
+        if board.squares[beside + sideways] is pawn * side, return false
+        beside = beside - side * forward
+    return true
+
+# Whether a pawn protects this square on rank 4, 5 or 6, and no pawn of the
+# other side can ever chase away what stands there.
+to is_outpost square: Int by side: Int in board: Board with notes: Notes returns Bool
+    rank = own_rank of square by side
+    if rank < 4 or rank > 6, return false
+    if notes.pawn_looks[square_page of side + square] is 0, return false
+    beside = square + side * forward
+    while board.squares[beside] is not outside
+        if board.squares[beside - sideways] is pawn * -side, return false
+        if board.squares[beside + sideways] is pawn * -side, return false
+        beside = beside + side * forward
+    return true
+
+to judge_rook at square: Int by side: Int in board: Board into changing sheet: Sheet
+    file = file_of square
+    if board.pawns[piece_page of side + file] is 0
+        if board.pawns[piece_page of (-side) + file] is 0
+            add_score rook_on_open_file to changing sheet.rooks
+        else
+            add_score rook_on_half_open_file to changing sheet.rooks
+    # The seventh rank is good while there is something to attack.
+    other_king = king_square of (-side) in board
+    if own_rank of square by side is 7 and own_rank of other_king by side > 6
+        add_score rook_on_seventh to changing sheet.rooks
+
+# What needs to know where the pieces of both sides look
+
+to judge_position of side: Int in board: Board with notes: Notes into changing sheet: Sheet
+    judge_shield of side in board into changing sheet
+    judge_danger of side in board with notes into changing sheet
+    first = first_piece of side
+    for number in first + 1 to first + 15
+        square = board.places[number]
+        if square is 0, continue
+        kind = board.squares[square] * side
+        judge_threat to kind at square by side with notes into changing sheet
+        if kind is pawn and is_passed square by side in board
+            judge_passed_pawn at square by side in board with notes into changing sheet
+    if is_bare (-side) with notes
+        judge_cornering of side in board with notes into changing sheet
+
+# The pawns in front of the king, and the files next to it.
+to judge_shield of side: Int in board: Board into changing sheet: Sheet
+    square = king_square of side in board
+    for beside in square - sideways to square + sideways
+        close = board.squares[beside + side * forward]
+        if close is outside, continue
+        if close is pawn * side
+            add_score close_shield to changing sheet.king_safety
+        else if board.squares[beside + 2 * side * forward] is pawn * side
+            add_score far_shield to changing sheet.king_safety
+        file = file_of beside
+        if board.pawns[piece_page of side + file] > 0, continue
+        if board.pawns[piece_page of (-side) + file] > 0
+            add_score half_open_file_at_king to changing sheet.king_safety
+        else
+            add_score open_file_at_king to changing sheet.king_safety
+
+# How many pieces of the other side look at the squares around the king.
+to judge_danger of side: Int in board: Board with notes: Notes into changing sheet: Sheet
+    square = king_square of side in board
+    danger = 0
+    for step in all_steps
+        near = square + step
+        looks = notes.looks[square_page of (-side) + near]
+        if looks is 0 or board.squares[near] is outside, continue
+        danger = danger + looks
+        is_only_king = notes.looks[square_page of side + near] is 1
+        if is_only_king, danger = danger + looks
+    if danger >= count of king_danger, danger = count of king_danger - 1
+    cost = king_danger[danger]
+    if notes.pieces[piece_page of (-side) + queen] is 0
+        cost = cost // danger_without_queen
+    add_score Score(middle: -cost, end: 0) to changing sheet.king_safety
+
+to judge_threat to kind: Int at square: Int by side: Int with notes: Notes into changing sheet: Sheet
+    if kind is not pawn and notes.pawn_looks[square_page of (-side) + square] > 0
+        add_score attacked_by_pawn to changing sheet.under_attack
+    else if notes.looks[square_page of (-side) + square] > 0 and notes.looks[square_page of side + square] is 0
+        if kind is pawn
+            add_score hanging_pawn to changing sheet.under_attack
+        else
+            add_score hanging_piece to changing sheet.under_attack
+
+# Whether no pawn of the other side can stop this one, or take it on its way.
+to is_passed square: Int by side: Int in board: Board returns Bool
+    theirs = piece_page of (-side) + file_of square
+    if board.pawns[theirs - 1] is 0 and board.pawns[theirs] is 0 and board.pawns[theirs + 1] is 0
+        return true
+    ahead = square + side * forward
+    while board.squares[ahead] is not outside
+        for beside in ahead - sideways to ahead + sideways
+            if board.squares[beside] is pawn * -side, return false
+        ahead = ahead + side * forward
+    return true
+
+to judge_passed_pawn at square: Int by side: Int in board: Board with notes: Notes into changing sheet: Sheet
+    rank = own_rank of square by side
+    add_score passed_pawns[rank - 1] to changing sheet.passed_pawns
+    if notes.pawn_looks[square_page of side + square] > 0
+        add_score protected_passed_pawn to changing sheet.passed_pawns
+    if rank < 4, return
+    steps = rank - 3
+    next = square + side * forward
+    own_king = king_square of side in board
+    other_king = king_square of (-side) in board
+    closer = (distance from other_king to next) - (distance from own_king to next)
+    add_scores kings_near_passed_pawn by closer to changing sheet.passed_pawns
+    if board.squares[next] is not empty
+        add_scores blocked_passed_pawn by steps to changing sheet.passed_pawns
+        return
+
+    ahead = next
+    while board.squares[ahead] is empty and notes.looks[square_page of (-side) + ahead] is 0
+        ahead = ahead + side * forward
+    if board.squares[ahead] is outside
+        add_scores free_way by steps to changing sheet.passed_pawns
+    if has_pieces (-side) with notes, return
+    # A pawn can run if the king isn't as close to its last square.
+    last = ahead
+    while board.squares[last] is empty
+        last = last + side * forward
+    if board.squares[last] is not outside, return
+    moves_left = 8 - rank
+    moves_of_king = distance from other_king to (last - side * forward)
+    if board.turn is not side, moves_of_king = moves_of_king - 1
+    if moves_of_king > moves_left
+        add_score runaway_pawn to changing sheet.passed_pawns
+
+# Against a king alone: push it to the edge, and bring the own king closer. With
+# a bishop and a knight only the corners of the bishop's colour will do.
+to judge_cornering of side: Int in board: Board with notes: Notes into changing sheet: Sheet
+    own = piece_page of side
+    has_heavy_piece = notes.pieces[own + rook] + notes.pieces[own + queen] > 0
+    has_light_pieces = notes.pieces[own + bishop] + notes.pieces[own + knight] > 1 and notes.pieces[own + bishop] > 0
+    if not has_heavy_piece and not has_light_pieces, return
+    own_king = king_square of side in board
+    other_king = king_square of (-side) in board
+    away = steps_from_centre other_king
+    if not has_heavy_piece and notes.pieces[own + bishop] is 1
+        away = 14 - 2 * (steps_to_corner from other_king with (bishop_colour of side in board))
+    add_scores king_far_from_centre by away to changing sheet.cornering
+    add_scores kings_close by (7 - (distance from own_king to other_king)) to changing sheet.cornering
+
+# In hundredths: an advantage counts less if it can hardly be won.
+to chance_to_win with total: Int in board: Board with notes: Notes returns Int
+    better = white
+    if total < 0, better = black
+    own = piece_page of better
+    other = piece_page of (-better)
+    light = notes.pieces[own + knight] + notes.pieces[own + bishop]
+    other_light = notes.pieces[other + knight] + notes.pieces[other + bishop]
+    heavy = notes.pieces[own + rook] * 5 + notes.pieces[own + queen] * 9
+    other_heavy = notes.pieces[other + rook] * 5 + notes.pieces[other + queen] * 9
+    # Without pawns, one light piece more isn't enough, and neither are two
+    # knights.
+    if notes.pieces[own + pawn] is 0
+        ahead = heavy + light * 3 - other_heavy - other_light * 3
+        if ahead < 4, return 15
+        if heavy is 0 and notes.pieces[own + bishop] is 0, return 10
+    # Bishops that never meet, on squares of different colours.
+    has_only_bishop = heavy is 0 and light is 1 and notes.pieces[own + bishop] is 1
+    other_has_only_bishop = other_heavy is 0 and other_light is 1 and notes.pieces[other + bishop] is 1
+    if has_only_bishop and other_has_only_bishop
+        if bishop_colour of white in board is not bishop_colour of black in board
+            return 55
+    return 100
+
+# Looking around: which squares a piece attacks, and how many it can go to
+
+to look_with_pawns of side: Int in board: Board with changing notes: Notes
+    first = first_piece of side
+    for number in first + 1 to first + 15
+        square = board.places[number]
+        if square is 0 or board.squares[square] is not pawn * side, continue
+        for target in [square + side * forward - sideways, square + side * forward + sideways]
+            look at target by side with changing notes
+            seen = square_page of side + target
+            notes.pawn_looks[seen] = notes.pawn_looks[seen] + 1
+
+to look at square: Int by side: Int with changing notes: Notes
+    seen = square_page of side + square
+    notes.looks[seen] = notes.looks[seen] + 1
+
+# Squares that a pawn of the other side guards don't count as places to go to,
+# and neither do those with an own piece.
+to look_by_steps from square: Int by side: Int in board: Board with changing notes: Notes returns Int
+    moves = 0
+    for step in knight_steps
+        target = square + step
+        found = board.squares[target]
+        if found is outside, continue
+        look at target by side with changing notes
+        if found * side <= 0 and notes.pawn_looks[square_page of (-side) + target] is 0
+            moves = moves + 1
+    return moves
+
+to look_along steps: List of Int from square: Int by side: Int in board: Board with changing notes: Notes returns Int
+    moves = 0
+    for step in steps
+        target = square + step
+        while board.squares[target] is empty
+            look at target by side with changing notes
+            if notes.pawn_looks[square_page of (-side) + target] is 0
+                moves = moves + 1
+            target = target + step
+        found = board.squares[target]
+        if found is outside, continue
+        look at target by side with changing notes
+        if found * side < 0 and notes.pawn_looks[square_page of (-side) + target] is 0
+            moves = moves + 1
+    return moves
+
+# Places and distances
+
+# Where the square_page of a side starts in the notes about squares, and in those about
+# pieces and files.
+to square_page of side: Int returns Int
+    if side is white, return 0
+    return 120
+
+to piece_page of side: Int returns Int
+    if side is white, return 0
+    return 10
+
+# The rank as this side counts it, so its own pawns start on the 2nd.
+to own_rank of square: Int by side: Int returns Int
+    if side is white, return rank_of square
+    return 9 - rank_of square
+
+# The same square for White, if the board is turned around for Black.
+to upright square: Int by side: Int returns Int
+    if side is white, return square
+    return square_at (file_of square) by (9 - rank_of square)
+
+# How many steps a king needs from one to the other.
+to distance from square: Int to other: Int returns Int
+    files = size_of (file_of square - file_of other)
+    ranks = size_of (rank_of square - rank_of other)
+    if files > ranks, return files
+    return ranks
+
+# From 0 in the centre to 6 in a corner.
+to steps_from_centre square: Int returns Int
+    return steps_from_middle (file_of square) + steps_from_middle (rank_of square)
+
+to steps_from_middle line: Int returns Int
+    if line > 4, return line - 5
+    return 4 - line
+
+# 0 if the bishop of a side is on dark squares, such as a1, and 1 on light ones.
+to bishop_colour of side: Int in board: Board returns Int
+    first = first_piece of side
+    for number in first to first + 15
+        square = board.places[number]
+        if square is not 0 and board.squares[square] is bishop * side
+            return colour_of square
+    return 0
+
+to colour_of square: Int returns Int
+    return (file_of square + rank_of square) % 2
+
+# Along the ranks and files, to the nearest corner of this colour.
+to steps_to_corner from square: Int with colour: Int returns Int
+    fewest = 14
+    for corner in [21, 28, 91, 98]
+        steps = size_of (file_of square - file_of corner) + size_of (rank_of square - rank_of corner)
+        if colour_of corner is colour and steps < fewest, fewest = steps
+    return fewest
+
+to has_pieces side: Int with notes: Notes returns Bool
+    own = piece_page of side
+    return notes.pieces[own + knight] + notes.pieces[own + bishop] + notes.pieces[own + rook] + notes.pieces[own + queen] > 0
+
+# Whether a side has only its king left.
+to is_bare side: Int with notes: Notes returns Bool
+    return notes.pieces[piece_page of side + pawn] is 0 and not (has_pieces side with notes)
+
+# Points
+
+to add_score score: Score to changing total: Score
+    total.middle = total.middle + score.middle
+    total.end = total.end + score.end
+
+to add_scores score: Score by times: Int to changing total: Score
+    total.middle = total.middle + score.middle * times
+    total.end = total.end + score.end * times
+
+# One number for both parts of the game, with as much from each as there is of
+# the middlegame.
+public to mix of score: Score with middlegame: Int returns Int
+    return (score.middle * middlegame + score.end * (full_middlegame - middlegame)) // full_middlegame
+
+to points in sheet: Sheet with middlegame: Int returns Int
+    sum = mix of sheet.material with middlegame
+    sum = sum + mix of sheet.places with middlegame
+    sum = sum + mix of sheet.mobility with middlegame
+    sum = sum + mix of sheet.pawns with middlegame
+    sum = sum + mix of sheet.passed_pawns with middlegame
+    sum = sum + mix of sheet.bishops with middlegame
+    sum = sum + mix of sheet.rooks with middlegame
+    sum = sum + mix of sheet.outposts with middlegame
+    sum = sum + mix of sheet.king_safety with middlegame
+    sum = sum + mix of sheet.under_attack with middlegame
+    sum = sum + mix of sheet.cornering with middlegame
+    sum = sum + mix of sheet.turn with middlegame
+    return sum
+
+to blank_sheet returns Sheet
+    none = Score(middle: 0, end: 0)
+    return Sheet(
+        material: none,
+        places: none,
+        mobility: none,
+        pawns: none,
+        passed_pawns: none,
+        bishops: none,
+        rooks: none,
+        outposts: none,
+        king_safety: none,
+        under_attack: none,
+        cornering: none,
+        turn: none,
+    )
+
+# Notes
+
+public to new_notes returns Notes or fails
+    middle_places = places_from [
+        copy of pawn_places_middle, copy of knight_places_middle, copy of bishop_places_middle,
+        copy of rook_places_middle, copy of queen_places_middle, copy of king_places_middle,
+    ] otherwise fail
+    end_places = places_from [
+        copy of pawn_places_end, copy of knight_places_end, copy of bishop_places_end,
+        copy of rook_places_end, copy of queen_places_end, copy of king_places_end,
+    ] otherwise fail
+    return Notes(
+        looks: zeros by 240,
+        pawn_looks: zeros by 240,
+        pieces: zeros by 20,
+        middle_places: give middle_places,
+        end_places: give end_places,
+    )
+
+to zeros by size: Int returns List of Int
+    list: List of Int = []
+    for i in 1 to size
+        add 0 to changing list
+    return list
+
+to clear changing notes: Notes
+    for i in 0 to 239
+        notes.looks[i] = 0
+        notes.pawn_looks[i] = 0
+    for i in 0 to 19
+        notes.pieces[i] = 0
+
+# Reads the tables from values.flowt, the first one for pawns.
+to places_from tables: List of List of Text returns List of Int or fails
+    places = zeros by (7 * 120)
+    for i, table in tables
+        if count of table is not 8
+            fail "Each table in values.flowt needs 8 ranks."
+        for line, rank in table
+            numbers = words of rank
+            if count of numbers is not 8
+                fail "Each rank in values.flowt needs 8 numbers, not \"{rank}\"."
+            for column, number in numbers
+                square = square_at column + 1 by (8 - line)
+                places[(i + 1) * 120 + square] = Int from number otherwise fail
+    return places

@@ -1,0 +1,213 @@
+# What the browser gets to know: the game after some moves, what the engine sees
+# in a position, and its next move. Nothing is kept between two questions. Each
+# one comes with all moves of the game so far, and they are checked every time.
+
+use text
+use "board.flowt"
+use "evaluation.flowt"
+use "json.flowt"
+use "levels.flowt"
+use "moves.flowt"
+use "notation.flowt"
+use "openings.flowt"
+use "rules.flowt"
+use "search.flowt"
+use "values.flowt"
+
+constant most_moves = 1500
+
+public to all_levels returns Text
+    list: List of Text = []
+    for level in levels
+        name = text_field "name" with level.name
+        meaning = text_field "meaning" with level.meaning
+        add (json_thing of [give name, give meaning]) to changing list
+    return json_list of list
+
+# A game, played through from its first move.
+thing Game
+    board: Board
+    # The moves as chess players write them, and for the browser what the board
+    # looked like at the start and after each move.
+    written: List of Text
+    positions: List of Text
+    # The pieces that White has taken, and those that Black has.
+    white_took: Text
+    black_took: Text
+
+# The questions are "/game", "/look" and "/move". A wrong one fails with the
+# reason.
+public to answer_to path: Text with fields: Map of Text to Text returns Text or fails
+    game = game_from (fields["moves"] otherwise "") otherwise fail
+    moves = legal_moves of changing game.board
+    if path is "/game", return state_of game with moves
+    if path is "/look"
+        answer = look_at changing game with moves otherwise fail
+        return answer
+    number = Int from (fields["level"] otherwise "") otherwise fail "The level has to be a number."
+    if number < 1 or number > count of levels
+        fail "There are levels 1 to {count of levels}."
+    if ending_of game.board with moves is not Playing, fail "The game is over."
+    answer = answer_of_engine in changing game with moves at levels[number - 1] otherwise fail
+    return answer
+
+# Goes through the moves that the browser sent, such as "e2e4 e7e5", and checks
+# each of them.
+to game_from line: Text returns Game or fails
+    board = board_from start_position otherwise fail
+    game = Game(board: give board, written: [], positions: [], white_took: "", black_took: "")
+    add_position of "" with "" to changing game
+    list = words of line
+    if count of list > most_moves
+        fail "This game is too long: {most_moves} moves are the most."
+    for i, wanted in list
+        moves = legal_moves of changing game.board
+        if ending_of game.board with moves is not Playing
+            fail "The game was over before move {i + 1}."
+        move = move_called wanted in moves otherwise fail "Move {i + 1} isn't possible: {part of wanted from 0 to 9}"
+        text = written move with moves in changing game.board
+        taken = taken_by move in game.board
+        if taken is not empty
+            if game.board.turn is white
+                game.white_took = "{game.white_took}{letter_of taken}"
+            else
+                game.black_took = "{game.black_took}{letter_of taken}"
+        play move in changing game.board
+        add_position of (plain_move move) with text to changing game
+        add give text to changing game.written
+    return game
+
+to move_called wanted: Text in moves: List of Move returns Move or nothing
+    for move in moves
+        if plain_move move is wanted, return move
+    return nothing
+
+# Adds the position as it is now, and the move that led to it.
+to add_position of move: Text with text: Text to changing game: Game
+    check = ""
+    if is_in_check game.board.turn in game.board
+        check = name_of_square (king_square of game.board.turn in game.board)
+    add (json_thing of [
+        text_field "board" with (picture_of game.board),
+        text_field "move" with move,
+        text_field "written" with text,
+        text_field "check" with check,
+        text_field "whiteTook" with game.white_took,
+        text_field "blackTook" with game.black_took,
+        value_field "lead" with "{lead_on game.board}",
+    ]) to changing game.positions
+
+# How far White is ahead, the way players count it: a pawn is 1, a knight and a
+# bishop 3, a rook 5 and a queen 9.
+constant simple_values = [0, 1, 3, 3, 5, 9, 0]
+
+to lead_on board: Board returns Int
+    lead = 0
+    for number, square in board.places
+        if square is 0, continue
+        value = simple_values[size_of board.squares[square]]
+        if number < 16
+            lead = lead + value
+        else
+            lead = lead - value
+    return lead
+
+# The whole game, and what can happen next.
+to state_of game: Game with moves: List of Move returns Text
+    ending = ending_of game.board with moves
+    allowed: List of Text = []
+    if ending is Playing
+        for move in moves
+            add (json_text of (plain_move move)) to changing allowed
+    return json_thing of [
+        value_field "positions" with (json_list of game.positions),
+        text_field "turn" with (name_of_side game.board.turn),
+        value_field "moves" with (json_list of allowed),
+        value_field "ending" with (json_ending of ending with game.board.turn),
+        text_field "opening" with (opening_name of game.written),
+    ]
+
+to name_of_side side: Int returns Text
+    if side is white, return "white"
+    return "black"
+
+to json_ending of ending: Ending with turn: Int returns Text
+    winner = ""
+    match ending
+        Playing, return "null"
+        Checkmate
+            winner = name_of_side (-turn)
+            reason = "Checkmate"
+        Stalemate, reason = "Stalemate"
+        Fifty_moves, reason = "Fifty moves without a capture or a pawn move"
+        Repetition, reason = "The same position for the third time"
+        Too_few_pieces, reason = "Not enough pieces left for checkmate"
+    return json_thing of [text_field "winner" with winner, text_field "reason" with reason]
+
+# What the evaluation says about the position, topic by topic, and what a short
+# search says about it.
+constant seconds_for_look = 0.15
+
+to look_at changing game: Game with moves: List of Move returns Text or fails
+    notes = new_notes otherwise fail
+    seen = evaluation of game.board with changing notes
+    topics: List of Text = []
+    for topic in topics_of seen
+        add (json_thing of [
+            text_field "name" with topic.name,
+            text_field "meaning" with topic.meaning,
+            value_field "white" with "{topic.white}",
+            value_field "black" with "{topic.black}",
+        ]) to changing topics
+    fields = [
+        value_field "topics" with (json_list of topics),
+        value_field "total" with "{seen.total}",
+        value_field "percent" with "{seen.percent}",
+        value_field "middlegame" with "{seen.middlegame * 100 // full_middlegame}",
+    ]
+    ending = ending_of game.board with moves
+    match ending
+        Playing
+            thinker = new_thinker with seconds_for_look otherwise fail
+            thought = think about changing game.board to 60 with changing thinker
+            add_thought thought about changing game.board to changing fields
+        Checkmate
+            add (value_field "score" with "{-checkmate_score * game.board.turn}") to changing fields
+        else
+            add (value_field "score" with "0") to changing fields
+    return json_thing of fields
+
+# The move of the engine, from an opening it knows or by thinking.
+to answer_of_engine in changing game: Game with moves: List of Move at level: Level returns Text or fails
+    if count of game.written < level.openings * 2
+        known = opening_move from game.written otherwise ""
+        for move in moves
+            text = written move with moves in changing game.board
+            if text is known
+                return json_thing of [text_field "move" with (plain_move move)]
+    thought = choose_move in changing game.board at level otherwise fail
+    fields = [text_field "move" with (plain_move thought.move)]
+    add_thought thought about changing game.board to changing fields
+    return json_thing of fields
+
+# The score is White's, in hundredths of a pawn. If a checkmate was found, "mate"
+# says in how many moves, below zero if Black gives it.
+to add_thought thought: Thought about changing board: Board to changing fields: List of Text
+    score = thought.score * board.turn
+    add (value_field "score" with "{score}") to changing fields
+    if size_of score > sure_win
+        mate = (checkmate_score - size_of score + 1) // 2
+        if score < 0, mate = -mate
+        add (value_field "mate" with "{mate}") to changing fields
+    add (value_field "depth" with "{thought.depth}") to changing fields
+    add (value_field "seen" with "{thought.positions}") to changing fields
+    add (value_field "seconds" with "{thought.seconds with 2 decimals}") to changing fields
+    line: List of Text = []
+    for move in thought.line
+        moves = legal_moves of changing board
+        text = written move with moves in changing board
+        add (json_text of text) to changing line
+        play move in changing board
+    for move in thought.line
+        take_back_move in changing board
+    add (value_field "line" with (json_list of line)) to changing fields

@@ -1,0 +1,149 @@
+# The rules: which moves are allowed, and how a game ends.
+
+use "board.flowt"
+use "moves.flowt"
+
+public choice Ending
+    Playing
+    Checkmate
+    Stalemate
+    Fifty_moves
+    Repetition
+    Too_few_pieces
+
+# The moves of the side whose turn it is. Some of them may leave its own king in
+# check. legal_moves leaves those out.
+public to possible_moves of board: Board with only_captures: Bool returns List of Move
+    moves: List of Move = []
+    side = board.turn
+    first = first_piece of side
+    for number in first to first + 15
+        start = board.places[number]
+        if start is 0, continue
+        kind = board.squares[start] * side
+        if kind is pawn
+            add_pawn_moves from start with board with only_captures to changing moves
+        else if kind is knight
+            add_steps from start by knight_steps with board with only_captures to changing moves
+        else if kind is bishop
+            add_slides from start by diagonal_steps with board with only_captures to changing moves
+        else if kind is rook
+            add_slides from start by straight_steps with board with only_captures to changing moves
+        else if kind is queen
+            add_slides from start by all_steps with board with only_captures to changing moves
+        else
+            add_steps from start by all_steps with board with only_captures to changing moves
+            if not only_captures, add_castling with board to changing moves
+    return moves
+
+to add_move from start: Int into target: Int to changing moves: List of Move
+    add Move(start: start, target: target, promotion: 0, promise: 0) to changing moves
+
+to add_steps from start: Int by steps: List of Int with board: Board with only_captures: Bool to changing moves: List of Move
+    for step in steps
+        found = board.squares[start + step]
+        if found is outside, continue
+        if found * board.turn < 0 or (found is empty and not only_captures)
+            add_move from start into start + step to changing moves
+
+to add_slides from start: Int by steps: List of Int with board: Board with only_captures: Bool to changing moves: List of Move
+    for step in steps
+        target = start + step
+        while board.squares[target] is empty
+            if not only_captures
+                add_move from start into target to changing moves
+            target = target + step
+        found = board.squares[target]
+        if found is not outside and found * board.turn < 0
+            add_move from start into target to changing moves
+
+to add_pawn_moves from start: Int with board: Board with only_captures: Bool to changing moves: List of Move
+    side = board.turn
+    target = start + side * forward
+    if board.squares[target] is empty
+        if not only_captures or rank_of target is 1 or rank_of target is 8
+            add_pawn_move from start into target to changing moves
+        is_at_home = rank_of start is 2 and side is white or rank_of start is 7 and side is black
+        if is_at_home and not only_captures and board.squares[target + side * forward] is empty
+            add_move from start into target + side * forward to changing moves
+    for diagonal in [target - sideways, target + sideways]
+        found = board.squares[diagonal]
+        if diagonal is board.skipped or (found is not outside and found * side < 0)
+            add_pawn_move from start into diagonal to changing moves
+
+# On the last rank a pawn becomes another piece.
+to add_pawn_move from start: Int into target: Int to changing moves: List of Move
+    if rank_of target is 1 or rank_of target is 8
+        for piece in [queen, rook, bishop, knight]
+            add Move(start: start, target: target, promotion: piece, promise: 0) to changing moves
+    else
+        add_move from start into target to changing moves
+
+# The king may not castle out of check or across a square that is attacked. That
+# it doesn't end in check is looked at later, as for every move.
+to add_castling with board: Board to changing moves: List of Move
+    side = board.turn
+    home = 25
+    may_go_short = board.castling.white_short
+    may_go_long = board.castling.white_long
+    if side is black
+        home = 95
+        may_go_short = board.castling.black_short
+        may_go_long = board.castling.black_long
+    if not may_go_short and not may_go_long, return
+    if is_attacked home by -side in board, return
+    if may_go_short and board.squares[home + 1] is empty and board.squares[home + 2] is empty
+        if not (is_attacked home + 1 by -side in board)
+            add_move from home into home + 2 to changing moves
+    is_free = board.squares[home - 1] is empty and board.squares[home - 2] is empty and board.squares[home - 3] is empty
+    if may_go_long and is_free and not (is_attacked home - 1 by -side in board)
+        add_move from home into home - 2 to changing moves
+
+public to legal_moves of changing board: Board returns List of Move
+    side = board.turn
+    legal: List of Move = []
+    for move in possible_moves of board with false
+        play move in changing board
+        if not (is_in_check side in board), add move to changing legal
+        take_back_move in changing board
+    return legal
+
+# How the game stands, after legal_moves gave these moves.
+public to ending_of board: Board with moves: List of Move returns Ending
+    if count of moves is 0
+        if is_in_check board.turn in board, return Checkmate
+        return Stalemate
+    if times_repeated board > 1, return Repetition
+    if board.quiet_moves >= 100, return Fifty_moves
+    if has_too_few_pieces board, return Too_few_pieces
+    return Playing
+
+# How often this position was there before, with the same side to move. A capture
+# or a pawn move can't be undone, so there is no need to look further back.
+public to times_repeated board: Board returns Int
+    times = 0
+    back = 2
+    while back <= board.quiet_moves and back <= count of board.past
+        if board.past[count of board.past - back].key is board.key
+            times = times + 1
+        back = back + 2
+    return times
+
+# Whether nobody can give checkmate any more: at most one knight or bishop is
+# left besides the kings, or only bishops on squares of one colour.
+public to has_too_few_pieces board: Board returns Bool
+    knights = 0
+    dark_bishops = 0
+    light_bishops = 0
+    for square in board.places
+        kind = size_of board.squares[square]
+        if square is 0 or kind is king, continue
+        if kind is pawn or kind is rook or kind is queen, return false
+        if kind is knight
+            knights = knights + 1
+        else if (file_of square + rank_of square) % 2 is 0
+            dark_bishops = dark_bishops + 1
+        else
+            light_bishops = light_bishops + 1
+    if knights is 0, return dark_bishops is 0 or light_bishops is 0
+    return knights is 1 and dark_bishops + light_bishops is 0

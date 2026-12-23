@@ -54,10 +54,14 @@ that is enough for:
 - [a tool that searches files](examples/find_text.flowt)
 - [a small database](examples/farm_records.flowt)
 - [a web site](examples/web/farm_site.flowt)
+- [chess against the computer](examples/chess/chess.flowt), on a page in the
+  browser
 - [a game in the terminal](examples/dark_cellar.flowt), and
   [one in a window](examples/egg_catcher/egg_catcher.flowt), which needs SDL3
 
 <p align="center"><img src="docs/egg_catcher.png" width="240" alt="Hens drop eggs, and a basket catches them"></p>
+
+<p align="center"><img src="docs/chess.png" width="720" alt="A chess game in the browser, with what the engine thinks of each side"></p>
 
 The first stage of the compiler, the lexer, is also written
 [in Flowt](compiler/lexer.flowt). It gives the same tokens as the one in Rust

@@ -1,0 +1,125 @@
+# Playing a move on the board, and taking it back. The move has to be possible:
+# rules.flowt knows which ones are.
+
+use "board.flowt"
+
+public to play move: Move in changing board: Board
+    side = board.turn
+    piece = board.squares[move.start]
+    kind = piece * side
+    # A pawn that takes another one in passing doesn't land on its square.
+    taken_at = move.target
+    if kind is pawn and move.target is board.skipped
+        taken_at = move.target - side * forward
+    taken = board.squares[taken_at]
+    add Past(
+        move: move,
+        taken: taken,
+        taken_at: taken_at,
+        taken_number: board.numbers[taken_at],
+        castling: board.castling,
+        skipped: board.skipped,
+        quiet_moves: board.quiet_moves,
+        key: board.key,
+    ) to changing board.past
+
+    board.quiet_moves = board.quiet_moves + 1
+    if taken is not empty
+        lift from taken_at in changing board
+        board.quiet_moves = 0
+    move_piece from move.start to move.target in changing board
+    if kind is pawn
+        board.quiet_moves = 0
+        if move.promotion is not 0
+            number = board.numbers[move.target]
+            lift from move.target in changing board
+            put move.promotion * side with number at move.target in changing board
+
+    # The king goes two squares when it castles, and the rook jumps over it.
+    distance = move.target - move.start
+    if kind is king and distance is 2
+        move_piece from move.start + 3 to move.start + 1 in changing board
+    if kind is king and distance is -2
+        move_piece from move.start - 4 to move.start - 1 in changing board
+    lose_castling by move in changing board
+
+    set_skipped to 0 in changing board
+    switch_turn in changing board
+    if kind is pawn and size_of distance is 2 * forward
+        offer_in_passing at move.start + distance // 2 in changing board
+
+public to take_back_move in changing board: Board
+    past = remove at (count of board.past - 1) from changing board.past
+    board.turn = -board.turn
+    move = past.move
+    if move.start is not 0
+        side = board.turn
+        distance = move.target - move.start
+        kind = board.squares[move.target] * side
+        if kind is king and distance is 2
+            move_piece from move.start + 1 to move.start + 3 in changing board
+        if kind is king and distance is -2
+            move_piece from move.start - 1 to move.start - 4 in changing board
+        if move.promotion is not 0
+            number = board.numbers[move.target]
+            lift from move.target in changing board
+            put pawn * side with number at move.target in changing board
+        move_piece from move.target to move.start in changing board
+        if past.taken is not empty
+            put past.taken with past.taken_number at past.taken_at in changing board
+    board.castling = past.castling
+    board.skipped = past.skipped
+    board.quiet_moves = past.quiet_moves
+    board.key = past.key
+
+# The kind of piece that a move takes, or 0. A pawn takes another one in passing
+# on the square that it skipped.
+public to taken_by move: Move in board: Board returns Int
+    if move.target is board.skipped and size_of board.squares[move.start] is pawn
+        return pawn
+    return size_of board.squares[move.target]
+
+# Gives the turn to the other side without a move. That isn't allowed in chess,
+# but the search uses it to see how good a position is. take_back_move takes
+# this back too.
+public to pass_turn in changing board: Board
+    add Past(
+        move: Move(start: 0, target: 0, promotion: 0, promise: 0),
+        taken: empty,
+        taken_at: 0,
+        taken_number: 0,
+        castling: board.castling,
+        skipped: board.skipped,
+        quiet_moves: board.quiet_moves,
+        key: board.key,
+    ) to changing board.past
+    board.quiet_moves = board.quiet_moves + 1
+    set_skipped to 0 in changing board
+    switch_turn in changing board
+
+# Castling is over for a side when its king moves, and with a rook when that
+# rook moves or is taken.
+to lose_castling by move: Move in changing board: Board
+    castling = board.castling
+    for square in [move.start, move.target]
+        if square is 25 or square is 28, castling.white_short = false
+        if square is 25 or square is 21, castling.white_long = false
+        if square is 95 or square is 98, castling.black_short = false
+        if square is 95 or square is 91, castling.black_long = false
+    if castling is not board.castling
+        set_castling to castling in changing board
+
+# A pawn that just went two squares can be taken as if it went only one. The
+# board remembers this only if there really is a pawn that may do that, because
+# two positions are the same only if the same moves are possible.
+public to offer_in_passing at skipped: Int in changing board: Board
+    side = board.turn
+    landed = skipped - side * forward
+    for start in [landed - sideways, landed + sideways]
+        if board.squares[start] is not pawn * side, continue
+        set_skipped to skipped in changing board
+        play Move(start: start, target: skipped, promotion: 0, promise: 0) in changing board
+        is_allowed = not (is_in_check side in board)
+        take_back_move in changing board
+        if is_allowed, return
+        set_skipped to 0 in changing board

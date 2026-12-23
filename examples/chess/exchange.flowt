@@ -1,0 +1,60 @@
+# What comes out of it when both sides keep taking on the same square.
+
+use "board.flowt"
+use "moves.flowt"
+use "values.flowt"
+
+# What a move wins, in hundredths of a pawn, if the other side takes back as
+# long as that is good for it. Below zero, the move loses something.
+public to gain_of move: Move in changing board: Board returns Int
+    side = board.turn
+    piece = board.squares[move.start]
+    taken = taken_by move in board
+    board.squares[move.start] = empty
+    loss = best_gain about move.target by (-side) in changing board with piece
+    board.squares[move.start] = piece
+    return value_of taken - loss
+
+# What a side can win by taking the piece on a square, always with its cheapest
+# piece first. It doesn't have to take, so this is never below zero.
+to best_gain about square: Int by side: Int in changing board: Board with piece: Int returns Int
+    start = cheapest_attacker of square by side in board
+    if start is 0, return 0
+    taker = board.squares[start]
+    board.squares[start] = empty
+    loss = best_gain about square by (-side) in changing board with taker
+    board.squares[start] = taker
+    gain = value_of piece - loss
+    if gain < 0, return 0
+    return gain
+
+to value_of piece: Int returns Int
+    if size_of piece is king, return 10000
+    return piece_values[size_of piece].middle
+
+# The square of the cheapest piece that can take on this square, or 0.
+to cheapest_attacker of square: Int by side: Int in board: Board returns Int
+    behind = square - side * forward
+    if board.squares[behind - sideways] is pawn * side, return behind - sideways
+    if board.squares[behind + sideways] is pawn * side, return behind + sideways
+    for step in knight_steps
+        if board.squares[square + step] is knight * side, return square + step
+    queen_at = 0
+    for step in diagonal_steps
+        place = first_piece_from square by step in board
+        if board.squares[place] is bishop * side, return place
+        if board.squares[place] is queen * side, queen_at = place
+    for step in straight_steps
+        place = first_piece_from square by step in board
+        if board.squares[place] is rook * side, return place
+        if board.squares[place] is queen * side, queen_at = place
+    if queen_at is not 0, return queen_at
+    for step in all_steps
+        if board.squares[square + step] is king * side, return square + step
+    return 0
+
+to first_piece_from square: Int by step: Int in board: Board returns Int
+    place = square + step
+    while board.squares[place] is empty
+        place = place + step
+    return place

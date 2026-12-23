@@ -1,0 +1,164 @@
+# Chess in writing: squares such as "e4", moves such as "Nf3", and whole
+# positions in FEN, the usual way to write one on a single line.
+
+use text
+use "board.flowt"
+use "moves.flowt"
+use "rules.flowt"
+
+public constant start_position = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+
+constant file_letters = "abcdefgh"
+constant piece_letters = ["", "P", "N", "B", "R", "Q", "K"]
+
+# Squares
+
+public to name_of_square square: Int returns Text
+    file = file_of square
+    return "{part of file_letters from file - 1 to (file - 1)}{rank_of square}"
+
+to square_named name: Text returns Int or fails
+    wrong = "\"{name}\" isn't a square."
+    if length of name is not 2, fail wrong
+    file = place of (part of name from 0 to 0) in file_letters otherwise fail wrong
+    rank = Int from (rest of name from 1) otherwise fail wrong
+    if rank < 1 or rank > 8, fail wrong
+    return square_at file + 1 by rank
+
+# A piece as FEN writes it: "N" for a white knight, and "n" for a black one.
+public to letter_of piece: Int returns Text
+    letter = copy of piece_letters[size_of piece]
+    if piece < 0, return lowercase of letter
+    return letter
+
+to piece_from letter: Text returns Int or nothing
+    for kind in pawn to king
+        if letter is piece_letters[kind], return kind
+        if letter is lowercase of piece_letters[kind], return -kind
+    return nothing
+
+# Positions
+
+public to board_from fen: Text returns Board or fails
+    parts = words of fen
+    if count of parts < 4
+        fail "A position needs its pieces, the turn, castling and a skipped square."
+    board = empty_board
+    ranks = parts of parts[0] by "/"
+    if count of ranks is not 8, fail "A position has 8 ranks."
+    next_white = 1
+    next_black = 17
+    for line, rank_text in ranks
+        file = 1
+        for letter in rank_text
+            if is_digit letter
+                file = file + (Int from letter otherwise 0)
+                continue
+            piece = piece_from letter otherwise fail "\"{letter}\" isn't a piece."
+            if file > 8, fail "A rank has only 8 squares."
+            square = square_at file by (8 - line)
+            number = 0
+            if piece is king
+                if board.places[0] is not 0, fail "White has two kings."
+            else if piece is -king
+                if board.places[16] is not 0, fail "Black has two kings."
+                number = 16
+            else if piece > 0
+                number = next_white
+                next_white = next_white + 1
+            else
+                number = next_black
+                next_black = next_black + 1
+            if next_white > 16 or next_black > 32
+                fail "A side has at most 16 pieces."
+            put piece with number at square in changing board
+            file = file + 1
+        if file is not 9, fail "A rank has 8 squares."
+    if board.places[0] is 0 or board.places[16] is 0
+        fail "Each side needs a king."
+    castling = Castling(
+        white_short: "K" is in parts[2] and board.squares[25] is king and board.squares[28] is rook,
+        white_long: "Q" is in parts[2] and board.squares[25] is king and board.squares[21] is rook,
+        black_short: "k" is in parts[2] and board.squares[95] is -king and board.squares[98] is -rook,
+        black_long: "q" is in parts[2] and board.squares[95] is -king and board.squares[91] is -rook,
+    )
+    set_castling to castling in changing board
+    if parts[1] is "b", switch_turn in changing board
+    if is_in_check (-board.turn) in board
+        fail "The side that just moved is in check."
+    if parts[3] is not "-"
+        skipped = square_named parts[3] otherwise fail
+        if rank_of skipped is not 3 and rank_of skipped is not 6
+            fail "No pawn can skip {parts[3]}."
+        offer_in_passing at skipped in changing board
+    if count of parts > 4, board.quiet_moves = Int from parts[4] otherwise 0
+    return board
+
+# The pieces on the 64 squares from a8 to h1, with a dot for each empty one.
+public to picture_of board: Board returns Text
+    picture = ""
+    for line in 1 to 8
+        for file in 1 to 8
+            piece = board.squares[square_at file by (9 - line)]
+            if piece is empty
+                picture = "{picture}."
+            else
+                picture = "{picture}{letter_of piece}"
+    return picture
+
+# Moves
+
+# The two squares, and the piece that a pawn becomes: "e2e4" or "e7e8q".
+public to plain_move move: Move returns Text
+    squares = "{name_of_square move.start}{name_of_square move.target}"
+    if move.promotion is 0, return squares
+    return "{squares}{letter_of (-move.promotion)}"
+
+# The way chess players write it: "Nf3", "exd5", "O-O", "e8=Q+". It needs all
+# legal moves, because "Nbd2" is only written if another knight can go there too.
+public to written move: Move with moves: List of Move in changing board: Board returns Text
+    kind = size_of board.squares[move.start]
+    target = name_of_square move.target
+    text = ""
+    if kind is king and move.target - move.start is 2
+        text = "O-O"
+    else if kind is king and move.start - move.target is 2
+        text = "O-O-O"
+    else if kind is pawn
+        text = give target
+        if taken_by move in board is not empty
+            file = part of (name_of_square move.start) from 0 to 0
+            text = "{file}x{text}"
+        if move.promotion is not 0, text = "{text}={letter_of move.promotion}"
+    else
+        text = "{letter_of kind}{which_one move with moves in board}"
+        if taken_by move in board is not empty, text = "{text}x"
+        text = "{text}{target}"
+
+    play move in changing board
+    if is_in_check board.turn in board
+        answers = legal_moves of changing board
+        mark = "+"
+        if count of answers is 0, mark = "#"
+        text = "{text}{mark}"
+    take_back_move in changing board
+    return text
+
+# What tells this piece apart from others of its kind that can go to the same
+# square: nothing, its file, its rank, or both.
+to which_one move: Move with moves: List of Move in board: Board returns Text
+    others = 0
+    same_file = 0
+    same_rank = 0
+    for other in moves
+        if other.target is not move.target or other.start is move.start
+            continue
+        if board.squares[other.start] is not board.squares[move.start], continue
+        others = others + 1
+        if file_of other.start is file_of move.start, same_file = same_file + 1
+        if rank_of other.start is rank_of move.start, same_rank = same_rank + 1
+    name = name_of_square move.start
+    if others is 0, return ""
+    if same_file is 0, return part of name from 0 to 0
+    if same_rank is 0, return rest of name from 1
+    return name

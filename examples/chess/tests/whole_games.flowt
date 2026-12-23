@@ -1,0 +1,88 @@
+# Lets the levels play whole games against each other. Each game has to go on
+# with legal moves until the rules end it. After that, taking back every move has
+# to lead to the same board as at the start.
+#
+#     flowt run examples/chess/tests/whole_games.flowt
+#
+# The number of rounds can go after the file. In each round, every level plays
+# both sides against the next one.
+
+use input
+use time
+use "../board.flowt"
+use "../levels.flowt"
+use "../moves.flowt"
+use "../notation.flowt"
+use "../rules.flowt"
+
+# Longer games are possible, but none of them should get this far.
+constant most_moves = 1000
+
+thing Pairing
+    white: Int
+    black: Int
+
+thing Outcome
+    game: Pairing
+    ending: Text
+    moves: Int
+    # 1 if White won, -1 if Black did, and 0 for a draw.
+    winner: Int
+    is_right: Bool
+
+# The time limits are for people. A tenth of that is enough here.
+to in_a_hurry level: Level returns Level
+    quick = copy of level
+    quick.seconds = level.seconds / 10
+    return quick
+
+to play_game game: Pairing returns Outcome or fails
+    board = board_from start_position otherwise fail
+    count = 0
+    while count < most_moves
+        moves = legal_moves of changing board
+        ending = ending_of board with moves
+        if ending is not Playing
+            winner = 0
+            if ending is Checkmate, winner = -board.turn
+            for i in 1 to count
+                take_back_move in changing board
+            start = board_from start_position otherwise fail
+            return Outcome(game: game, ending: "{ending}", moves: count, winner: winner, is_right: board is start)
+        number = game.white
+        if board.turn is black, number = game.black
+        thought = choose_move in changing board at (in_a_hurry levels[number]) otherwise fail
+        if thought.move is not in moves
+            return Outcome(game: game, ending: "an illegal move", moves: count, winner: 0, is_right: false)
+        play thought.move in changing board
+        count = count + 1
+    return Outcome(game: game, ending: "no end", moves: count, winner: 0, is_right: false)
+
+rounds = 2
+if count of arguments > 0, rounds = Int from arguments[0] otherwise fail
+games: List of Pairing = []
+for round in 1 to rounds
+    for level in 0 to count of levels - 1
+        other = (level + 1) % count of levels
+        add Pairing(white: level, black: other) to changing games
+        add Pairing(white: other, black: level) to changing games
+
+outcomes: List of Outcome = []
+parallel for game in games
+    outcome = play_game game otherwise
+        add Outcome(game: game, ending: "{problem}", moves: 0, winner: 0, is_right: false) to changing outcomes
+        continue
+    add give outcome to changing outcomes
+
+wrong = 0
+for outcome in outcomes
+    result = "1/2-1/2"
+    if outcome.winner is 1, result = "1-0"
+    if outcome.winner is -1, result = "0-1"
+    white_name = copy of levels[outcome.game.white].name
+    black_name = copy of levels[outcome.game.black].name
+    print "{white_name} against {black_name}: {result} after {outcome.moves} moves, {outcome.ending}"
+    if not outcome.is_right
+        wrong = wrong + 1
+        print "    WRONG"
+print "{count of outcomes} games in {seconds_running with 0 decimals} seconds, {wrong} wrong."

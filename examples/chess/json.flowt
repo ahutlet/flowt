@@ -1,0 +1,30 @@
+# Writes answers for the browser in JSON, which JavaScript can read.
+
+use text
+
+public to json_text of words: Text returns Text
+    line = ""
+    for c in words
+        if c is "\"" or c is "\\"
+            line = "{line}\\{c}"
+        else if c is "\n"
+            line = "{line}\\n"
+        else if c < " "
+            line = "{line} "
+        else
+            line = "{line}{c}"
+    return "\"{line}\""
+
+# One entry of a thing. This one is for texts.
+public to text_field name: Text with words: Text returns Text
+    return value_field name with (json_text of words)
+
+# And this one for what is JSON already, such as a number or a list.
+public to value_field name: Text with value: Text returns Text
+    return "{json_text of name}:{value}"
+
+public to json_thing of fields: List of Text returns Text
+    return "{{{joined from fields with ","}}}"
+
+public to json_list of values: List of Text returns Text
+    return "[{joined from values with ","}]"

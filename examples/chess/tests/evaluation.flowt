@@ -1,0 +1,62 @@
+# Checks two things about the evaluation: the topics on the page add up to the
+# total, and a position with the colours exchanged gives the opposite score.
+#
+#     flowt run examples/chess/tests/evaluation.flowt
+
+use lists
+use text
+use "../board.flowt"
+use "../evaluation.flowt"
+use "../notation.flowt"
+
+positions = [
+    "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+    "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
+    "r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq - 0 1",
+    "rnbq1k1r/pp1Pbppp/2p5/8/2B5/8/PPP1NnPP/RNBQK2R w KQ - 1 8",
+    "r1bq1rk1/pp3ppp/2n1pn2/2bp4/8/2N1PN2/PPQ1BPPP/R1BR2K1 b - - 3 10",
+    "3r2k1/1R3ppp/4p3/3nP3/3N4/4P2P/5PP1/6K1 w - - 0 30",
+    "8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1",
+    "8/5k2/8/1P6/8/8/5K2/8 w - - 0 1",
+    "4k3/8/2b5/8/8/3B4/PP6/4K3 w - - 0 1",
+    "8/8/8/4k3/8/8/8/KBN5 w - - 0 1",
+    "6k1/8/8/8/8/8/8/KNN5 b - - 0 1",
+]
+
+# The same position with the board turned upside down, and white and black
+# pieces exchanged.
+to exchanged position: Text returns Text
+    parts = words of position
+    ranks: List of Text = []
+    for rank in reversed of (parts of parts[0] by "/")
+        line = ""
+        for letter in rank
+            line = "{line}{other_case of letter}"
+        add give line to changing ranks
+    turn = "w"
+    if parts[1] is "w", turn = "b"
+    castling = ""
+    for letter in parts[2]
+        castling = "{castling}{other_case of letter}"
+    return "{joined from ranks with "/"} {turn} {castling} - 0 1"
+
+to other_case of letter: Text returns Text
+    if letter is lowercase of letter, return uppercase of letter
+    return lowercase of letter
+
+notes = new_notes otherwise fail
+wrong = 0
+for position in positions
+    board = board_from position otherwise fail
+    seen = evaluation of board with changing notes
+    sum = 0
+    for topic in topics_of seen
+        sum = sum + topic.white - topic.black
+    other_board = board_from (exchanged position) otherwise fail
+    other = evaluation of other_board with changing notes
+    if sum * seen.percent // 100 is seen.total and other.total is -seen.total
+        print "right  {right_aligned "{seen.total}" in 5}  {position}"
+    else
+        print "WRONG  {seen.total}, the topics give {sum}, and exchanged it is {other.total}  {position}"
+        wrong = wrong + 1
+print "{count of positions} positions, {wrong} wrong."

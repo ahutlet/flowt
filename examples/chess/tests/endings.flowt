@@ -1,0 +1,75 @@
+# Checks how games end, and how moves are written.
+#
+#     flowt run examples/chess/tests/endings.flowt
+
+use text
+use "../board.flowt"
+use "../moves.flowt"
+use "../notation.flowt"
+use "../rules.flowt"
+
+thing Case
+    what: Text
+    position: Text
+    # Moves to play first, as chess players write them.
+    moves: Text
+    ending: Ending
+
+cases = [
+    Case(what: "the start", position: copy of start_position, moves: "", ending: Playing),
+    Case(what: "fool's mate", position: copy of start_position, moves: "f3 e5 g4 Qh4#", ending: Checkmate),
+    Case(what: "scholar's mate", position: copy of start_position, moves: "e4 e5 Bc4 Nc6 Qh5 Nf6 Qxf7#", ending: Checkmate),
+    Case(what: "a queen that takes all squares", position: "7k/5K2/8/8/8/8/8/6Q1 w - - 0 1", moves: "Qg6", ending: Stalemate),
+    Case(what: "a king in the corner behind a pawn", position: "k7/P7/2K5/8/8/8/8/8 w - - 0 1", moves: "Kb6", ending: Stalemate),
+    Case(what: "knights that go back and forth", position: copy of start_position, moves: "Nf3 Nf6 Ng1 Ng8 Nf3 Nf6 Ng1 Ng8", ending: Repetition),
+    Case(what: "the same, one move earlier", position: copy of start_position, moves: "Nf3 Nf6 Ng1 Ng8 Nf3 Nf6 Ng1", ending: Playing),
+    # The king moves once, so it can't castle any more, and that makes the first
+    # position another one.
+    Case(what: "a king that lost its castling", position: "r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1", moves: "Kf1 Kf8 Ke1 Ke8 Kf1 Kf8 Ke1 Ke8", ending: Playing),
+    Case(what: "the same, one round later", position: "r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1", moves: "Kf1 Kf8 Ke1 Ke8 Kf1 Kf8 Ke1 Ke8 Kf1 Kf8", ending: Repetition),
+    # The pawn could be taken in passing only the first time.
+    Case(what: "a pawn that could be taken in passing", position: "4k3/8/8/8/3p4/8/4P3/4K3 w - - 0 1", moves: "e4 Kf8 Kf1 Ke8 Ke1 Kf8 Kf1 Ke8 Ke1", ending: Playing),
+    Case(what: "the hundredth quiet move", position: "4k3/8/8/8/8/8/4P3/R3K3 w - - 99 80", moves: "Ra2", ending: Fifty_moves),
+    Case(what: "a pawn move that starts the count again", position: "4k3/8/8/8/8/8/4P3/R3K3 w - - 99 80", moves: "e3", ending: Playing),
+    Case(what: "checkmate on the hundredth move", position: "k7/8/1K6/8/8/8/8/7R w - - 99 80", moves: "Rh8#", ending: Checkmate),
+    Case(what: "two kings", position: "4k3/8/8/8/8/8/4p3/4K3 w - - 0 1", moves: "Kxe2", ending: Too_few_pieces),
+    Case(what: "one knight", position: "4k3/8/8/8/8/8/8/4K1N1 w - - 0 1", moves: "Nf3", ending: Too_few_pieces),
+    Case(what: "bishops on the same colour", position: "4kb2/8/8/8/8/8/8/2B1K3 w - - 0 1", moves: "Bd2", ending: Too_few_pieces),
+    Case(what: "bishops on both colours", position: "2b1k3/8/8/8/8/8/8/2B1K3 w - - 0 1", moves: "Bd2", ending: Playing),
+    Case(what: "two knights", position: "4k3/8/8/8/8/8/8/1N2K1N1 w - - 0 1", moves: "Nf3", ending: Playing),
+    Case(what: "castling to both sides", position: "r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1", moves: "O-O O-O-O", ending: Playing),
+    Case(what: "castling with check", position: "5k2/8/8/8/8/8/8/4K2R w K - 0 1", moves: "O-O+", ending: Playing),
+    Case(what: "taking in passing", position: "4k3/8/8/8/3p4/8/4P3/4K3 w - - 0 1", moves: "e4 dxe3", ending: Playing),
+    Case(what: "promotion with checkmate", position: "7k/4P1pp/8/8/8/8/8/4K3 w - - 0 1", moves: "e8=Q#", ending: Checkmate),
+    Case(what: "promotion to a knight by taking", position: "3r2k1/4P3/8/8/8/8/8/4K3 w - - 0 1", moves: "exd8=N", ending: Too_few_pieces),
+    Case(what: "knights that need their file", position: "4k3/8/8/8/8/5N2/8/1N2K3 w - - 0 1", moves: "Nbd2", ending: Playing),
+    Case(what: "rooks that need their rank", position: "4k3/8/8/R7/8/8/8/R3K3 w - - 0 1", moves: "R1a3", ending: Playing),
+    Case(what: "queens that need both", position: "6k1/8/8/8/4Q2Q/8/8/K6Q w - - 0 1", moves: "Qh4e1", ending: Playing),
+]
+
+wrong = 0
+for case in cases
+    board = board_from case.position otherwise fail
+    is_right = true
+    for wanted in words of case.moves
+        moves = legal_moves of changing board
+        found = false
+        for move in moves
+            text = written move with moves in changing board
+            if text is not wanted, continue
+            play move in changing board
+            found = true
+            break
+        if not found
+            is_right = false
+            print "WRONG: {wanted} isn't possible"
+            break
+    moves = legal_moves of changing board
+    ending = ending_of board with moves
+    if ending is not case.ending, is_right = false
+    if is_right
+        print "right  {case.what}: {ending}"
+    else
+        print "WRONG  {case.what}: {ending}, and it should be {case.ending}"
+        wrong = wrong + 1
+print "{count of cases} endings, {wrong} wrong."

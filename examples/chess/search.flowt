@@ -1,0 +1,405 @@
+# Thinking ahead: the engine plays moves on the board, looks at the answers, and
+# at the answers to those, and takes everything back. At the end of each line it
+# asks evaluation.flowt who stands better.
+#
+# A score is in hundredths of a pawn, for the side whose turn it is.
+
+use time
+use "board.flowt"
+use "evaluation.flowt"
+use "exchange.flowt"
+use "moves.flowt"
+use "rules.flowt"
+use "values.flowt"
+
+# Checkmate now. One that takes a few moves counts a little less, so the engine
+# goes for the shortest.
+public constant checkmate_score = 30000
+# Scores above this are a checkmate that was found.
+public constant sure_win = 29000
+constant longest_line = 100
+
+# What the engine found out.
+public thing Thought
+    move: Move
+    score: Int
+    # How many moves of both sides it looked ahead, and how many positions it saw.
+    depth: Int
+    positions: Int
+    seconds: Float
+    # What it expects both sides to play.
+    line: List of Move
+
+# How exact a remembered score is: a search stops early once a move is good
+# enough, and then the real score may be higher.
+constant exact = 0
+constant at_least = 1
+constant at_most = 2
+
+# A position that was seen before.
+public thing Memory
+    key: Int
+    depth: Int
+    score: Int
+    kind: Int
+    move: Move
+
+# Everything the engine keeps while it thinks.
+public thing Thinker
+    notes: Notes
+    memories: List of Memory
+    # Two moves for each depth that were strong in positions next to this one.
+    strong_moves: List of Move
+    # How often each piece did well on each square.
+    success: List of Int
+    positions: Int
+    started: Float
+    seconds: Float
+    is_over: Bool
+
+constant no_move = Move(start: 0, target: 0, promotion: 0, promise: 0)
+
+public to new_thinker with seconds: Float returns Thinker or fails
+    started = seconds_running
+    notes = new_notes otherwise fail
+    nothing_yet = Memory(key: -1, depth: 0, score: 0, kind: exact, move: no_move)
+    # More time needs more room. The last size takes 32 MB.
+    size = 10007
+    if seconds > 0.1, size = 65537
+    if seconds > 0.5, size = 500009
+    memories: List of Memory = []
+    for i in 1 to size
+        add nothing_yet to changing memories
+    strong_moves: List of Move = []
+    for i in 0 to 2 * longest_line + 1
+        add no_move to changing strong_moves
+    success: List of Int = []
+    for i in 1 to 13 * 120
+        add 0 to changing success
+    return Thinker(
+        notes: give notes,
+        memories: give memories,
+        strong_moves: give strong_moves,
+        success: give success,
+        positions: 0,
+        started: started,
+        seconds: seconds,
+        is_over: false,
+    )
+
+# Looks one move ahead, then two, and so on, until the time is up. What it learns
+# each time makes the next one faster. There has to be a legal move.
+public to think about changing board: Board to depth: Int with changing thinker: Thinker returns Thought
+    moves = legal_moves of changing board
+    best = moves[0]
+    score = 0
+    reached = 0
+    for ahead in 1 to depth
+        # The score rarely changes much, so a search for one close to the last
+        # is faster. If it turns out to be somewhere else, it has to look again.
+        least = -checkmate_score
+        most = checkmate_score
+        if ahead > 4 and size_of score < sure_win
+            least = score - 35
+            most = score + 35
+        new = best_score of changing board from least to most with ahead at 0 with false by changing thinker
+        if not thinker.is_over and (new <= least or new >= most)
+            new = best_score of changing board from -checkmate_score to checkmate_score with ahead at 0 with false by changing thinker
+        if thinker.is_over, break
+        score = new
+        reached = ahead
+        # The search remembers its best move for this position last of all.
+        memory = thinker.memories[board.key % count of thinker.memories]
+        for move in moves
+            if is_same move with memory.move, best = move
+        # The next round takes a few times as long as this one.
+        time_spent = seconds_running - thinker.started
+        if count of moves is 1 or time_spent > thinker.seconds * 0.5, break
+        if size_of score > sure_win and checkmate_score - size_of score <= ahead
+            break
+    line = expected_line in changing board with thinker to reached
+    return Thought(
+        move: best,
+        score: score,
+        depth: reached,
+        positions: thinker.positions,
+        seconds: seconds_running - thinker.started,
+        line: give line,
+    )
+
+# The best score that the side to move can reach. "least" is what it is sure to
+# get already, somewhere earlier in the line, and "most" is what the other side
+# will allow. Scores outside of these two don't need to be exact, and that is
+# what makes it possible to leave out most moves (alpha-beta search).
+#
+# "depth" is how many moves it still looks ahead, and "ply" how many it already
+# is. "may_pass" is false after a turn that was passed.
+public to best_score of changing board: Board from least: Int to most: Int with depth: Int at ply: Int with may_pass: Bool by changing thinker: Thinker returns Int
+    look_at_clock with changing thinker
+    if thinker.is_over, return 0
+    side = board.turn
+    if ply > 0
+        if board.quiet_moves >= 100 or times_repeated board > 0 or has_too_few_pieces board
+            return 0
+    in_check = is_in_check side in board
+    # A check has few answers, so it is worth looking one move further.
+    left = depth
+    if in_check, left = left + 1
+    if left <= 0 or ply >= longest_line
+        quiet = quiet_score of changing board from least to most by changing thinker
+        return quiet
+
+    is_narrow = most - least is 1
+    place = board.key % count of thinker.memories
+    memory = thinker.memories[place]
+    known_move = no_move
+    if memory.key is board.key
+        # It was here before, with another order of moves or in the last round.
+        known_move = memory.move
+        if ply > 0 and is_narrow and memory.depth >= left
+            known = remembered_score in memory from least to most at ply
+            if known is not nothing, return known
+
+    standing = -checkmate_score
+    if not in_check, standing = judgement_of board by changing thinker
+    if is_narrow and not in_check and size_of most < sure_win
+        # So far ahead that a few more moves won't change it.
+        if left <= 6 and standing - 85 * left >= most, return standing
+        # If the other side could move twice and still isn't better, this is good
+        # enough. With only pawns left, having to move can be bad, so not then.
+        if may_pass and left >= 3 and standing >= most and has_pieces side in board
+            pass_turn in changing board
+            answer = best_score of changing board from -most to 1 - most with left - 3 - left // 4 at ply + 1 with false by changing thinker
+            take_back_move in changing board
+            if thinker.is_over, return 0
+            if -answer >= most, return most
+
+    moves = possible_moves of board with false
+    rate changing moves in changing board with known_move at ply with thinker
+    best = -checkmate_score
+    best_move = no_move
+    sure = least
+    tried = 0
+    for i in 0 to count of moves - 1
+        bring_best to i in changing moves
+        move = moves[i]
+        is_calm = is_quiet move in board
+        if is_calm and is_narrow and not in_check and tried > 0 and best > -sure_win
+            # Late moves without a capture rarely help, and hardly ever when the
+            # position is bad.
+            if left <= 4 and tried > 4 + left * left * 2, continue
+            if left <= 5 and standing + 90 + 85 * left < least, continue
+        play move in changing board
+        if is_in_check side in board
+            take_back_move in changing board
+            continue
+        tried = tried + 1
+        # Later moves are rarely the best, so they get less attention.
+        less = 0
+        if left >= 3 and tried > 3 and is_calm and not in_check
+            less = 1 + tried // 10 + left // 7
+            if move.promise > strong_promise - 2, less = less - 1
+            if not is_narrow and less > 0, less = less - 1
+            if less > left - 2, less = left - 2
+        score = score_of_move in changing board from sure to most with left - 1 with less with (tried is 1) at ply + 1 by changing thinker
+        take_back_move in changing board
+        if thinker.is_over, return 0
+        if score > best
+            best = score
+            best_move = move
+        if score > sure, sure = score
+        if sure >= most
+            if is_calm
+                for earlier in 0 to i - 1
+                    if is_quiet moves[earlier] in board
+                        judge_move moves[earlier] in board with -left * left by changing thinker
+                judge_move move in board with left * left by changing thinker
+                remember_strong move at ply with changing thinker
+            break
+    if tried is 0
+        if in_check, return ply - checkmate_score
+        return 0
+
+    kind = exact
+    if best <= least, kind = at_most
+    if best >= most, kind = at_least
+    # A checkmate is remembered from this position on, and not from the start.
+    kept = best
+    if kept > sure_win, kept = kept + ply
+    if kept < -sure_win, kept = kept - ply
+    if kind is at_most, best_move = known_move
+    thinker.memories[place] = Memory(key: board.key, depth: left, score: kept, kind: kind, move: best_move)
+    return best
+
+# The score of the move that was just played, for the side that played it. The
+# first move is usually the best. For the others it is enough to see that they
+# aren't better, which is quicker. Only one that seems better is looked at again,
+# more closely.
+to score_of_move in changing board: Board from sure: Int to most: Int with depth: Int with less: Int with is_first: Bool at ply: Int by changing thinker: Thinker returns Int
+    score = 0
+    if not is_first
+        score = best_score of changing board from -sure - 1 to -sure with depth - less at ply with true by changing thinker
+        if -score > sure and less > 0
+            score = best_score of changing board from -sure - 1 to -sure with depth at ply with true by changing thinker
+        if -score <= sure or -score >= most, return -score
+    score = best_score of changing board from -most to -sure with depth at ply with true by changing thinker
+    return -score
+
+# The score in a memory, if it is exact enough to be used here.
+to remembered_score in memory: Memory from least: Int to most: Int at ply: Int returns Int or nothing
+    score = memory.score
+    if score > sure_win, score = score - ply
+    if score < -sure_win, score = score + ply
+    if memory.kind is exact, return score
+    if memory.kind is at_least and score >= most, return score
+    if memory.kind is at_most and score <= least, return score
+    return nothing
+
+# At the end of a line there may be captures left, so the evaluation would be
+# wrong in the middle of an exchange. This plays them out first. The side to move
+# doesn't have to take anything, so it gets at least the score as it stands.
+to quiet_score of changing board: Board from least: Int to most: Int by changing thinker: Thinker returns Int
+    look_at_clock with changing thinker
+    if thinker.is_over, return 0
+    side = board.turn
+    memory = thinker.memories[board.key % count of thinker.memories]
+    if memory.key is board.key
+        known = remembered_score in memory from least to most at 0
+        if known is not nothing and size_of known < sure_win, return known
+    best = judgement_of board by changing thinker
+    if best >= most, return best
+    sure = least
+    if best > sure, sure = best
+    standing = best
+    moves = possible_moves of board with true
+    rate_captures changing moves in changing board
+    for i in 0 to count of moves - 1
+        bring_best to i in changing moves
+        move = moves[i]
+        # From here on, all captures lose something.
+        if move.promise < 0, break
+        gain = piece_values[taken_by move in board].end + piece_values[move.promotion].end
+        if standing + gain + 180 < sure, continue
+        play move in changing board
+        if is_in_check side in board
+            take_back_move in changing board
+            continue
+        score = quiet_score of changing board from -most to -sure by changing thinker
+        score = -score
+        take_back_move in changing board
+        if score > best, best = score
+        if score > sure, sure = score
+        if sure >= most, break
+    return best
+
+# The evaluation for the side to move.
+to judgement_of board: Board by changing thinker: Thinker returns Int
+    seen = evaluation of board with changing thinker.notes
+    return seen.total * board.turn
+
+# Which move to try first
+
+constant known_promise = 1000000
+constant capture_promise = 200000
+constant strong_promise = 100000
+constant most_success = 50000
+
+to rate changing moves: List of Move in changing board: Board with known_move: Move at ply: Int with thinker: Thinker
+    first = thinker.strong_moves[ply * 2]
+    second = thinker.strong_moves[ply * 2 + 1]
+    for i in 0 to count of moves - 1
+        move = moves[i]
+        if is_same move with known_move
+            moves[i].promise = known_promise
+        else if not (is_quiet move in board)
+            moves[i].promise = promise_of_capture move in changing board
+        else if is_same move with first
+            moves[i].promise = strong_promise
+        else if is_same move with second
+            moves[i].promise = strong_promise - 1
+        else
+            moves[i].promise = thinker.success[success_place of move in board]
+
+to rate_captures changing moves: List of Move in changing board: Board
+    for i in 0 to count of moves - 1
+        moves[i].promise = promise_of_capture moves[i] in changing board
+
+# Taking a large piece with a small one comes first. A capture that loses
+# something comes after all other moves.
+to promise_of_capture move: Move in changing board: Board returns Int
+    taken = taken_by move in board
+    taker = size_of board.squares[move.start]
+    if taker > taken and move.promotion is 0
+        gain = gain_of move in changing board
+        if gain < 0, return gain - strong_promise
+    return capture_promise + (piece_values[taken].middle + piece_values[move.promotion].middle) * 10 - taker
+
+# Puts the most promising move that is left at this position in the list.
+to bring_best to place: Int in changing moves: List of Move
+    best = place
+    for i in place + 1 to count of moves - 1
+        if moves[i].promise > moves[best].promise, best = i
+    if best is not place
+        kept = moves[place]
+        moves[place] = moves[best]
+        moves[best] = kept
+
+# A move without a capture was so good that the other side won't allow this
+# position. It may be good in others too.
+to remember_strong move: Move at ply: Int with changing thinker: Thinker
+    first = thinker.strong_moves[ply * 2]
+    if is_same move with first, return
+    thinker.strong_moves[ply * 2 + 1] = first
+    thinker.strong_moves[ply * 2] = move
+
+# The last ones count more: what is there already shrinks a little each time.
+to judge_move move: Move in board: Board with points: Int by changing thinker: Thinker
+    place = success_place of move in board
+    old = thinker.success[place]
+    limited = points * 32
+    if limited > most_success, limited = most_success
+    if limited < -most_success, limited = -most_success
+    thinker.success[place] = old + limited - old * (size_of limited) // most_success
+
+# Neither a capture nor a promotion.
+to is_quiet move: Move in board: Board returns Bool
+    return taken_by move in board is empty and move.promotion is 0
+
+to success_place of move: Move in board: Board returns Int
+    return (board.squares[move.start] + 6) * 120 + move.target
+
+to is_same move: Move with other: Move returns Bool
+    return move.start is other.start and move.target is other.target and move.promotion is other.promotion
+
+# Looking at the clock takes longer than looking at a position, so it does that
+# only now and then.
+to look_at_clock with changing thinker: Thinker
+    thinker.positions = thinker.positions + 1
+    if thinker.positions % 1024 is 0 and seconds_running - thinker.started > thinker.seconds
+        thinker.is_over = true
+
+to has_pieces side: Int in board: Board returns Bool
+    first = first_piece of side
+    for number in first + 1 to first + 15
+        square = board.places[number]
+        if square is not 0 and board.squares[square] is not pawn * side
+            return true
+    return false
+
+# Follows the best moves that the engine remembers.
+to expected_line in changing board: Board with thinker: Thinker to length: Int returns List of Move
+    line: List of Move = []
+    while count of line < length
+        memory = thinker.memories[board.key % count of thinker.memories]
+        if memory.key is not board.key or memory.move.start is 0, break
+        found = no_move
+        moves = legal_moves of changing board
+        for move in moves
+            if is_same move with memory.move, found = move
+        if found.start is 0, break
+        add found to changing line
+        play found in changing board
+        if times_repeated board > 0, break
+    for i in 1 to count of line
+        take_back_move in changing board
+    return line

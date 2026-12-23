@@ -1,0 +1,239 @@
+# What things are worth, in hundredths of a pawn. These numbers are the chess
+# knowledge of the engine: change one, and it plays differently.
+#
+# Most of them come in pairs: "middle" counts in the middlegame, "end" in the
+# endgame, and in between a mix of both. evaluation.flowt says when each of them
+# counts.
+
+public thing Score
+    middle: Int
+    end: Int
+
+# The pieces, in the order: nothing, pawn, knight, bishop, rook, queen, king.
+public constant piece_values = [
+    Score(middle: 0, end: 0),
+    Score(middle: 90, end: 120),
+    Score(middle: 335, end: 310),
+    Score(middle: 345, end: 335),
+    Score(middle: 480, end: 545),
+    Score(middle: 1000, end: 990),
+    Score(middle: 0, end: 0),
+]
+
+# How much each piece says that it is still the middlegame, in the same order.
+# All pieces together make 64.
+public constant middlegame_weights = [0, 0, 3, 3, 5, 10, 0]
+public constant full_middlegame = 64
+
+# Being the one to move.
+public constant to_move = Score(middle: 14, end: 8)
+
+# Mobility: for each square that a piece can go to, more or less than usual.
+public constant usual_knight_moves = 4
+public constant knight_move = Score(middle: 5, end: 5)
+public constant usual_bishop_moves = 6
+public constant bishop_move = Score(middle: 5, end: 5)
+public constant usual_rook_moves = 7
+public constant rook_move = Score(middle: 3, end: 6)
+public constant usual_queen_moves = 13
+public constant queen_move = Score(middle: 2, end: 4)
+
+# Pawns
+public constant doubled_pawn = Score(middle: -10, end: -22)
+public constant isolated_pawn = Score(middle: -14, end: -16)
+# It can't be protected by another pawn, and can't move on safely.
+public constant backward_pawn = Score(middle: -10, end: -10)
+# Protected by a pawn, or next to one.
+public constant connected_pawn = Score(middle: 7, end: 6)
+
+# Pawns that no other pawn can stop, by the rank they are on, from 1 to 8 as
+# their own side counts.
+public constant passed_pawns = [
+    Score(middle: 0, end: 0),
+    Score(middle: 4, end: 10),
+    Score(middle: 6, end: 16),
+    Score(middle: 14, end: 34),
+    Score(middle: 32, end: 62),
+    Score(middle: 62, end: 105),
+    Score(middle: 105, end: 165),
+    Score(middle: 0, end: 0),
+]
+# A piece stands right in front of it. This counts for each rank after the 3rd.
+public constant blocked_passed_pawn = Score(middle: -7, end: -15)
+public constant protected_passed_pawn = Score(middle: 8, end: 14)
+# Nobody can stop it on the way, for each rank after the 3rd.
+public constant free_way = Score(middle: 4, end: 14)
+# For each step that the other king is farther away from it than its own king.
+public constant kings_near_passed_pawn = Score(middle: 0, end: 7)
+# The other side has only its king left, and it comes too late.
+public constant runaway_pawn = Score(middle: 0, end: 450)
+
+# Pieces on good squares
+public constant bishop_pair = Score(middle: 28, end: 52)
+public constant rook_on_open_file = Score(middle: 30, end: 12)
+public constant rook_on_half_open_file = Score(middle: 14, end: 8)
+public constant rook_on_seventh = Score(middle: 16, end: 28)
+# Protected by a pawn, far up the board, where no pawn can chase it away.
+public constant knight_outpost = Score(middle: 32, end: 18)
+public constant bishop_outpost = Score(middle: 16, end: 8)
+
+# King safety
+# A pawn of its own right in front of the king, or one square farther.
+public constant close_shield = Score(middle: 14, end: 0)
+public constant far_shield = Score(middle: 7, end: 0)
+# Files next to the king, or its own, without a pawn of its side, and without
+# any pawns.
+public constant half_open_file_at_king = Score(middle: -14, end: 0)
+public constant open_file_at_king = Score(middle: -26, end: 0)
+# Each time a piece of the other side looks at a square next to the king that
+# counts as danger, and twice if only the king protects that square. The points
+# grow faster than the danger: this is what one, two, three and so on cost.
+public constant king_danger = [0, 2, 6, 13, 23, 36, 52, 71, 93, 118, 146, 176, 208, 241, 274, 306, 336, 363, 387, 408, 425]
+# Without a queen an attack is much weaker, so the points are divided by this.
+public constant danger_without_queen = 3
+
+# Pieces under attack
+public constant attacked_by_pawn = Score(middle: -48, end: -40)
+# Attacked, and not protected.
+public constant hanging_piece = Score(middle: -34, end: -28)
+public constant hanging_pawn = Score(middle: -6, end: -14)
+
+# Cornering the king, when the other side has nothing else left: for each step
+# from the centre, and for each step that the two kings are closer together.
+public constant king_far_from_centre = Score(middle: 0, end: 14)
+public constant kings_close = Score(middle: 0, end: 9)
+
+# Where pieces like to stand. Each table is the board as White sees it, with
+# rank 8 at the top and the a-file on the left. Black uses it upside down.
+
+public constant pawn_places_middle = [
+    "   0    0    0    0    0    0    0    0",
+    "  30   38   40   45   45   40   38   30",
+    "   8   14   22   28   28   22   14    8",
+    "   0    4    9   20   20    8    2   -2",
+    "  -5    0    8   24   24    2   -5   -8",
+    "  -4   -1    3    7    7   -4    3   -2",
+    "  -5    2    2  -14  -14    8    8   -5",
+    "   0    0    0    0    0    0    0    0",
+]
+
+public constant pawn_places_end = [
+    "   0    0    0    0    0    0    0    0",
+    "  40   36   32   30   30   32   36   40",
+    "  24   22   18   16   16   18   22   24",
+    "  12   10    6    4    4    6   10   12",
+    "   4    4    0   -2   -2    0    4    4",
+    "  -2    0    0    2    2    0    0   -2",
+    "   0    0    2    4    4    2    0    0",
+    "   0    0    0    0    0    0    0    0",
+]
+
+public constant knight_places_middle = [
+    " -90  -45  -30  -22  -22  -30  -45  -90",
+    " -38  -18   10   14   14   10  -18  -38",
+    " -14   12   24   32   32   24   12  -14",
+    "  -6    8   20   30   30   20    8   -6",
+    "  -8    6   16   20   20   16    6   -8",
+    " -18    0   12   14   14   15    0  -18",
+    " -28  -18   -4    4    4   -2  -18  -28",
+    " -55  -22  -24  -18  -18  -24  -20  -55",
+]
+
+public constant knight_places_end = [
+    " -55  -38  -22  -16  -16  -22  -38  -55",
+    " -34  -16   -6    0    0   -6  -16  -34",
+    " -20   -4   10   15   15   10   -4  -20",
+    " -12    4   17   23   23   17    4  -12",
+    " -12    3   15   22   22   15    3  -12",
+    " -20   -4    4   14   14    4   -4  -20",
+    " -34  -18   -8   -3   -3   -8  -18  -34",
+    " -50  -36  -24  -18  -18  -24  -36  -50",
+]
+
+public constant bishop_places_middle = [
+    " -22  -12  -16  -20  -20  -16  -12  -22",
+    " -16    2    0   -4   -4    0    2  -16",
+    "  -4   10   14   14   14   14   10   -4",
+    "  -2    8   12   24   24   12    8   -2",
+    "   0    8   14   20   20   14    8    0",
+    "   2   12   12   12   12   12   12    2",
+    "   4   18   10    6    6   10   20    4",
+    " -14   -6  -12  -10  -10  -13   -6  -14",
+]
+
+public constant bishop_places_end = [
+    " -16  -10   -8   -6   -6   -8  -10  -16",
+    "  -8   -2    2    0    0    2   -2   -8",
+    "  -2    4    6    6    6    6    4   -2",
+    "  -2    6   10   14   14   10    6   -2",
+    "  -4    4   10   14   14   10    4   -4",
+    "  -6    0    6    8    8    6    0   -6",
+    " -10   -6   -2    2    2   -2   -6  -10",
+    " -16  -10  -12   -6   -6  -12  -10  -16",
+]
+
+public constant rook_places_middle = [
+    "  10   12   12   15   15   12   12   10",
+    "  12   16   24   26   26   24   16   12",
+    "  -4    6    8   10   10    8    6   -4",
+    " -10   -2    4    8    8    4   -2  -10",
+    " -14   -6   -2    3    3   -2   -6  -14",
+    " -18   -6   -3   -1   -1   -3   -6  -18",
+    " -20   -8   -2    2    2   -2   -8  -20",
+    "  -8   -4    6   13   13    8   -6   -8",
+]
+
+public constant rook_places_end = [
+    "   8    9   10   10   10   10    9    8",
+    "   9   11   11   10   10   11   11    9",
+    "   6    6    6    5    5    6    6    6",
+    "   4    4    5    3    3    5    4    4",
+    "   1    2    2    1    1    2    2    1",
+    "  -4   -2   -3   -2   -2   -3   -2   -4",
+    "  -5   -5   -3   -2   -2   -3   -5   -5",
+    "  -6   -4   -2   -2   -2   -2   -4   -6",
+]
+
+public constant queen_places_middle = [
+    " -18   -4    6   10   10    8    4   -8",
+    " -16  -26   -4   -4   -4    8   -4   12",
+    "  -8   -8    0    4    8   16   14   14",
+    " -10  -10   -6   -4   -2    4    0    2",
+    "  -6   -6   -4   -4   -4   -2    2   -2",
+    "  -8    0    0   -2   -2    2    6    0",
+    " -14   -4    6    6    6    6   -4  -10",
+    "  -8  -12   -6    4   -4  -14  -16  -22",
+]
+
+public constant queen_places_end = [
+    " -10    4    8   12   12    8    4   -4",
+    " -12    8   14   20   20   14    8   -8",
+    " -10    4   12   24   24   16    8   -2",
+    "  -4   10   18   28   28   18   12    2",
+    "  -8    8   14   26   26   14   10   -4",
+    " -14   -4    8    6    6    8    0  -12",
+    " -20  -18  -12   -8   -8  -12  -20  -24",
+    " -26  -24  -20  -12  -18  -24  -26  -32",
+]
+
+public constant king_places_middle = [
+    " -45  -35  -40  -55  -55  -40  -35  -45",
+    " -40  -35  -45  -60  -60  -45  -35  -40",
+    " -40  -40  -50  -65  -65  -50  -40  -40",
+    " -45  -45  -55  -70  -70  -55  -45  -45",
+    " -40  -40  -50  -65  -65  -50  -40  -40",
+    " -18  -20  -34  -46  -46  -34  -20  -18",
+    "   8    6  -12  -34  -34  -14    8   10",
+    "  22   34   14  -16    2  -14   36   24",
+]
+
+public constant king_places_end = [
+    " -60  -32  -20  -14  -14  -20  -32  -60",
+    " -26    4   10   12   12   12    8  -18",
+    "  -8   16   24   24   24   28   20   -4",
+    " -14   14   26   32   32   28   16  -10",
+    " -22    0   20   30   30   22    2  -20",
+    " -24   -6   10   20   20   12   -4  -22",
+    " -32  -16    0    6    6    0  -14  -30",
+    " -56  -36  -22  -18  -20  -24  -36  -54",
+]

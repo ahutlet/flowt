@@ -1,0 +1,95 @@
+# How well the engine plays. The lower levels look fewer moves ahead, misjudge
+# positions, and sometimes forget to look at the answer at all, the way people do.
+
+use random
+use time
+use "board.flowt"
+use "evaluation.flowt"
+use "moves.flowt"
+use "rules.flowt"
+use "search.flowt"
+
+public thing Level
+    name: Text
+    meaning: Text
+    # The most time for a move, and how many moves it looks ahead at most. The
+    # moves of both sides count.
+    seconds: Float
+    depth: Int
+    # How far it can misjudge a move, in hundredths of a pawn.
+    error: Int
+    # In how many of a hundred moves it forgets that the other side answers.
+    careless: Int
+    # How many moves of each opening it knows.
+    openings: Int
+
+public constant levels = [
+    Level(name: "Beginner", meaning: "Only looks at its own next move, and leaves pieces all the time.", seconds: 0.3, depth: 1, error: 250, careless: 50, openings: 1),
+    Level(name: "Easy", meaning: "Sees simple captures, and still blunders now and then.", seconds: 0.3, depth: 2, error: 100, careless: 20, openings: 2),
+    Level(name: "Casual", meaning: "Looks at its move, your answer and its next one, and still makes mistakes.", seconds: 0.4, depth: 3, error: 60, careless: 8, openings: 4),
+    Level(name: "Club", meaning: "Looks two moves ahead for both sides, and rarely lets anything go.", seconds: 0.5, depth: 4, error: 20, careless: 1, openings: 6),
+    Level(name: "Strong", meaning: "Thinks for up to half a second.", seconds: 0.5, depth: 60, error: 0, careless: 0, openings: 10),
+    Level(name: "Best", meaning: "Thinks for up to two and a half seconds.", seconds: 2.5, depth: 60, error: 0, careless: 0, openings: 10),
+]
+
+# There has to be a legal move.
+public to choose_move in changing board: Board at level: Level returns Thought or fails
+    thinker = new_thinker with level.seconds otherwise fail
+    if level.error is 0 and level.careless is 0
+        thought = think about changing board to level.depth with changing thinker
+        return thought
+    thought = guess about changing board at level with changing thinker
+    return thought
+
+# Gives every move a score, and then makes a mistake with each of them before it
+# takes the best one.
+to guess about changing board: Board at level: Level with changing thinker: Thinker returns Thought
+    is_careless = random from 1 to 100 <= level.careless
+    moves = legal_moves of changing board
+    scores: List of Int = []
+    reached = 0
+    if is_careless
+        for move in moves
+            play move in changing board
+            seen = evaluation of board with changing thinker.notes
+            take_back_move in changing board
+            add seen.total * board.turn to changing scores
+    else
+        # Like the search itself, one move ahead at first and then further.
+        for ahead in 1 to level.depth
+            new = scores_of moves in changing board to ahead with level.error by changing thinker
+            if thinker.is_over and ahead > 1, break
+            scores = give new
+            reached = ahead
+
+    best = moves[0]
+    best_score_seen = -2 * checkmate_score
+    real_score = 0
+    for i, move in moves
+        score = scores[i] + random from -level.error to level.error
+        if score > best_score_seen
+            best_score_seen = score
+            best = move
+            real_score = scores[i]
+    return Thought(
+        move: best,
+        score: real_score,
+        depth: reached,
+        positions: thinker.positions,
+        seconds: seconds_running - thinker.started,
+        line: [best],
+    )
+
+# A move that is much worse than the best one stays worse, whatever mistake is
+# made with it. So it is enough to see that it is.
+to scores_of moves: List of Move in changing board: Board to depth: Int with error: Int by changing thinker: Thinker returns List of Int
+    scores: List of Int = []
+    enough = -checkmate_score
+    for move in moves
+        play move in changing board
+        score = best_score of changing board from -checkmate_score to -enough with depth - 1 at 1 with true by changing thinker
+        take_back_move in changing board
+        score = -score
+        add score to changing scores
+        if score - 2 * error - 1 > enough, enough = score - 2 * error - 1
+    return scores

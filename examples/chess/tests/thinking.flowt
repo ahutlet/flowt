@@ -1,0 +1,103 @@
+# Positions in which there is something to find: a checkmate, the one move that
+# doesn't lose a piece, or the way to win with only a few pieces left.
+#
+#     flowt run examples/chess/tests/thinking.flowt
+
+use "../board.flowt"
+use "../moves.flowt"
+use "../notation.flowt"
+use "../rules.flowt"
+use "../search.flowt"
+
+# The side to move gives checkmate in this many moves.
+thing Checkmate_test
+    position: Text
+    moves: Int
+
+checkmates = [
+    Checkmate_test(position: "6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1", moves: 1),
+    Checkmate_test(position: "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4", moves: 1),
+    Checkmate_test(position: "3k4/3P4/3K4/8/8/8/8/6R1 w - - 0 1", moves: 1),
+    Checkmate_test(position: "r2qkb1r/pp2nppp/3p4/2pNN1B1/2BnP3/3P4/PPP2PPP/R2bK2R w KQkq - 1 1", moves: 2),
+    Checkmate_test(position: "1rb4r/pkPp3p/1b1P3n/1Q6/N3Pp2/8/P1P3PP/7K w - - 1 1", moves: 2),
+    Checkmate_test(position: "4kb1r/p2n1ppp/4q3/4p1B1/4P3/1Q6/PPP2PPP/2KR4 w k - 1 1", moves: 2),
+    Checkmate_test(position: "r1b1kb1r/pppp1ppp/5q2/4n3/3KP3/2N3PN/PPP4P/R1BQ1B1R b kq - 0 1", moves: 3),
+    Checkmate_test(position: "r3k2r/ppp2Npp/1b5n/4p2b/2B1P2q/BQP2P2/P5PP/RN5K w kq - 1 1", moves: 3),
+]
+
+# There is one good move. The others lose something, or leave it on the board.
+thing Move_test
+    what: Text
+    position: Text
+    best: Text
+
+only_moves = [
+    Move_test(what: "take the queen that nobody protects", position: "r4rk1/ppp2ppp/3b4/3q4/3P4/2P2Q2/PP3PPP/R1B2RK1 w - - 0 1", best: "Qxd5"),
+    Move_test(what: "take the queen, it can't be taken back", position: "6k1/5ppp/3q4/8/8/2N5/5PPP/3Q2K1 w - - 0 1", best: "Qxd6"),
+    Move_test(what: "take the knight that took a pawn", position: "r1bqkbnr/ppp2ppp/2np4/4N3/2B1P3/8/PPPP1PPP/RNBQK2R b KQkq - 0 4", best: "dxe5"),
+    Move_test(what: "save the knight from the pawn", position: "rnbqkb1r/ppp2ppp/3p1n2/4N3/4P3/8/PPPP1PPP/RNBQKB1R w KQkq - 0 4", best: "Nf3"),
+]
+
+# White has to win these against the same engine, before fifty moves are over.
+thing Winning_test
+    what: Text
+    position: Text
+
+winning = [
+    Winning_test(what: "with a queen", position: "8/8/8/4k3/8/8/8/KQ6 w - - 0 1"),
+    Winning_test(what: "with a rook", position: "8/8/8/4k3/8/8/8/KR6 w - - 0 1"),
+    Winning_test(what: "with two bishops", position: "8/8/8/4k3/8/8/8/KBB5 w - - 0 1"),
+    Winning_test(what: "with a bishop and a knight", position: "8/8/8/4k3/8/8/8/KBN5 w - - 0 1"),
+    Winning_test(what: "with a pawn", position: "4k3/8/4K3/4P3/8/8/8/8 w - - 0 1"),
+]
+
+to thought_about changing board: Board with seconds: Float returns Thought or fails
+    thinker = new_thinker with seconds otherwise fail
+    thought = think about changing board to 60 with changing thinker
+    return thought
+
+# Plays on against itself, and returns how many moves it took to checkmate.
+to moves_to_win from position: Text returns Int or fails
+    board = board_from position otherwise fail
+    count = 0
+    while true
+        moves = legal_moves of changing board
+        ending = ending_of board with moves
+        if ending is Checkmate and board.turn is black, return (count + 1) // 2
+        if ending is not Playing, fail "{ending} after {count} moves"
+        thought = thought_about changing board with 0.3 otherwise fail
+        play thought.move in changing board
+        count = count + 1
+
+wrong = 0
+for test in checkmates
+    board = board_from test.position otherwise fail
+    thought = thought_about changing board with 1.0 otherwise fail
+    found = (checkmate_score - thought.score + 1) // 2
+    moves = legal_moves of changing board
+    first = written thought.move with moves in changing board
+    if found is test.moves
+        print "right  checkmate in {found} with {first}"
+    else
+        print "WRONG  checkmate in {test.moves}, and it plays {first} with the score {thought.score}"
+        wrong = wrong + 1
+
+for test in only_moves
+    board = board_from test.position otherwise fail
+    thought = thought_about changing board with 1.0 otherwise fail
+    moves = legal_moves of changing board
+    first = written thought.move with moves in changing board
+    if first is test.best
+        print "right  {test.what}: {first}"
+    else
+        print "WRONG  {test.what}: {test.best}, and it plays {first}"
+        wrong = wrong + 1
+
+for test in winning
+    count = moves_to_win from test.position otherwise
+        print "WRONG  winning {test.what}: {problem}"
+        wrong = wrong + 1
+        continue
+    print "right  winning {test.what} in {count} moves"
+
+print "{count of checkmates + count of only_moves + count of winning} positions, {wrong} wrong."

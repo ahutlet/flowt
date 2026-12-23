@@ -1,0 +1,168 @@
+# Openings by name. The engine picks its first moves from the first list, so it
+# doesn't play the same game every time. The second list only gives names: these
+# are fun, but not good enough for it to play.
+#
+# To teach it a new opening, add a line: the name, a colon, and the moves.
+
+use random
+use text
+
+public constant openings = [
+    "King's Pawn Game: e4",
+    "Open Game: e4 e5",
+    "King's Knight Opening: e4 e5 Nf3",
+    "Ruy Lopez: e4 e5 Nf3 Nc6 Bb5",
+    "Ruy Lopez, Morphy Defence: e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7 Re1 b5 Bb3 d6 c3 O-O",
+    "Ruy Lopez, Open Variation: e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Nxe4 d4 b5 Bb3 d5",
+    "Ruy Lopez, Exchange Variation: e4 e5 Nf3 Nc6 Bb5 a6 Bxc6 dxc6",
+    "Ruy Lopez, Berlin Defence: e4 e5 Nf3 Nc6 Bb5 Nf6 O-O Nxe4 d4 Nd6",
+    "Italian Game: e4 e5 Nf3 Nc6 Bc4",
+    "Italian Game, Giuoco Piano: e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6 d3 d6",
+    "Italian Game, Two Knights Defence: e4 e5 Nf3 Nc6 Bc4 Nf6 d3 Be7 O-O O-O",
+    "Evans Gambit: e4 e5 Nf3 Nc6 Bc4 Bc5 b4 Bxb4 c3 Ba5",
+    "Scotch Game: e4 e5 Nf3 Nc6 d4 exd4 Nxd4 Nf6 Nxc6 bxc6",
+    "Four Knights Game: e4 e5 Nf3 Nc6 Nc3 Nf6 Bb5 Bb4",
+    "Petrov's Defence: e4 e5 Nf3 Nf6 Nxe5 d6 Nf3 Nxe4 d4 d5",
+    "Philidor Defence: e4 e5 Nf3 d6 d4 Nf6 Nc3 Nbd7",
+    "Vienna Game: e4 e5 Nc3 Nf6 f4 d5",
+    "Bishop's Opening: e4 e5 Bc4 Nf6 d3",
+    "Sicilian Defence: e4 c5",
+    "Sicilian Defence, Najdorf Variation: e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6",
+    "Sicilian Defence, Dragon Variation: e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 g6 Be3 Bg7",
+    "Sicilian Defence, Classical Variation: e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 Nc6",
+    "Sicilian Defence, Sveshnikov Variation: e4 c5 Nf3 Nc6 d4 cxd4 Nxd4 Nf6 Nc3 e5 Ndb5 d6",
+    "Sicilian Defence, Taimanov Variation: e4 c5 Nf3 e6 d4 cxd4 Nxd4 Nc6 Nc3 Qc7",
+    "Sicilian Defence, Kan Variation: e4 c5 Nf3 e6 d4 cxd4 Nxd4 a6",
+    "Sicilian Defence, Moscow Variation: e4 c5 Nf3 d6 Bb5+ Bd7 Bxd7+ Qxd7",
+    "Sicilian Defence, Rossolimo Variation: e4 c5 Nf3 Nc6 Bb5 g6 O-O Bg7",
+    "Sicilian Defence, Alapin Variation: e4 c5 c3 d5 exd5 Qxd5 d4 Nf6",
+    "Sicilian Defence, Closed Variation: e4 c5 Nc3 Nc6 g3 g6 Bg2 Bg7 d3 d6",
+    "French Defence: e4 e6 d4 d5",
+    "French Defence, Winawer Variation: e4 e6 d4 d5 Nc3 Bb4 e5 c5 a3 Bxc3+ bxc3 Ne7",
+    "French Defence, Classical Variation: e4 e6 d4 d5 Nc3 Nf6 e5 Nfd7 f4 c5",
+    "French Defence, Tarrasch Variation: e4 e6 d4 d5 Nd2 Nf6 e5 Nfd7",
+    "French Defence, Advance Variation: e4 e6 d4 d5 e5 c5 c3 Nc6 Nf3 Qb6",
+    "French Defence, Exchange Variation: e4 e6 d4 d5 exd5 exd5 Nf3 Nf6",
+    "Caro-Kann Defence: e4 c6 d4 d5",
+    "Caro-Kann Defence, Classical Variation: e4 c6 d4 d5 Nc3 dxe4 Nxe4 Bf5 Ng3 Bg6 h4 h6",
+    "Caro-Kann Defence, Advance Variation: e4 c6 d4 d5 e5 Bf5 Nf3 e6 Be2",
+    "Caro-Kann Defence, Exchange Variation: e4 c6 d4 d5 exd5 cxd5 Bd3 Nc6 c3 Nf6",
+    "Scandinavian Defence: e4 d5 exd5 Qxd5 Nc3 Qa5 d4 Nf6",
+    "Alekhine's Defence: e4 Nf6 e5 Nd5 d4 d6 Nf3 g6",
+    "Pirc Defence: e4 d6 d4 Nf6 Nc3 g6 Nf3 Bg7",
+    "Modern Defence: e4 g6 d4 Bg7 Nc3 d6",
+    "Queen's Pawn Game: d4",
+    "Closed Game: d4 d5",
+    "Queen's Gambit: d4 d5 c4",
+    "Queen's Gambit Declined: d4 d5 c4 e6 Nc3 Nf6 Bg5 Be7 e3 O-O Nf3",
+    "Queen's Gambit Declined, Exchange Variation: d4 d5 c4 e6 Nc3 Nf6 cxd5 exd5 Bg5",
+    "Queen's Gambit Accepted: d4 d5 c4 dxc4 Nf3 Nf6 e3 e6 Bxc4 c5",
+    "Slav Defence: d4 d5 c4 c6 Nf3 Nf6 Nc3 dxc4 a4 Bf5",
+    "Semi-Slav Defence: d4 d5 c4 c6 Nf3 Nf6 Nc3 e6 e3 Nbd7",
+    "Tarrasch Defence: d4 d5 c4 e6 Nc3 c5 cxd5 exd5 Nf3 Nc6",
+    "London System: d4 d5 Bf4 Nf6 e3 c5 c3 Nc6 Nd2",
+    "Colle System: d4 d5 Nf3 Nf6 e3 e6 Bd3 c5 c3",
+    "Catalan Opening: d4 Nf6 c4 e6 g3 d5 Bg2 Be7 Nf3 O-O",
+    "Indian Defence: d4 Nf6",
+    "Nimzo-Indian Defence: d4 Nf6 c4 e6 Nc3 Bb4",
+    "Nimzo-Indian Defence, Normal Variation: d4 Nf6 c4 e6 Nc3 Bb4 e3 O-O Bd3 d5",
+    "Queen's Indian Defence: d4 Nf6 c4 e6 Nf3 b6 g3 Ba6",
+    "Bogo-Indian Defence: d4 Nf6 c4 e6 Nf3 Bb4+ Bd2 Qe7",
+    "King's Indian Defence: d4 Nf6 c4 g6 Nc3 Bg7",
+    "King's Indian Defence, Classical Variation: d4 Nf6 c4 g6 Nc3 Bg7 e4 d6 Nf3 O-O Be2 e5",
+    "King's Indian Defence, Saemisch Variation: d4 Nf6 c4 g6 Nc3 Bg7 e4 d6 f3 O-O Be3",
+    "Gruenfeld Defence: d4 Nf6 c4 g6 Nc3 d5",
+    "Gruenfeld Defence, Exchange Variation: d4 Nf6 c4 g6 Nc3 d5 cxd5 Nxd5 e4 Nxc3 bxc3 Bg7",
+    "Benoni Defence: d4 Nf6 c4 c5 d5 e6 Nc3 exd5 cxd5 d6",
+    "Trompowsky Attack: d4 Nf6 Bg5 e6 e4 h6",
+    "Dutch Defence: d4 f5 g3 Nf6 Bg2 e6 Nf3 Be7",
+    "English Opening: c4",
+    "English Opening, Reversed Sicilian: c4 e5 Nc3 Nf6 Nf3 Nc6 g3",
+    "English Opening, Symmetrical Variation: c4 c5 Nf3 Nf6 Nc3 Nc6 g3 g6",
+    "Reti Opening: Nf3 d5 c4 e6 g3 Nf6 Bg2 Be7",
+    "King's Indian Attack: Nf3 d5 g3 Nf6 Bg2 e6 O-O Be7 d3",
+]
+
+constant other_openings = [
+    "King's Gambit: e4 e5 f4",
+    "King's Gambit Accepted: e4 e5 f4 exf4",
+    "King's Gambit Declined: e4 e5 f4 Bc5",
+    "Danish Gambit: e4 e5 d4 exd4 c3",
+    "Centre Game: e4 e5 d4 exd4 Qxd4",
+    "Ponziani Opening: e4 e5 Nf3 Nc6 c3",
+    "Latvian Gambit: e4 e5 Nf3 f5",
+    "Damiano Defence: e4 e5 Nf3 f6",
+    "Elephant Gambit: e4 e5 Nf3 d5",
+    "Scotch Gambit: e4 e5 Nf3 Nc6 d4 exd4 Bc4",
+    "Italian Game, Fried Liver Attack: e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 d5 exd5 Nxd5 Nxf7",
+    "Italian Game, Blackburne Shilling Gambit: e4 e5 Nf3 Nc6 Bc4 Nd4",
+    "Hungarian Defence: e4 e5 Nf3 Nc6 Bc4 Be7",
+    "Wayward Queen Attack: e4 e5 Qh5",
+    "Napoleon Attack: e4 e5 Qf3",
+    "Portuguese Opening: e4 e5 Bb5",
+    "Smith-Morra Gambit: e4 c5 d4 cxd4 c3",
+    "Wing Gambit: e4 c5 b4",
+    "Nimzowitsch Defence: e4 Nc6",
+    "Owen's Defence: e4 b6",
+    "St. George Defence: e4 a6",
+    "Blackmar-Diemer Gambit: d4 d5 e4 dxe4 Nc3",
+    "Albin Countergambit: d4 d5 c4 e5",
+    "Chigorin Defence: d4 d5 c4 Nc6",
+    "Stonewall Attack: d4 d5 e3 Nf6 Bd3 c5 c3 Nc6 f4",
+    "Benko Gambit: d4 Nf6 c4 c5 d5 b5",
+    "Budapest Gambit: d4 Nf6 c4 e5",
+    "Englund Gambit: d4 e5",
+    "Bird's Opening: f4",
+    "Larsen's Opening: b3",
+    "Polish Opening: b4",
+    "Grob Opening: g4",
+    "King's Fianchetto Opening: g3",
+    "Van 't Kruijs Opening: e3",
+    "Mieses Opening: d3",
+    "Saragossa Opening: c3",
+    "Barnes Opening: f3",
+    "Van Geet Opening: Nc3",
+    "Anderssen's Opening: a3",
+    "Ware Opening: a4",
+    "Desprez Opening: h4",
+    "Clemenz Opening: h3",
+    "Sodium Attack: Na3",
+    "Amar Opening: Nh3",
+    "Fool's Mate: f3 e5 g4 Qh4#",
+]
+
+thing Opening
+    name: Text
+    moves: List of Text
+
+to opening_from line: Text returns Opening
+    halves = parts of line by ": "
+    return Opening(name: copy of halves[0], moves: words of halves[1])
+
+# Whether the longer list begins with all of the shorter one.
+to begins longer: List of Text with shorter: List of Text returns Bool
+    if count of shorter > count of longer, return false
+    for i, move in shorter
+        if move is not longer[i], return false
+    return true
+
+# The name of the longest opening that a game began with, or an empty text.
+public to opening_name of played: List of Text returns Text
+    name = ""
+    longest = 0
+    for list in [copy of openings, copy of other_openings]
+        for line in list
+            opening = opening_from line
+            if count of opening.moves > longest and begins played with opening.moves
+                longest = count of opening.moves
+                name = give opening.name
+    return name
+
+# A move that continues one of the openings, or nothing if none of them goes on.
+public to opening_move from played: List of Text returns Text or nothing
+    choices: List of Text = []
+    for line in openings
+        opening = opening_from line
+        if count of opening.moves > count of played and begins opening.moves with played
+            add copy of opening.moves[count of played] to changing choices
+    return random_item of choices

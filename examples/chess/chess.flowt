@@ -1,0 +1,94 @@
+# Chess against the computer, on a page in the browser. Start it with
+# "flowt run examples/chess/chess.flowt" and open http://localhost:8090.
+# Another address can go after the file.
+#
+# The browser only draws the board and sends moves. Everything that is about
+# chess happens in Flowt:
+#
+#     board.flowt        where the pieces stand
+#     moves.flowt        playing a move and taking it back
+#     rules.flowt        which moves are allowed, and how a game ends
+#     notation.flowt     how squares, moves and positions are written
+#     values.flowt       what everything is worth
+#     evaluation.flowt   who stands better, and why
+#     exchange.flowt     what comes out when both sides keep taking
+#     search.flowt       thinking ahead
+#     levels.flowt       how well the engine plays
+#     openings.flowt     openings and their names
+#     answers.flowt      what the browser gets to know
+#
+# This file only brings them to the browser.
+
+use files
+use input
+use network
+use text
+use "answers.flowt"
+use "evaluation.flowt"
+use "json.flowt"
+
+# The parts of the page. Nothing else can be asked for.
+constant page_files = [
+    "index.html",
+    "style.css",
+    "chess.js",
+    "pieces/CREDITS.txt",
+    "pieces/white_king.svg",
+    "pieces/white_queen.svg",
+    "pieces/white_rook.svg",
+    "pieces/white_bishop.svg",
+    "pieces/white_knight.svg",
+    "pieces/white_pawn.svg",
+    "pieces/black_king.svg",
+    "pieces/black_queen.svg",
+    "pieces/black_rook.svg",
+    "pieces/black_bishop.svg",
+    "pieces/black_knight.svg",
+    "pieces/black_pawn.svg",
+]
+
+to respond to request: Request returns Response
+    path = copy of request.path
+    if request.method is "GET"
+        if path is "/", return page_file "index.html"
+        if path is "/levels", return json_page of all_levels with 200
+        name = rest of path from 1
+        if name is in page_files, return page_file name
+    if request.method is "POST" and path is in ["/game", "/look", "/move"]
+        answer = answer_to path with (form of request) otherwise
+            return json_page of (json_thing of [text_field "problem" with problem]) with 400
+        return json_page of answer with 200
+    return plain_page of "There is no page called {path}." with 404
+
+to json_page of answer: Text with status: Int returns Response
+    return Response(status: status, headers: ["Content-Type": "application/json; charset=utf-8"], body: copy of answer)
+
+# The page itself. Its files are next to this one, but a program can't find out
+# where it is. So this looks from the folder where the program was started.
+constant page_folders = ["examples/chess/page", "chess/page", "page"]
+
+to page_folder returns Text or nothing
+    for folder in page_folders
+        if is_file at "{folder}/index.html", return copy of folder
+    return nothing
+
+to page_file name: Text returns Response
+    folder = page_folder otherwise ""
+    page = contents of "{folder}/{name}" otherwise
+        return plain_page of "The page can't be read: {problem}" with 500
+    kind = "text/plain"
+    if ends name with ".html", kind = "text/html"
+    if ends name with ".css", kind = "text/css"
+    if ends name with ".js", kind = "text/javascript"
+    if ends name with ".svg", kind = "image/svg+xml"
+    headers = ["Content-Type": "{kind}; charset=utf-8", "Cache-Control": "no-cache"]
+    return Response(status: 200, headers: give headers, body: give page)
+
+address = "localhost:8090"
+if count of arguments > 0, address = copy of arguments[0]
+if page_folder is nothing
+    fail "The page isn't here. Start this program from the folder that has examples/chess in it."
+# A mistake in the tables of values.flowt shows now, and not during a game.
+tables = new_notes otherwise fail
+print "Chess is at http://{address}"
+serve at address by respond otherwise fail
