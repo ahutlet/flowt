@@ -129,7 +129,9 @@ def errors():
             if block.strip():
                 code = block[:5]
                 block = re.sub(r"^(E\d{4}) \S+/(\S+) line", r"\1 \2 line", block.rstrip())
-                if "tests/" not in block and (code not in examples or len(block) < len(examples[code])):
+                # A short one in plain letters says it best.
+                rank = lambda block: (not block.isascii(), len(block))
+                if "tests/" not in block and (code not in examples or rank(block) < rank(examples[code])):
                     examples[code] = block
     out = [
         "# All errors",

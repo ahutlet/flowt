@@ -435,12 +435,19 @@ fn an_answer_that_stops_beside_others_with_checked_threads() {
 fn share_tables(test: &str, sanitizer: Option<&str>) {
     let program = build(test, "tests/network/sharing_site.flowt", sanitizer);
     let site = Site::start(&program);
+    // One after the other, these would take 3.6 seconds.
     let start = Instant::now();
+    std::thread::scope(|scope| {
+        for _ in 0..12 {
+            scope.spawn(|| assert_eq!(body(&site.get("/slow")), "200001"));
+        }
+    });
+    let took = start.elapsed();
+    assert!(took < Duration::from_secs(3), "{took:?} for 12 visitors");
     std::thread::scope(|scope| {
         for visitor in 0..12 {
             let site = &site;
             scope.spawn(move || {
-                assert_eq!(body(&site.get("/slow")), "200001");
                 for number in 0..10 {
                     let number = visitor * 1000 + number;
                     let answer = site.get(&format!("/{number}"));
@@ -453,8 +460,6 @@ fn share_tables(test: &str, sanitizer: Option<&str>) {
             });
         }
     });
-    let took = start.elapsed();
-    assert!(took < Duration::from_secs(3), "{took:?} for 12 visitors");
     let (_, errors) = site.stop();
     assert_eq!(
         errors.matches("while answering \"GET /200001\"").count(),
@@ -787,11 +792,12 @@ fn fetch_goes_where_a_page_has_moved() {
 }
 
 /// A site with `https://`, which is the program `openssl` with a certificate of
-/// its own. It answers one visitor, and gives what they asked for.
+/// its own. It answers one visitor, and gives what they asked for. Somebody who
+/// only looks whether it is there comes first.
 fn listen_safely(folder: &Path, answer: &[u8]) -> (String, JoinHandle<String>) {
     let port = free_port();
     let mut child = Command::new("openssl")
-        .args(["s_server", "-quiet", "-naccept", "1", "-accept"])
+        .args(["s_server", "-quiet", "-naccept", "2", "-accept"])
         .arg(port.to_string())
         .args(["-cert", "site.pem", "-key", "site.key"])
         .current_dir(folder)
@@ -800,6 +806,11 @@ fn listen_safely(folder: &Path, answer: &[u8]) -> (String, JoinHandle<String>) {
         .stderr(Stdio::null())
         .spawn()
         .expect("this test needs the program openssl");
+    let start = Instant::now();
+    while TcpStream::connect(("127.0.0.1", port)).is_err() {
+        assert!(start.elapsed() < Duration::from_secs(20), "it never starts");
+        std::thread::sleep(Duration::from_millis(20));
+    }
     let answer = answer.to_vec();
     let request = std::thread::spawn(move || {
         let mut reader = BufReader::new(child.stdout.take().unwrap());
@@ -820,8 +831,6 @@ fn listen_safely(folder: &Path, answer: &[u8]) -> (String, JoinHandle<String>) {
         child.wait().unwrap();
         request + std::str::from_utf8(&body).unwrap()
     });
-    // Asking whether it is there would use up its only visitor.
-    std::thread::sleep(Duration::from_millis(500));
     (format!("https://localhost:{port}"), request)
 }
 
