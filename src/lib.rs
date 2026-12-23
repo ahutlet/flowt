@@ -12,6 +12,7 @@
 //! | Ownership checker | [`ownership`] | where values are freed |
 //! | Lowering | [`lower`] | [`ir`] |
 //! | Range analysis | [`ranges`] | the IR without checks that can't fail |
+//! | Loops on small numbers | [`small_loops`] | the IR with a faster version of some loops |
 //! | LLVM output | [`llvm`] | textual LLVM IR, which `clang` builds |
 
 pub mod ast;
@@ -21,6 +22,7 @@ pub mod diagnostic;
 pub mod driver;
 pub mod format;
 pub mod headers;
+pub mod inline;
 pub mod ir;
 pub mod lexer;
 pub mod library;
@@ -31,6 +33,7 @@ pub mod parallel;
 pub mod parser;
 pub mod ranges;
 pub mod similar;
+pub mod small_loops;
 pub mod source;
 pub mod token;
 pub mod typed;

@@ -1,6 +1,7 @@
 //! Makes random programs full of whole-number math and runs their IR here,
 //! step by step. Where the range analysis removed a check, the number has to
-//! be one that the check would have let through.
+//! be one that the check would have let through. And a program has to do the
+//! same with a second version of its loops as without it.
 //!
 //! `FLOWT_RANDOM` is how many programs to try, and `FLOWT_RANDOM_SEED` where
 //! to start.
@@ -384,7 +385,16 @@ struct Machine<'a> {
     /// How many times a check was missing, and how many times it was there.
     removed: usize,
     kept: usize,
+    /// How many times a loop started in its version for small numbers, and how
+    /// many times a number was too large for that.
+    small: usize,
+    large: usize,
+    /// The numbers it printed, and then why it stopped.
+    shown: Vec<String>,
 }
+
+/// Where a value is before something makes it.
+const NOT_MADE: i128 = i128::MIN + 7;
 
 type Place = Rc<RefCell<Holds>>;
 
@@ -461,7 +471,7 @@ impl Machine<'_> {
         for (slot, place) in function.result_slots.iter().zip(&into) {
             *slots[slot.0 as usize].borrow_mut() = Holds::Shared(place.clone());
         }
-        let mut values = vec![0; function.values as usize];
+        let mut values = vec![NOT_MADE; function.values as usize];
         let mut block = 0;
         loop {
             for instruction in &function.blocks[block].instructions {
@@ -499,9 +509,17 @@ impl Machine<'_> {
         }
         match (right, stop) {
             (true, _) => Ok(()),
-            (false, Some(_)) => Err(End::Stopped),
+            (false, Some(stop)) => {
+                self.stopped(stop);
+                Err(End::Stopped)
+            }
             (false, None) => Err(End::Wrong(what.into())),
         }
+    }
+
+    fn stopped(&mut self, stop: StopId) {
+        let Stop { reason, span } = self.program.stops[stop.0 as usize];
+        self.shown.push(format!("{reason:?} at {span:?}"));
     }
 
     fn fits(&self, number: i128, ty: TypeId) -> bool {
@@ -587,12 +605,25 @@ impl Machine<'_> {
                     Compare::GreaterEqual => left >= right,
                 });
             }
-            Instruction::StopIf { condition, .. } => {
+            Instruction::IsSmall { to, number, .. } => {
+                let is_small =
+                    (-flowt::ir::SMALL..=flowt::ir::SMALL).contains(&get(number, values));
+                match is_small {
+                    true => self.small += 1,
+                    false => self.large += 1,
+                }
+                values[to.0 as usize] = i128::from(is_small);
+            }
+            Instruction::StopIf { condition, stop } => {
                 if get(condition, values) != 0 {
+                    self.stopped(*stop);
                     return Err(End::Stopped);
                 }
             }
-            Instruction::StopWith { .. } => return Err(End::Stopped),
+            Instruction::StopWith { stop, .. } => {
+                self.stopped(*stop);
+                return Err(End::Stopped);
+            }
             Instruction::IsThere { to, maybe } => {
                 let Holds::Maybe(is_there, _) = read(slot(maybe)) else {
                     panic!("a slot should say whether its value is there");
@@ -642,7 +673,8 @@ impl Machine<'_> {
                 let at = get(position, values);
                 let count = items.borrow().len() as i128;
                 if !(0..count).contains(&at) {
-                    assert!(outside.is_some(), "item {at} of {count} without a check");
+                    let outside = outside.expect("a wrong position needs its check");
+                    self.stopped(outside);
                     return Err(End::Stopped);
                 }
                 *slot(to).borrow_mut() = Holds::Item(items, at as usize);
@@ -663,8 +695,14 @@ impl Machine<'_> {
             Instruction::Move { to, from } | Instruction::Copy { to, from } => {
                 write(slot(to), read(slot(from)));
             }
+            Instruction::Print { pieces } => {
+                for piece in pieces {
+                    if let Piece::Value(value, _) = piece {
+                        self.shown.push(get(value, values).to_string());
+                    }
+                }
+            }
             Instruction::Free { .. }
-            | Instruction::Print { .. }
             | Instruction::TextLetters { .. }
             | Instruction::TextBuild { .. } => {}
             Instruction::DecimalMath { .. }
@@ -697,7 +735,11 @@ impl Machine<'_> {
 
 fn get(operand: &Operand, values: &[i128]) -> i128 {
     match operand {
-        Operand::Value(value) => values[value.0 as usize],
+        Operand::Value(value) => {
+            let value = values[value.0 as usize];
+            assert!(value != NOT_MADE, "nothing made this value yet");
+            value
+        }
         Operand::Whole(number) => *number,
         Operand::Bool(value) => i128::from(*value),
         Operand::Decimal(_) => panic!("these programs have no decimal numbers"),
@@ -711,37 +753,56 @@ fn setting(name: &str, usual: u64) -> u64 {
     }
 }
 
+/// Reads a program, with or without a second version of its loops.
+fn compiled(source: &str, splits_loops: bool) -> Result<Program, String> {
+    let mut compiler = Compiler::new(Format::Person);
+    compiler.splits_loops = splits_loops;
+    let file = SourceFile::new("random.flowt".into(), source.into());
+    let file = compiler.sources.add(file);
+    let program = compiler.check_file(file);
+    program.map_err(|mistakes| Format::Person.render(&mistakes[0], &compiler.sources))
+}
+
+fn run<'a>(program: &'a Program, types: &'a Types) -> (Machine<'a>, Result<i128, End>) {
+    let mut machine = Machine {
+        program,
+        types,
+        steps: 0,
+        removed: 0,
+        kept: 0,
+        small: 0,
+        large: 0,
+        shown: Vec::new(),
+    };
+    let end = machine.call(0, Vec::new(), Vec::new(), 0);
+    (machine, end)
+}
+
 #[test]
 fn removed_checks_were_not_needed() {
     let programs = setting("FLOWT_RANDOM", 150) * 20;
     let first = setting("FLOWT_RANDOM_SEED", 1);
     let types = Types::built_in();
-    let (mut removed, mut kept) = (0, 0);
+    let (mut removed, mut kept, mut small, mut large) = (0, 0, 0, 0);
     let (mut finished, mut stopped, mut enough, mut rejected) = (0, 0, 0, 0);
     for seed in first..first + programs {
         let source = Generator::program(seed);
-        let mut compiler = Compiler::new(Format::Person);
-        let file = SourceFile::new("random.flowt".into(), source.clone());
-        let file = compiler.sources.add(file);
-        let program = match compiler.check_file(file) {
+        let program = match compiled(&source, true) {
             Ok(program) => program,
-            Err(mistakes) => {
+            Err(mistake) => {
                 rejected += 1;
                 if env::var("FLOWT_RANDOM_SHOW").is_ok() {
-                    let shown = Format::Person.render(&mistakes[0], &compiler.sources);
-                    eprintln!("{shown}\n");
+                    eprintln!("{mistake}\n");
                 }
                 continue;
             }
         };
-        let mut machine = Machine {
-            program: &program,
-            types: &types,
-            steps: 0,
-            removed: 0,
-            kept: 0,
-        };
-        match machine.call(0, Vec::new(), Vec::new(), 0) {
+        // For a panic in the machine, which knows nothing about seeds.
+        if env::var("FLOWT_RANDOM_SHOW").is_ok() {
+            eprintln!("seed {seed}\n{source}");
+        }
+        let (machine, end) = run(&program, &types);
+        match &end {
             Ok(_) => finished += 1,
             Err(End::Stopped) => stopped += 1,
             Err(End::Enough) => enough += 1,
@@ -749,12 +810,112 @@ fn removed_checks_were_not_needed() {
         }
         removed += machine.removed;
         kept += machine.kept;
+        small += machine.small;
+        large += machine.large;
+
+        // The second version of a loop takes a few steps more or less, so of a
+        // program that doesn't end only the start is the same.
+        let plain = compiled(&source, false).expect("it had no mistakes");
+        let (plain, plain_end) = run(&plain, &types);
+        let ends = !matches!(
+            (&end, &plain_end),
+            (Err(End::Enough), _) | (_, Err(End::Enough))
+        );
+        let count = match ends {
+            true => usize::MAX,
+            false => machine.shown.len().min(plain.shown.len()),
+        };
+        let shown = |machine: &Machine| -> Vec<String> {
+            machine.shown.iter().take(count).cloned().collect()
+        };
+        assert_eq!(shown(&machine), shown(&plain), "seed {seed}\n\n{source}");
     }
     eprintln!(
         "{finished} finished, {stopped} stopped, {enough} ran long enough, {rejected} rejected; \
-         {removed} checks removed, {kept} kept"
+         {removed} checks removed, {kept} kept; {small} small numbers before loops, {large} large"
     );
     assert!(rejected * 10 < programs, "too many programs are wrong");
     assert!(finished * 10 > programs, "too few programs finish");
     assert!(removed > 0 && kept > 0, "nothing was tested");
+    assert!(small > 0 && large > 0, "no loop has two versions");
+}
+
+/// Checks for numbers that are too large, in loops and in what they call.
+#[test]
+fn a_loop_on_small_numbers_has_no_checks() {
+    let source = "\
+to cell at row by column
+    return (row + column) * (row + column + 1) // 2 + row
+
+to filled into changing cells: List of Int by width: Int by height: Int
+    for row in 0 to height - 1
+        for column in 0 to width - 1
+            cells[row * width + column] = cell at row by column
+
+to squares from first: Int
+    for n in first to first + 1
+        print n * n
+
+cells: List of Int = []
+for i in 1 to 100
+    add 0 to changing cells
+sizes = [10, 10]
+filled into changing cells by sizes[0] by sizes[1]
+print cells[12]
+starts = [5, 2000000000]
+squares from starts[0]
+squares from starts[1]
+";
+    let types = Types::built_in();
+    let program = compiled(source, true).unwrap();
+    let plain = compiled(source, false).unwrap();
+    let (split, plain) = (run(&program, &types).0, run(&plain, &types).0);
+    assert_eq!(split.shown, plain.shown);
+    let large = ["4000000000000000000", "4000000004000000001"];
+    assert_eq!(split.shown, ["7", "25", "36", large[0], large[1]]);
+    // What is left comes before a loop, such as `height - 1`.
+    assert!(split.kept <= 20, "{} checks are left", split.kept);
+    assert!(plain.kept >= 100, "only {} checks were there", plain.kept);
+    assert!(split.large > 0, "the other version ran too");
+}
+
+/// Numbers in things count too, also through a function, if the loop doesn't
+/// change that thing.
+#[test]
+fn loops_look_at_numbers_in_things() {
+    let start = "\
+thing Grid
+    width: Int
+    cells: List of Int
+
+to cell_at row: Int by column: Int in grid: Grid returns Int
+    return grid.cells[row * grid.width + column]
+
+to sum_of changing grid: Grid by last: Int returns Int
+    sum = 0
+    for row in 0 to last
+        for column in 0 to last
+            sum = (sum + cell_at row by column in grid) % 1000
+";
+    let end = "    return sum\n
+sizes = [2, 1]
+grid = Grid(width: sizes[0], cells: [1, 2, 3, 4])
+print sum_of changing grid by sizes[1]
+";
+    // How many numbers it looks at before a loop.
+    let looked_at = |line: &str| {
+        let source = format!("{start}{line}{end}").replace(
+            "print sum_of changing grid by sizes[1]",
+            "sum = sum_of changing grid by sizes[1]\nprint sum",
+        );
+        let program = compiled(&source, true).unwrap_or_else(|mistake| panic!("{mistake}"));
+        let steps = program.instructions();
+        steps
+            .filter(|step| matches!(step, Instruction::IsSmall { .. }))
+            .count()
+    };
+    let all = looked_at("");
+    assert!(all > 0, "this loop has a faster version");
+    let without_width = looked_at("            grid.width = grid.width + 1\n");
+    assert!(without_width < all, "{without_width} and {all} numbers");
 }

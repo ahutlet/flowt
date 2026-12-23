@@ -1,0 +1,88 @@
+# Loops on numbers in things, which the compiler gives a faster version, and
+# some that must not have one.
+thing Grid
+    width: Int
+    height: Int
+    cells: List of Int
+
+thing Map2
+    name: Text
+    grid: Grid
+
+to cell_at row: Int by column: Int in grid: Grid returns Int
+    if row < 0 or row >= grid.height or column < 0 or column >= grid.width
+        return 0
+    return grid.cells[row * grid.width + column]
+
+to beside row: Int by column: Int in grid: Grid returns Int
+    left = cell_at row by (column - 1) in grid
+    right = cell_at row by (column + 1) in grid
+    return left + right
+
+to sum_of grid: Grid returns Int
+    sum = 0
+    for row in 0 to grid.height - 1
+        for column in 0 to grid.width - 1
+            sum = sum * 3 % 1000003 + beside row by column in grid * (row * grid.width + column)
+    return sum
+
+# The width changes on the way, so nothing can count on it.
+to squeezed changing grid: Grid returns Int
+    sum = 0
+    for row in 0 to 2
+        for column in 0 to grid.width - 1
+            sum = sum + row * grid.width + column
+        grid.width = grid.width * 1000000
+        if row is 1, grid.width = 2
+    return sum
+
+to numbers_up_to last: Int returns List of Int
+    list: List of Int = []
+    for n in 0 to last
+        add n * 7 % 11 to changing list
+    return list
+
+to larger grid: Grid returns Grid or fails
+    if grid.width > 3, fail "The grid is too large."
+    cells = numbers_up_to ((grid.width + 1) * grid.height - 1)
+    return Grid(width: grid.width + 1, height: grid.height, cells: give cells)
+
+grid = Grid(width: 5, height: 4, cells: numbers_up_to 19)
+print sum_of grid
+map = Map2(name: "farm", grid: copy of grid)
+sum = 0
+for row in 0 to map.grid.height - 1
+    for column in 0 to map.grid.width - 1
+        sum = sum + map.grid.cells[row * map.grid.width + column] * (row + 1) * (column + 1)
+print "{map.name} {sum}"
+
+small = Grid(width: 2, height: 2, cells: numbers_up_to 3)
+print squeezed changing small
+print small.width
+
+# A thing from a call that can fail, looked at in a loop.
+for start in 2 to 5
+    first = Grid(width: start, height: 2, cells: numbers_up_to (start * 2 - 1))
+    next = larger first otherwise
+        print problem
+        continue
+    sum = 0
+    for row in 0 to next.height - 1
+        for column in 0 to next.width - 1
+            sum = sum + next.cells[row * next.width + column] * (row * next.width + column)
+    print "{next.width} {sum}"
+
+# A width that is far too large for the faster version.
+wide = Grid(width: 4611686018427387904, height: 2, cells: [])
+sum = 0
+for row in 0 to wide.height - 1
+    sum = sum + (row * wide.width) // 4611686018427387904
+print sum
+
+# How often a list is as long as it was, while it grows in the loop.
+list = [1]
+place = 0
+while place < count of list
+    if count of list < 10, add place * (count of list) to changing list
+    place = place + 1
+print list

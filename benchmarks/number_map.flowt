@@ -1,0 +1,16 @@
+# Counts how often each number comes up, in a map with numbers as its keys.
+
+counts: Map of Int to Int = []
+seed = 42
+for i in 1 to 5000000
+    seed = (seed * 1103515245 + 12345) % 2147483648
+    number = seed // 1024 % 1000000
+    counts[number] = (counts[number] otherwise 0) + 1
+
+most = 0
+for number, times in counts
+    if times > most, most = times
+found = 0
+for number in 1 to 2000000
+    if number is in counts, found = found + 1
+print "{count of counts} {most} {found}"

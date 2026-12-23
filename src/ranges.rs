@@ -668,7 +668,7 @@ impl Shape {
 }
 
 /// The blocks a block can lead to.
-fn next(function: &Function, block: usize) -> Vec<usize> {
+pub fn next(function: &Function, block: usize) -> Vec<usize> {
     match &function.blocks[block].end {
         End::Jump(to) => vec![to.0 as usize],
         End::Branch { yes, no, .. } => vec![yes.0 as usize, no.0 as usize],
@@ -678,7 +678,7 @@ fn next(function: &Function, block: usize) -> Vec<usize> {
 
 /// Everything that can be reached from 0 by going to the `next` ones. Each one
 /// comes after those that lead to it, unless they lead to each other.
-fn in_order(count: usize, next: impl Fn(usize) -> Vec<usize>) -> Vec<usize> {
+pub fn in_order(count: usize, next: impl Fn(usize) -> Vec<usize>) -> Vec<usize> {
     let mut order = Vec::new();
     let mut seen = vec![false; count];
     let mut open = vec![(0, next(0))];
@@ -737,6 +737,7 @@ fn stores(instruction: &Instruction) -> Vec<Slot> {
         | Instruction::Convert { .. }
         | Instruction::Root { .. }
         | Instruction::Compare { .. }
+        | Instruction::IsSmall { .. }
         | Instruction::StopIf { .. }
         | Instruction::StopWith { .. }
         | Instruction::IsShape { .. }
@@ -770,7 +771,7 @@ fn stores(instruction: &Instruction) -> Vec<Slot> {
 }
 
 /// The value an instruction makes, and its type.
-fn made(
+pub fn made(
     instruction: &Instruction,
     function: &Function,
     functions: &[Function],
@@ -785,6 +786,7 @@ fn made(
         | Instruction::Root { to, ty, .. } => Some((*to, *ty)),
         Instruction::Not { to, .. }
         | Instruction::Compare { to, .. }
+        | Instruction::IsSmall { to, .. }
         | Instruction::IsShape { to, .. }
         | Instruction::IsThere { to, .. }
         | Instruction::Equal { to, .. }
@@ -848,6 +850,7 @@ fn uses(instruction: &Instruction, used: &mut Vec<Operand>) {
         | Instruction::StopIf {
             condition: from, ..
         }
+        | Instruction::IsSmall { number: from, .. }
         | Instruction::Item { position: from, .. } => used.push(*from),
         Instruction::WholeMath { left, right, .. }
         | Instruction::DecimalMath { left, right, .. }
@@ -920,6 +923,8 @@ struct Walk<'a> {
     same: Vec<(Value, Slot)>,
     /// What the conditions of this block compare.
     conditions: HashMap<u32, (Compare, Operand, Operand)>,
+    /// The numbers that it asks about with `IsSmall`.
+    small: HashMap<u32, Operand>,
     calls: Vec<(usize, Vec<Range>)>,
 }
 
@@ -940,6 +945,7 @@ impl<'a> Walk<'a> {
             here: HashMap::new(),
             same: Vec::new(),
             conditions: HashMap::new(),
+            small: HashMap::new(),
             calls: Vec::new(),
         }
     }
@@ -1018,6 +1024,13 @@ impl<'a> Walk<'a> {
         let Operand::Value(Value(value)) = condition else {
             return !matches!(condition, Operand::Bool(known) if *known != answer);
         };
+        // A no says nothing, so that the loop that comes after it works for
+        // every number. That way it can also run when all of them are small.
+        if let Some(number) = self.small.get(value).copied()
+            && answer
+        {
+            return self.learn(&number, Range::new((-SMALL, SMALL)));
+        }
         let Some((compare, left, right)) = self.conditions.get(value).copied() else {
             return true;
         };
@@ -1097,6 +1110,10 @@ impl<'a> Walk<'a> {
                 if self.types.is_whole(*ty) {
                     self.conditions.insert(to.0, (*compare, *left, *right));
                 }
+                true
+            }
+            Instruction::IsSmall { to, number, .. } => {
+                self.small.insert(to.0, *number);
                 true
             }
             Instruction::Not { to, from } => {

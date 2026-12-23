@@ -8,6 +8,8 @@ use flowt::source::SourceFile;
 
 fn compile(source: &str) -> Program {
     let mut compiler = Compiler::new(Format::Person);
+    // A second version of a loop would have some checks of its own.
+    compiler.splits_loops = false;
     let file = compiler
         .sources
         .add(SourceFile::new("test.flowt".into(), source.into()));

@@ -15,7 +15,10 @@ use crate::ir;
 use crate::library::{self, Part, Use, Used};
 use crate::source::{FileId, SourceFile, Sources, Span};
 use crate::types::Types;
-use crate::{checker, headers, lexer, llvm, lower, ownership, parallel, parser, ranges, typed};
+use crate::{
+    checker, headers, inline, lexer, llvm, lower, ownership, parallel, parser, ranges, small_loops,
+    typed,
+};
 
 const RUNTIME: &str = include_str!("../runtime/flowt.c");
 /// What only programs that use the library need, to go after it.
@@ -60,6 +63,9 @@ pub struct Compiler {
     pub format: Format,
     /// Build with a tool that watches the program, to test the compiler itself.
     pub sanitize: Option<Sanitizer>,
+    /// Whether loops get a second version for small numbers. The tests compare
+    /// programs with it and without it.
+    pub splits_loops: bool,
     /// A folder that keeps the built runtime for the next program. The tests
     /// build hundreds of them.
     pub built_runtimes: Option<PathBuf>,
@@ -122,6 +128,7 @@ impl Compiler {
         Compiler {
             format,
             sanitize: None,
+            splits_loops: true,
             built_runtimes: None,
             sources: Sources::default(),
             types: Types::built_in(),
@@ -409,6 +416,12 @@ impl Compiler {
         }
         let mut program = lower::lower(&program, &frees, &self.types);
         ranges::remove_checks(&mut program, &self.types);
+        if self.splits_loops {
+            if inline::inline(&mut program, &self.types) {
+                ranges::remove_checks(&mut program, &self.types);
+            }
+            small_loops::split(&mut program, &self.types);
+        }
         Ok(program)
     }
 

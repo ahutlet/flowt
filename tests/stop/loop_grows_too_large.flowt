@@ -1,0 +1,11 @@
+# error: E0901 line 7
+# The numbers start small enough for a loop without checks, and one of them
+# grows past that on the way.
+to grown from start: Int by steps: Int returns Int
+    total = start
+    for step in 1 to steps
+        total = total * step + start
+    return total
+
+print grown from 3 by 10
+print grown from 3 by 30

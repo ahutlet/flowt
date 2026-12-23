@@ -78,6 +78,7 @@ pub enum StopReason {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct FunctionId(pub u32);
 
+#[derive(Clone)]
 pub struct Function {
     pub name: String,
     /// The slots its arguments go into.
@@ -121,11 +122,13 @@ pub struct Value(pub u32);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BlockId(pub u32);
 
+#[derive(Clone)]
 pub struct Block {
     pub instructions: Vec<Instruction>,
     pub end: End,
 }
 
+#[derive(Clone)]
 pub enum End {
     Jump(BlockId),
     Branch {
@@ -149,6 +152,7 @@ pub enum Operand {
     Bool(bool),
 }
 
+#[derive(Clone)]
 pub enum Instruction {
     Load {
         to: Value,
@@ -215,6 +219,13 @@ pub enum Instruction {
         ty: TypeId,
         left: Operand,
         right: Operand,
+    },
+    /// Whether a whole number is no further from zero than `SMALL`. What comes
+    /// after a yes needs fewer checks.
+    IsSmall {
+        to: Value,
+        ty: TypeId,
+        number: Operand,
     },
     StopIf {
         condition: Operand,
@@ -445,6 +456,278 @@ pub enum Instruction {
     Print {
         pieces: Vec<Piece>,
     },
+}
+
+/// Numbers up to this are small. Two sums of two of them can still be
+/// multiplied.
+pub const SMALL: i128 = 1 << 30;
+
+/// Something that an instruction names.
+pub enum Name<'a> {
+    /// The value that it makes.
+    Made(&'a mut Value),
+    /// The view that it sets.
+    Found(&'a mut Slot),
+    Used(&'a mut Operand),
+    /// A slot that it reads or writes, or both.
+    Place(&'a mut Slot),
+    Stop(&'a mut StopId),
+}
+
+impl Instruction {
+    /// Goes through everything that it names, apart from functions, types and
+    /// letters.
+    pub fn names(&mut self, act: &mut dyn FnMut(Name)) {
+        fn all(arguments: &mut [Argument], act: &mut dyn FnMut(Name)) {
+            for argument in arguments {
+                match argument {
+                    Argument::Value(value, _) => act(Name::Used(value)),
+                    Argument::Place(slot) => act(Name::Place(slot)),
+                    Argument::Type { .. } => {}
+                }
+            }
+        }
+        fn each(pieces: &mut [Piece], act: &mut dyn FnMut(Name)) {
+            for piece in pieces {
+                match piece {
+                    Piece::Value(value, _) | Piece::Rounded(value, ..) => act(Name::Used(value)),
+                    Piece::Text(slot) | Piece::Parts(slot) => act(Name::Place(slot)),
+                    Piece::Letters(_) => {}
+                }
+            }
+        }
+        match self {
+            Instruction::Load { to, from } => {
+                act(Name::Place(from));
+                act(Name::Made(to));
+            }
+            Instruction::Store { to, value } => {
+                act(Name::Used(value));
+                act(Name::Place(to));
+            }
+            Instruction::WholeMath {
+                to,
+                left,
+                right,
+                overflow,
+                zero,
+                ..
+            } => {
+                act(Name::Used(left));
+                act(Name::Used(right));
+                overflow.iter_mut().for_each(|stop| act(Name::Stop(stop)));
+                zero.iter_mut().for_each(|stop| act(Name::Stop(stop)));
+                act(Name::Made(to));
+            }
+            Instruction::DecimalMath {
+                to, left, right, ..
+            }
+            | Instruction::Compare {
+                to, left, right, ..
+            } => {
+                act(Name::Used(left));
+                act(Name::Used(right));
+                act(Name::Made(to));
+            }
+            Instruction::CountUp { to, from, .. }
+            | Instruction::Negate { to, from, .. }
+            | Instruction::Not { to, from }
+            | Instruction::Root { to, from, .. }
+            | Instruction::IsSmall {
+                to, number: from, ..
+            } => {
+                act(Name::Used(from));
+                act(Name::Made(to));
+            }
+            Instruction::Convert {
+                to,
+                from,
+                too_large,
+                ..
+            } => {
+                act(Name::Used(from));
+                too_large.iter_mut().for_each(|stop| act(Name::Stop(stop)));
+                act(Name::Made(to));
+            }
+            Instruction::StopIf { condition, stop } => {
+                act(Name::Used(condition));
+                act(Name::Stop(stop));
+            }
+            Instruction::StopWith { stop, reason } => {
+                act(Name::Place(reason));
+                act(Name::Stop(stop));
+            }
+            Instruction::IsThere { to, maybe } => {
+                act(Name::Place(maybe));
+                act(Name::Made(to));
+            }
+            Instruction::IsShape { to, choice, .. } => {
+                act(Name::Place(choice));
+                act(Name::Made(to));
+            }
+            Instruction::SetThere { maybe: slot, .. }
+            | Instruction::SetShape { choice: slot, .. }
+            | Instruction::MapMake { to: slot }
+            | Instruction::TextLetters { to: slot, .. }
+            | Instruction::ListMake { to: slot, .. }
+            | Instruction::Free { slot } => act(Name::Place(slot)),
+            Instruction::Inside { to, maybe: from }
+            | Instruction::Field {
+                to, thing: from, ..
+            } => {
+                act(Name::Place(from));
+                act(Name::Found(to));
+            }
+            Instruction::Entry { to, map, key } => {
+                act(Name::Place(map));
+                act(Name::Place(key));
+                act(Name::Found(to));
+            }
+            Instruction::MapStore { map, key, value } => {
+                act(Name::Place(map));
+                act(Name::Place(key));
+                act(Name::Place(value));
+            }
+            Instruction::SetAdd {
+                set: one,
+                item: other,
+            }
+            | Instruction::SetRemove {
+                set: one,
+                item: other,
+            }
+            | Instruction::ListClose {
+                list: one,
+                item: other,
+            }
+            | Instruction::Copy {
+                to: one,
+                from: other,
+            }
+            | Instruction::Move {
+                to: one,
+                from: other,
+            } => {
+                act(Name::Place(one));
+                act(Name::Place(other));
+            }
+            Instruction::NextEntry {
+                to,
+                map,
+                at,
+                key,
+                value,
+            } => {
+                act(Name::Place(map));
+                act(Name::Place(at));
+                act(Name::Made(to));
+                act(Name::Found(key));
+                value.iter_mut().for_each(|value| act(Name::Found(value)));
+            }
+            Instruction::Constant { to, .. } => act(Name::Found(to)),
+            Instruction::Equal { to, left, right } | Instruction::Order { to, left, right } => {
+                act(Name::Place(left));
+                act(Name::Place(right));
+                act(Name::Made(to));
+            }
+            Instruction::IsIn { to, wanted, within } => {
+                act(Name::Place(wanted));
+                act(Name::Place(within));
+                act(Name::Made(to));
+            }
+            Instruction::NextLetter {
+                to,
+                text,
+                at,
+                letter,
+            } => {
+                act(Name::Place(text));
+                act(Name::Place(at));
+                act(Name::Place(letter));
+                act(Name::Made(to));
+            }
+            Instruction::CallForeign {
+                to,
+                into,
+                arguments,
+                ..
+            } => {
+                all(arguments, act);
+                into.iter_mut().for_each(|slot| act(Name::Place(slot)));
+                to.iter_mut().for_each(|(to, _)| act(Name::Made(to)));
+            }
+            Instruction::CallC {
+                to,
+                into,
+                arguments,
+                ..
+            } => {
+                all(arguments, act);
+                into.iter_mut().for_each(|slot| act(Name::Place(slot)));
+                to.iter_mut().for_each(|(to, _)| act(Name::Made(to)));
+            }
+            Instruction::Call {
+                to,
+                into,
+                arguments,
+                ..
+            } => {
+                all(arguments, act);
+                into.iter_mut().for_each(|slot| act(Name::Place(slot)));
+                to.iter_mut().for_each(|to| act(Name::Made(to)));
+            }
+            Instruction::CallValue {
+                to,
+                into,
+                function,
+                arguments,
+                ..
+            } => {
+                act(Name::Used(function));
+                all(arguments, act);
+                into.iter_mut().for_each(|slot| act(Name::Place(slot)));
+                to.iter_mut().for_each(|to| act(Name::Made(to)));
+            }
+            Instruction::FunctionValue { to, .. } => act(Name::Made(to)),
+            Instruction::Parallel {
+                first,
+                last,
+                arguments,
+                added,
+                ..
+            } => {
+                act(Name::Used(first));
+                act(Name::Used(last));
+                all(arguments, act);
+                added.iter_mut().for_each(|slot| act(Name::Place(slot)));
+            }
+            Instruction::TextBuild { to, pieces } | Instruction::TextAdd { to, pieces } => {
+                each(pieces, act);
+                act(Name::Place(to));
+            }
+            Instruction::Item {
+                to,
+                list,
+                position,
+                outside,
+                ..
+            } => {
+                act(Name::Place(list));
+                act(Name::Used(position));
+                outside.iter_mut().for_each(|stop| act(Name::Stop(stop)));
+                act(Name::Found(to));
+            }
+            Instruction::ListCount { to, list } => {
+                act(Name::Place(list));
+                act(Name::Made(to));
+            }
+            Instruction::ListAdd { to, list } => {
+                act(Name::Place(list));
+                act(Name::Found(to));
+            }
+            Instruction::Print { pieces } => each(pieces, act),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]

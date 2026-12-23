@@ -1,0 +1,30 @@
+# Blurs a picture many times: each point becomes the average of the nine around
+# it.
+
+thing Picture
+    width: Int
+    height: Int
+    points: List of Int
+
+to is_inside row: Int by column: Int in picture: Picture returns Bool
+    return row >= 0 and row < picture.height and column >= 0 and column < picture.width
+
+to blurred picture: Picture returns Picture
+    points: List of Int = []
+    for row in 0 to picture.height - 1
+        for column in 0 to picture.width - 1
+            sum = 0
+            for near_row in row - 1 to row + 1
+                for near in column - 1 to column + 1
+                    if is_inside near_row by near in picture
+                        sum = sum + picture.points[near_row * picture.width + near]
+            add sum // 9 to changing points
+    return Picture(width: picture.width, height: picture.height, points: give points)
+
+points: List of Int = []
+for i in 1 to 1000 * 1000
+    add i * 7919 % 256 to changing points
+picture = Picture(width: 1000, height: 1000, points: give points)
+for round in 1 to 60
+    picture = blurred picture
+print picture.points[500500]

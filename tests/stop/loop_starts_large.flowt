@@ -1,0 +1,12 @@
+# error: E0901 line 6
+# These numbers are too large for a loop without checks from the start.
+to squares from first: Int to last: Int returns Int
+    odd = 0
+    for n in first to last
+        if (n * n) % 2 is 1, odd = odd + 1
+    return odd
+
+print squares from 1 to 9
+print squares from -1073741830 to -1073741820
+print squares from 3037000490 to 3037000499
+print squares from 3037000490 to 3037000510

@@ -6,7 +6,14 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-const PROGRAMS: [&str; 3] = ["n_body", "spectral_norm", "sort"];
+const PROGRAMS: [&str; 6] = [
+    "n_body",
+    "spectral_norm",
+    "matrix",
+    "sort",
+    "number_map",
+    "blur",
+];
 const ROUNDS: usize = 7;
 
 fn build(command: &mut Command) {

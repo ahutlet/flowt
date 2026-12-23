@@ -82,14 +82,17 @@ for every program here.
 
 ## Speed
 
-The same three programs in Flowt and in C, both built by clang 23.1.5 with
-`-O3`, on an Intel i5-1135G7. The target is to be within 10% of C.
+The same six programs in Flowt and in C, both built by clang 23.1.5 with `-O3`,
+on an Intel i5-1135G7. The target is to be within 10% of C.
 
 | Program | Flowt | C | Flowt takes |
 |---|---|---|---|
 | n-body, 10 million steps | 0.30 s | 0.30 s | the same time |
-| spectral norm, size 3000 | 0.39 s | 0.35 s | 12% longer |
-| quicksort, 10 million numbers | 0.87 s | 0.79 s | 10% longer |
+| spectral norm, size 3000 | 0.35 s | 0.35 s | the same time |
+| matrix multiplication, 700 by 700 | 0.26 s | 0.26 s | the same time |
+| quicksort, 10 million numbers | 0.85 s | 0.79 s | 8% longer |
+| map with 1 million numbers as keys | 0.40 s | 0.21 s | 91% longer |
+| blurring a picture | 0.28 s | 0.14 s | 105% longer |
 
 Flowt checks every list position and every whole number that could grow too
 large, and C checks neither. [benchmarks](benchmarks) has the programs and

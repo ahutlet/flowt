@@ -1,0 +1,35 @@
+# Multiplies two square grids of numbers, the way it is done by hand.
+
+thing Matrix
+    size: Int
+    cells: List of Float
+
+# A grid with other numbers in it for every seed.
+to filled of size: Int with seed: Int returns Matrix
+    cells: List of Float = []
+    for row in 0 to size - 1
+        for column in 0 to size - 1
+            number = (row * 31 + column * 17 + seed) % 100
+            add number / 10 to changing cells
+    return Matrix(size: size, cells: give cells)
+
+to product of left: Matrix by right: Matrix returns Matrix
+    size = left.size
+    cells: List of Float = []
+    for i in 1 to size * size
+        add 0.0 to changing cells
+    for row in 0 to size - 1
+        for middle in 0 to size - 1
+            factor = left.cells[row * size + middle]
+            for column in 0 to size - 1
+                more = factor * right.cells[middle * size + column]
+                cells[row * size + column] = cells[row * size + column] + more
+    return Matrix(size: size, cells: give cells)
+
+grid = filled of 700 with 1
+for round in 1 to 3
+    grid = product of grid by (filled of 700 with round)
+    # The numbers would get larger and larger.
+    for place in 0 to count of grid.cells - 1
+        grid.cells[place] = grid.cells[place] / 10000
+print "{grid.cells[0] with 6 decimals} {grid.cells[250000] with 6 decimals}"

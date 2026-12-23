@@ -420,7 +420,7 @@ Finish each one before starting the next.
 2. **Functions:** headers, connectors, inference, recursion.
 3. **Data:** lists, things, sized types, conversions, built-ins. The section 1 program runs.
 4. **Memory:** all of section 11. Every rule has a passing test and a rejected test. Tests run clean under AddressSanitizer.
-5. **Speed:** n-body, spectral norm and a sort, against C built with `clang -O3`. Publish the results even when Flowt loses. Target: within 10%.
+5. **Speed:** n-body, spectral norm and a sort, and since then a matrix, a map and a picture, against C built with `clang -O3`. Publish the results even when Flowt loses. Target: within 10%.
 6. **Missing values and errors:** a value that may not be there, and functions that can fail. Neither can be ignored by accident.
 7. **Text, input and files:** the letters of a text, taking text apart and joining it, numbers from text, input, files, the clock, and what the program was started with. These are the first library functions, so this includes `use` for the library. Built with it: a file tool.
 8. **Choice types:** a value that is one of several shapes, `match`, and constants that every function can see. Built with it: a small game in the terminal.
