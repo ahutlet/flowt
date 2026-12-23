@@ -7,4 +7,4 @@ E0301 tests/reject/function_values_owners.flowt line 13
     print names
           ^^^^^
 You gave names away on line 12, so you can't use it here.
-Fix: use "measure of (copy of names)" on line 12.
+Fix: use "measure of copy of names" on line 12.

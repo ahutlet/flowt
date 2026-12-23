@@ -1,4 +1,4 @@
-# Flowt language spec, v0.19
+# Flowt language spec, v0.20
 
 Files end in `.flowt`.
 
@@ -408,7 +408,10 @@ Commands:
 | `flowt build file` | makes an optimized binary, or with `--library` a library for C programs (section 23) |
 | `flowt check file` | errors only |
 | `flowt fmt file` | the one official format, for files and whole folders |
+| `flowt fix file` | writes into the file what its errors say to write, where they say it exactly |
 | `flowt outline file` | headers, constants and things only, no bodies |
+
+**`flowt fix`** is for what an agent forgets and the compiler knows: a missing `copy of` or `give`, a `use` line, `changing`, parentheses around a call inside a call, `otherwise fail` after a call that can fail, a name with a capital letter, or `x += 1`. It tries each change, keeps it only if the error is gone and nothing worse comes of it, and formats the file. The words are then in the program like any others, so whoever reads it still sees where a value is copied or handed over. It says which lines it changed, and shows the errors that are left.
 
 **The official format** has one space around every operator and after every comma, none inside brackets, and comments that start with `# `. There is one empty line at most, and one before and after each function, thing and choice. An `if` with one action goes on one line if it has no `else`, no `otherwise` and no comment inside, and the line isn't longer than 80 letters. A longer one gets a block. `==` and `!=` become `is` and `is not`, and a `use` that nothing needs goes. Everything else stays as it was written. `flowt fmt --check` changes nothing and only says which files aren't formatted, and `flowt fmt -` turns the input into the output, for editors.
 

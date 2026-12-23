@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use crate::ast::*;
-use crate::diagnostic::{Code, Diagnostic};
+use crate::diagnostic::{Code, Diagnostic, Edit};
 use crate::headers::{self, Function, FunctionId, Header, Headers, Parameter};
 use crate::library::Part;
 use crate::source::{FileId, Sources, Span};
@@ -667,7 +667,7 @@ impl<'a> Parser<'a> {
 
     /// The error for a call to a function that doesn't exist.
     fn unknown_function(&self, name: &str, span: Span) -> Diagnostic {
-        if self.stored.contains(name) {
+        if self.stored.contains(name) && Part::with(name).is_none() {
             let message = format!("{name} is a value, and nothing here says how to call it.");
             return Diagnostic::new(Code::E0218, span, message).fix(format!(
                 "if it has a function, write its type where it gets its value: \"{name}: (function of Int returns Int)\"."
@@ -1209,6 +1209,7 @@ impl<'a> Parser<'a> {
             TokenKind::Symbol(Symbol::Colon) => {
                 Diagnostic::new(Code::E0111, span, "This colon doesn't belong here.")
                     .fix("leave it out. Indentation alone marks a block.")
+                    .edit(Edit::Write(span, String::new()))
             }
             TokenKind::Symbol(Symbol::Equal) => Diagnostic::new(
                 Code::E0111,
@@ -1261,6 +1262,19 @@ impl<'a> Parser<'a> {
     }
 
     /// A connector where a line should have ended.
+    /// In `count of words of line`, "words" is a call too. This is the error if
+    /// only the library knows it and the program doesn't use that part.
+    fn library_call_before(&self) -> Option<Diagnostic> {
+        let before = &self.tokens[self.at.saturating_sub(1)];
+        let TokenKind::Name(name) = &before.kind else {
+            return None;
+        };
+        let is_known = self.headers.get(name, self.file).is_some() || self.stored.contains(name);
+        let is_call = matches!(self.kind(), TokenKind::Word(word) if word.is_connector());
+        (is_call && !is_known && Part::with(name).is_some())
+            .then(|| self.headers.unknown(name, before.span, self.sources))
+    }
+
     fn stray_connector(&self, word: Word) -> Diagnostic {
         let span = self.span();
         let before = &self.tokens[self.at.saturating_sub(1)];
@@ -1298,6 +1312,9 @@ impl<'a> Parser<'a> {
             [.., word, _] => is_connector(word),
             _ => false,
         };
+        if let Some(error) = self.library_call_before() {
+            return error;
+        }
         if let TokenKind::Name(name) = &before.kind
             && !is_argument
         {
@@ -1325,6 +1342,9 @@ impl<'a> Parser<'a> {
 
     /// Another word where a call needs `connector`.
     fn wrong_connector(&self, header: &Header, connector: Option<Word>) -> Diagnostic {
+        if let Some(error) = self.library_call_before() {
+            return error;
+        }
         let expected = match connector {
             Some(connector) => format!("\"{}\"", connector.text()),
             None => "a value".into(),
@@ -1541,7 +1561,8 @@ impl<'a> Parser<'a> {
                         span,
                         "Flowt compares with a word: = only ever stores a value.",
                     )
-                    .fix("write \"is\" instead of \"==\"."),
+                    .fix("write \"is\" instead of \"==\".")
+                    .edit(Edit::Write(span, "is".into())),
                 );
                 Compare::Is
             }
@@ -1552,7 +1573,8 @@ impl<'a> Parser<'a> {
                         span,
                         "Flowt compares with words: = only ever stores a value.",
                     )
-                    .fix("write \"is not\" instead of \"!=\"."),
+                    .fix("write \"is not\" instead of \"!=\".")
+                    .edit(Edit::Write(span, "is not".into())),
                 );
                 Compare::IsNot
             }
@@ -1825,7 +1847,11 @@ impl<'a> Parser<'a> {
                 "leave out \"changing\".".to_string(),
             ),
         };
-        self.error(Diagnostic::new(Code::E0121, span, message).fix(fix))
+        let error = Diagnostic::new(Code::E0121, span, message).fix(fix);
+        self.error(match parameter.mode {
+            Mode::Change if !self.is_word(Word::Give) => error.insert(self.span(), "changing "),
+            _ => error,
+        })
     }
 
     /// `give temps`
@@ -1853,22 +1879,41 @@ impl<'a> Parser<'a> {
             |header: &Header| !header.parameters.is_empty() && header.function != Function::Copy;
         if self.is_conversion() || header.is_some_and(is_open) {
             let span = self.span();
-            return self.error(
-                Diagnostic::new(
-                    Code::E0124,
-                    span,
-                    "A call inside another call needs parentheses, so that it is clear what belongs together.",
-                )
-                .fix(format!(
-                    "put ( ) around the inner call, from \"{}\" to its last value.",
-                    self.sources.text(span)
-                )),
-            );
+            let error = Diagnostic::new(
+                Code::E0124,
+                span,
+                "A call inside another call needs parentheses, so that it is clear what belongs together.",
+            )
+            .fix(format!(
+                "put ( ) around the inner call, from \"{}\" to its last value.",
+                self.sources.text(span)
+            ));
+            let call = self.inner_call(header);
+            return self.error(match call {
+                Some(call) => {
+                    let text = format!("({})", self.sources.text(call));
+                    error.edit(Edit::Write(call, text))
+                }
+                None => error,
+            });
         }
         match header {
             Some(header) => self.call(header),
             None => self.single_value(),
         }
+    }
+
+    /// How far a call goes that has no parentheses around it, if it is right
+    /// apart from that.
+    fn inner_call(&mut self, header: Option<&Header>) -> Option<Span> {
+        let (at, errors) = (self.at, self.errors.len());
+        let call = self.nested(|parser| match header {
+            Some(header) => parser.call(header),
+            None => parser.conversion(),
+        });
+        self.at = at;
+        self.errors.truncate(errors);
+        call.ok().map(|call| call.span)
     }
 
     fn single_value(&mut self) -> Result<Expression> {
@@ -2019,7 +2064,12 @@ impl<'a> Parser<'a> {
                     types::an(&thing.text)
                 ),
             );
-            return self.error(error.fix(format!("write \"{} of\" before the value.", thing.text)));
+            let of = format!("{} of ", thing.text);
+            return self.error(
+                error
+                    .fix(format!("write \"{} of\" before the value.", thing.text))
+                    .edit(Edit::Write(thing.span, of)),
+            );
         }
         let uses_equal = matches!(self.kind(), TokenKind::Name(_))
             && *self.next_kind() == TokenKind::Symbol(Symbol::Equal);
@@ -2337,16 +2387,17 @@ impl<'a> Parser<'a> {
             self.advance();
             return Ok(count);
         }
-        self.error(
-            Diagnostic::new(
-                Code::E0125,
-                start,
-                format!(
-                    "After \"with\" comes how many decimals to show, from 0 to {MOST_DECIMALS}."
-                ),
-            )
-            .fix("write it like \"with 1 decimal\" or \"with 2 decimals\"."),
+        let error = Diagnostic::new(
+            Code::E0125,
+            start,
+            format!("After \"with\" comes how many decimals to show, from 0 to {MOST_DECIMALS}."),
         )
+        .fix("write it like \"with 1 decimal\" or \"with 2 decimals\".");
+        let is_close = matches!(self.next_kind(), TokenKind::Name(name) if name == "decimal" || name == "decimals");
+        self.error(match count.is_some() && is_close {
+            true => error.edit(Edit::Write(self.tokens[self.at + 1].span, unit.into())),
+            false => error,
+        })
     }
 }
 

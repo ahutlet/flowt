@@ -6,7 +6,7 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use crate::ast::{BuiltIn, FunctionTypeName, Mode, Name, TypeName, TypeNameKind};
-use crate::diagnostic::{Code, Diagnostic};
+use crate::diagnostic::{Code, Diagnostic, Edit};
 use crate::library::{PARTS, Part, Use, Used};
 use crate::similar::similar;
 use crate::source::{FileId, Sources, Span};
@@ -364,7 +364,7 @@ impl Headers {
             format!("There is no function called {name}."),
         );
         if let Some(part) = Part::with(name) {
-            return error.fix(part.missing_use(name));
+            return error.fix(part.missing_use(name)).edit(Edit::Use(part.name));
         }
         // What other languages call the built-in functions.
         let own = match name {
@@ -647,6 +647,7 @@ pub fn capital_letter(name: &str, span: Span) -> Diagnostic {
         format!("{name} starts with a capital letter, which is for types."),
     )
     .fix(format!("write {fixed}."))
+    .edit(Edit::Rename(span, fixed))
 }
 
 /// The error is already reported.

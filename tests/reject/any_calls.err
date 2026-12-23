@@ -1,11 +1,11 @@
 E0223 tests/reject/any_calls.flowt line 28
     print first_of 5
                    ^
-first_of needs a List of any Item for list, but this is an Int (a whole number).
+first_of needs a List of anything for list, but this is an Int (a whole number).
 E0223 tests/reject/any_calls.flowt line 29
     print first_of "abc"
                    ^^^^^
-first_of needs a List of any Item for list, but this is Text.
+first_of needs a List of anything for list, but this is Text.
 E0239 tests/reject/any_calls.flowt line 30
     print first_of []
                    ^^
@@ -14,7 +14,7 @@ Fix: write its type where it is first stored: "names: List of Text = []".
 E0223 tests/reject/any_calls.flowt line 31
     print first_of nothing
                    ^^^^^^^
-first_of needs a List of any Item for list, but this is nothing.
+first_of needs a List of anything for list, but this is nothing.
 E0223 tests/reject/any_calls.flowt line 32
     print both of 1 with "a"
                   ^
@@ -51,4 +51,4 @@ Fix: write "number: Text", or store another kind of value.
 E0223 tests/reject/any_calls.flowt line 42
     clear changing list
                    ^^^^
-clear needs a Stack of any Item for stack, but this is a List of Int.
+clear needs a Stack of anything for stack, but this is a List of Int.

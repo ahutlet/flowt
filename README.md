@@ -11,7 +11,7 @@
   <a href="https://github.com/ahutlet/flowt/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/ahutlet/flowt/ci.yml?branch=main&style=for-the-badge&label=CI" alt="CI status"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/ahutlet/flowt?style=for-the-badge" alt="Licence"></a>
   <br>
-  <a href="SPEC.md"><img src="https://img.shields.io/badge/spec-v0.19-blue?style=for-the-badge" alt="Spec version"></a>
+  <a href="SPEC.md"><img src="https://img.shields.io/badge/spec-v0.20-blue?style=for-the-badge" alt="Spec version"></a>
   <a href="SPEC.md#14-milestones"><img src="https://img.shields.io/badge/milestone-14%20of%2014-blue?style=for-the-badge" alt="Milestone 14 of 14"></a>
   <a href="https://github.com/ahutlet/flowt/commits/main"><img src="https://img.shields.io/github/last-commit/ahutlet/flowt?style=for-the-badge" alt="Last commit"></a>
 </p>
@@ -101,9 +101,10 @@ where the rest of the time goes. Run them with `cargo bench`.
 ## Agents
 
 Flowt is meant to be written by agents, so [50 small tasks](agents) measure how
-well that goes. With only a short [guide](docs/guide.md), Claude Haiku solved
-all 50 in Flowt, 36 of them at the first try. That took 5,096 tokens a task.
-C took 1,031 and Python 353, but the model already knows those.
+well that goes. With only a short [guide](docs/guide.md) and `flowt fix`, Claude
+Haiku solved all 50 in Flowt, 47 of them at the first try. That took 3,566
+tokens a task, and about half of them are the guide. C took 1,031 and Python
+353, but the model already knows those.
 
 The other half is a person reading it. Whether that works, only people who
 don't program can say: [ten questions](docs/reading_test.md) to try.
@@ -127,6 +128,7 @@ cargo build --release
 | `flowt build file.flowt` | makes an optimized program in the current folder. With `--library` it makes a library for C programs |
 | `flowt check file.flowt` | looks for mistakes without building |
 | `flowt fmt file.flowt` | puts a file, or every file in a folder, into the one official format |
+| `flowt fix file.flowt` | writes missing words such as `copy of` or a `use` line into a file |
 | `flowt outline file.flowt` | shows what is in a file, without the bodies of its functions |
 
 `--json` writes each error as one JSON object per line, for agents and

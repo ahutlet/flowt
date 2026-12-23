@@ -14,7 +14,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use crate::ast::Mode;
-use crate::diagnostic::{Code, Diagnostic};
+use crate::diagnostic::{Code, Diagnostic, Edit};
 use crate::source::{Sources, Span};
 use crate::typed::*;
 use crate::types::{Type, TypeId, Types};
@@ -383,7 +383,7 @@ impl<'a> Checker<'a> {
                         "{what} is from before this loop, so the next time round there is nothing left to give away."
                     ),
                 );
-                let copy = self.copy_instead(given);
+                let copy = format!("copy of {}", self.sources.text(given.value));
                 let error = error.fix(format!(
                     "write \"{copy}\", or store a new value in {what} after this."
                 ));
@@ -422,7 +422,7 @@ impl<'a> Checker<'a> {
                     "{name} belongs to whoever called {function}, so {what} needs a new value before {function} ends."
                 ),
             );
-            let copy = self.copy_instead(given);
+            let copy = format!("copy of {}", self.sources.text(given.value));
             let error = error.fix(format!(
                 "store a new value in {source} after this, or write \"{copy}\"."
             ));
@@ -991,7 +991,8 @@ impl<'a> Checker<'a> {
             .and_then(|around| around.strip_suffix(')'))
             .unwrap_or(around);
         let give = self.sources.text(given.span);
-        let copy = self.copy_instead(&given);
+        let copy = format!("copy of {}", self.sources.text(given.value));
+        let error = error.edit(Edit::Write(given.span, copy.clone()));
         self.errors
             .push(match around.len() <= 60 && !around.contains('\n') {
                 true => error.fix(format!(
@@ -1002,19 +1003,6 @@ impl<'a> Checker<'a> {
                     "write \"{copy}\" instead of \"{give}\" on line {line}."
                 )),
             });
-    }
-
-    /// `copy of temps`, in parentheses where a call needs them.
-    fn copy_instead(&self, given: &Given) -> String {
-        let copy = format!("copy of {}", self.sources.text(given.value));
-        let before = Span {
-            end: given.span.start,
-            ..given.around
-        };
-        match self.sources.text(before).trim_end().chars().last() {
-            None | Some('=' | '[' | '(' | ',' | ':') => copy,
-            Some(_) => format!("({copy})"),
-        }
     }
 
     /// A new value goes in a place. What is left of the old one is freed first.
@@ -1101,12 +1089,15 @@ impl<'a> Checker<'a> {
             Into::Call | Into::Part => (format!("give {source}"), format!("copy of {source}")),
         };
         let can_give = place.is_some_and(|place| self.can_give(&place));
-        self.errors.push(match can_give {
-            true => error.fix(format!(
-                "write \"{give}\" to hand it over, or \"{copy}\" to keep both."
-            )),
+        let error = match can_give {
+            true => error
+                .fix(format!(
+                    "write \"{give}\" to hand it over, or \"{copy}\" to keep both."
+                ))
+                .insert(value.span, "give "),
             false => error.fix(format!("write \"{copy}\".")),
-        });
+        };
+        self.errors.push(error.insert(value.span, "copy of "));
     }
 
     /// What a value is called in a sentence about all values like it.
@@ -1305,7 +1296,8 @@ impl<'a> Checker<'a> {
             add_empty(&mut self.state.given, &place, given);
             return;
         };
-        let copy = self.copy_instead(&given);
+        let copy = format!("copy of {}", self.sources.text(given.value));
+        let error = error.edit(Edit::Write(given.span, copy.clone()));
         if let ExpressionKind::Item(list, position) = &value.kind
             && error.code == Code::E0304
         {
@@ -1348,8 +1340,11 @@ impl<'a> Checker<'a> {
         }
         if let Some(error) = self.not_own(value, value.span, true) {
             let source = self.source(value);
-            self.errors
-                .push(error.fix(format!("write \"{} copy of {source}\".", self.leaving)));
+            self.errors.push(
+                error
+                    .fix(format!("write \"{} copy of {source}\".", self.leaving))
+                    .insert(value.span, "copy of "),
+            );
         } else if let Some(place) = Place::of(value) {
             let given = Given {
                 span: value.span,

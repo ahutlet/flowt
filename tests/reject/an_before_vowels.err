@@ -10,4 +10,4 @@ An Empty has no field called amount.
 E0223 tests/reject/an_before_vowels.flowt line 30
     opened 5
            ^
-opened needs an Envelope of any Item for envelope, but this is an Int (a whole number).
+opened needs an Envelope of anything for envelope, but this is an Int (a whole number).

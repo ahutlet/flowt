@@ -148,7 +148,7 @@ impl<'a> Checker<'a> {
                             header.shown(),
                             match self.sources.text(written.span) {
                                 name if name.starts_with("any ") => name.to_string(),
-                                name => an(name),
+                                name => an(&with_anything(name)),
                             },
                             header.parameters[at].name,
                             self.types.described(argument.ty)
@@ -698,4 +698,20 @@ impl<'a> Checker<'a> {
             _ => error.fix("return the same kind of value every time."),
         }
     }
+}
+
+/// "List of anything" for `List of any Item`, where the name of the type says
+/// nothing.
+fn with_anything(written: &str) -> String {
+    let mut words = written.split(' ');
+    let mut new = Vec::new();
+    while let Some(word) = words.next() {
+        if word == "any" {
+            words.next();
+            new.push("anything");
+        } else {
+            new.push(word);
+        }
+    }
+    new.join(" ")
 }

@@ -1,0 +1,4 @@
+E0111 tests/reject/library_name_as_value.flowt line 4
+    print count of words by 3
+                         ^^
+"by" doesn't belong here.

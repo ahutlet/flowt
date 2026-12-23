@@ -2,7 +2,7 @@ E0303 tests/reject/constants_given.flowt line 9
     keep give days
          ^^^^^^^^^
 days is a constant, so it can't be given away.
-Fix: write "(copy of days)".
+Fix: write "copy of days".
 E0302 tests/reject/constants_given.flowt line 10
     other = days
             ^^^^

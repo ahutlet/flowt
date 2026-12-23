@@ -386,3 +386,174 @@ fn a_full_disk_is_a_reason_to_fail() {
         "{error}"
     );
 }
+
+/// Fixes a file, and gives what it says, its errors and the new text.
+fn fixed(name: &str, before: &str) -> (Output, String) {
+    let folder = folder(&format!("fix-{name}"));
+    let path = folder.join("a.flowt");
+    fs::write(&path, before).unwrap();
+    let output = flowt(&["fix", "a.flowt"], &folder);
+    (output, fs::read_to_string(&path).unwrap())
+}
+
+/// Mistakes with an exact fix, one for each kind.
+#[test]
+fn fix_writes_what_the_errors_say() {
+    let cases = [
+        // A copy where the name is still needed, and a handover where it isn't.
+        (
+            "names = [\"a\"]\nname = \"b\"\nadd name to changing names\nprint name\nprint names\n",
+            "names = [\"a\"]\nname = \"b\"\nadd copy of name to changing names\nprint name\nprint names\n",
+        ),
+        (
+            "names = [\"a\"]\nname = \"b\"\nadd name to changing names\nprint names\n",
+            "names = [\"a\"]\nname = \"b\"\nadd give name to changing names\nprint names\n",
+        ),
+        (
+            "words = [\"a\", \"b\"]\nfirst = words[0]\nprint first\nprint words\n",
+            "words = [\"a\", \"b\"]\nfirst = copy of words[0]\nprint first\nprint words\n",
+        ),
+        (
+            "to first of list: List of Text returns Text\n    return list[0]\n\nprint first of [\"a\"]\n",
+            "to first of list: List of Text returns Text\n    return copy of list[0]\n\nprint first of [\"a\"]\n",
+        ),
+        // Given away too early.
+        (
+            "name = \"b\"\nnames = [give name]\nprint name\nprint names\n",
+            "name = \"b\"\nnames = [copy of name]\nprint name\nprint names\n",
+        ),
+        // Two parts of the library, below the first comment.
+        (
+            "# Sorts words.\nlist = words of \"b a\"\nsort changing list\nprint list\n",
+            "# Sorts words.\nuse lists\nuse text\n\nlist = words of \"b a\"\nsort changing list\nprint list\n",
+        ),
+        // Calls inside calls.
+        (
+            "use text\n\nprint count of words of \"a b\"\n",
+            "use text\n\nprint count of (words of \"a b\")\n",
+        ),
+        (
+            "use text\n\nprint length of joined from [\"a\", \"b\"] with \", \"\n",
+            "use text\n\nprint length of (joined from [\"a\", \"b\"] with \", \")\n",
+        ),
+        // Braces in a text.
+        (
+            "mark = \"{\"\nprint mark is \"}\"\n",
+            "mark = \"{{\"\nprint mark is \"}}\"\n",
+        ),
+        // A name with a capital letter, everywhere, unless the other one is taken.
+        (
+            "H = 3\nw = H + 1\nprint \"{H} {w} H\"\n",
+            "h = 3\nw = h + 1\nprint \"{h} {w} H\"\n",
+        ),
+        // Math at the end of a call belongs to its last value.
+        (
+            "use text\n\nn = 3\nprint part of \"hello\" from 0 to n - 1\n",
+            "use text\n\nn = 3\nprint part of \"hello\" from 0 to (n - 1)\n",
+        ),
+        (
+            "use text\n\nn = 3\nprint part of \"hello\" from 0 to n + 1\n",
+            "use text\n\nn = 3\nprint part of \"hello\" from 0 to (n + 1)\n",
+        ),
+        // What a call leaves out.
+        (
+            "list = [1]\nadd 5 to list\nprint list\n",
+            "list = [1]\nadd 5 to changing list\nprint list\n",
+        ),
+        (
+            "use files\n\nsave \"a\" to \"new.txt\"\nprint contents of \"new.txt\"\n",
+            "use files\n\nsave \"a\" to \"new.txt\" otherwise fail\nprint contents of \"new.txt\" otherwise fail\n",
+        ),
+        // One mistake behind the other.
+        (
+            "bits = [\"a\", \"b\"]\nprint joined from reversed of bits with \"\"\n",
+            "use lists\nuse text\n\nbits = [\"a\", \"b\"]\nprint joined from (reversed of bits) with \"\"\n",
+        ),
+        (
+            "parts = parts of \"a,b\" by \",\"\nprint parts\n",
+            "use text\n\nparts = parts of \"a,b\" by \",\"\nprint parts\n",
+        ),
+        (
+            "x = 2.5\nprint \"{x with 1 decimals}\"\n",
+            "x = 2.5\nprint \"{x with 1 decimal}\"\n",
+        ),
+        // What other languages write.
+        ("x = Int(3.5)\nprint x\n", "x = Int of (3.5)\nprint x\n"),
+        (
+            "x = 5\nx += 2 * 3\nprint x\n",
+            "x = 5\nx = x + 2 * 3\nprint x\n",
+        ),
+        // All of what comes after it is taken away.
+        (
+            "x = 50\nx -= 2 + 3 # five\nprint x\n",
+            "x = 50\nx = x - (2 + 3)  # five\nprint x\n",
+        ),
+        ("print 5 + \"a\"\n", "print \"{5}a\"\n"),
+        (
+            "x = 5\nif x > 3:\n    print x\n",
+            "x = 5\nif x > 3, print x\n",
+        ),
+    ];
+    for (at, (before, after)) in cases.iter().enumerate() {
+        let (output, new) = fixed(&format!("each{at}"), before);
+        assert_eq!(text(&output.stderr), "", "{before}");
+        assert_eq!(output.status.code(), Some(0), "{before}");
+        assert_eq!(new, *after);
+        assert!(text(&output.stdout).starts_with("Line "), "{before}");
+        // Then there is nothing left to do.
+        let (again, same) = fixed(&format!("again{at}"), after);
+        assert_eq!(text(&again.stdout), "Nothing to fix.\n");
+        assert_eq!(same, *after);
+    }
+}
+
+/// Adding a part of the library can show what is wrong behind it.
+#[test]
+fn fix_goes_on_after_a_missing_part() {
+    let before = "line = next_line\nprint length of line\n";
+    let (output, new) = fixed("behind", before);
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        new,
+        "use input\nuse text\n\nline = next_line\nprint length of line\n"
+    );
+    let errors = text(&output.stderr);
+    assert!(errors.contains("E0246 a.flowt line 5\n"), "{errors}");
+}
+
+/// It says which lines it changed, by their numbers in the new file.
+#[test]
+fn fix_says_what_it_did() {
+    let (output, new) = fixed(
+        "says",
+        "names = [\"b\", \"a\"]\nsort changing names\nfirst = names[0]\nprint \"{first} {names}\"\n",
+    );
+    let said = "Line 1: use lists\nLine 5: first = copy of names[0]\n";
+    assert_eq!(text(&output.stdout), said, "{new}");
+}
+
+/// What it can't fix stays, with its error, and the rest is still fixed.
+#[test]
+fn fix_leaves_the_rest_to_you() {
+    let before = "names = [\"a\"]\nname = names[0]\nprint names + 5\nprint nmae\n";
+    let (output, new) = fixed("rest", before);
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(new, before, "a type error comes before the owners");
+    assert!(
+        text(&output.stderr).contains("E0206 a.flowt line 3"),
+        "{}",
+        text(&output.stderr)
+    );
+    assert!(text(&output.stderr).contains("did you mean name?"));
+
+    let before = "print count of words of \"a b\"\nprint 5 + true\n";
+    let (output, new) = fixed("part", before);
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        new,
+        "use text\n\nprint count of (words of \"a b\")\nprint 5 + true\n"
+    );
+    // The errors are about the new file.
+    let errors = text(&output.stderr);
+    assert!(errors.contains("a.flowt line 4\n"), "{errors}");
+}

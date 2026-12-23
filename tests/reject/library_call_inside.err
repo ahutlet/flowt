@@ -1,0 +1,5 @@
+E0218 tests/reject/library_call_inside.flowt line 3
+    print count of words of "a b"
+                   ^^^^^
+There is no function called words.
+Fix: write "use text" at the top of the file. That part of the library has words.

@@ -20,3 +20,8 @@ for number in 0 to 70000
     c = letter from number otherwise continue
     if unicode of c is not number, missing = missing + 1
 print missing
+
+# Numbers and other values work too.
+print joined from [1, 2, 3] with ", "
+print joined from [1.5, 2.0] with ""
+print joined from [[1, 2], [3]] with " and "

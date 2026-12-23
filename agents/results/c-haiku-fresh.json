@@ -1,0 +1,338 @@
+{
+ "language": "c",
+ "model": "haiku",
+ "results": [
+  {
+   "task": "squares",
+   "tokens": 205,
+   "written": 94,
+   "cost": 0.00019020000000000002,
+   "attempts": [
+    {
+     "program": "#include <stdio.h>\n\nint main(void) {\n    for (int i = 1; i <= 20; i++) {\n        printf(\"%d\", i * i);\n        if (i < 20) {\n            printf(\",\");\n        }\n    }\n    printf(\"\\n\");\n    return 0;\n}\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "digit_sum",
+   "tokens": 196,
+   "written": 117,
+   "cost": 0.0001953,
+   "attempts": [
+    {
+     "program": "#include <stdio.h>\n#include <ctype.h>\n\nint main(void) {\n    int c;\n    long long sum = 0;\n\n    while ((c = getchar()) != EOF) {\n        if (isdigit(c)) {\n            sum += c - '0';\n        }\n    }\n\n    printf(\"%lld\\n\", sum);\n    return 0;\n}\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "leap",
+   "tokens": 232,
+   "written": 126,
+   "cost": 0.0002052,
+   "attempts": [
+    {
+     "program": "#include <stdio.h>\n\nint main(void) {\n    int year;\n\n    if (scanf(\"%d\", &year) != 1) {\n        return 1;\n    }\n\n    if ((year % 4 == 0 && year % 100 != 0) || year % 400 == 0) {\n        printf(\"leap\\n\");\n    } else {\n        printf(\"common\\n\");\n    }\n\n    return 0;\n}\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "clock",
+   "tokens": 246,
+   "written": 143,
+   "cost": 0.0002131,
+   "attempts": [
+    {
+     "program": "#include <stdio.h>\n\nint main(void) {\n    long long total;\n    if (scanf(\"%lld\", &total) != 1) {\n        return 1;\n    }\n\n    long long hours = total / 3600;\n    long long minutes = (total % 3600) / 60;\n    long long seconds = total % 60;\n\n    printf(\"%lld:%02lld:%02lld\\n\", hours, minutes, seconds);\n    return 0;\n}\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "triangle",
+   "tokens": 218,
+   "written": 124,
+   "cost": 0.00020180000000000003,
+   "attempts": [
+    {
+     "program": "#include <stdio.h>\n\nint main(void) {\n    int n;\n\n    if (scanf(\"%d\", &n) != 1) {\n        return 1;\n    }\n\n    for (int i = 1; i <= n; i++) {\n        for (int j = 0; j < i; j++) {\n            putchar('*');\n        }\n        putchar('\\n');\n    }\n\n    return 0;\n}\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "coins",
+   "tokens": 346,
+   "written": 267,
+   "cost": 0.0002703,
+   "attempts": [
+    {
+     "program": "#include <stdio.h>\n\nint main(void) {\n    int coins[] = {1, 5, 10, 25, 50};\n    int n = sizeof(coins) / sizeof(coins[0]);\n    long ways[101] = {0};\n    ways[0] = 1;\n\n    for (int i = 0; i < n; i++) {\n        for (int v = coins[i]; v <= 100; v++) {\n            ways[v] += ways[v - coins[i]];\n        }\n    }\n\n    printf(\"%ld\\n\", ways[100]);\n    return 0;\n}\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "unique",
+   "tokens": 530,
+   "written": 440,
+   "cost": 0.000359,
+   "attempts": [
+    {
+     "program": "#include <stdio.h>\n#include <stdlib.h>\n\nint main(void) {\n    long long *seen = NULL;\n    size_t count = 0, capacity = 0;\n    long long value;\n\n    while (scanf(\"%lld\", &value) == 1) {\n        int found = 0;\n        for (size_t i = 0; i < count; i++) {\n            if (seen[i] == value) {\n                found = 1;\n                break;\n            }\n        }\n\n        if (!found) {\n            if (count == capacity) {\n                size_t newCap = capacity ? capacity * 2 : 16;\n                long long *tmp = realloc(seen, newCap * sizeof *seen);\n                if (tmp == NULL) {\n                    free(seen);\n                    fprintf(stderr, \"Out of memory\\n\");\n                    return 1;\n                }\n                seen = tmp;\n                capacity = newCap;\n            }\n            seen[count++] = value;\n            printf(\"%lld\\n\", value);\n        }\n    }\n\n    free(seen);\n    return 0;\n}\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "second",
+   "tokens": 1030,
+   "written": 940,
+   "cost": 0.000609,
+   "attempts": [
+    {
+     "program": "#include <stdio.h>\n#include <stdlib.h>\n\nint main(void) {\n    char line[256];\n    int have_max = 0, have_second = 0;\n    long long max = 0, second = 0;\n\n    while (fgets(line, sizeof line, stdin)) {\n        char *p = line;\n        char *end;\n        long long v;\n\n        while (*p == ' ' || *p == '\\t') {\n            p++;\n        }\n        if (*p == '\\n' || *p == '\\r' || *p == '\\0') {\n            continue;\n        }\n\n        v = strtoll(p, &end, 10);\n        if (end == p) {\n            continue;\n        }\n\n        if (!have_max || v > max) {\n            if (have_max) {\n                second = max;\n                have_second = 1;\n            }\n            max = v;\n            have_max = 1;\n        } else if (v < max && (!have_second || v > second)) {\n            second = v;\n            have_second = 1;\n        }\n    }\n\n    if (have_second) {\n        printf(\"%lld\\n\", second);\n    } else {\n        printf(\"none\\n\");\n    }\n\n    return 0;\n}\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "median",
+   "tokens": 721,
+   "written": 618,
+   "cost": 0.0004506,
+   "attempts": [
+    {
+     "program": "#include <stdio.h>\n#include <stdlib.h>\n\nstatic int cmp_double(const void *a, const void *b) {\n    double x = *(const double *)a;\n    double y = *(const double *)b;\n    return (x > y) - (x < y);\n}\n\nint main(void) {\n    size_t cap = 16, n = 0;\n    double *vals = malloc(cap * sizeof *vals);\n    if (!vals) {\n        fprintf(stderr, \"out of memory\\n\");\n        return 1;\n    }\n\n    double v;\n    while (scanf(\"%lf\", &v) == 1) {\n        if (n == cap) {\n            cap *= 2;\n            double *tmp = realloc(vals, cap * sizeof *vals);\n            if (!tmp) {\n                fprintf(stderr, \"out of memory\\n\");\n                free(vals);\n                return 1;\n            }\n            vals = tmp;\n        }\n        vals[n++] = v;\n    }\n\n    if (n == 0) {\n        fprintf(stderr, \"no numbers given\\n\");\n        free(vals);\n        return 1;\n    }\n\n    qsort(vals, n, sizeof *vals, cmp_double);\n\n    double median;\n    if (n % 2 == 1) {\n        median = vals[n / 2];\n    } else {\n        median = (vals[n / 2 - 1] + vals[n / 2]) / 2.0;\n    }\n\n    printf(\"%.2f\\n\", median);\n\n    free(vals);\n    return 0;\n}\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "capital_words",
+   "tokens": 427,
+   "written": 336,
+   "cost": 0.0003072,
+   "attempts": [
+    {
+     "program": "#include <stdio.h>\n#include <ctype.h>\n\nint main(void) {\n    char line[10000];\n    int count = 0;\n\n    if (fgets(line, sizeof(line), stdin) == NULL) {\n        printf(\"0\\n\");\n        return 0;\n    }\n\n    int start_of_word = 1;\n    for (int i = 0; line[i] != '\\0' && line[i] != '\\n'; i++) {\n        if (line[i] == ' ') {\n            start_of_word = 1;\n        } else {\n            if (start_of_word && isupper((unsigned char)line[i])) {\n                count++;\n            }\n            start_of_word = 0;\n        }\n    }\n\n    printf(\"%d\\n\", count);\n    return 0;\n}\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "repeated",
+   "tokens": 2252,
+   "written": 1833,
+   "cost": 0.0012423,
+   "attempts": [
+    {
+     "program": "#include <stdio.h>\n#include <ctype.h>\n\nint main(void) {\n    int count[256] = {0};\n    int c;\n\n    while ((c = getchar()) != EOF && c != '\\n') {\n        unsigned char u = (unsigned char)c;\n        if (!isalpha(u))\n            continue;\n        count[u]++;\n        if (count[u] == 2)\n            putchar(u);\n    }\n    putchar('\\n');\n    return 0;\n}\n",
+     "wrong": [
+      "output",
+      "With this input:\nabc\n\nIt should print:\nnone\n\nIt printed:\n\n\n"
+     ]
+    },
+    {
+     "program": "#include <stdio.h>\n#include <ctype.h>\n\nint main(void) {\n    int count[256] = {0};\n    unsigned char order[256];\n    int n = 0;\n    int c;\n\n    while ((c = getchar()) != EOF && c != '\\n') {\n        unsigned char u = (unsigned char)c;\n        if (!isalpha(u))\n            continue;\n        if (count[u] == 0)\n            order[n++] = u;\n        count[u]++;\n    }\n\n    int printed = 0;\n    for (int i = 0; i < n; i++) {\n        if (count[order[i]] >= 2) {\n            putchar(order[i]);\n            printed = 1;\n        }\n    }\n\n    if (!printed)\n        printf(\"none\");\n    putchar('\\n');\n    return 0;\n}\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "without_vowels",
+   "tokens": 355,
+   "written": 254,
+   "cost": 0.0002682,
+   "attempts": [
+    {
+     "program": "#include <stdio.h>\n#include <string.h>\n\nint main(void) {\n    char line[4096];\n\n    if (fgets(line, sizeof(line), stdin) == NULL) {\n        return 0;\n    }\n\n    size_t len = strlen(line);\n    if (len > 0 && line[len - 1] == '\\n') {\n        line[len - 1] = '\\0';\n    }\n\n    for (const char *p = line; *p != '\\0'; p++) {\n        switch (*p) {\n            case 'a': case 'e': case 'i': case 'o': case 'u':\n            case 'A': case 'E': case 'I': case 'O': case 'U':\n                break;\n            default:\n                putchar(*p);\n        }\n    }\n    putchar('\\n');\n\n    return 0;\n}\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "reverse_lines",
+   "tokens": 556,
+   "written": 479,
+   "cost": 0.0003759,
+   "attempts": [
+    {
+     "program": "#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n\nint main(void) {\n    char **lines = NULL;\n    size_t count = 0, capacity = 0;\n    char *line = NULL;\n    size_t len = 0;\n    ssize_t nread;\n\n    while ((nread = getline(&line, &len, stdin)) != -1) {\n        if (count == capacity) {\n            capacity = capacity ? capacity * 2 : 16;\n            char **tmp = realloc(lines, capacity * sizeof(char *));\n            if (!tmp) {\n                perror(\"realloc\");\n                free(line);\n                for (size_t i = 0; i < count; i++) free(lines[i]);\n                free(lines);\n                return EXIT_FAILURE;\n            }\n            lines = tmp;\n        }\n        lines[count] = strdup(line);\n        if (!lines[count]) {\n            perror(\"strdup\");\n            free(line);\n            for (size_t i = 0; i < count; i++) free(lines[i]);\n            free(lines);\n            return EXIT_FAILURE;\n        }\n        count++;\n    }\n\n    free(line);\n\n    for (size_t i = count; i > 0; i--) {\n        fputs(lines[i - 1], stdout);\n    }\n\n    for (size_t i = 0; i < count; i++) {\n        free(lines[i]);\n    }\n    free(lines);\n\n    return EXIT_SUCCESS;\n}\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "long_lines",
+   "tokens": 596,
+   "written": 481,
+   "cost": 0.00038449999999999997,
+   "attempts": [
+    {
+     "program": "#define _POSIX_C_SOURCE 200809L\n#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n\nint main(void) {\n    char *line = NULL;\n    size_t cap = 0;\n    ssize_t n;\n\n    while ((n = getline(&line, &cap, stdin)) != -1) {\n        /* Strip the trailing newline (and carriage return, if present). */\n        if (n > 0 && line[n - 1] == '\\n') {\n            line[--n] = '\\0';\n        }\n        if (n > 0 && line[n - 1] == '\\r') {\n            line[--n] = '\\0';\n        }\n\n        size_t len = strlen(line);\n        if (len > 10) {\n            printf(\"%zu: %s\\n\", len, line);\n        }\n    }\n\n    free(line);\n    return 0;\n}\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "rising",
+   "tokens": 793,
+   "written": 683,
+   "cost": 0.0004845,
+   "attempts": [
+    {
+     "program": "#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n\nint main(void) {\n    char line[10000];\n\n    if (fgets(line, sizeof line, stdin) == NULL) {\n        return 1;\n    }\n\n    line[strcspn(line, \"\\r\\n\")] = '\\0';\n\n    int going_up = 1;\n    int have_prev = 0;\n    long prev = 0;\n\n    char *token = strtok(line, \",\");\n    while (token != NULL) {\n        char *end;\n        long value = strtol(token, &end, 10);\n\n        if (have_prev && value <= prev) {\n            going_up = 0;\n        }\n\n        prev = value;\n        have_prev = 1;\n        token = strtok(NULL, \",\");\n    }\n\n    printf(\"%s\\n\", going_up ? \"yes\" : \"no\");\n    return 0;\n}\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "stock",
+   "tokens": 1658,
+   "written": 1524,
+   "cost": 0.0009098,
+   "attempts": [
+    {
+     "program": "#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n\nstruct entry {\n    char *name;\n    long long total;\n};\n\nstatic int cmp_entries(const void *a, const void *b) {\n    const struct entry *ea = a;\n    const struct entry *eb = b;\n    return strcmp(ea->name, eb->name);\n}\n\nstatic char *copy_string(const char *s) {\n    size_t len = strlen(s) + 1;\n    char *p = malloc(len);\n    if (p) memcpy(p, s, len);\n    return p;\n}\n\nint main(void) {\n    struct entry *items = NULL;\n    size_t count = 0, cap = 0;\n    char line[1024];\n\n    while (fgets(line, sizeof line, stdin)) {\n        char name[512];\n        long long amount;\n\n        if (sscanf(line, \"%511s %lld\", name, &amount) != 2)\n            continue;\n\n        size_t i;\n        for (i = 0; i < count; i++) {\n            if (strcmp(items[i].name, name) == 0)\n                break;\n        }\n\n        if (i == count) {\n            if (count == cap) {\n                size_t new_cap = cap ? cap * 2 : 16;\n                struct entry *p = realloc(items, new_cap * sizeof *items);\n                if (!p) {\n                    perror(\"realloc\");\n                    return 1;\n                }\n                items = p;\n                cap = new_cap;\n            }\n            items[count].name = copy_string(name);\n            if (!items[count].name) {\n                perror(\"malloc\");\n                return 1;\n            }\n            items[count].total = 0;\n            count++;\n        }\n\n        items[i].total += amount;\n    }\n\n    qsort(items, count, sizeof *items, cmp_entries);\n\n    for (size_t i = 0; i < count; i++) {\n        printf(\"%s: %lld\\n\", items[i].name, items[i].total);\n        free(items[i].name);\n    }\n\n    free(items);\n    return 0;\n}\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "ancestors",
+   "tokens": 1739,
+   "written": 1609,
+   "cost": 0.0009515,
+   "attempts": [
+    {
+     "program": "#include <stdio.h>\n#include <string.h>\n\n#define MAX_LINES 10000\n#define MAX_NAME 256\n\ntypedef struct {\n    char child[MAX_NAME];\n    char parent[MAX_NAME];\n} Pair;\n\nint main(void) {\n    static Pair pairs[MAX_LINES];\n    int n = 0;\n    char query[MAX_NAME] = \"\";\n    char line[1024];\n\n    while (fgets(line, sizeof line, stdin)) {\n        char a[MAX_NAME], b[MAX_NAME], extra[MAX_NAME];\n        int k = sscanf(line, \"%255s %255s %255s\", a, b, extra);\n\n        if (k == 2) {\n            if (n < MAX_LINES) {\n                strcpy(pairs[n].child, a);\n                strcpy(pairs[n].parent, b);\n                n++;\n            }\n        } else if (k == 1) {\n            strcpy(query, a);\n        }\n    }\n\n    char cur[MAX_NAME];\n    strcpy(cur, query);\n    printf(\"%s\", cur);\n\n    /* Follow parent links; the step limit guards against cycles. */\n    int steps = 0;\n    while (steps <= n) {\n        int found = -1;\n        for (int i = 0; i < n; i++) {\n            if (strcmp(pairs[i].child, cur) == 0) {\n                found = i;\n                break;\n            }\n        }\n        if (found < 0) {\n            break;\n        }\n        printf(\" < %s\", pairs[found].parent);\n        strcpy(cur, pairs[found].parent);\n        steps++;\n    }\n\n    printf(\"\\n\");\n    return 0;\n}\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "pascal",
+   "tokens": 773,
+   "written": 655,
+   "cost": 0.00047210000000000004,
+   "attempts": [
+    {
+     "program": "#include <stdio.h>\n\nint main(void) {\n    long long n;\n\n    if (scanf(\"%lld\", &n) != 1) {\n        return 1;\n    }\n\n    for (long long i = 0; i < n; i++) {\n        unsigned long long c = 1;  /* C(i, 0) */\n        for (long long j = 0; j <= i; j++) {\n            if (j > 0) {\n                putchar(' ');\n            }\n            printf(\"%llu\", c);\n            /* C(i, j+1) = C(i, j) * (i - j) / (j + 1), always exact */\n            c = c * (unsigned long long)(i - j) / (unsigned long long)(j + 1);\n        }\n        putchar('\\n');\n    }\n\n    return 0;\n}\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "noughts",
+   "tokens": 769,
+   "written": 634,
+   "cost": 0.000465,
+   "attempts": [
+    {
+     "program": "#include <stdio.h>\n\nstatic int wins(char g[3][4], char c) {\n    for (int i = 0; i < 3; i++) {\n        if (g[i][0] == c && g[i][1] == c && g[i][2] == c) return 1;\n        if (g[0][i] == c && g[1][i] == c && g[2][i] == c) return 1;\n    }\n    if (g[0][0] == c && g[1][1] == c && g[2][2] == c) return 1;\n    if (g[0][2] == c && g[1][1] == c && g[2][0] == c) return 1;\n    return 0;\n}\n\nint main(void) {\n    char g[3][4];\n\n    for (int i = 0; i < 3; i++) {\n        if (scanf(\"%3s\", g[i]) != 1) {\n            return 1;\n        }\n    }\n\n    if (wins(g, 'x')) {\n        puts(\"x\");\n    } else if (wins(g, 'o')) {\n        puts(\"o\");\n    } else {\n        puts(\"nobody\");\n    }\n\n    return 0;\n}\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "islands",
+   "tokens": 2269,
+   "written": 2155,
+   "cost": 0.0012212999999999998,
+   "attempts": [
+    {
+     "program": "#define _POSIX_C_SOURCE 200809L\n#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n\nint main(void) {\n    char **rows = NULL;\n    size_t nrows = 0, cap = 0;\n    char *line = NULL;\n    size_t lcap = 0;\n    ssize_t len;\n\n    /* Read all non-empty lines of the map */\n    while ((len = getline(&line, &lcap, stdin)) != -1) {\n        while (len > 0 && (line[len - 1] == '\\n' || line[len - 1] == '\\r')) {\n            line[--len] = '\\0';\n        }\n        if (len == 0) {\n            continue;\n        }\n        if (nrows == cap) {\n            size_t ncap = cap ? cap * 2 : 16;\n            char **tmp = realloc(rows, ncap * sizeof *rows);\n            if (!tmp) {\n                perror(\"realloc\");\n                return 1;\n            }\n            rows = tmp;\n            cap = ncap;\n        }\n        rows[nrows] = strdup(line);\n        if (!rows[nrows]) {\n            perror(\"strdup\");\n            return 1;\n        }\n        nrows++;\n    }\n    free(line);\n\n    if (nrows == 0) {\n        printf(\"0\\n\");\n        return 0;\n    }\n\n    size_t w = strlen(rows[0]);\n    size_t total = nrows * w;\n\n    unsigned char *seen = calloc(total, 1);\n    size_t *stack = malloc(total * sizeof *stack);\n    if (!seen || !stack) {\n        perror(\"malloc\");\n        return 1;\n    }\n\n    size_t islands = 0;\n\n    for (size_t r = 0; r < nrows; r++) {\n        for (size_t c = 0; c < w; c++) {\n            if (rows[r][c] != '#' || seen[r * w + c]) {\n                continue;\n            }\n\n            /* New island found: flood fill it with an explicit stack */\n            islands++;\n            size_t sp = 0;\n            seen[r * w + c] = 1;\n            stack[sp++] = r * w + c;\n\n            while (sp > 0) {\n                size_t idx = stack[--sp];\n                size_t cr = idx / w;\n                size_t cc = idx % w;\n\n                /* Up */\n                if (cr > 0) {\n                    size_t nr = cr - 1;\n                    size_t n = nr * w + cc;\n                    if (rows[nr][cc] == '#' && !seen[n]) {\n                        seen[n] = 1;\n                        stack[sp++] = n;\n                    }\n                }\n                /* Down */\n                if (cr + 1 < nrows) {\n                    size_t nr = cr + 1;\n                    size_t n = nr * w + cc;\n                    if (rows[nr][cc] == '#' && !seen[n]) {\n                        seen[n] = 1;\n                        stack[sp++] = n;\n                    }\n                }\n                /* Left */\n                if (cc > 0) {\n                    size_t n = cr * w + (cc - 1);\n                    if (rows[cr][cc - 1] == '#' && !seen[n]) {\n                        seen[n] = 1;\n                        stack[sp++] = n;\n                    }\n                }\n                /* Right */\n                if (cc + 1 < w) {\n                    size_t n = cr * w + (cc + 1);\n                    if (rows[cr][cc + 1] == '#' && !seen[n]) {\n                        seen[n] = 1;\n                        stack[sp++] = n;\n                    }\n                }\n            }\n        }\n    }\n\n    printf(\"%zu\\n\", islands);\n\n    free(seen);\n    free(stack);\n    for (size_t r = 0; r < nrows; r++) {\n        free(rows[r]);\n    }\n    free(rows);\n\n    return 0;\n}\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "lift",
+   "tokens": 1915,
+   "written": 1769,
+   "cost": 0.0010347,
+   "attempts": [
+    {
+     "program": "#include <errno.h>\n#include <limits.h>\n#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n\n#define MIN_FLOOR (-2)\n#define MAX_FLOOR 10\n#define MAX_MOVE 1000L  /* anything beyond the shaft length is equivalent */\n\nstatic int floor_now = 0;\n\nstatic void clamp_floor(void) {\n    if (floor_now < MIN_FLOOR) floor_now = MIN_FLOOR;\n    if (floor_now > MAX_FLOOR) floor_now = MAX_FLOOR;\n}\n\nint main(void) {\n    char line[256];\n\n    while (fgets(line, sizeof line, stdin) != NULL) {\n        char cmd[32] = \"\";\n        char arg[64] = \"\";\n        int got = sscanf(line, \"%31s %63s\", cmd, arg);\n\n        if (got < 1) {\n            continue; /* blank line */\n        }\n\n        if (strcmp(cmd, \"show\") == 0) {\n            printf(\"%d\\n\", floor_now);\n        } else if ((strcmp(cmd, \"up\") == 0 || strcmp(cmd, \"down\") == 0) && got == 2) {\n            errno = 0;\n            long n = strtol(arg, NULL, 10);\n            if (errno == ERANGE) n = LONG_MAX;\n            if (n < 0) n = 0;\n            if (n > MAX_MOVE) n = MAX_MOVE;\n\n            int dir = (cmd[0] == 'u') ? 1 : -1;\n            floor_now += dir * (int)n;\n            clamp_floor();\n        }\n        /* any other input is ignored */\n    }\n\n    return 0;\n}\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "marks",
+   "tokens": 1239,
+   "written": 1076,
+   "cost": 0.0006916,
+   "attempts": [
+    {
+     "program": "#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n\nint main(void) {\n    FILE *f = fopen(\"marks.txt\", \"r\");\n    if (!f) {\n        perror(\"marks.txt\");\n        return 1;\n    }\n\n    char line[4096];\n    while (fgets(line, sizeof line, f)) {\n        line[strcspn(line, \"\\r\\n\")] = '\\0';\n\n        char *sep = strchr(line, ';');\n        if (!sep)\n            continue;                 /* no marks at all */\n        *sep = '\\0';\n        char *name = line;\n        char *rest = sep + 1;\n\n        long sum = 0;\n        int count = 0;\n        char *tok = strtok(rest, \";\");\n        while (tok) {\n            char *end;\n            long v = strtol(tok, &end, 10);\n            while (*end == ' ' || *end == '\\t')\n                end++;\n            if (end != tok && *end == '\\0') {   /* whole token is a number */\n                sum += v;\n                count++;\n            }\n            tok = strtok(NULL, \";\");\n        }\n\n        if (count > 0)\n            printf(\"%s %.2f\\n\", name, (double)sum / count);\n    }\n\n    fclose(f);\n    return 0;\n}\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "numbered",
+   "tokens": 543,
+   "written": 410,
+   "cost": 0.0003526,
+   "attempts": [
+    {
+     "program": "#include <stdio.h>\n\nint main(void) {\n    FILE *in = fopen(\"story.txt\", \"r\");\n    if (in == NULL) {\n        perror(\"story.txt\");\n        return 1;\n    }\n\n    FILE *out = fopen(\"numbered.txt\", \"w\");\n    if (out == NULL) {\n        perror(\"numbered.txt\");\n        fclose(in);\n        return 1;\n    }\n\n    char line[4096];\n    int n = 1;\n    while (fgets(line, sizeof line, in) != NULL) {\n        fprintf(out, \"%d\\t%s\", n, line);\n        /* Ensure a newline ends the last line if the input lacked one */\n        size_t len = 0;\n        while (line[len] != '\\0') len++;\n        if (len == 0 || line[len - 1] != '\\n') {\n            fputc('\\n', out);\n        }\n        n++;\n    }\n\n    fclose(in);\n    fclose(out);\n\n    in = fopen(\"numbered.txt\", \"r\");\n    if (in == NULL) {\n        perror(\"numbered.txt\");\n        return 1;\n    }\n\n    int c;\n    while ((c = fgetc(in)) != EOF) {\n        putchar(c);\n    }\n\n    fclose(in);\n    return 0;\n}\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "line_counts",
+   "tokens": 588,
+   "written": 435,
+   "cost": 0.0003691,
+   "attempts": [
+    {
+     "program": "#include <stdio.h>\n\nint main(int argc, char *argv[]) {\n    for (int i = 1; i < argc; i++) {\n        FILE *f = fopen(argv[i], \"rb\");\n        if (f == NULL) {\n            printf(\"%s missing\\n\", argv[i]);\n            continue;\n        }\n\n        long lines = 0;\n        int c;\n        int last = '\\n';\n        while ((c = fgetc(f)) != EOF) {\n            if (c == '\\n') {\n                lines++;\n            }\n            last = c;\n        }\n        /* Count a final line that has no trailing newline. */\n        if (last != '\\n' && last != EOF) {\n            lines++;\n        }\n        fclose(f);\n\n        printf(\"%s %ld\\n\", argv[i], lines);\n    }\n    return 0;\n}\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "long_sum",
+   "tokens": 816,
+   "written": 702,
+   "cost": 0.0004948,
+   "attempts": [
+    {
+     "program": "#include <stdio.h>\n\nint main(void) {\n    char line[1024];\n    if (!fgets(line, sizeof line, stdin)) {\n        return 1;\n    }\n\n    char *p = line;\n    long long result;\n    int offset;\n\n    if (sscanf(p, \"%lld%n\", &result, &offset) != 1) {\n        return 1;\n    }\n    p += offset;\n\n    char op;\n    long long value;\n    while (sscanf(p, \" %c %lld%n\", &op, &value, &offset) == 2) {\n        if (op == '+') {\n            result += value;\n        } else if (op == '-') {\n            result -= value;\n        }\n        p += offset;\n    }\n\n    printf(\"%lld\\n\", result);\n    return 0;\n}\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  }
+ ]
+}

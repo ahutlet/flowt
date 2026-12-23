@@ -20,6 +20,7 @@ pub mod c_header;
 pub mod checker;
 pub mod diagnostic;
 pub mod driver;
+pub mod fix;
 pub mod format;
 pub mod headers;
 pub mod inline;

@@ -2,12 +2,12 @@ E0311 tests/reject/fail_with_borrowed.flowt line 13
         keep give words
              ^^^^^^^^^^
 words belongs to whoever called swap, so it needs a new value before swap ends.
-Fix: store a new value in words after this, or write "(copy of words)".
+Fix: store a new value in words after this, or write "copy of words".
 E0311 tests/reject/fail_with_borrowed.flowt line 18
         keep give words
              ^^^^^^^^^^
 words belongs to whoever called clear, so it needs a new value before clear ends.
-Fix: store a new value in words after this, or write "(copy of words)".
+Fix: store a new value in words after this, or write "copy of words".
 E0303 tests/reject/fail_with_borrowed.flowt line 23
         fail word
              ^^^^

@@ -22,7 +22,7 @@ E0306 tests/reject/changing_twice.flowt line 31
     hand of names to give names
                      ^^^^^^^^^^
 This line is still using names, so it can't give names away.
-Fix: write "(copy of names)".
+Fix: write "copy of names".
 E0302 tests/reject/changing_twice.flowt line 34
     hand of [names[0]] to give names
              ^^^^^^^^

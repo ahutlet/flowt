@@ -22,7 +22,8 @@ public to words of line: Text returns List of Text
 public to parts of line: Text by mark: Text returns List of Text
     foreign flowt_text_parts
 
-public to joined from parts: List of Text with mark: Text returns Text
+# Texts, numbers or anything else, as one text with the mark between them.
+public to joined from parts: List of any Part with mark: Text returns Text
     line = ""
     for i in 0 to count of parts - 1
         if i > 0, line = "{line}{mark}"

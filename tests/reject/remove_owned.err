@@ -7,7 +7,7 @@ E0301 tests/reject/remove_owned.flowt line 14
     remove at 0 from changing names
                               ^^^^^
 You gave names away on line 13, so you can't use it here.
-Fix: use "keep (copy of names)" on line 13.
+Fix: use "keep copy of names" on line 13.
 E0310 tests/reject/remove_owned.flowt line 16
     if (remove at 0 from changing numbers) is 1, print "one"
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

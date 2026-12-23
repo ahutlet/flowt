@@ -2,17 +2,17 @@ E0309 tests/reject/give_not_filled.flowt line 21
             keep give list
                  ^^^^^^^^^
 list is from before this loop, so the next time round there is nothing left to give away.
-Fix: write "(copy of list)", or store a new value in list after this.
+Fix: write "copy of list", or store a new value in list after this.
 E0309 tests/reject/give_not_filled.flowt line 25
                 keep give list
                      ^^^^^^^^^
 list is from before this loop, so the next time round there is nothing left to give away.
-Fix: write "(copy of list)", or store a new value in list after this.
+Fix: write "copy of list", or store a new value in list after this.
 E0309 tests/reject/give_not_filled.flowt line 30
             keep give box.items
                  ^^^^^^^^^^^^^^
 box.items is from before this loop, so the next time round there is nothing left to give away.
-Fix: write "(copy of box.items)", or store a new value in box.items after this.
+Fix: write "copy of box.items", or store a new value in box.items after this.
 E0309 tests/reject/give_not_filled.flowt line 35
             other = give box
                     ^^^^^^^^
@@ -22,9 +22,9 @@ E0309 tests/reject/give_not_filled.flowt line 37
         while emptied give box.items
                       ^^^^^^^^^^^^^^
 box.items is from before this loop, so the next time round there is nothing left to give away.
-Fix: write "(copy of box.items)", or store a new value in box.items after this.
+Fix: write "copy of box.items", or store a new value in box.items after this.
 E0309 tests/reject/give_not_filled.flowt line 40
             keep give list
                  ^^^^^^^^^
 list is from before this loop, so the next time round there is nothing left to give away.
-Fix: write "(copy of list)", or store a new value in list after this.
+Fix: write "copy of list", or store a new value in list after this.

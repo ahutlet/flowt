@@ -470,7 +470,11 @@ impl<'a> Checker<'a> {
             span,
             format!("There is no type called {name}."),
         );
-        self.error(error.fix(fix));
+        let mut error = error.fix(fix);
+        if let Some(part) = Part::with(name) {
+            error = error.edit(Edit::Use(part.name));
+        }
+        self.error(error);
         Types::UNKNOWN
     }
 }

@@ -324,6 +324,20 @@ pub struct Diagnostic {
     pub span: Span,
     pub message: String,
     pub fix: Option<String>,
+    /// What `flowt fix` can write to do what the fix says. If there are several
+    /// ways the best one comes first, and the last one always works.
+    pub edits: Vec<Edit>,
+}
+
+/// A change to the source of a program.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Edit {
+    /// Writes this in place of what is there now.
+    Write(Span, String),
+    /// Gives what has this name another one, everywhere in the file.
+    Rename(Span, String),
+    /// Adds a `use` line for this part of the library.
+    Use(&'static str),
 }
 
 impl Diagnostic {
@@ -333,7 +347,20 @@ impl Diagnostic {
             span,
             message: message.into(),
             fix: None,
+            edits: Vec::new(),
         }
+    }
+
+    /// A way to do what the fix says.
+    pub fn edit(mut self, edit: Edit) -> Diagnostic {
+        self.edits.push(edit);
+        self
+    }
+
+    /// The same for something to write before a place.
+    pub fn insert(self, before: Span, text: &str) -> Diagnostic {
+        let end = before.start;
+        self.edit(Edit::Write(Span { end, ..before }, text.into()))
     }
 
     pub fn fix(mut self, fix: impl Into<String>) -> Diagnostic {

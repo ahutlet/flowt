@@ -2,7 +2,7 @@ E0309 tests/reject/give_in_loop.flowt line 9
         keep give names
              ^^^^^^^^^^
 names is from before this loop, so the next time round there is nothing left to give away.
-Fix: write "(copy of names)", or store a new value in names after this.
+Fix: write "copy of names", or store a new value in names after this.
 E0305 tests/reject/give_in_loop.flowt line 13
         more = [give others]
                 ^^^^^^^^^^^

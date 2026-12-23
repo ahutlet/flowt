@@ -18,6 +18,8 @@ Usage: flowt <command> [--json] <file.flowt>
   fmt      put files, or every file in a folder, into the official format.
            With --check it only says which ones aren't. For - it reads the
            input and writes the output
+  fix      write into a file what its errors say to write, where they say it
+           exactly, such as a missing copy or \"use\" line, and format it
   outline  show what is in a file, without the bodies of its functions
 
   --json   write errors as one JSON object per line
@@ -76,7 +78,10 @@ fn command() -> ExitCode {
     let [command, path] = &words[..] else {
         return wrong(USAGE.trim_end());
     };
-    if !matches!(command.as_str(), "run" | "build" | "check" | "outline") {
+    if !matches!(
+        command.as_str(),
+        "run" | "build" | "check" | "fix" | "outline"
+    ) {
         return wrong(&format!("There is no command {command}.\n\n{USAGE}"));
     }
     let source = Path::new(path);
@@ -87,6 +92,9 @@ fn command() -> ExitCode {
         return wrong(&format!("{path} doesn't end in .flowt."));
     };
 
+    if command == "fix" {
+        return tools::fix(path, format);
+    }
     if command == "outline" {
         return tools::outline(path, format);
     }

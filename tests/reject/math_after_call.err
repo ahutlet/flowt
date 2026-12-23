@@ -1,10 +1,10 @@
-E0114 tests/reject/math_after_call.flowt line 7
-    show "a" in depth + 2
-    ^^^^^^^^^^^^^^^^^^^^^
-This line works out a value and then does nothing with it.
-Fix: put ( ) around "depth + 2" if it is one value.
-E0114 tests/reject/math_after_call.flowt line 8
-    show "a" in depth * 2 - 1
-    ^^^^^^^^^^^^^^^^^^^^^^^^^
-This line works out a value and then does nothing with it.
-Fix: put ( ) around "depth * 2 - 1" if it is one value.
+E0206 tests/reject/math_after_call.flowt line 6
+    print part of "hello" from 0 to n - 1
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+- works on numbers, but this is Text.
+Fix: write "(n - 1)" if that belongs together. Without ( ) the call comes first.
+E0206 tests/reject/math_after_call.flowt line 7
+    word = part of "hello" from 0 to n + 1
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
++ works on numbers, but this is Text.
+Fix: write "(n + 1)" if that belongs together. Without ( ) the call comes first.

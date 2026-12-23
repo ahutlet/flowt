@@ -9,7 +9,7 @@ length needs Text for word, but this is a List of Text.
 E0223 tests/reject/library_wrong_types.flowt line 12
     print joined from "abc" with ","
                       ^^^^^
-joined needs a List of Text for parts, but this is Text.
+joined needs a List of anything for parts, but this is Text.
 E0249 tests/reject/library_wrong_types.flowt line 13
     print contents of "a.txt"
           ^^^^^^^^^^^^^^^^^^^

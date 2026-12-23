@@ -11,7 +11,7 @@ Fix: use it with numbers or text.
 E0223 tests/reject/lists_library_wrong.flowt line 11
     print sorted of 5
                     ^
-sorted needs a List of any Item for list, but this is an Int (a whole number).
+sorted needs a List of anything for list, but this is an Int (a whole number).
 E0266 tests/reject/lists_library_wrong.flowt line 13
     sort changing flags
     ^^^^^^^^^^^^^^^^^^^
@@ -20,4 +20,4 @@ Fix: use it with numbers or text.
 E0223 tests/reject/lists_library_wrong.flowt line 14
     print keys of [1]
                   ^^^
-keys needs a Map of any Key to any Value for map, but this is a List of Int.
+keys needs a Map of anything to anything for map, but this is a List of Int.

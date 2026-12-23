@@ -1,6 +1,6 @@
 //! Turns source code into tokens, including the ones that mark blocks.
 
-use crate::diagnostic::{Code, Diagnostic};
+use crate::diagnostic::{Code, Diagnostic, Edit};
 use crate::source::{FileId, SourceFile, Span};
 use crate::token::{Piece, Symbol, Token, TokenKind, Word};
 
@@ -427,15 +427,30 @@ impl<'a> Lexer<'a> {
             format!("Flowt doesn't use {symbol} here."),
         );
         let line = self.rest().lines().next().unwrap_or("");
+        let written = line.split('#').next().unwrap_or("").trim_end();
         let amount = match symbol {
             "++" => "1",
-            _ => line.split('#').next().unwrap_or("").trim(),
+            _ => written.trim_start(),
         };
         let Some(name) = self.stored_into(start).filter(|_| !amount.is_empty()) else {
             return self.error(error);
         };
-        let fix = format!("write \"{name} = {name} {} {amount}\".", &symbol[..1]);
-        self.error(error.fix(fix))
+        let math = &symbol[..1];
+        // All of the amount goes, not only the first part of it.
+        let new = match math != "+" && amount.contains(' ') {
+            true => format!("= {name} {math} ({amount})"),
+            false => format!("= {name} {math} {amount}"),
+        };
+        let end = match symbol {
+            "++" => self.at,
+            _ => self.at + written.len(),
+        };
+        let span = Span {
+            end: end as u32,
+            ..error.span
+        };
+        let error = error.fix(format!("write \"{name} {new}\"."));
+        self.error(error.edit(Edit::Write(span, new)))
     }
 
     /// What this line would store into, if `=` came at `end`.
@@ -572,13 +587,11 @@ impl<'a> Lexer<'a> {
                     );
                 }
                 '}' => {
+                    let span = self.span(start);
                     return self.error(
-                        Diagnostic::new(
-                            Code::E0107,
-                            self.span(start),
-                            "This } has no { before it.",
-                        )
-                        .fix("write }} to show a brace in text."),
+                        Diagnostic::new(Code::E0107, span, "This } has no { before it.")
+                            .fix("write }} to show a brace in text.")
+                            .insert(span, "}"),
                     );
                 }
                 c => letters.push(c),
@@ -669,10 +682,13 @@ impl<'a> Lexer<'a> {
                     || (self.peek() == Some('"') && (after_value || is_lone_brace)) =>
                 {
                     self.at = open + 1;
-                    return self.error(
-                        Diagnostic::new(Code::E0107, self.span(open), "This { is never closed.")
-                            .fix("add } after the value, or write {{ to show a brace."),
-                    );
+                    let span = self.span(open);
+                    let error = Diagnostic::new(Code::E0107, span, "This { is never closed.")
+                        .fix("add } after the value, or write {{ to show a brace.");
+                    return self.error(match is_lone_brace {
+                        true => error.insert(span, "{"),
+                        false => error,
+                    });
                 }
                 Some(' ') => self.at += 1,
                 _ => self.token()?,

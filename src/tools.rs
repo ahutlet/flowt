@@ -1,4 +1,5 @@
-//! The commands that work on source files: `flowt fmt` and `flowt outline`.
+//! The commands that work on source files: `flowt fmt`, `flowt fix` and `flowt
+//! outline`.
 
 use std::fs;
 use std::io::{self, Read, Write};
@@ -6,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use flowt::diagnostic::Format;
+use flowt::fix;
 use flowt::format::{self, Failure};
 use flowt::source::{FileId, SourceFile, Sources};
 
@@ -55,13 +57,47 @@ pub fn format(paths: &[String], only_checks: bool, how: Format) -> ExitCode {
     code
 }
 
-pub fn outline(path: &str, how: Format) -> ExitCode {
-    let text = match fs::read_to_string(path) {
+fn read(path: &str) -> Result<String, ExitCode> {
+    fs::read_to_string(path).map_err(|error| {
+        wrong(&match error.kind() {
+            io::ErrorKind::NotFound => format!("There is no file called {path}."),
+            _ => format!("{path} couldn't be read: {error}."),
+        })
+    })
+}
+
+/// Writes what the errors say exactly, and shows the lines that changed and
+/// what is left.
+pub fn fix(path: &str, how: Format) -> ExitCode {
+    let text = match read(path) {
         Ok(text) => text,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            return wrong(&format!("There is no file called {path}."));
-        }
-        Err(error) => return wrong(&format!("{path} couldn't be read: {error}.")),
+        Err(code) => return code,
+    };
+    let fixed = fix::fix(path, &text);
+    if fixed.text != text
+        && let Err(error) = fs::write(path, &fixed.text)
+    {
+        return wrong(&format!("{path} couldn't be written: {error}."));
+    }
+    let lines: Vec<&str> = fixed.text.lines().collect();
+    let mut shown = String::new();
+    for line in &fixed.lines {
+        shown += &format!("Line {line}: {}\n", lines[line - 1].trim());
+    }
+    if shown.is_empty() && fixed.left.is_empty() {
+        shown = "Nothing to fix.\n".into();
+    }
+    let _ = print(&shown);
+    for mistake in &fixed.left {
+        eprint!("{}", how.render(mistake, &fixed.sources));
+    }
+    ExitCode::from(u8::from(!fixed.left.is_empty()))
+}
+
+pub fn outline(path: &str, how: Format) -> ExitCode {
+    let text = match read(path) {
+        Ok(text) => text,
+        Err(code) => return code,
     };
     match work(format::outline, path, text, how) {
         Some(outline) => print(&outline),

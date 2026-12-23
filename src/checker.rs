@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::ast::{self, BuiltIn, Compare, Math, Mode, Operator};
-use crate::diagnostic::{Code, Diagnostic};
+use crate::diagnostic::{Code, Diagnostic, Edit};
 use crate::headers::{self, Function, FunctionId, Header, Headers};
 use crate::library::Part;
 use crate::parser;
@@ -427,7 +427,7 @@ impl<'a> Checker<'a> {
             format!("There is no value called {name}."),
         );
         if let Some(part) = Part::with(name) {
-            return error.fix(part.missing_use(name));
+            return error.fix(part.missing_use(name)).edit(Edit::Use(part.name));
         }
         // What other languages call it.
         if matches!(name, "null" | "none" | "nil" | "undefined") {

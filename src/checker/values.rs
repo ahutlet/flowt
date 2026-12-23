@@ -1024,11 +1024,16 @@ impl<'a> Checker<'a> {
             so_far = self.mixed(so_far, next.ty);
             checked.push(next);
         }
+        if let Some(error) = self.belongs_to_call(&checked[0], &checked[1], "+") {
+            self.error(error);
+            return self.unknown(value.span);
+        }
         if let Some(first_text) = checked.iter().position(|value| value.ty == Types::TEXT) {
             let joined = self.joined_text(&checked, first_text);
             self.error(
                 Diagnostic::new(Code::E0205, value.span, "Text can't be joined with +.")
-                    .fix(format!("put the values inside one text: \"{joined}\".")),
+                    .fix(format!("put the values inside one text: \"{joined}\"."))
+                    .edit(Edit::Write(value.span, format!("\"{joined}\""))),
             );
             return self.unknown(value.span);
         }
@@ -1036,6 +1041,39 @@ impl<'a> Checker<'a> {
             .into_iter()
             .reduce(|left, right| self.math(Math::Add, left, right))
             .expect("a sum has values")
+    }
+
+    /// `part of word from 0 to n - 1` takes 1 from the text, and `n - 1` was
+    /// meant. This is the error for that.
+    fn belongs_to_call(
+        &self,
+        left: &Expression,
+        right: &Expression,
+        symbol: &str,
+    ) -> Option<Diagnostic> {
+        let ExpressionKind::Call(_, arguments) = &left.kind else {
+            return None;
+        };
+        let is_number = |ty: TypeId| ty != Types::UNKNOWN && self.types.is_number(ty);
+        let mut last = arguments.iter().map(|argument| &argument.value);
+        let last = last.rfind(|last| last.span.end == left.span.end && is_number(last.ty))?;
+        if left.ty == Types::UNKNOWN || is_number(left.ty) || !is_number(right.ty) {
+            return None;
+        }
+        let math = last.span.to(right.span);
+        let source = self.sources.text(math);
+        let error = Diagnostic::new(
+            Code::E0206,
+            left.span,
+            format!(
+                "{symbol} works on numbers, but this is {}.",
+                self.types.described(left.ty)
+            ),
+        );
+        let error = error.fix(format!(
+            "write \"({source})\" if that belongs together. Without ( ) the call comes first."
+        ));
+        Some(error.edit(Edit::Write(math, format!("({source})"))))
     }
 
     /// The type of two numbers added up.
@@ -1070,6 +1108,10 @@ impl<'a> Checker<'a> {
         let span = left.span.to(right.span);
         let symbol = math.symbol();
         let (left, right) = (self.present(left), self.present(right));
+        if let Some(error) = self.belongs_to_call(&left, &right, symbol) {
+            self.error(error);
+            return self.unknown(span);
+        }
         if !self.expect_number(&left, symbol) || !self.expect_number(&right, symbol) {
             return self.unknown(span);
         }

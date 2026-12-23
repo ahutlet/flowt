@@ -2,12 +2,12 @@ E0305 tests/reject/give_looped_list.flowt line 14
         keep give list
              ^^^^^^^^^
 The loop on line 13 is still going through list, so list can't be given away here.
-Fix: write "(copy of list)".
+Fix: write "copy of list".
 E0305 tests/reject/give_looped_list.flowt line 19
         keep give box.items
              ^^^^^^^^^^^^^^
 The loop on line 17 is still going through box.items, so box.items can't be given away here.
-Fix: write "(copy of box.items)".
+Fix: write "copy of box.items".
 E0305 tests/reject/give_looped_list.flowt line 22
         other = give box
                 ^^^^^^^^

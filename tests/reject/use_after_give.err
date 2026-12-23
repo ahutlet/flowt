@@ -2,7 +2,7 @@ E0301 tests/reject/use_after_give.flowt line 13
     print count of temps
                    ^^^^^
 You gave temps away on line 12, so you can't use it here.
-Fix: use "keep (copy of temps)" on line 12.
+Fix: use "keep copy of temps" on line 12.
 E0301 tests/reject/use_after_give.flowt line 17
     add 1.5 to changing temps
                         ^^^^^
@@ -17,12 +17,12 @@ E0301 tests/reject/use_after_give.flowt line 23
     for temp in temps
                 ^^^^^
 You gave temps away on line 22, so you can't use it here.
-Fix: use "keep (copy of temps)" on line 22.
+Fix: use "keep copy of temps" on line 22.
 E0301 tests/reject/use_after_give.flowt line 27
     keep give temps
               ^^^^^
 You gave temps away on line 26, so you can't use it here.
-Fix: use "keep (copy of temps)" on line 26.
+Fix: use "keep copy of temps" on line 26.
 E0301 tests/reject/use_after_give.flowt line 29
     names = [give name, copy of name]
                                 ^^^^

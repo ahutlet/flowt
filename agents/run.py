@@ -2,11 +2,13 @@
 
     python3 agents/run.py flowt python c        all tasks
     python3 agents/run.py flowt --only maze     one task, and shows the programs
-    python3 agents/run.py --report              the table for README.md
+    python3 agents/run.py flowt --fresh         the tasks of fresh_tasks.py instead
+    python3 agents/run.py --report              the tables for README.md
 
 It needs the `claude` command, `bwrap` and a release build of Flowt. The model
-gets the task and an example, for Flowt also docs/guide.md, and no tools. If its
-program is wrong it sees the error and tries again, up to five times.
+gets the task and an example, for Flowt also docs/guide.md, and no tools. A
+Flowt program goes through `flowt fix` first. If a program is wrong the model
+sees the error and tries again, up to five times.
 
 A task's tokens are everything the model read and wrote until the program was
 right, so a retry counts what came before it again.
@@ -21,6 +23,7 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from fresh_tasks import FRESH
 from tasks import TASKS
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -57,6 +60,17 @@ def start(folder, command, input=""):
     except subprocess.TimeoutExpired:
         return 1, "", "It was still running after 20 seconds."
     return done.returncode, done.stdout.decode(errors="replace"), done.stderr.decode(errors="replace")
+
+
+def tidied(language, program):
+    """The program after `flowt fix`, which costs no tokens."""
+    if language != "flowt":
+        return program
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / FILES[language]
+        path.write_text(program)
+        start(folder, [str(ROOT / "target/release/flowt"), "fix", path.name])
+        return path.read_text()
 
 
 def judge(language, program, cases, solve):
@@ -116,8 +130,12 @@ def solve_task(language, model, task, overhead, show=False):
         result["cost"] += cost
         blocks = re.findall(r"```[a-zA-Z]*\n(.*?)```", answer, re.S)
         program = max(blocks, key=len) if blocks else answer
+        written, program = program, tidied(language, program)
         wrong = judge(language, program, cases, solve)
-        result["attempts"].append({"program": program, "wrong": wrong})
+        attempt = {"program": program, "wrong": wrong}
+        if written != program:
+            attempt["before_fix"] = written
+        result["attempts"].append(attempt)
         if show:
             print(program, "\n---", wrong)
         if wrong is None:
@@ -131,14 +149,15 @@ def solve_task(language, model, task, overhead, show=False):
 def report():
     print("| Language | Solved | At the first try | Tokens per task | Of them written |")
     print("|---|---|---|---|---|")
-    for path in sorted(RESULTS.glob("*.json")):
+    for path in sorted(RESULTS.glob("*.json"), key=lambda path: ("fresh" in path.name, path.name)):
         done = json.loads(path.read_text())
         results = done["results"]
         solved = [result for result in results if result["solved"]]
         first = [result for result in solved if len(result["attempts"]) == 1]
         tokens = sum(result["tokens"] for result in results) / len(results)
         written = sum(result["written"] for result in results) / len(results)
-        print(f"| {NAMES[done['language']]}, {done['model']} | {len(solved)} of {len(results)} | {len(first)} | {tokens:.0f} | {written:.0f} |")
+        kind = ", fresh tasks" if "fresh" in path.name else ""
+        print(f"| {NAMES[done['language']]}, {done['model']}{kind} | {len(solved)} of {len(results)} | {len(first)} | {tokens:.0f} | {written:.0f} |")
 
 
 def main():
@@ -148,12 +167,13 @@ def main():
     parser.add_argument("--only")
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--report", action="store_true")
+    parser.add_argument("--fresh", action="store_true")
     options = parser.parse_args()
     if options.report:
         return report()
     # What the command itself adds to every question.
     overhead = ask(options.model, "x", "x")[1] - 2
-    tasks = [task for task in TASKS if options.only in (None, task[0])]
+    tasks = [task for task in (FRESH if options.fresh else TASKS) if options.only in (None, task[0])]
     RESULTS.mkdir(exist_ok=True)
     for language in options.languages:
         with ThreadPoolExecutor(options.workers) as pool:
@@ -164,7 +184,8 @@ def main():
         print(f"{language}: {len(tasks) - len(unsolved)} of {len(tasks)} solved, ${cost:.3f}. Not solved: {unsolved}")
         if not options.only:
             done = {"language": language, "model": options.model, "results": results}
-            path = RESULTS / f"{language}-{options.model}.json"
+            kind = "-fresh" if options.fresh else ""
+            path = RESULTS / f"{language}-{options.model}{kind}.json"
             path.write_text(json.dumps(done, indent=1, ensure_ascii=False) + "\n")
 
 

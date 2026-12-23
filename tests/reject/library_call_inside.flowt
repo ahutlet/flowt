@@ -1,0 +1,3 @@
+# error: E0218 line 3
+# "words" is a function of the library here.
+print count of words of "a b"

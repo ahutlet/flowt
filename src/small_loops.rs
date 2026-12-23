@@ -339,8 +339,8 @@ fn split_loop(program: &mut Program, at: usize, blocks: &Loop, types: &Types) ->
             },
         });
     }
-    for block in 0..first_copy {
-        if blocks.contains(&block) {
+    for (at, block) in function.blocks[..first_copy].iter_mut().enumerate() {
+        if blocks.contains(&at) {
             continue;
         }
         let lead = |to: &mut BlockId| {
@@ -348,7 +348,7 @@ fn split_loop(program: &mut Program, at: usize, blocks: &Loop, types: &Types) ->
                 *to = BlockId(first_test as u32);
             }
         };
-        match &mut function.blocks[block].end {
+        match &mut block.end {
             End::Jump(to) => lead(to),
             End::Branch { yes, no, .. } => {
                 lead(yes);
