@@ -10,6 +10,7 @@
 //! | Type checker | [`checker`] | [`typed`] |
 //! | Ownership checker | [`ownership`] | where values are freed |
 //! | Lowering | [`lower`] | [`ir`] |
+//! | Range analysis | [`ranges`] | the IR without checks that can't fail |
 //! | LLVM output | [`llvm`] | textual LLVM IR, which `clang` builds |
 
 pub mod ast;
@@ -23,6 +24,7 @@ pub mod llvm;
 pub mod lower;
 pub mod ownership;
 pub mod parser;
+pub mod ranges;
 pub mod similar;
 pub mod source;
 pub mod token;

@@ -1,0 +1,8 @@
+# error: E0901 line 5
+to climb from n: Int by steps: Int returns Int
+    if steps is 0
+        return n
+    return climb from (n * 1000) by (steps - 1)
+
+print climb from 7 by 3
+print climb from 7 by 9

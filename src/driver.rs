@@ -12,7 +12,7 @@ use crate::headers::Headers;
 use crate::ir;
 use crate::source::{FileId, SourceFile, Sources, Span};
 use crate::types::Types;
-use crate::{checker, headers, lexer, llvm, lower, ownership, parser};
+use crate::{checker, headers, lexer, llvm, lower, ownership, parser, ranges};
 
 const RUNTIME: &str = include_str!("../runtime/flowt.c");
 
@@ -106,7 +106,9 @@ impl Compiler {
         if !mistakes.is_empty() {
             return Err(mistakes);
         }
-        Ok(lower::lower(&program, &frees, &self.types))
+        let mut program = lower::lower(&program, &frees, &self.types);
+        ranges::remove_checks(&mut program, &self.types);
+        Ok(program)
     }
 
     pub fn build(&mut self, path: &str, output: &Path, speed: Speed) -> Result<(), Failure> {

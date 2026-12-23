@@ -1,0 +1,7 @@
+# error: E0907 line 7
+for i in -8 to 8
+    left = i % 4
+    if i < -7 or i > 3
+        print left
+    if i is 7
+        print UInt8 of (left - 4)

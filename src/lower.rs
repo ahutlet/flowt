@@ -482,11 +482,11 @@ impl Lowering<'_> {
 
         self.current = next;
         let now = self.load(counter);
-        let condition = self.compare(Compare::Is, ty, now, last);
+        let condition = self.compare(Compare::Less, ty, now, last);
         self.end(End::Branch {
             condition,
-            yes: done,
-            no: count,
+            yes: count,
+            no: done,
         });
 
         self.current = count;
@@ -952,8 +952,9 @@ impl Lowering<'_> {
             ty,
             left,
             right,
-            overflow,
+            overflow: Some(overflow),
             zero,
+            never_negative: false,
         });
         Operand::Value(to)
     }

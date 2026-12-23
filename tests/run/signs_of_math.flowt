@@ -1,0 +1,22 @@
+# Dividing keeps the right sign whatever is known about the numbers.
+to show from n: Int by d: Int
+    print "{n} // {d} = {n // d}, {n} % {d} = {n % d}"
+
+for n in 6 to 8
+    print "{n // 3} {n % 3}"
+for n in -8 to -6
+    print "{n // 3} {n % 3} {n // -3} {n % -3}"
+for n in -1 to 1
+    print "{n // 2} {n % 2} {7 // (n * 2 + 1)} {7 % (n * 2 + 1)}"
+show from 7 by 2
+show from -7 by 2
+show from 7 by -2
+show from -7 by -2
+large: UInt64 = 18446744073709551615
+print "{large // 2} {large % 10} {large // large}"
+small: Int8 = -128
+print "{small // 3} {small % 3} {small // -127} {small % -1}"
+top = 9223372036854775807
+print "{top - (top % 10)} {(top // 10) * 10 + 7}"
+for i in 0 to 2
+    print "{top - 2 + i} {-top + 1 - i}"

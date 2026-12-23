@@ -1,0 +1,4 @@
+# error: E0901 line 4
+smallest = -9223372036854775807 - 1
+for step in -3 to -1
+    print smallest // step

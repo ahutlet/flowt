@@ -5,6 +5,10 @@ use crate::ast::{BuiltIn, Compare, Math, Mode};
 use crate::source::Span;
 use crate::types::TypeId;
 
+/// The runtime stops before a list gets more items than this. No machine has
+/// the memory for it, and math with positions stays far from overflowing.
+pub const MOST_ITEMS: i128 = 1 << 60;
+
 pub struct Program {
     /// The first one is the top level, where the program starts.
     pub functions: Vec<Function>,
@@ -124,9 +128,13 @@ pub enum Instruction {
         ty: TypeId,
         left: Operand,
         right: Operand,
-        overflow: StopId,
-        /// Only for `//` and `%`.
+        /// Missing when the answer is known to fit.
+        overflow: Option<StopId>,
+        /// Only for `//` and `%`, and missing when the right side is known not
+        /// to be zero.
         zero: Option<StopId>,
+        /// Neither side can be below zero.
+        never_negative: bool,
     },
     DecimalMath {
         to: Value,
@@ -156,7 +164,7 @@ pub enum Instruction {
         ty: TypeId,
         from: Operand,
         from_ty: TypeId,
-        /// Missing when every number fits.
+        /// Missing when the number is known to fit.
         too_large: Option<StopId>,
     },
     Root {

@@ -1,0 +1,10 @@
+# error: E0901 line 6
+to next of n: Int returns Int
+    level = n
+    if level < 10
+        level = 9223372036854775800 + level
+        return level + 1
+    return level
+
+print next of 3
+print next of 7

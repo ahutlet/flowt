@@ -1,0 +1,6 @@
+# error: E0906 line 4
+numbers = [10, 20, 30]
+place = 0
+while numbers[place] > 0
+    print numbers[place]
+    place = place + 1

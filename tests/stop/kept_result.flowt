@@ -1,0 +1,8 @@
+# error: E0901 line 8
+to pick at n: Int returns Int
+    if n is 5
+        return -9223372036854775807
+    return n
+
+print (pick at 4) - 2
+print (pick at 5) - 2

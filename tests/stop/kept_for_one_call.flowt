@@ -1,0 +1,7 @@
+# error: E0901 line 3
+to doubled of n: Int returns Int
+    return n + n
+
+for i in 1 to 3
+    print doubled of i
+print doubled of 5000000000000000000

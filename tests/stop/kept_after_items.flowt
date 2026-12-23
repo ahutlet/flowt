@@ -1,0 +1,5 @@
+# error: E0902 line 5
+numbers = [10, 20, 30, 40]
+for i in 0 to 3
+    print numbers[i]
+    print 6 // (3 - i)

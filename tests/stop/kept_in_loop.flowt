@@ -1,0 +1,6 @@
+# error: E0901 line 6
+x = 1
+for i in 1 to 100
+    if i > 61
+        print x
+    x = x * 2

@@ -20,40 +20,54 @@ pub struct Options {
     pub sanitize: bool,
 }
 
+/// The runtime only uses a pointer until it returns, which is what `nocapture`
+/// says.
 const RUNTIME: &str = "\
 %Text = type { ptr, i64, i64 }
 %List = type { ptr, i64, i64 }
 
 @flowt_stack_limit = external global ptr
 
-declare void @flowt_stop(ptr, i64) cold noreturn nounwind
-declare void @flowt_stop_item(ptr, i64, i64, i64, i64, i1 zeroext, i64) cold noreturn nounwind
-declare void @flowt_print_letters(ptr, i64) nounwind
-declare void @flowt_print_text(ptr) nounwind
+declare void @flowt_stop(ptr nocapture, i64) cold noreturn nounwind
+declare void @flowt_stop_item(ptr nocapture, i64, i64, i64, i64, i1 zeroext, i64) cold noreturn nounwind
+declare void @flowt_print_letters(ptr nocapture, i64) nounwind
+declare void @flowt_print_text(ptr nocapture) nounwind
 declare void @flowt_print_whole(i64, i1 zeroext) nounwind
 declare void @flowt_print_decimal(double, i1 zeroext) nounwind
 declare void @flowt_print_rounded(double, i1 zeroext, i64) nounwind
 declare void @flowt_print_bool(i1 zeroext) nounwind
 declare void @flowt_print_end() nounwind
-declare void @flowt_text_start(ptr) nounwind
-declare void @flowt_text_add_letters(ptr, ptr, i64) nounwind
-declare void @flowt_text_add_text(ptr, ptr) nounwind
-declare void @flowt_text_add_whole(ptr, i64, i1 zeroext) nounwind
-declare void @flowt_text_add_decimal(ptr, double, i1 zeroext) nounwind
-declare void @flowt_text_add_rounded(ptr, double, i1 zeroext, i64) nounwind
-declare void @flowt_text_add_bool(ptr, i1 zeroext) nounwind
-declare void @flowt_text_copy(ptr, ptr) nounwind
-declare void @flowt_text_free(ptr) nounwind
-declare zeroext i1 @flowt_text_equal(ptr, ptr) nounwind
-declare void @flowt_text_show(ptr, ptr) nounwind
-declare void @flowt_list_make(ptr, i64, i64) nounwind
-declare void @flowt_list_grow(ptr, i64) nounwind
-declare void @flowt_list_copy(ptr, ptr, i64, ptr) nounwind
-declare void @flowt_list_free(ptr, i64, ptr) nounwind
-declare zeroext i1 @flowt_list_equal(ptr, ptr, i64, ptr) nounwind
-declare void @flowt_list_show(ptr, ptr, i64, ptr) nounwind
-declare void @flowt_list_close(ptr, ptr, i64) nounwind
+declare void @flowt_text_start(ptr nocapture) nounwind
+declare void @flowt_text_add_letters(ptr nocapture, ptr nocapture, i64) nounwind
+declare void @flowt_text_add_text(ptr nocapture, ptr nocapture) nounwind
+declare void @flowt_text_add_whole(ptr nocapture, i64, i1 zeroext) nounwind
+declare void @flowt_text_add_decimal(ptr nocapture, double, i1 zeroext) nounwind
+declare void @flowt_text_add_rounded(ptr nocapture, double, i1 zeroext, i64) nounwind
+declare void @flowt_text_add_bool(ptr nocapture, i1 zeroext) nounwind
+declare void @flowt_text_copy(ptr nocapture, ptr nocapture) nounwind
+declare void @flowt_text_free(ptr nocapture) nounwind
+declare zeroext i1 @flowt_text_equal(ptr nocapture, ptr nocapture) nounwind
+declare void @flowt_text_show(ptr nocapture, ptr nocapture) nounwind
+declare noalias nonnull ptr @flowt_list_memory(i64, i64) nounwind
+declare void @flowt_list_grow(ptr nocapture, i64) nounwind
+declare void @flowt_list_copy(ptr nocapture, ptr nocapture, i64, ptr nocapture) nounwind
+declare void @flowt_list_free(ptr nocapture, i64, ptr nocapture) nounwind
+declare zeroext i1 @flowt_list_equal(ptr nocapture, ptr nocapture, i64, ptr nocapture) nounwind
+declare void @flowt_list_show(ptr nocapture, ptr nocapture, i64, ptr nocapture) nounwind
+declare void @flowt_list_close(ptr nocapture, ptr nocapture, i64) nounwind
 declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1 immarg)
+";
+
+/// Marks what is read and written, so that LLVM knows storing a number never
+/// changes how many items a list has or where they are.
+const HEADER: &str = ", !tbaa !0";
+const NUMBER: &str = ", !tbaa !1";
+const MARKS: &str = "\
+!0 = !{!2, !2, i64 0}
+!1 = !{!3, !3, i64 0}
+!2 = !{!\"list header\", !4}
+!3 = !{!\"number or Bool\", !4}
+!4 = !{!\"Flowt\"}
 ";
 
 /// Where the runtime puts the position and the count in an error about an
@@ -129,6 +143,7 @@ pub fn write(
             intrinsics: &mut intrinsics,
             helpers: &mut helpers,
             stops: Vec::new(),
+            traps: false,
             extra: 0,
         }
         .function();
@@ -137,7 +152,7 @@ pub fn write(
     for intrinsic in intrinsics {
         let _ = writeln!(out, "declare {intrinsic}");
     }
-    out + &functions
+    out + &functions + "\n" + MARKS
 }
 
 /// What a person sees when the program stops.
@@ -518,8 +533,21 @@ struct Writer<'a> {
     helpers: &'a mut Helpers,
     /// The stops this function needs a block for.
     stops: Vec<NeededStop>,
+    /// Whether this function needs a block for what can't happen.
+    traps: bool,
     /// How many extra names this function has so far, to make each one new.
     extra: u32,
+}
+
+/// Whole-number math, with its two sides written out.
+struct WholeMath {
+    to: u32,
+    math: Math,
+    ty: TypeId,
+    left: String,
+    right: String,
+    overflow: Option<StopId>,
+    never_negative: bool,
 }
 
 struct NeededStop {
@@ -638,6 +666,9 @@ impl Writer<'_> {
                 bytes(&message)
             );
         }
+        if self.traps {
+            line!(self, "trap:\n  call void @llvm.trap()\n  unreachable");
+        }
         line!(self, "}}");
     }
 
@@ -745,12 +776,13 @@ impl Writer<'_> {
         match instruction {
             Instruction::Load { to, from } => {
                 let ty = self.ty(self.slot_type(*from));
-                line!(self, "  %v{} = load {ty}, ptr %s{}", to.0, from.0);
+                line!(self, "  %v{} = load {ty}, ptr %s{}{NUMBER}", to.0, from.0);
             }
             Instruction::Store { to, value } => {
                 let ty = self.slot_type(*to);
                 let value = self.operand(value, ty);
-                line!(self, "  store {} {value}, ptr %s{}", self.ty(ty), to.0);
+                let ty = self.ty(ty);
+                line!(self, "  store {ty} {value}, ptr %s{}{NUMBER}", to.0);
             }
             Instruction::WholeMath {
                 to,
@@ -760,12 +792,27 @@ impl Writer<'_> {
                 right,
                 overflow,
                 zero,
+                never_negative,
             } => {
-                let left = self.operand(left, *ty);
-                let right = self.operand(right, *ty);
-                match zero {
-                    Some(zero) => self.divide(*to, *math, *ty, &left, &right, *overflow, *zero),
-                    None => self.checked(*to, *math, *ty, &left, &right, *overflow),
+                let math = WholeMath {
+                    to: to.0,
+                    math: *math,
+                    ty: *ty,
+                    left: self.operand(left, *ty),
+                    right: self.operand(right, *ty),
+                    overflow: *overflow,
+                    never_negative: *never_negative,
+                };
+                if self.options.sanitize && math.never_negative && self.is_signed(math.ty) {
+                    for (side, value) in [("left", &math.left), ("right", &math.right)] {
+                        let below = format!("%v{}.{side}.below", math.to);
+                        line!(self, "  {below} = icmp slt {} {value}, 0", self.ty(math.ty));
+                        self.trap_when(&below, &format!("v{}.{side}.right", math.to));
+                    }
+                }
+                match math.math {
+                    Math::WholeDivide | Math::Remainder => self.divide(&math, *zero),
+                    _ => self.add_subtract_multiply(&math),
                 }
             }
             Instruction::DecimalMath {
@@ -890,15 +937,33 @@ impl Writer<'_> {
             } => self.item(*to, *list, position, *position_ty, *outside),
             Instruction::ListMake { to, count } => {
                 let size = self.item_size(*to);
-                line!(
-                    self,
-                    "  call void @flowt_list_make(ptr %s{}, i64 {count}, {size})",
-                    to.0
-                );
+                let items = match count {
+                    0 => "null".into(),
+                    _ => self.extra(),
+                };
+                if *count != 0 {
+                    line!(
+                        self,
+                        "  {items} = call ptr @flowt_list_memory(i64 {count}, {size})"
+                    );
+                }
+                // Written out here, so that LLVM knows how many items there
+                // are.
+                // The leak checker has to find it, even if the program stops
+                // before anything reads it.
+                let keep = if self.options.sanitize {
+                    "volatile "
+                } else {
+                    ""
+                };
+                line!(self, "  store {keep}ptr {items}, ptr %s{}{HEADER}", to.0);
+                for place in [self.count_place(*to), self.room_place(*to)] {
+                    line!(self, "  store i64 {count}, ptr {place}{HEADER}");
+                }
             }
             Instruction::ListCount { to, list } => {
                 let place = self.count_place(*list);
-                line!(self, "  %v{} = load i64, ptr {place}", to.0);
+                line!(self, "  %v{} = load i64, ptr {place}{HEADER}", to.0);
             }
             Instruction::ListAdd { to, list } => self.list_add(*to, *list),
             Instruction::ListClose { list, item } => line!(
@@ -952,10 +1017,19 @@ impl Writer<'_> {
 
     /// Where a list keeps how many items it has.
     fn count_place(&mut self, list: Slot) -> String {
+        self.header_place(list, 1)
+    }
+
+    /// Where a list keeps how many items it has memory for.
+    fn room_place(&mut self, list: Slot) -> String {
+        self.header_place(list, 2)
+    }
+
+    fn header_place(&mut self, list: Slot, part: u32) -> String {
         let place = self.extra();
         line!(
             self,
-            "  {place} = getelementptr inbounds %List, ptr %s{}, i32 0, i32 1",
+            "  {place} = getelementptr inbounds %List, ptr %s{}, i32 0, i32 {part}",
             list.0
         );
         place
@@ -973,7 +1047,7 @@ impl Writer<'_> {
         if let Some(stop) = outside {
             let place = self.count_place(list);
             let count = self.extra();
-            line!(self, "  {count} = load i64, ptr {place}");
+            line!(self, "  {count} = load i64, ptr {place}{HEADER}");
             // Seen as unsigned, a negative position is a very large one.
             let is_outside = self.extra();
             line!(self, "  {is_outside} = icmp uge i64 {position}, {count}");
@@ -985,7 +1059,7 @@ impl Writer<'_> {
             });
         }
         let items = self.extra();
-        line!(self, "  {items} = load ptr, ptr %s{}", list.0);
+        line!(self, "  {items} = load ptr, ptr %s{}{HEADER}", list.0);
         line!(
             self,
             "  %s{} = getelementptr inbounds {}, ptr {items}, i64 {position}",
@@ -998,15 +1072,10 @@ impl Writer<'_> {
         let (to, item) = (to.0, self.ty(self.item_type(list)));
         let count_place = self.count_place(list);
         let count = self.extra();
-        line!(self, "  {count} = load i64, ptr {count_place}");
-        let room_place = self.extra();
-        line!(
-            self,
-            "  {room_place} = getelementptr inbounds %List, ptr %s{}, i32 0, i32 2",
-            list.0
-        );
+        line!(self, "  {count} = load i64, ptr {count_place}{HEADER}");
+        let room_place = self.room_place(list);
         let (room, full) = (self.extra(), self.extra());
-        line!(self, "  {room} = load i64, ptr {room_place}");
+        line!(self, "  {room} = load i64, ptr {room_place}{HEADER}");
         line!(self, "  {full} = icmp eq i64 {count}, {room}");
         line!(self, "  br i1 {full}, label %grow{to}, label %ready{to}");
         line!(self, "grow{to}:");
@@ -1019,9 +1088,9 @@ impl Writer<'_> {
         line!(self, "  br label %ready{to}");
         line!(self, "ready{to}:");
         let (items, more) = (self.extra(), self.extra());
-        line!(self, "  {items} = load ptr, ptr %s{}", list.0);
+        line!(self, "  {items} = load ptr, ptr %s{}{HEADER}", list.0);
         line!(self, "  {more} = add nuw nsw i64 {count}, 1");
-        line!(self, "  store i64 {more}, ptr {count_place}");
+        line!(self, "  store i64 {more}, ptr {count_place}{HEADER}");
         line!(
             self,
             "  %s{to} = getelementptr inbounds {item}, ptr {items}, i64 {count}"
@@ -1053,7 +1122,7 @@ impl Writer<'_> {
         // Compare in the type it comes from, where both limits exist.
         let from_name = self.ty(from_ty);
         let value = self.operand(from, from_ty);
-        if let Some(stop) = too_large {
+        if too_large.is_some() || self.options.sanitize {
             let mut outside = Vec::new();
             for (limit, is_past, compare) in [
                 (low, from_low < low, Compare::Less),
@@ -1067,8 +1136,10 @@ impl Writer<'_> {
                     outside.push(past);
                 }
             }
-            let condition = self.either(&outside);
-            self.stop_if(&condition, stop, &format!("v{to}.fits"));
+            if !outside.is_empty() {
+                let condition = self.either(&outside);
+                self.stop_or_trap(&condition, too_large, &format!("v{to}.fits"));
+            }
         }
         let name = self.ty(ty);
         let bits = |ty| match self.types.get(ty) {
@@ -1265,22 +1336,27 @@ impl Writer<'_> {
     }
 
     /// `+`, `-` and `*`.
-    fn checked(
-        &mut self,
-        Value(to): Value,
-        math: Math,
-        ty: TypeId,
-        left: &str,
-        right: &str,
-        overflow: StopId,
-    ) {
-        let sign = if self.is_signed(ty) { 's' } else { 'u' };
-        let operation = match math {
+    fn add_subtract_multiply(&mut self, math: &WholeMath) {
+        let WholeMath {
+            to, left, right, ..
+        } = math;
+        let signed = self.is_signed(math.ty);
+        let operation = match math.math {
             Math::Add => "add",
             Math::Subtract => "sub",
             _ => "mul",
         };
-        let ty = self.ty(ty);
+        let ty = self.ty(math.ty);
+        if math.overflow.is_none() && !self.options.sanitize {
+            let wrap = match signed {
+                true if math.never_negative && math.math != Math::Subtract => "nuw nsw",
+                true => "nsw",
+                false => "nuw",
+            };
+            line!(self, "  %v{to} = {operation} {wrap} {ty} {left}, {right}");
+            return;
+        }
+        let sign = if signed { 's' } else { 'u' };
         let intrinsic = format!("{{ {ty}, i1 }} @llvm.{sign}{operation}.with.overflow.{ty}");
         self.intrinsics.insert(format!("{intrinsic}({ty}, {ty})"));
         line!(
@@ -1295,49 +1371,67 @@ impl Writer<'_> {
             self,
             "  %v{to}.over = extractvalue {{ {ty}, i1 }} %v{to}.both, 1"
         );
-        self.stop_if(&format!("%v{to}.over"), overflow, &format!("v{to}.fits"));
+        self.stop_or_trap(
+            &format!("%v{to}.over"),
+            math.overflow,
+            &format!("v{to}.fits"),
+        );
     }
 
     /// `//` and `%`.
-    #[allow(clippy::too_many_arguments)]
-    fn divide(
-        &mut self,
-        Value(to): Value,
-        math: Math,
-        ty: TypeId,
-        left: &str,
-        right: &str,
-        overflow: StopId,
-        zero: StopId,
-    ) {
-        let signed = self.is_signed(ty);
-        let smallest = self.types.range(ty).map_or(0, |(low, _)| low);
-        let ty = self.ty(ty);
-        line!(self, "  %v{to}.zero = icmp eq {ty} {right}, 0");
-        self.stop_if(&format!("%v{to}.zero"), zero, &format!("v{to}.divides"));
-        if signed {
+    fn divide(&mut self, math: &WholeMath, zero: Option<StopId>) {
+        let WholeMath {
+            to, left, right, ..
+        } = math;
+        let is_remainder = math.math == Math::Remainder;
+        let (lowest, _) = self.types.range(math.ty).expect("it is a whole number");
+        let ty = self.ty(math.ty);
+        if zero.is_some() || self.options.sanitize {
+            line!(self, "  %v{to}.zero = icmp eq {ty} {right}, 0");
+            self.stop_or_trap(&format!("%v{to}.zero"), zero, &format!("v{to}.divides"));
+        }
+        if math.never_negative || !self.is_signed(math.ty) {
+            let operation = if is_remainder { "urem" } else { "udiv" };
+            line!(self, "  %v{to} = {operation} {ty} {left}, {right}");
+            return;
+        }
+        if is_remainder {
+            // Dividing by -1 leaves nothing over, but the machine's
+            // instruction can fail on it. Dividing by 1 gives the same.
             line!(self, "  %v{to}.negates = icmp eq {ty} {right}, -1");
+            line!(
+                self,
+                "  %v{to}.by = select i1 %v{to}.negates, {ty} 1, {ty} {right}"
+            );
+            line!(self, "  %v{to} = srem {ty} {left}, %v{to}.by");
+            return;
         }
-        match (math, signed) {
-            (Math::WholeDivide, true) => {
-                line!(self, "  %v{to}.lowest = icmp eq {ty} {left}, {smallest}");
-                line!(self, "  %v{to}.over = and i1 %v{to}.negates, %v{to}.lowest");
-                self.stop_if(&format!("%v{to}.over"), overflow, &format!("v{to}.fits"));
-                line!(self, "  %v{to} = sdiv {ty} {left}, {right}");
-            }
-            (Math::WholeDivide, false) => {
-                line!(self, "  %v{to} = udiv {ty} {left}, {right}");
-            }
-            (_, true) => {
-                // Dividing by -1 leaves nothing over, but the machine's
-                // instruction can fail on it. Dividing by 1 gives the same.
-                line!(
-                    self,
-                    "  %v{to}.by = select i1 %v{to}.negates, {ty} 1, {ty} {right}"
-                );
-                line!(self, "  %v{to} = srem {ty} {left}, %v{to}.by");
-            }
-            (_, false) => line!(self, "  %v{to} = urem {ty} {left}, {right}"),
+        if math.overflow.is_some() || self.options.sanitize {
+            line!(self, "  %v{to}.negates = icmp eq {ty} {right}, -1");
+            line!(self, "  %v{to}.lowest = icmp eq {ty} {left}, {lowest}");
+            line!(self, "  %v{to}.over = and i1 %v{to}.negates, %v{to}.lowest");
+            self.stop_or_trap(
+                &format!("%v{to}.over"),
+                math.overflow,
+                &format!("v{to}.fits"),
+            );
         }
+        line!(self, "  %v{to} = sdiv {ty} {left}, {right}");
+    }
+
+    /// Stops when the condition holds. The range analysis removed the stop if
+    /// that can't happen, and in a sanitized build a trap makes sure of it.
+    fn stop_or_trap(&mut self, condition: &str, stop: Option<StopId>, go_on: &str) {
+        match stop {
+            Some(stop) => self.stop_if(condition, stop, go_on),
+            None => self.trap_when(condition, go_on),
+        }
+    }
+
+    fn trap_when(&mut self, condition: &str, go_on: &str) {
+        self.traps = true;
+        self.intrinsics.insert("void @llvm.trap()".into());
+        line!(self, "  br i1 {condition}, label %trap, label %{go_on}");
+        line!(self, "{go_on}:");
     }
 }

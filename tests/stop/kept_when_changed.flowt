@@ -1,0 +1,9 @@
+# error: E0901 line 9
+to fill changing n: Int
+    n = 9223372036854775807
+
+n = 1
+print n + 1
+fill changing n
+print n
+print n + 1

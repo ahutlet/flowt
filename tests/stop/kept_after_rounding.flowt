@@ -1,0 +1,6 @@
+# error: E0901 line 6
+# The second number isn't a Float of its own. The nearest one is larger.
+top: UInt64 = 9007199254740995
+for n in 9007199254740994 to 9007199254740995
+    rounded = UInt64 of (Float of n)
+    print top - rounded

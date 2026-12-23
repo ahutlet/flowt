@@ -1,0 +1,9 @@
+# error: E0901 line 4
+to next of n: Int with small: Bool returns Int
+    if n < 10 or small
+        return n + 1
+    return n
+
+print next of 3 with false
+print next of 12 with false
+print next of 9223372036854775807 with true

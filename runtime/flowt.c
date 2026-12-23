@@ -608,11 +608,20 @@ void flowt_text_show(Text *text, const Text *shown) {
  * when an item is plain memory.
  */
 
+/* No list gets more items than this. The compiler counts on it: MOST_ITEMS in
+ * src/ir.rs is the same number. */
+#define MOST_ITEMS (INT64_C(1) << 60)
+
 static void *list_memory(void *items, int64_t room, int64_t size) {
-    if (room > INT64_MAX / size) {
+    if (room > MOST_ITEMS || room > INT64_MAX / size) {
         flowt_stop(flowt_memory_message, flowt_memory_message_length);
     }
     return resize(items, room * size);
+}
+
+/* Memory for a new list with at least one item. */
+void *flowt_list_memory(int64_t count, int64_t size) {
+    return list_memory(NULL, count, size);
 }
 
 /* The items are lists or things too, which can go on inside each other. Stop
@@ -623,29 +632,19 @@ static void check_depth(void) {
     }
 }
 
-/* Makes a list with room for `count` items, which the caller fills in. */
-void flowt_list_make(List *list, int64_t count, int64_t size) {
-    *list = (List){NULL, count, count};
-    if (count != 0) {
-        list->items = list_memory(NULL, count, size);
-    }
-}
-
 /* Makes room for at least one more item. */
 void flowt_list_grow(List *list, int64_t size) {
-    if (list->room > INT64_MAX / 2) {
-        flowt_stop(flowt_memory_message, flowt_memory_message_length);
-    }
     int64_t room = list->room < 4 ? 4 : list->room * 2;
     list->items = list_memory(list->items, room, size);
     list->room = room;
 }
 
 void flowt_list_copy(List *to, const List *from, int64_t size, CopyItem *copy_item) {
-    flowt_list_make(to, from->count, size);
+    *to = (List){NULL, from->count, from->count};
     if (from->count == 0) {
         return;
     }
+    to->items = flowt_list_memory(from->count, size);
     if (copy_item == NULL) {
         memcpy(to->items, from->items, (size_t)(from->count * size));
         return;

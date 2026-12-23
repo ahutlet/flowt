@@ -1,0 +1,146 @@
+//! Counts the checks that are left in programs whose numbers can be worked
+//! out. The programs in `stop/` make sure that every needed check stays.
+
+use flowt::diagnostic::Format;
+use flowt::driver::Compiler;
+use flowt::ir::{Instruction, Program};
+use flowt::source::SourceFile;
+
+fn compile(source: &str) -> Program {
+    let mut compiler = Compiler::new(Format::Person);
+    let file = compiler
+        .sources
+        .add(SourceFile::new("test.flowt".into(), source.into()));
+    compiler.check_file(file).unwrap_or_else(|mistakes| {
+        for mistake in mistakes {
+            eprintln!("{}", Format::Person.render(&mistake, &compiler.sources));
+        }
+        panic!("the program is wrong:\n{source}");
+    })
+}
+
+/// How many places can stop because a number doesn't fit, or for a zero.
+fn checks(program: &Program) -> usize {
+    let functions = program.functions.iter();
+    functions
+        .flat_map(|function| &function.blocks)
+        .flat_map(|block| &block.instructions)
+        .map(|instruction| match instruction {
+            Instruction::WholeMath { overflow, zero, .. } => {
+                usize::from(overflow.is_some()) + usize::from(zero.is_some())
+            }
+            Instruction::Convert { too_large, .. } => usize::from(too_large.is_some()),
+            _ => 0,
+        })
+        .sum()
+}
+
+#[test]
+fn checks_that_cannot_fail_are_removed() {
+    let programs: &[(&str, usize, &str)] = &[
+        (
+            "a sum of positions in a list",
+            0,
+            "
+to show of items: List of Int
+    last = count of items - 1
+    for i in 0 to last
+        for j in i + 1 to last
+            print i + j
+
+show of [1, 2, 3]
+",
+        ),
+        (
+            "through a call",
+            // Only the multiplication.
+            1,
+            "
+to cell at row by column
+    return (row + column) * (row + column + 1) // 2 + row + 1
+
+to show of items: List of Int
+    last = count of items - 1
+    for row in 0 to last
+        for column in 0 to last
+            print cell at row by column
+
+show of [1, 2, 3]
+",
+        ),
+        (
+            "counting while looking at items",
+            0,
+            "
+to first_above limit: Int in items: List of Int
+    place = 0
+    while items[place] <= limit
+        place = place + 1
+    return place
+
+print first_above 2 in [1, 2, 3]
+",
+        ),
+        (
+            "a condition on the number itself",
+            0,
+            "
+to raise of n: Int
+    if n < 100
+        return n + 1
+    if not (n <= 1000)
+        return n - 1
+    return n * 1000
+
+print raise of 5
+print raise of 9223372036854775807
+print raise of -9223372036854775807
+",
+        ),
+        (
+            "a remainder and a conversion",
+            0,
+            "
+to digit of n: Int
+    return UInt8 of (n * n % 10 + 48)
+
+for n in 1 to 1000
+    print digit of n
+",
+        ),
+        (
+            "a total that can grow without end",
+            1,
+            "
+to total of items: List of Int
+    result = 0
+    for item in items
+        result = result + item
+    return result
+
+print total of [1, 2, 3]
+",
+        ),
+        (
+            "any number at all",
+            2,
+            "
+to change of n: Int
+    if n > 5 or n < -5
+        return n + 1
+    return 100 // n
+
+for item in [9223372036854775807, -4]
+    print change of item
+",
+        ),
+    ];
+    let mut wrong = String::new();
+    for (name, expected, source) in programs {
+        let left = checks(&compile(source.trim_start()));
+        if left != *expected {
+            wrong += &format!("{name}: {left} checks are left, expected {expected}\n");
+        }
+    }
+    assert!(wrong.is_empty(), "\n{wrong}");
+}

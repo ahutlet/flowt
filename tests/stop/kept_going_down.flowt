@@ -1,0 +1,5 @@
+# error: E0901 line 5
+x: UInt8 = 3
+while true
+    print x
+    x = x - 1
