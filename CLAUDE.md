@@ -13,6 +13,8 @@ cargo build --release
 cargo test                                   # everything
 cargo test --test programs                   # only the .flowt programs in tests/
 FLOWT_TEST=for_ cargo test --test programs   # only programs whose path contains "for_"
+FLOWT_RANDOM=1500 cargo test --release --test random --test ranges   # more random programs
+cargo bench                                  # speed against C, on a quiet machine
 cargo clippy --all-targets -- -D warnings
 cargo fmt --check
 ./target/release/flowt run examples/thermostat.flowt

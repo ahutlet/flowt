@@ -13,10 +13,12 @@ use crate::ast::{Compare, Math};
 use crate::ir::*;
 use crate::types::{TypeId, Types};
 
-/// A program that takes more rounds than this keeps all its checks.
+/// A program that takes more rounds than this keeps all its checks. The
+/// deepest calls and loops need a few.
 const MOST_ROUNDS: usize = 200;
-/// Ranges that come from calls can grow step by step for this many rounds.
-const PATIENT_ROUNDS: usize = 4;
+/// Arguments and results can grow step by step until a function has been
+/// visited this many times.
+const PATIENT_VISITS: usize = 4;
 /// How often ranges are made smaller again. Each pass carries what is known
 /// one call or one loop further.
 const PASSES: usize = 8;
@@ -246,7 +248,55 @@ struct Analysis<'a> {
     functions: &'a [Function],
     types: &'a Types,
     shapes: Vec<Shape>,
+    calls: Calls,
     facts: Facts,
+}
+
+/// Which functions call which.
+struct Calls {
+    /// The functions the program can reach. Each one comes after those that
+    /// call it, unless they call each other in a circle.
+    order: Vec<usize>,
+    callers: Vec<Vec<usize>>,
+    /// Whether it does come after everything that calls it.
+    is_after_callers: Vec<bool>,
+}
+
+impl Calls {
+    fn new(functions: &[Function]) -> Calls {
+        let called: Vec<Vec<usize>> = functions
+            .iter()
+            .map(|function| {
+                let blocks = function.blocks.iter();
+                let mut called: Vec<usize> = blocks
+                    .flat_map(|block| &block.instructions)
+                    .filter_map(|instruction| match instruction {
+                        Instruction::Call { function, .. } => Some(function.0 as usize),
+                        _ => None,
+                    })
+                    .collect();
+                called.sort_unstable();
+                called.dedup();
+                called
+            })
+            .collect();
+        let order = in_order(functions.len(), |at| called[at].clone());
+        let mut callers = vec![Vec::new(); functions.len()];
+        let mut is_after_callers = vec![true; functions.len()];
+        let mut seen = vec![false; functions.len()];
+        for &at in &order {
+            seen[at] = true;
+            for &function in &called[at] {
+                callers[function].push(at);
+                is_after_callers[function] &= !seen[function];
+            }
+        }
+        Calls {
+            order,
+            callers,
+            is_after_callers,
+        }
+    }
 }
 
 /// What running a block leads to.
@@ -265,6 +315,7 @@ impl<'a> Analysis<'a> {
                 .iter()
                 .map(|function| Shape::new(function, functions, types))
                 .collect(),
+            calls: Calls::new(functions),
             facts: Facts::none(functions),
         }
     }
@@ -307,6 +358,10 @@ impl<'a> Analysis<'a> {
     /// The state a function starts in, once something calls it.
     fn entry(&self, at: usize) -> Option<State> {
         let arguments = self.facts.parameters[at].as_ref()?;
+        Some(self.entry_with(at, arguments))
+    }
+
+    fn entry_with(&self, at: usize, arguments: &[Range]) -> State {
         let shape = &self.shapes[at];
         let mut state = shape.start.clone();
         for ((slot, _), range) in self.functions[at].parameters.iter().zip(arguments) {
@@ -314,47 +369,82 @@ impl<'a> Analysis<'a> {
                 state[place] = range.and(shape.start[place]).unwrap_or(shape.start[place]);
             }
         }
-        Some(state)
+        state
     }
 
     /// Lets the ranges grow until they hold everything that can happen.
     /// Returns whether that worked out.
     fn grow(&mut self) -> bool {
+        let mut visits = vec![0; self.functions.len()];
+        // Whether something a function depends on has changed since its last
+        // visit.
+        let mut stale = vec![true; self.functions.len()];
         for round in 0..MOST_ROUNDS {
-            let mut changed = false;
-            let jumps = round >= PATIENT_ROUNDS;
-            for at in 0..self.functions.len() {
+            // Arguments travel down the calls, and results travel up.
+            let mut order = self.calls.order.clone();
+            if round % 2 == 1 {
+                order.reverse();
+            }
+            for at in order {
                 let Some(entry) = self.entry(at) else {
                     continue;
                 };
-                let widest = &self.shapes[at].start;
-                changed |= grow_all(&mut self.facts.blocks[at][0], &entry, widest, jumps);
-                for place in 0..self.shapes[at].order.len() {
-                    let block = self.shapes[at].order[place];
-                    let Some(state) = self.facts.blocks[at][block].clone() else {
-                        continue;
+                if std::mem::take(&mut stale[at]) {
+                    visits[at] += 1;
+                    if !self.grow_function(at, &entry, &visits, &mut stale) {
+                        return false;
+                    }
+                }
+            }
+            let is_done = |at: &usize| !stale[*at] || self.facts.parameters[*at].is_none();
+            if self.calls.order.iter().all(is_done) {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn grow_function(
+        &mut self,
+        at: usize,
+        entry: &State,
+        visits: &[usize],
+        stale: &mut [bool],
+    ) -> bool {
+        let jumps = |at: usize| visits[at] >= PATIENT_VISITS;
+        let widest = &self.shapes[at].start;
+        grow_all(&mut self.facts.blocks[at][0], entry, widest, jumps(at));
+        for round in 0..MOST_ROUNDS {
+            let mut changed = false;
+            for place in 0..self.shapes[at].order.len() {
+                let block = self.shapes[at].order[place];
+                let Some(state) = self.facts.blocks[at][block].clone() else {
+                    continue;
+                };
+                let outcome = self.run(at, block, state);
+                let shape = &self.shapes[at];
+                for (to, state) in outcome.next {
+                    let jumps = shape.loops[to].is_some() && (round > 0 || visits[at] > 1);
+                    let known = &mut self.facts.blocks[at][to];
+                    changed |= grow_all(known, &state, &shape.start, jumps);
+                }
+                for (function, arguments) in outcome.calls {
+                    let widest = self.parameter_types(function);
+                    let known = &mut self.facts.parameters[function];
+                    stale[function] |= grow_all(known, &arguments, &widest, jumps(function));
+                }
+                if let Some(result) = outcome.result {
+                    let widest = Range::of(self.types, self.functions[at].result);
+                    let known = &mut self.facts.results[at];
+                    let more = match *known {
+                        Some(range) => grown(range, result, widest, jumps(at)),
+                        None => result,
                     };
-                    let outcome = self.run(at, block, state);
-                    let shape = &self.shapes[at];
-                    for (to, state) in outcome.next {
-                        let jumps = shape.loops[to].is_some() && round > 0;
-                        let known = &mut self.facts.blocks[at][to];
-                        changed |= grow_all(known, &state, &shape.start, jumps);
-                    }
-                    for (function, arguments) in outcome.calls {
-                        let widest = self.parameter_types(function);
-                        let known = &mut self.facts.parameters[function];
-                        changed |= grow_all(known, &arguments, &widest, jumps);
-                    }
-                    if let Some(result) = outcome.result {
-                        let widest = Range::of(self.types, self.functions[at].result);
-                        let known = &mut self.facts.results[at];
-                        let more = match *known {
-                            Some(range) => grown(range, result, widest, jumps),
-                            None => result,
-                        };
-                        changed |= *known != Some(more);
+                    if *known != Some(more) {
                         *known = Some(more);
+                        for caller in &self.calls.callers[at] {
+                            stale[*caller] = true;
+                        }
                     }
                 }
             }
@@ -377,10 +467,16 @@ impl<'a> Analysis<'a> {
     fn shrink(&mut self) {
         for _ in 0..PASSES {
             let mut next = Facts::none(self.functions);
-            for at in 0..self.functions.len() {
-                let Some(entry) = self.entry(at) else {
+            for &at in &self.calls.order {
+                // After all of its callers, the new arguments are complete.
+                let arguments = match self.calls.is_after_callers[at] {
+                    true => &next.parameters[at],
+                    false => &self.facts.parameters[at],
+                };
+                let Some(arguments) = arguments else {
                     continue;
                 };
+                let entry = self.entry_with(at, arguments);
                 let shape = &self.shapes[at];
                 let mut blocks = vec![None; self.functions[at].blocks.len()];
                 join_all(&mut blocks[0], &entry);
@@ -471,7 +567,7 @@ impl Shape {
         }
 
         let mut shape = Shape {
-            order: order(function),
+            order: in_order(function.blocks.len(), |block| next(function, block)),
             loops: vec![None; function.blocks.len()],
             slots: vec![None; function.slots.len()],
             values: vec![None; function.values as usize],
@@ -569,22 +665,22 @@ fn next(function: &Function, block: usize) -> Vec<usize> {
     }
 }
 
-/// The blocks that can be reached, each one after those that lead to it. Only
-/// a loop also leads back.
-fn order(function: &Function) -> Vec<usize> {
+/// Everything that can be reached from 0 by going to the `next` ones. Each one
+/// comes after those that lead to it, unless they lead to each other.
+fn in_order(count: usize, next: impl Fn(usize) -> Vec<usize>) -> Vec<usize> {
     let mut order = Vec::new();
-    let mut seen = vec![false; function.blocks.len()];
-    let mut open = vec![(0, next(function, 0))];
+    let mut seen = vec![false; count];
+    let mut open = vec![(0, next(0))];
     seen[0] = true;
-    while let Some((block, left)) = open.last_mut() {
+    while let Some((at, left)) = open.last_mut() {
         match left.pop() {
             Some(to) if !seen[to] => {
                 seen[to] = true;
-                open.push((to, next(function, to)));
+                open.push((to, next(to)));
             }
             Some(_) => {}
             None => {
-                order.push(*block);
+                order.push(*at);
                 open.pop();
             }
         }

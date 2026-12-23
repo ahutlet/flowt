@@ -1,0 +1,10 @@
+# error: E0907 line 4
+to climb from n: Int by steps: Int
+    if steps is 0
+        print UInt8 of n
+        return
+    climb from (n + 1) by (steps - 1)
+
+climb from 5 by 3
+climb from 5 by 250
+climb from 5 by 251

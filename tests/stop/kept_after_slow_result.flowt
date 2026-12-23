@@ -1,0 +1,12 @@
+# error: E0907 line 12
+to use_up changing left: Int returns Int
+    if left <= 0
+        return 0
+    left = left - 1
+    below = use_up changing left
+    return below + 1
+
+for start in 255 to 256
+    left = start
+    used = use_up changing left
+    print UInt8 of used

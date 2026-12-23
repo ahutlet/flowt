@@ -1,4 +1,4 @@
-# Flowt language spec, v0.8
+# Flowt language spec, v0.9
 
 Files end in `.flowt`.
 
@@ -127,7 +127,7 @@ Sized types: `Int8`, `Int16`, `Int32`, `UInt8`, `UInt16`, `UInt32`, `UInt64` and
 - Whole-number overflow stops the program with an error. The compiler should remove checks it can prove unnecessary.
 - `//` and `%` by zero stop the program. `/` follows the usual rules for decimals, so `1 / 0` is `infinity`.
 - List access is bounds-checked, with the same rule about removing checks.
-- No fast-math by default.
+- No fast-math by default. A multiplication and an addition are never done as one step either, so decimals come out the same on every machine.
 
 **Storing across types.** A number written in the code takes the type that is expected, if it fits: `x: Float = 3` works, and so does `level + 1` when `level` is a `UInt8`. In a list, `[21, 21.5]` holds two `Float`s. A number that was calculated keeps its type, so an `Int` doesn't turn into a `Float` by being stored.
 
@@ -142,7 +142,7 @@ small = Int8 of (eggs * 4)
 
 A decimal number that becomes a whole one loses the part after its point, the same way `//` does. A conversion whose result doesn't fit stops the program. Only numbers can be converted.
 
-**Lists.** `temps[0]` is the first item, and `temps[count of temps - 1]` the last. A position that isn't in the list stops the program. It can have any whole-number type. All items have the same type.
+**Lists.** `temps[0]` is the first item, and `temps[count of temps - 1]` the last. A position that isn't in the list stops the program. It can have any whole-number type. All items have the same type. A list never gets more than 2^60 items, which no machine has the memory for, so the compiler knows that math with positions doesn't overflow.
 
 **Writing numbers.** `12`, `2.5`, `1.5e9`, `1.5e-9`. A `Float` always has a digit on both sides of the point, so `.5` and `5.` are errors with a fix.
 

@@ -144,3 +144,15 @@ for item in [9223372036854775807, -4]
     }
     assert!(wrong.is_empty(), "\n{wrong}");
 }
+
+#[test]
+fn numbers_are_followed_through_many_calls() {
+    let mut source = String::from("to f0 of n: Int returns Int\n    return n + 1\n\n");
+    for at in 1..300 {
+        let before = at - 1;
+        source +=
+            &format!("to f{at} of n: Int returns Int\n    return (f{before} of (n + 1)) + 1\n\n");
+    }
+    source += "print f299 of 5\n";
+    assert_eq!(checks(&compile(&source)), 0);
+}

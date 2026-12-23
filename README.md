@@ -11,8 +11,8 @@
   <a href="https://github.com/ahutlet/flowt/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/ahutlet/flowt/ci.yml?branch=main&style=for-the-badge&label=CI" alt="CI status"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/ahutlet/flowt?style=for-the-badge" alt="Licence"></a>
   <br>
-  <a href="SPEC.md"><img src="https://img.shields.io/badge/spec-v0.8-blue?style=for-the-badge" alt="Spec version"></a>
-  <a href="SPEC.md#14-milestones"><img src="https://img.shields.io/badge/milestone-4%20of%207-blue?style=for-the-badge" alt="Milestone 4 of 7"></a>
+  <a href="SPEC.md"><img src="https://img.shields.io/badge/spec-v0.9-blue?style=for-the-badge" alt="Spec version"></a>
+  <a href="SPEC.md#14-milestones"><img src="https://img.shields.io/badge/milestone-5%20of%207-blue?style=for-the-badge" alt="Milestone 5 of 7"></a>
   <a href="https://github.com/ahutlet/flowt/commits/main"><img src="https://img.shields.io/github/last-commit/ahutlet/flowt?style=for-the-badge" alt="Last commit"></a>
 </p>
 
@@ -43,10 +43,10 @@ There is more in [examples](examples), and the whole language is described in
 
 ## Status
 
-Flowt is at an early stage and isn't ready for real work. Milestones 1 to 4
+Flowt is at an early stage and isn't ready for real work. Milestones 1 to 5
 are done: numbers, text, `print`, `if`, loops, your own functions, lists,
-things, and memory that is checked when the program is built. There is no way
-to read input or files yet.
+things, memory that is checked when the program is built, and speed close to
+C. There is no way to read input or files yet.
 
 | Milestone | Adds | |
 |---|---|---|
@@ -54,9 +54,24 @@ to read input or files yet.
 | 2. Functions | your own functions | done |
 | 3. Data | lists, things, number sizes | done |
 | 4. Memory | borrowing, `changing`, `take` and `give` | done |
-| 5. Speed | benchmarks against C | next |
-| 6. Agent benchmark | the same tasks in Flowt, Python and C | |
+| 5. Speed | benchmarks against C | done |
+| 6. Agent benchmark | the same tasks in Flowt, Python and C | next |
 | 7. Tools | formatter, outline, editor support | |
+
+## Speed
+
+The same three programs in Flowt and in C, both built by clang 23.1.5 with
+`-O3`, on an Intel i5-1135G7. The target is to be within 10% of C.
+
+| Program | Flowt | C | Flowt takes |
+|---|---|---|---|
+| n-body, 10 million steps | 0.35 s | 0.30 s | 16% longer |
+| spectral norm, size 3000 | 0.40 s | 0.35 s | 12% longer |
+| quicksort, 10 million numbers | 0.87 s | 0.79 s | 10% longer |
+
+Flowt checks every list position and every whole number that could grow too
+large, and C checks neither. [benchmarks](benchmarks) has the programs and
+where the rest of the time goes. Run them with `cargo bench`.
 
 ## Building
 
@@ -107,6 +122,7 @@ own data:
 | Type checker | `src/checker.rs`, `src/checker/` |
 | Ownership checker | `src/ownership.rs` |
 | Optimizer IR | `src/lower.rs`, `src/ir.rs` |
+| Range analysis | `src/ranges.rs` |
 | LLVM IR | `src/llvm.rs` |
 | Runtime library, in C | `runtime/flowt.c` |
 
@@ -118,9 +134,13 @@ cargo test
 
 Every example in the spec is a test, and so is every rule about what must be
 rejected. Each program in `tests/` that runs is run three ways: as `flowt run`
-does it, optimized, and under AddressSanitizer. Decimal printing is compared
-with Rust's on about 1.1 million numbers, and the compiler is fed thousands of
-damaged programs to check that it never crashes.
+does it, optimized, and under AddressSanitizer.
+
+Other tests make their own programs. Some are full of lists and things that
+move around, and have to give the same answers as a separate interpreter. Some
+are full of math, to make sure that no check was removed that was needed. The
+compiler is also fed thousands of damaged programs, and may never crash.
+Decimal printing is compared with Rust's on about 1.1 million numbers.
 
 ## How this was built
 
