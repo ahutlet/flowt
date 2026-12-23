@@ -22,6 +22,18 @@ static int calls;
 void count_call(void) { calls++; }
 int call_count(void) { return calls; }
 
+/* Parts of a larger number. On some machines the rest of it stays in the
+ * register, so whoever gets the small number may not look at that. */
+int8_t low_byte(int32_t wide) { return (int8_t)wide; }
+uint16_t low_half(int64_t wide) { return (uint16_t)wide; }
+bool is_odd(int32_t wide) { return wide & 1; }
+typedef int64_t Seen(int8_t byte, uint16_t half, bool odd);
+int64_t show_parts(int32_t wide, Seen *seen) {
+    return seen((int8_t)wide, (uint16_t)wide, (bool)(wide & 1));
+}
+typedef int8_t Small(int32_t wide);
+int64_t from_small(Small *small, int32_t wide) { return (int64_t)small(wide) * 2; }
+
 /* Text */
 int32_t bytes_in(const char *text) { return (int32_t)strlen(text); }
 int32_t bytes_if_any(const char *text) { return text == NULL ? -1 : bytes_in(text); }

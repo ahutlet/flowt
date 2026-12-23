@@ -11,6 +11,11 @@ foreign "parts/helper.c"
     to turned of x: Bool returns Bool
     to count_call
     to call_count returns Int32
+    to low_byte of wide: Int32 returns Int8
+    to low_half of wide: Int returns UInt16
+    to is_odd wide: Int32 returns Bool
+    to show_parts of wide: Int32 by look: (function of Int8 with UInt16 with Bool returns Int) returns Int
+    to from_small by small: (function of Int32 returns Int8) with wide: Int32 returns Int
     to bytes_in word: Text returns Int32
     to bytes_if_any word: Text or nothing returns Int32
     to greeting returns Text
@@ -45,6 +50,14 @@ to doubled value: Int8 with is_last: Bool returns Int8
     if is_last, return -value
     return value * 2
 
+to seen byte: Int8 with half: UInt16 with odd: Bool returns Int
+    print "{byte} {half} {odd}"
+    if odd, return Int of byte * 100000 + Int of half
+    return Int of byte + Int of half
+
+to clipped wide: Int32 returns Int8
+    return Int8 of (wide % 100)
+
 to step_twice counter: Handle
     unsafe
         first = counter_next of counter
@@ -63,6 +76,12 @@ unsafe
     count_call
     count_call
     print call_count
+    print Int of (low_byte of 305419928)
+    print Int of (low_half of 305419928)
+    if is_odd 305419929 and not (is_odd 305419928), print "odd"
+    print show_parts of 305419929 by seen
+    print show_parts of -2 by seen
+    print from_small by clipped with -305419928
     print bytes_in "hé"
     print bytes_in ""
     print bytes_if_any "abc"

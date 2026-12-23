@@ -52,27 +52,27 @@ declare void @flowt_text_add_rounded(ptr nocapture, double, i1 zeroext, i64) nou
 declare void @flowt_text_add_bool(ptr nocapture, i1 zeroext) nounwind
 declare void @flowt_text_copy(ptr nocapture, ptr nocapture) nounwind
 declare void @flowt_text_free(ptr nocapture) nounwind
-declare zeroext i1 @flowt_text_equal(ptr nocapture, ptr nocapture) nounwind
+declare i1 @flowt_text_equal(ptr nocapture, ptr nocapture) nounwind
 declare void @flowt_text_show(ptr nocapture, ptr nocapture) nounwind
 declare i64 @flowt_text_order(ptr nocapture, ptr nocapture) nounwind
-declare zeroext i1 @flowt_text_has(ptr nocapture, ptr nocapture) nounwind
-declare zeroext i1 @flowt_text_next(ptr nocapture, ptr nocapture, ptr nocapture) nounwind
+declare i1 @flowt_text_has(ptr nocapture, ptr nocapture) nounwind
+declare i1 @flowt_text_next(ptr nocapture, ptr nocapture, ptr nocapture) nounwind
 declare noalias nonnull ptr @flowt_list_memory(i64, i64) nounwind
 declare void @flowt_list_grow(ptr nocapture, i64) nounwind
 declare void @flowt_list_copy(ptr nocapture, ptr nocapture, i64, ptr nocapture) nounwind
 declare void @flowt_list_free(ptr nocapture, i64, ptr nocapture) nounwind
-declare zeroext i1 @flowt_list_equal(ptr nocapture, ptr nocapture, i64, ptr nocapture) nounwind
+declare i1 @flowt_list_equal(ptr nocapture, ptr nocapture, i64, ptr nocapture) nounwind
 declare void @flowt_list_show(ptr nocapture, ptr nocapture, i64, ptr nocapture) nounwind
-declare zeroext i1 @flowt_list_has(ptr nocapture, ptr nocapture, i64, ptr nocapture) nounwind
+declare i1 @flowt_list_has(ptr nocapture, ptr nocapture, i64, ptr nocapture) nounwind
 declare nonnull ptr @flowt_map_find(ptr nocapture, ptr nocapture, ptr nocapture) nounwind
 declare ptr @flowt_map_next(ptr nocapture, ptr nocapture, ptr nocapture) nounwind
-declare zeroext i1 @flowt_map_has(ptr nocapture, ptr nocapture, ptr nocapture) nounwind
+declare i1 @flowt_map_has(ptr nocapture, ptr nocapture, ptr nocapture) nounwind
 declare void @flowt_map_store(ptr nocapture, ptr nocapture, ptr nocapture, ptr nocapture) nounwind
 declare void @flowt_set_add(ptr nocapture, ptr nocapture, ptr nocapture) nounwind
 declare void @flowt_map_remove(ptr nocapture, ptr nocapture, ptr nocapture) nounwind
 declare void @flowt_map_copy(ptr nocapture, ptr nocapture, ptr nocapture) nounwind
 declare void @flowt_map_free(ptr nocapture, ptr nocapture) nounwind
-declare zeroext i1 @flowt_map_equal(ptr nocapture, ptr nocapture, ptr nocapture) nounwind
+declare i1 @flowt_map_equal(ptr nocapture, ptr nocapture, ptr nocapture) nounwind
 declare void @flowt_map_show(ptr nocapture, ptr nocapture, ptr nocapture) nounwind
 declare i64 @flowt_hash_whole(i64) nounwind
 declare i64 @flowt_hash_decimal(double) nounwind
@@ -235,12 +235,12 @@ fn write_export(
             let _ = writeln!(after, "  call void @flowt_text_free(ptr %t{number})");
             continue;
         }
-        let shown = match types.is_single(ty) && *mode != Mode::Change {
-            true => type_name(types, ty) + extension(types, ty),
-            false => "ptr".into(),
+        let (shown, extension) = match types.is_single(ty) && *mode != Mode::Change {
+            true => (type_name(types, ty), extension(types, ty)),
+            false => ("ptr".into(), ""),
         };
         taken.push(format!("{shown} %a{number}"));
-        passed.push(format!("{shown} %a{number}"));
+        passed.push(format!("{shown}{extension} %a{number}"));
     }
     let extended = extension(types, function.result).trim_start();
     let result = format!("{extended} {}", type_name(types, function.result));
@@ -260,7 +260,10 @@ fn write_export(
         ),
         ty => (
             result.as_str(),
-            format!("  %value = call {result} @f{at}.{name}({passed})\n"),
+            format!(
+                "  %value = call {} @f{at}.{name}({passed})\n",
+                type_name(types, ty)
+            ),
             format!("  ret {} %value", type_name(types, ty)),
         ),
     };
@@ -372,8 +375,10 @@ fn type_name(types: &Types, ty: TypeId) -> String {
     }
 }
 
-/// A number that is smaller than a register fills all of it when it goes in or
-/// out of a function. C counts on that too.
+/// A number that is smaller than a register fills all of it when a function here
+/// gives it to another one or returns it, because C counts on that on some
+/// machines. On others C leaves the rest of the register as it is. So nothing
+/// here counts on it: what a function gets, or a call gives back, never has this.
 fn extension(types: &Types, ty: TypeId) -> &'static str {
     match types.get(ty) {
         Type::Whole { bits: 64 | 32, .. } => "",
@@ -517,7 +522,7 @@ fn action(
     helpers: &mut Helpers,
 ) -> String {
     let result = match action {
-        Action::Equal => "zeroext i1",
+        Action::Equal => "i1",
         Action::Hash | Action::Order => "i64",
         _ => "void",
     };
@@ -1174,7 +1179,7 @@ impl Writer<'_> {
         for (slot, mode) in &function.parameters {
             let number = slot.0;
             parameters.push(match (function.slots[number as usize].is_view, mode) {
-                (false, _) => format!("{} %p{number}", self.taken(self.slot_type(*slot))),
+                (false, _) => format!("{} %p{number}", self.ty(self.slot_type(*slot))),
                 (true, Mode::Look) => format!("ptr noalias readonly %s{number}"),
                 (true, Mode::Change | Mode::Take) => format!("ptr noalias %s{number}"),
             });
@@ -1290,22 +1295,18 @@ impl Writer<'_> {
         }
     }
 
+    /// What a function says about its own result.
     fn result(&self, function: &Function) -> String {
-        self.given_back(function.result)
+        let extension = extension(self.types, function.result).trim_start();
+        match extension {
+            "" => self.ty(function.result),
+            _ => format!("{extension} {}", self.ty(function.result)),
+        }
     }
 
-    /// The type of a value that a function takes.
+    /// The type of a value that a call hands over.
     fn taken(&self, ty: TypeId) -> String {
         self.ty(ty) + extension(self.types, ty)
-    }
-
-    /// The type of a value that a function returns.
-    fn given_back(&self, ty: TypeId) -> String {
-        let extension = extension(self.types, ty).trim_start();
-        match extension {
-            "" => self.ty(ty),
-            _ => format!("{extension} {}", self.ty(ty)),
-        }
     }
 
     fn ty(&self, ty: TypeId) -> String {
@@ -1542,7 +1543,7 @@ impl Writer<'_> {
                 arguments,
             } => {
                 let name = self.operand(function, *ty);
-                let result = self.given_back(*result);
+                let result = self.ty(*result);
                 let passed = self.passed(into, arguments);
                 let to = to.map_or(String::new(), |to| format!("%v{} = ", to.0));
                 // It may be a call to this function again, as in `call`.
@@ -1630,7 +1631,7 @@ impl Writer<'_> {
                 letter,
             } => line!(
                 self,
-                "  %v{} = call zeroext i1 @flowt_text_next(ptr %s{}, ptr %s{}, ptr %s{})",
+                "  %v{} = call i1 @flowt_text_next(ptr %s{}, ptr %s{}, ptr %s{})",
                 to.0,
                 text.0,
                 at.0,
@@ -1708,7 +1709,7 @@ impl Writer<'_> {
                     let kind = self.map_kind(*within);
                     line!(
                         self,
-                        "  %v{} = call zeroext i1 @flowt_map_has(ptr %s{}, ptr %s{}, ptr {kind})",
+                        "  %v{} = call i1 @flowt_map_has(ptr %s{}, ptr %s{}, ptr {kind})",
                         to.0,
                         within.0,
                         wanted.0
@@ -1718,14 +1719,14 @@ impl Writer<'_> {
                 let (to, wanted, within) = (to.0, wanted.0, within.0);
                 let values = format!("ptr %s{within}, ptr %s{wanted}");
                 let Some(item) = self.types.item(self.slot_type(Slot(within))) else {
-                    line!(self, "  %v{to} = call zeroext i1 @flowt_text_has({values})");
+                    line!(self, "  %v{to} = call i1 @flowt_text_has({values})");
                     return;
                 };
                 let equal = helper(Action::Equal, item, self.helpers);
                 let size = size(self.types, item);
                 line!(
                     self,
-                    "  %v{to} = call zeroext i1 @flowt_list_has({values}, {size}, ptr {equal})"
+                    "  %v{to} = call i1 @flowt_list_has({values}, {size}, ptr {equal})"
                 );
             }
             Instruction::CallForeign {
@@ -1734,7 +1735,7 @@ impl Writer<'_> {
                 function,
                 arguments,
             } => {
-                let result = to.map_or("void".into(), |(_, ty)| self.given_back(ty));
+                let result = to.map_or("void".into(), |(_, ty)| self.ty(ty));
                 let mut types = vec!["ptr nocapture".to_string(); into.len()];
                 types.extend(arguments.iter().map(|argument| match argument {
                     Argument::Value(_, ty) => self.taken(*ty),
@@ -2107,7 +2108,7 @@ impl Writer<'_> {
 
     fn call(&mut self, to: Option<Value>, into: &[Slot], at: usize, arguments: &[Argument]) {
         let function = &self.program.functions[at];
-        let result = self.result(function);
+        let result = self.ty(function.result);
         let (_, name) = self.name(at);
         let passed = self.passed(into, arguments);
         let to = to.map_or(String::new(), |to| format!("%v{} = ", to.0));
@@ -2144,7 +2145,7 @@ impl Writer<'_> {
             types.push(ty);
         }
         let result = match (to, into) {
-            (Some((_, ty)), _) => self.given_back(ty),
+            (Some((_, ty)), _) => self.ty(ty),
             (None, Some(_)) => "ptr".into(),
             (None, None) => "void".into(),
         };
