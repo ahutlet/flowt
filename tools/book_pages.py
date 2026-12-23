@@ -1,0 +1,160 @@
+"""Writes the pages of the book that come from the source code:
+
+    python3 tools/book_pages.py
+
+The library page comes from library/, and the page with all errors from
+src/diagnostic.rs and the programs in tests/reject/. CI checks that both are up
+to date.
+"""
+
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+PAGES = ROOT / "book/src/reference"
+
+PARTS = [
+    ("text", "Taking text apart, joining it, and finding things in it. Positions count letters from 0."),
+    ("lists", "Putting lists in order, and finding things in them."),
+    ("files", "Files and folders. A path is a text, such as `\"photos/2026/hen.jpg\"`."),
+    ("input", "What a person types, and the words after the program's name."),
+    ("time", "The clock, and waiting."),
+    ("random", "Random numbers. They are for games and tests, not for keeping secrets."),
+    ("network", "Web pages: asking for them, and answering those who ask."),
+    ("numbers", "Reading numbers that are written in a text. Every program has this part, without a `use`."),
+]
+
+
+def escaped(text):
+    return text.replace("<", "&lt;").replace("|", "\\|")
+
+
+CONNECTORS = {"of", "about", "to", "from", "with", "in", "by", "into", "at"}
+
+
+def read_header(header):
+    """How a call looks, with the names of the parameters, and what it gives."""
+    words, depth = [], 0
+    for word in header.split(" "):
+        # What is inside of ( ) belongs to a type.
+        words.append((word, depth > 0 or word.startswith("(")))
+        depth += word.count("(") - word.count(")")
+    call, gives, at = [], [], 0
+    while at < len(words):
+        word, is_inside = words[at]
+        if not is_inside and word == "returns":
+            for word, is_inside in words[at + 1:]:
+                if word == "needs" and not is_inside:
+                    break
+                gives.append(word)
+            break
+        if word == "needs" and not is_inside:
+            break
+        if word.endswith(":"):
+            call.append(word[:-1])
+            at += 1
+            # The type goes on until a connector with a parameter after it.
+            while at < len(words):
+                word, is_inside = words[at]
+                after = [word for word, _ in words[at + 1:at + 3]]
+                starts = word in CONNECTORS and any(
+                    after[:at] and after[at - 1].endswith(":") for at in (1, 2)
+                    if at == 1 or after[0] in ("changing", "take")
+                )
+                if not is_inside and (starts or word in ("returns", "needs")):
+                    break
+                at += 1
+            continue
+        call.append(word)
+        at += 1
+    return " ".join(call), " ".join(gives)
+
+
+def library():
+    out = [
+        "# The library",
+        "",
+        "Each part comes in with a line like `use text` at the top of a program. `flowt fix` adds",
+        "it for you. This page is made from the library itself, which is",
+        "[written in Flowt](https://github.com/ahutlet/flowt/tree/main/library).",
+        "",
+        "`or fails` means that the call needs an `otherwise`, and `or nothing` that there may be",
+        "no value. [Missing and failing](/learn/missing) explains both.",
+        "",
+        "`count of`, `sum of`, `average of`, `smallest of`, `largest of`, `root of`, `add` and",
+        "`remove` are built in and need no `use`.",
+        "",
+    ]
+    for part, about in PARTS:
+        out += [f"## {part}", "", about, "", "| Call | Gives | |", "|---|---|---|"]
+        comment, things, thing = [], [], None
+        for line in (ROOT / f"library/{part}.flowt").read_text().splitlines():
+            if line.startswith("#"):
+                comment.append(line[1:].strip())
+                continue
+            if line.startswith("public to "):
+                call, gives = read_header(line.removeprefix("public to "))
+                if gives == "nothing or fails":
+                    gives = "or fails"
+                out.append(f"| `{call}` | {escaped(gives)} | {escaped(' '.join(comment))} |")
+            elif line.startswith("public thing "):
+                thing = (line.removeprefix("public thing "), " ".join(comment), [])
+                things.append(thing)
+            elif thing and line.startswith("    ") and not line.strip().startswith("#"):
+                thing[2].append(line.strip())
+            elif not line.startswith("    "):
+                thing = None
+            comment = []
+        for name, words, fields in things:
+            out += ["", f"A **`{name}`** has " + ", ".join(f"`{field}`" for field in fields) + ". " + words]
+        out.append("")
+    return "\n".join(out).rstrip() + "\n"
+
+
+GROUPS = {
+    "E01": "How the code is written",
+    "E02": "Names, types and calls",
+    "E03": "Who owns a value",
+    "E09": "While a program runs",
+}
+
+
+def errors():
+    source = (ROOT / "src/diagnostic.rs").read_text()
+    codes = re.findall(r"((?:    /// .*\n)+)    (E\d{4}),", source)
+    examples = {}
+    for path in sorted((ROOT / "tests/reject").glob("*.err")) + sorted((ROOT / "tests/stop").glob("*.err")):
+        text = path.read_text()
+        for block in re.split(r"(?m)^(?=E\d{4} )", text):
+            if block.strip():
+                code = block[:5]
+                block = re.sub(r"^(E\d{4}) \S+/(\S+) line", r"\1 \2 line", block.rstrip())
+                if "tests/" not in block and (code not in examples or len(block) < len(examples[code])):
+                    examples[code] = block
+    out = [
+        "# All errors",
+        "",
+        "Every error has a code, the line, what is wrong, and mostly a `Fix:` that says what to",
+        "write. `flowt fix` does many of those by itself. The examples here are real: they come",
+        "from Flowt's own tests.",
+        "",
+    ]
+    group = None
+    for about, code in codes:
+        if code[:3] != group and code[:3] in GROUPS:
+            group = code[:3]
+            out += [f"## {GROUPS[group]}", ""]
+        elif group is None:
+            group = "E01"
+            out += [f"## {GROUPS[group]}", ""]
+        about = " ".join(line.strip().removeprefix("///").strip() for line in about.splitlines())
+        out += [f"### {code}", "", escaped(about), ""]
+        if code in examples:
+            out += ["```text", examples[code], "```", ""]
+    return "\n".join(out).rstrip() + "\n"
+
+
+if __name__ == "__main__":
+    PAGES.mkdir(parents=True, exist_ok=True)
+    (PAGES / "library.md").write_text(library())
+    (PAGES / "errors.md").write_text(errors())

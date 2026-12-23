@@ -12,12 +12,15 @@ public thing Time
 public to now returns Time
     foreign flowt_now
 
+# Such as "2026-12-23".
 public to date of time: Time returns Text
     return "{padded time.year to 4}-{padded time.month to 2}-{padded time.day to 2}"
 
+# Such as "09:05:00".
 public to clock of time: Time returns Text
     return "{padded time.hour to 2}:{padded time.minute to 2}:{padded time.second to 2}"
 
+# A time as one number, to store or to compare.
 public to seconds_since_1970 returns Int
     foreign flowt_seconds_since_1970
 

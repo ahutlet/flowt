@@ -21,6 +21,8 @@ Usage: flowt <command> [--json] <file.flowt>
   fix      write into a file what its errors say to write, where they say it
            exactly, such as a missing copy or \"use\" line, and format it
   outline  show what is in a file, without the bodies of its functions
+  skills   teach your agents Flowt: puts skills where Claude Code, Codex, Cursor
+           and others find them. A folder after it is for that project alone
 
   --json   write errors as one JSON object per line
 ";
@@ -74,6 +76,12 @@ fn command() -> ExitCode {
         && !paths.is_empty()
     {
         return tools::format(paths, only_checks, format);
+    }
+    if let [command, folder @ ..] = &words[..]
+        && command == "skills"
+        && folder.len() < 2
+    {
+        return tools::skills(folder.first().map(String::as_str));
     }
     let [command, path] = &words[..] else {
         return wrong(USAGE.trim_end());

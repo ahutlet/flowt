@@ -1,9 +1,11 @@
 # Taking text apart, joining it, and finding things in it. A letter is one
 # Unicode character, and positions count letters from 0.
 
+# How many letters it has.
 public to length of word: Text returns Int
     foreign flowt_text_length
 
+# Each letter as a text of its own.
 public to letters of word: Text returns List of Text
     list: List of Text = []
     for letter in word
@@ -38,15 +40,19 @@ public to part of word: Text from first: Int to last: Int returns Text
 public to rest of word: Text from first: Int returns Text
     return part of word from first to 9223372036854775807
 
+# The position of the first one, or nothing if it isn't in there.
 public to place of wanted: Text in word: Text returns Int or nothing
     foreign flowt_text_place
 
+# Whether it begins with this.
 public to starts word: Text with start: Text returns Bool
     foreign flowt_text_starts
 
+# Whether it ends with this.
 public to ends word: Text with end: Text returns Bool
     foreign flowt_text_ends
 
+# A new text in which every old part is a new one.
 public to replace old: Text with new: Text in word: Text returns Text
     if old is "", return copy of word
     return joined from (parts of word by old) with new
@@ -59,6 +65,7 @@ public to trimmed of line: Text returns Text
 public to is_letter c: Text returns Bool
     foreign flowt_text_is_letter
 
+# Whether this is one digit from 0 to 9.
 public to is_digit c: Text returns Bool
     return length of c is 1 and c >= "0" and c <= "9"
 
@@ -67,27 +74,33 @@ public to is_digit c: Text returns Bool
 public to unicode of c: Text returns Int
     foreign flowt_text_unicode
 
+# The letter with this number. It fails if there is none.
 public to letter from number: Int returns Text or fails
     foreign flowt_text_from_unicode
 
+# The same in capital letters.
 public to uppercase of word: Text returns Text
     foreign flowt_text_uppercase
 
+# The same in small letters.
 public to lowercase of word: Text returns Text
     foreign flowt_text_lowercase
 
+# The same text many times, such as "repeated "-" by 20".
 public to repeated word: Text by times: Int returns Text
     line = ""
     for i in 1 to times
         line = "{line}{word}"
     return line
 
+# With spaces after it, up to this many letters. A longer text stays whole.
 public to left_aligned word: Text in width: Int returns Text
     line = copy of word
     for i in length of word + 1 to width
         line = "{line} "
     return line
 
+# With spaces before it, up to this many letters. A longer text stays whole.
 public to right_aligned word: Text in width: Int returns Text
     line = ""
     for i in length of word + 1 to width

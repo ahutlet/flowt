@@ -1,0 +1,153 @@
+# The library
+
+Each part comes in with a line like `use text` at the top of a program. `flowt fix` adds
+it for you. This page is made from the library itself, which is
+[written in Flowt](https://github.com/ahutlet/flowt/tree/main/library).
+
+`or fails` means that the call needs an `otherwise`, and `or nothing` that there may be
+no value. [Missing and failing](/learn/missing) explains both.
+
+`count of`, `sum of`, `average of`, `smallest of`, `largest of`, `root of`, `add` and
+`remove` are built in and need no `use`.
+
+## text
+
+Taking text apart, joining it, and finding things in it. Positions count letters from 0.
+
+| Call | Gives | |
+|---|---|---|
+| `length of word` | Int | How many letters it has. |
+| `letters of word` | List of Text | Each letter as a text of its own. |
+| `lines of page` | List of Text | The lines without their ends. An end after the last line starts no new one. |
+| `words of line` | List of Text | What is between the spaces, tabs and ends of lines. |
+| `parts of line by mark` | List of Text | What is between the marks. Without any mark in it, that is the whole text. |
+| `joined from parts with mark` | Text | Texts, numbers or anything else, as one text with the mark between them. |
+| `part of word from first to last` | Text | Positions that the text doesn't have are left out. |
+| `rest of word from first` | Text | The letters from this position on. |
+| `place of wanted in word` | Int or nothing | The position of the first one, or nothing if it isn't in there. |
+| `starts word with start` | Bool | Whether it begins with this. |
+| `ends word with end` | Bool | Whether it ends with this. |
+| `replace old with new in word` | Text | A new text in which every old part is a new one. |
+| `trimmed of line` | Text | Without the spaces, tabs and ends of lines around it. |
+| `is_letter c` | Bool | Whether this is one letter of any alphabet, and not a digit, a space or a mark. |
+| `is_digit c` | Bool | Whether this is one digit from 0 to 9. |
+| `unicode of c` | Int | The number that Unicode gives the first letter, such as 97 for "a". It is -1 for an empty text. |
+| `letter from number` | Text or fails | The letter with this number. It fails if there is none. |
+| `uppercase of word` | Text | The same in capital letters. |
+| `lowercase of word` | Text | The same in small letters. |
+| `repeated word by times` | Text | The same text many times, such as "repeated "-" by 20". |
+| `left_aligned word in width` | Text | With spaces after it, up to this many letters. A longer text stays whole. |
+| `right_aligned word in width` | Text | With spaces before it, up to this many letters. A longer text stays whole. |
+
+## lists
+
+Putting lists in order, and finding things in them.
+
+| Call | Gives | |
+|---|---|---|
+| `sorted of list` | List of Item | A new list, from the smallest to the largest. |
+| `sort changing list` |  | From the smallest to the largest. Those that are equal keep their order. |
+| `filled with item by size` | List of Item | The same value many times, such as "filled with 0 by 240". |
+| `reversed of list` | List of Item | A new list, from the last to the first. |
+| `position of wanted in list` | Int or nothing | Where the first one is, or nothing if it isn't in the list. |
+| `items of list from first to last` | List of Item | Positions that the list doesn't have are left out. |
+| `keys of map` | List of Key | In the order in which they were added to the map. |
+| `values of map` | List of Value | In the same order as the keys. |
+| `ordered of list by key` | List of Item | The items in the order of what a function says about each of them, such as "ordered of animals by weight_of". Equal ones stay in the order they had. |
+| `order changing list by key` |  | The same, in the list itself. |
+| `filtered of list by test` | List of Item | The items that a test says yes to. |
+| `converted of list by change` | List of Other | What a function makes of each item. |
+
+## files
+
+Files and folders. A path is a text, such as `"photos/2026/hen.jpg"`.
+
+| Call | Gives | |
+|---|---|---|
+| `program_folder` | Text | Where the program itself is, for files that belong to it. With "flowt run" that is the folder of its ".flowt" file, wherever it was started from. |
+| `contents of path` | Text or fails | All the text in a file. It fails if that isn't text. |
+| `save page to path` | or fails | Replaces what is in the file, if there is one. |
+| `append line to path` | or fails | Adds to the end of a file, and makes it if there is none. |
+| `files in folder` | List of Text or fails | The names are in order, and don't have the folder in them. |
+| `folders in folder` | List of Text or fails | The same for the folders in a folder. |
+| `is_file at path` | Bool | Whether there is a file here. |
+| `is_folder at path` | Bool | Whether there is a folder here. |
+| `file_size of path` | Int or fails | In bytes. |
+| `copy_file from old to new` | or fails | These two never replace anything. |
+| `move_file from old to new` | or fails |  |
+| `delete_file at path` | or fails | Deletes a file for good. |
+| `make_folder at path` | or fails | Also makes the folders it is in. It is fine if the folder is already there. |
+
+## input
+
+What a person types, and the words after the program's name.
+
+| Call | Gives | |
+|---|---|---|
+| `next_line` | Text or nothing | Nothing at the end of the input. |
+| `answer to question` | Text or nothing | Shows the question first, and waits on the same line. |
+| `arguments` | List of Text | What was written after the program's name. |
+
+## time
+
+The clock, and waiting.
+
+| Call | Gives | |
+|---|---|---|
+| `now` | Time | The time on the clock where the program runs. |
+| `date of time` | Text | Such as "2026-12-23". |
+| `clock of time` | Text | Such as "09:05:00". |
+| `seconds_since_1970` | Int | A time as one number, to store or to compare. |
+| `seconds_running` | Float | How long the program has been running. It never goes back. |
+| `pause_seconds seconds` |  | Does nothing for this long, such as 0.5 for half a second. |
+
+A **`Time`** has `year: Int`, `month: Int`, `day: Int`, `hour: Int`, `minute: Int`, `second: Int`. 
+
+## random
+
+Random numbers. They are for games and tests, not for keeping secrets.
+
+| Call | Gives | |
+|---|---|---|
+| `random from first to last` | Int | If the last one is below the first, this gives the first. |
+| `random_part` | Float | From 0 up to, but not including, 1. |
+| `seed_random with number` |  | After this, the same numbers come every time. |
+| `random_item of list` | Item or nothing | Nothing if the list is empty. |
+| `shuffle changing list` |  | Puts the items in an order that nobody can predict. |
+
+## network
+
+Web pages: asking for them, and answering those who ask.
+
+| Call | Gives | |
+|---|---|---|
+| `web_page of html` | Response | A page in HTML, for the browser. |
+| `plain_page of words with status` | Response | A page with only text, and a status such as 404. |
+| `redirect to path` | Response | Sends the browser to another page, such as after a form. |
+| `escaped of words` | Text | Text for a web page. What people typed can have marks that mean something in HTML, so everything from outside has to go through this. |
+| `form of request` | Map of Text to Text | The fields of a form that was sent, by their names. |
+| `serve at address by answer` | or fails | Answers everyone who asks, several at the same time. It only ends if it can't start, for example because another program has the address. "localhost:8080" is for this computer alone, and "0.0.0.0:8080" for everyone who can reach it.  If an answer stops with an error, that visitor gets an error page, and the others don't notice. |
+| `serve_sharing shared at address by answer` | or fails | The same with something that all answers look at and none of them changes, such as tables that take a while to make. It isn't copied for each answer. |
+| `serve_with changing state at address by answer` | or fails | The same with something that the answers can change. They come one after the other, so that each sees what the one before it did. One that stops with an error changes nothing: each works on a copy, which is only kept if all went well. |
+| `fetch from address` | Response or fails | Fails if there is no answer. A page that doesn't exist is an answer too, with the status 404. |
+
+A **`Request`** has `method: Text`, `path: Text`, `query: Map of Text to Text`, `headers: Map of Text to Text`, `body: Text`. 
+
+A **`Response`** has `status: Int`, `headers: Map of Text to Text`, `body: Text`. 
+
+## numbers
+
+Reading numbers that are written in a text. Every program has this part, without a `use`.
+
+| Call | Gives | |
+|---|---|---|
+| `Int from line` | Int or fails | Fails if the text isn't a whole number, or if that is too large. |
+| `Int8 from line` | Int8 or fails |  |
+| `Int16 from line` | Int16 or fails |  |
+| `Int32 from line` | Int32 or fails |  |
+| `UInt8 from line` | UInt8 or fails |  |
+| `UInt16 from line` | UInt16 or fails |  |
+| `UInt32 from line` | UInt32 or fails |  |
+| `UInt64 from line` | UInt64 or fails |  |
+| `Float from line` | Float or fails | Fails if the text isn't a number. |
+| `Float32 from line` | Float32 or fails |  |

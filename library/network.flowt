@@ -22,9 +22,11 @@ public thing Response
 
 # Answers
 
+# A page in HTML, for the browser.
 public to web_page of html: Text returns Response
     return Response(status: 200, headers: ["Content-Type": "text/html; charset=utf-8"], body: copy of html)
 
+# A page with only text, and a status such as 404.
 public to plain_page of words: Text with status: Int returns Response
     kind = "text/plain; charset=utf-8"
     return Response(status: status, headers: ["Content-Type": give kind], body: copy of words)

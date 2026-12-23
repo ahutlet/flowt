@@ -1,0 +1,50 @@
+---
+name: flowt
+description: Write, run and repair programs in Flowt, a compiled language made for agents to write and people to read. Use it when a task mentions Flowt or a .flowt file, or when someone wants a program whose code they can follow themselves.
+---
+
+# Writing Flowt
+
+Read [guide.md](guide.md) in this folder first. It is the whole language on two
+pages. Flowt is new, so don't guess from other languages.
+
+## How to work
+
+1. Write the program into a file that ends in `.flowt`.
+2. `flowt fix program.flowt` adds what is easy to forget, such as `use` lines,
+   and shows the errors that are left.
+3. Repair those. Each one has the line, what is wrong, and mostly a `Fix:` that
+   says what to write. With `--json` they are one JSON object per line.
+4. `flowt run program.flowt` builds and runs it. What comes after the file goes
+   to the program. Run it before you say that it works, also with wrong input.
+5. `flowt build program.flowt` makes a fast program in this folder.
+
+`flowt outline program.flowt` shows what is in a large file without the bodies.
+
+## Errors that `flowt fix` leaves to you
+
+They are there because something may not do what you think:
+
+- **`copy of`** for a thing, a list or a map. `cow = copy of cows[0]` is another
+  cow. To change the one in the list, write `cows[0].age = 4`.
+- **`changing`**. The function changes what you hand to it. Is that what you want?
+- **`otherwise`**. The call can fail. Say what should happen then, for the person
+  who uses the program.
+
+## Write it for a person
+
+Someone who has never programmed will read this and say what to change.
+
+- Names are whole words that say what something is: `eggs_per_day`, not `epd`.
+- One function does one thing, and its name and connectors read like a sentence:
+  `to price of basket at rate`.
+- Numbers and texts that a person may want to change are constants at the top.
+- A comment says why, never what.
+
+## If `flowt` isn't there
+
+`curl -fsSL https://raw.githubusercontent.com/ahutlet/flowt/main/install.sh | sh`
+installs it into `~/.flowt` on Linux or a Mac. It also needs `clang`. Ask the
+person before you install anything.
+
+More: https://ahutlet.github.io/flowt/

@@ -1,0 +1,51 @@
+# Builds the book in book/ and publishes it at https://ahutlet.github.io/flowt/.
+name: Book
+
+on:
+  push:
+    branches: [main]
+    paths: ["book/**", "docs/**", "library/**", "benchmarks/README.md", "editors/vscode/syntaxes/**", "src/diagnostic.rs", "tests/reject/**", "tests/stop/**", "tools/book_pages.py", CHANGELOG.md, SPEC.md, .github/workflows/book.yml]
+  pull_request:
+    paths: ["book/**", "docs/**", "tools/book_pages.py", SPEC.md]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: book-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: The pages from the source are up to date
+        run: python3 tools/book_pages.py && git diff --exit-code -- book/src/reference
+      - run: npm ci && npm run build
+        working-directory: book
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: book/.vitepress/dist
+
+  publish:
+    name: Publish
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

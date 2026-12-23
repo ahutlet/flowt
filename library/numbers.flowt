@@ -1,5 +1,6 @@
 # Reading numbers that are written in a text. Every program has this part.
 
+# Fails if the text isn't a whole number, or if that is too large.
 public to Int from line: Text returns Int or fails
     foreign flowt_read_int
 
@@ -24,6 +25,7 @@ public to UInt32 from line: Text returns UInt32 or fails
 public to UInt64 from line: Text returns UInt64 or fails
     foreign flowt_read_uint64
 
+# Fails if the text isn't a number.
 public to Float from line: Text returns Float or fails
     foreign flowt_read_float
 

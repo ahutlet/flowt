@@ -5,6 +5,7 @@
 public to program_folder returns Text
     foreign flowt_program_folder
 
+# All the text in a file. It fails if that isn't text.
 public to contents of path: Text returns Text or fails
     foreign flowt_file_contents
 
@@ -12,6 +13,7 @@ public to contents of path: Text returns Text or fails
 public to save page: Text to path: Text returns nothing or fails
     foreign flowt_file_save
 
+# Adds to the end of a file, and makes it if there is none.
 public to append line: Text to path: Text returns nothing or fails
     foreign flowt_file_append
 
@@ -19,15 +21,19 @@ public to append line: Text to path: Text returns nothing or fails
 public to files in folder: Text returns List of Text or fails
     foreign flowt_folder_files
 
+# The same for the folders in a folder.
 public to folders in folder: Text returns List of Text or fails
     foreign flowt_folder_folders
 
+# Whether there is a file here.
 public to is_file at path: Text returns Bool
     foreign flowt_is_file
 
+# Whether there is a folder here.
 public to is_folder at path: Text returns Bool
     foreign flowt_is_folder
 
+# In bytes.
 public to file_size of path: Text returns Int or fails
     foreign flowt_file_size
 
@@ -38,6 +44,7 @@ public to copy_file from old: Text to new: Text returns nothing or fails
 public to move_file from old: Text to new: Text returns nothing or fails
     foreign flowt_file_move
 
+# Deletes a file for good.
 public to delete_file at path: Text returns nothing or fails
     foreign flowt_file_delete
 

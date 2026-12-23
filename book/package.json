@@ -1,0 +1,14 @@
+{
+  "name": "flowt-book",
+  "private": true,
+  "description": "Flowt's documentation (ahutlet.github.io/flowt), built with VitePress",
+  "type": "module",
+  "scripts": {
+    "dev": "vitepress dev",
+    "build": "vitepress build",
+    "preview": "vitepress preview"
+  },
+  "devDependencies": {
+    "vitepress": "1.6.4"
+  }
+}

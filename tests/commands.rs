@@ -657,3 +657,30 @@ fn what_was_printed_goes_out_before_waiting() {
     drop(input);
     assert!(child.wait().unwrap().success());
 }
+
+/// The skills are part of the program, and the same as in the repository.
+#[test]
+fn skills_go_where_agents_look() {
+    let folder = folder("skills");
+    let output = flowt(&["skills", "."], &folder);
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    let guide = fs::read_to_string(root().join("docs/guide.md")).unwrap();
+    for agent in [".claude", ".agents"] {
+        let skills = folder.join(agent).join("skills");
+        assert_eq!(
+            fs::read_to_string(skills.join("flowt/guide.md")).unwrap(),
+            guide
+        );
+        for name in ["flowt", "flowt-explain"] {
+            let skill = fs::read_to_string(skills.join(name).join("SKILL.md")).unwrap();
+            assert!(skill.starts_with(&format!("---\nname: {name}\ndescription: ")));
+        }
+    }
+    // Again is fine, and something else with that name stays.
+    assert!(flowt(&["skills", "."], &folder).status.success());
+    fs::write(folder.join(".claude/skills/flowt/SKILL.md"), "mine").unwrap();
+    let output = flowt(&["skills", "."], &folder);
+    assert_eq!(output.status.code(), Some(1));
+    let kept = fs::read_to_string(folder.join(".claude/skills/flowt/SKILL.md")).unwrap();
+    assert_eq!(kept, "mine");
+}

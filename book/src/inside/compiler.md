@@ -1,0 +1,38 @@
+# How the compiler works
+
+The compiler is written in Rust and depends on nothing else. It turns a Flowt program into
+the language of LLVM, and `clang` makes a program for your computer out of that. C and Rust
+get their speed from the same LLVM.
+
+| Step | Finds out |
+|---|---|
+| Lexer | the words, numbers and texts, and what is indented |
+| Headers | which functions, things and constants there are, in all files |
+| Parser | which words belong together. It needs the headers, because calls read like sentences |
+| Type checker | whether every value fits where it goes |
+| Ownership checker | whether every value has one owner, and where it can be freed |
+| Range analysis | how large each number can get, and which checks can never fail |
+| LLVM | the code for the computer |
+
+Each step only starts when the one before it found nothing wrong, so you never see ten
+errors that all come from the first one.
+
+## Where the safety checks go
+
+Every list position is checked, and every whole number that could get too large. That would
+be slow in the middle of a loop, so the range analysis works out which checks can't fail and
+removes them. For a loop whose numbers are small when it starts, the compiler makes a second
+version without those checks, and picks one of the two each time.
+
+## The library
+
+Most of the library is
+[written in Flowt](https://github.com/ahutlet/flowt/tree/main/library). What needs the system,
+like files and the network, is a small amount of C.
+
+## Tested on itself
+
+Random programs run in the compiled version and in a separate interpreter, and both have to
+agree. Every example in this book and in the spec is a test as well. The first step of a
+compiler in Flowt itself exists already: [its lexer](https://github.com/ahutlet/flowt/tree/main/compiler)
+gives the same result as the one in Rust.

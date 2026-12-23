@@ -1,5 +1,5 @@
-//! The commands that work on source files: `flowt fmt`, `flowt fix` and `flowt
-//! outline`.
+//! The commands that don't build anything: `flowt fmt`, `flowt fix`, `flowt
+//! outline` and `flowt skills`.
 
 use std::fs;
 use std::io::{self, Read, Write};
@@ -92,6 +92,65 @@ pub fn fix(path: &str, how: Format) -> ExitCode {
         eprint!("{}", how.render(mistake, &fixed.sources));
     }
     ExitCode::from(u8::from(!fixed.left.is_empty()))
+}
+
+/// The skills for agents, each with its files. They are part of the compiler, so
+/// they always fit the version that is installed.
+const SKILLS: [(&str, &[(&str, &str)]); 2] = [
+    (
+        "flowt",
+        &[
+            ("SKILL.md", include_str!("../skills/flowt/SKILL.md")),
+            ("guide.md", include_str!("../skills/flowt/guide.md")),
+        ],
+    ),
+    (
+        "flowt-explain",
+        &[("SKILL.md", include_str!("../skills/flowt-explain/SKILL.md"))],
+    ),
+];
+
+/// Puts the skills where agents look for them: Claude Code in `.claude/skills`,
+/// and Codex, Cursor and others in `.agents/skills`. That is in the home folder,
+/// for all projects, or in the folder of one project.
+pub fn skills(folder: Option<&str>) -> ExitCode {
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let Some(base) = folder.map(PathBuf::from).or(home) else {
+        return wrong("There is no home folder. Say where: flowt skills <folder>.");
+    };
+    if !base.is_dir() {
+        return wrong(&format!("There is no folder called {}.", base.display()));
+    }
+    for agent in [".claude", ".agents"] {
+        for (name, files) in SKILLS {
+            let place = base.join(agent).join("skills").join(name);
+            // Someone else's skill can have the same name.
+            let old = fs::read_to_string(place.join("SKILL.md")).unwrap_or_default();
+            if !old.is_empty() && !old.contains("Flowt") {
+                return wrong(&format!(
+                    "{} is something else, so it stays as it is.",
+                    place.display()
+                ));
+            }
+            let write = || -> io::Result<()> {
+                fs::create_dir_all(&place)?;
+                files
+                    .iter()
+                    .try_for_each(|(file, text)| fs::write(place.join(file), text))
+            };
+            if let Err(error) = write() {
+                return wrong(&format!(
+                    "{} couldn't be written: {error}.",
+                    place.display()
+                ));
+            }
+            println!("{}", place.display());
+        }
+    }
+    println!(
+        "Your agents can write Flowt now. Start a new session, and ask for a program in Flowt."
+    );
+    ExitCode::SUCCESS
 }
 
 pub fn outline(path: &str, how: Format) -> ExitCode {

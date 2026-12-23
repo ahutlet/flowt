@@ -1,0 +1,17 @@
+/* The two blues of the logo, a little darker in the light theme and lighter in
+   the dark one, so that links are easy to read. */
+:root {
+  --vp-c-brand-1: #0057c9;
+  --vp-c-brand-2: #0066e0;
+  --vp-c-brand-3: #0073fc;
+  --vp-c-brand-soft: rgba(0, 115, 252, 0.12);
+}
+.dark {
+  --vp-c-brand-1: #6db1ff;
+  --vp-c-brand-2: #4b9dff;
+  --vp-c-brand-3: #1f7ff0;
+  --vp-c-brand-soft: rgba(75, 157, 255, 0.16);
+}
+
+/* What a program prints, under the program. */
+.vp-doc div[class*="language-text"] { background: transparent; border: 1px solid var(--vp-c-divider); }

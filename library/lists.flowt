@@ -1,5 +1,6 @@
 # Lists of anything: putting them in order, and finding things in them.
 
+# A new list, from the smallest to the largest.
 public to sorted of list: List of any Item returns List of Item needs Item to compare
     new = copy of list
     sort changing new
@@ -16,12 +17,14 @@ public to filled with item: any Item by size: Int returns List of Item
         add copy of item to changing new
     return new
 
+# A new list, from the last to the first.
 public to reversed of list: List of any Item returns List of Item
     new: List of Item = []
     for i in 1 to count of list
         add copy of list[count of list - i] to changing new
     return new
 
+# Where the first one is, or nothing if it isn't in the list.
 public to position of wanted: any Item in list: List of Item returns Int or nothing
     for i, item in list
         if item is wanted, return i
@@ -42,6 +45,7 @@ public to keys of map: Map of any Key to any Value returns List of Key
         add copy of key to changing list
     return list
 
+# In the same order as the keys.
 public to values of map: Map of any Key to any Value returns List of Value
     list: List of Value = []
     for key, value in map
@@ -59,6 +63,7 @@ public to ordered of list: List of any Item by key: (function of Item returns an
         add copy of list[place] to changing new
     return new
 
+# The same, in the list itself.
 public to order changing list: List of any Item by key: (function of Item returns any Key) needs Key to compare
     list = ordered of list by key
 

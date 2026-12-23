@@ -1,5 +1,18 @@
 # Changes
 
+## 0.1.1
+
+- **`flowt skills`** teaches your agents Flowt: one skill for writing programs, and
+  one for explaining them to someone who doesn't program.
+- **A book:** [ahutlet.github.io/flowt](https://ahutlet.github.io/flowt/), with an
+  introduction for people who have never programmed, and every function and error.
+- **Tables:** the columns of numbers on several lines line up, and `flowt fmt` keeps
+  them so.
+- **Library:** `filled with 0 by 240` makes a list, `program_folder` finds the files
+  that belong to a program, and `serve_sharing` answers visitors from tables that
+  aren't copied.
+- What a program printed goes out while it waits for a line of input.
+
 ## 0.1.0
 
 The first release. Flowt is a compiled language that reads like instructions:

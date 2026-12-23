@@ -1,0 +1,21 @@
+{
+  "name": "flowt",
+  "owner": {
+    "name": "ahutlet"
+  },
+  "description": "Skills for Flowt, a compiled language that agents write and people read",
+  "plugins": [
+    {
+      "name": "flowt",
+      "source": "./skills",
+      "description": "Write programs in Flowt, and explain them to someone who doesn't program",
+      "homepage": "https://ahutlet.github.io/flowt/",
+      "license": "MIT",
+      "strict": false,
+      "skills": [
+        "./flowt",
+        "./flowt-explain"
+      ]
+    }
+  ]
+}

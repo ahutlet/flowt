@@ -1,0 +1,33 @@
+# The commands
+
+| Command | Does |
+|---|---|
+| `flowt run file.flowt` | builds a program and runs it. What follows the file goes to the program |
+| `flowt build file.flowt` | makes an optimized program in this folder |
+| `flowt check file.flowt` | looks for mistakes without building |
+| `flowt fix file.flowt` | writes what is only forgotten into the file, formats it, and shows the errors that are left |
+| `flowt fmt file.flowt` | puts a file, or every file in a folder, into the one official format |
+| `flowt outline file.flowt` | shows what is in a file, without the bodies of its functions |
+| `flowt skills` | [teaches your agents Flowt](/agents/skills) |
+| `flowt --version` | says which version this is |
+
+## For tools
+
+- `--json` writes each error as one JSON object on a line, with `code`, `file`, `line`,
+  `column`, `length`, `message` and `fix`.
+- `flowt fmt --check` changes nothing, and says which files aren't in the format.
+  `flowt fmt -` turns the input into the output.
+- `flowt build --library file.flowt` makes a library for C programs, and its header.
+
+The status is 0 if all went well, 1 for mistakes in a program, and 2 if the program
+stopped with an error while it ran.
+
+## Settings
+
+| Variable | Does |
+|---|---|
+| `FLOWT_THREADS=4` | how many threads a parallel loop uses |
+
+There is an extension for VS Code in
+[editors/vscode](https://github.com/ahutlet/flowt/tree/main/editors/vscode), with colours,
+errors, formatting and an outline.

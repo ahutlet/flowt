@@ -9,5 +9,6 @@ public to next_line returns Text or nothing
 public to answer to question: Text returns Text or nothing
     foreign flowt_answer
 
+# What was written after the program's name.
 public to arguments returns List of Text
     foreign flowt_arguments

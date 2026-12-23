@@ -38,8 +38,9 @@ while balance > 0
 print "${payment with 2 decimals} a month pays it off in {months} months."
 ```
 
-There is more in [examples](examples), and the whole language is described in
-[SPEC.md](SPEC.md).
+**[Read the book](https://ahutlet.github.io/flowt/)**: how to read Flowt if you have
+never programmed, how to write it, and every function and error. There is more in
+[examples](examples), and the whole language is described in [SPEC.md](SPEC.md).
 
 ## Status
 
@@ -122,10 +123,15 @@ curl -fsSL https://raw.githubusercontent.com/ahutlet/flowt/main/install.sh | sh
 cd ~/.flowt && flowt run examples/chess/chess.flowt
 ```
 
-Then open http://localhost:8090 and play. [Start here](docs/start.md) has the
-next steps, and the [releases](https://github.com/ahutlet/flowt/releases) have
-the files. Flowt needs `clang` to build programs, and the installer says how to
-get it.
+Then open http://localhost:8090 and play. Flowt needs `clang` to build programs,
+and the installer says how to get it. The
+[book](https://ahutlet.github.io/flowt/start/install) has the next steps, and the
+[releases](https://github.com/ahutlet/flowt/releases) have the files.
+
+To teach your agents Flowt, run `flowt skills` (in 0.1.1 and newer) or
+`npx skills add ahutlet/flowt`. Both work for Claude Code, Codex, Cursor and others.
+In Claude Code there is also a plugin:
+`/plugin install flowt --marketplace ahutlet/flowt`.
 
 Every change is tested on Linux (x86-64 and ARM) and on an Intel Mac, with clang
 18 and newer. An ARM Mac should work too, but is only tested now and then. Avoid
@@ -149,6 +155,7 @@ cargo build --release
 | `flowt fmt file.flowt` | puts a file, or every file in a folder, into the one official format |
 | `flowt fix file.flowt` | writes what is only forgotten into a file, such as a `use` line or parentheses |
 | `flowt outline file.flowt` | shows what is in a file, without the bodies of its functions |
+| `flowt skills` | teaches your agents Flowt |
 
 `--json` writes each error as one JSON object per line, for agents and
 editors. [editors/vscode](editors/vscode) has an extension for VS Code, with
