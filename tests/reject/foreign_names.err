@@ -1,0 +1,13 @@
+E0143 tests/reject/foreign_names.flowt line 6
+        to start as main
+                 ^^^^^^^
+main is a part of every Flowt program already.
+E0143 tests/reject/foreign_names.flowt line 7
+        to stop as flowt_stop
+                ^^^^^^^^^^^^^
+flowt_stop is a part of every Flowt program already.
+E0143 tests/reject/foreign_names.flowt line 8
+        to count_all as
+                     ^^
+The name that the function has in C comes after "as".
+Fix: write it without quotes, like "as SDL_Delay".

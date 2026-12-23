@@ -1,0 +1,5 @@
+E0143 tests/reject/foreign_inside.flowt line 3
+        foreign "m"
+        ^^^^^^^
+Functions in C can't be described inside another block.
+Fix: move it out to the start of a line, above or below this block.

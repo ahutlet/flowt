@@ -29,6 +29,16 @@ impl<'a> Checker<'a> {
             let takes: Vec<_> = takes.collect();
             return self.function_value(span, id, &takes);
         }
+        if let Ast::Name(name) = &value.kind
+            && self.binding(name).is_none()
+            && let Some(header) = self.headers.get(name, span.file)
+            && header.foreign.is_some()
+        {
+            let message = format!("{name} is a function in C, which can only be called.");
+            let error = Diagnostic::new(Code::E0268, span, message);
+            self.error(error.fix("write a function of your own that calls it, and use that."));
+            return self.unknown(span);
+        }
         let (kind, ty) = match &value.kind {
             Ast::Whole(n) => return self.whole(*n, span, wanted),
             Ast::Decimal(n) => return self.decimal(*n, span, wanted),

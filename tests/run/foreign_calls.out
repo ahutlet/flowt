@@ -1,0 +1,34 @@
+-60
+1
+-1
+65535
+18446744073709551615
+2.5
+1.75
+true
+2
+3
+0
+3
+-1
+hé from C
+nothing there
+hé from C
+a�b
+a+é
+7.0
+Event(kind: 1, place: Point(x: 1.0, y: 2.5), down: true, time: -5, last: 65535)
+Event(kind: 2, place: Point(x: 1.0, y: 2.5), down: false, time: -5, last: 65535)
+Event(kind: 3, place: Point(x: 1.0, y: 2.5), down: true, time: -5, last: 65535)
+29
+0
+[255, 255, 3]
+-7 1.5
+5
+6
+-1
+none
+7 8
+9 10
+true
+3

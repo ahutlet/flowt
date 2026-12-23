@@ -1,0 +1,65 @@
+# A library for C programs, for tests/foreign.rs.
+use text
+
+constant names = ["hen", "cow"]
+
+public thing Spot
+    x: Float
+    y: Float32
+    is_free: Bool
+
+public thing Field
+    corner: Spot
+    size: Int16
+
+public to add_up of a: Int8 with b: UInt16 with c: Int returns Int
+    return Int of a + Int of b + c
+
+public to small of int: Int returns Int8
+    return Int8 of int
+
+public to is_long word: Text returns Bool
+    return length of word > 3
+
+public to shouted of word: Text returns Text
+    return "{uppercase of word}! {names[0]}"
+
+public to distance of spot: Spot returns Float
+    return root of (spot.x * spot.x + (Float of spot.y) * (Float of spot.y))
+
+public to move changing field: Field by step: Float32
+    field.corner.y = field.corner.y + step
+    field.corner.is_free = not field.corner.is_free
+    field.size = field.size + 1
+
+public to count_down of n: Int returns Int
+    if n is 0, return 0
+    return count_down of (n - 1)
+
+public to next changing number: Int32
+    number = number + 1
+
+public to primes_below limit: Int returns Int
+    found: List of Int = []
+    parallel for n in 2 to limit
+        d = 2
+        is_prime = true
+        while d * d <= n and is_prime
+            if n % d is 0, is_prime = false
+            d = d + 1
+        if is_prime, add n to changing found
+    return count of found
+
+# C has no lists like these, and no failures.
+public to total of numbers: List of Int returns Int
+    return sum of numbers
+
+public to checked of n: Int returns Int or fails
+    if n < 0, fail "below zero"
+    return n
+
+to hidden returns Int
+    return 1
+
+public to divide a: Int by b: Int returns Int
+    return a // b + hidden - 1

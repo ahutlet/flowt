@@ -1,0 +1,5 @@
+# error: E0143 line 3
+if true
+    foreign "m"
+        to cosine of x: Float returns Float as cos
+print 1

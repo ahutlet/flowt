@@ -1,5 +1,6 @@
 //! Runs the stages in order, from a source file to a native program.
 
+use std::ffi::OsString;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -7,13 +8,14 @@ use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::ast;
+use crate::c_header::{self, Export};
 use crate::diagnostic::{Code, Diagnostic, Format};
 use crate::headers::{FunctionId, Headers, Uses};
 use crate::ir;
 use crate::library::{self, Part, Use, Used};
 use crate::source::{FileId, SourceFile, Sources, Span};
 use crate::types::Types;
-use crate::{checker, headers, lexer, llvm, lower, ownership, parallel, parser, ranges};
+use crate::{checker, headers, lexer, llvm, lower, ownership, parallel, parser, ranges, typed};
 
 const RUNTIME: &str = include_str!("../runtime/flowt.c");
 /// What only programs that use the library need, to go after it.
@@ -27,6 +29,9 @@ const PARALLEL: &str = include_str!("../runtime/parallel.c");
 
 /// What only programs that use the network need, at the end.
 const NETWORK: &str = include_str!("../runtime/network.c");
+
+/// What only programs that call other functions in C need.
+const FOREIGN: &str = include_str!("../runtime/foreign.c");
 
 /// How many steps of math in a row clang follows when it looks for work to do
 /// in pairs. By itself it stops at 12, where C counts a multiplication and an
@@ -62,6 +67,19 @@ pub struct Compiler {
     types: Types,
     /// The parts of the library that were needed so far.
     parts: Vec<(&'static str, FileId)>,
+    /// What the last program needs from C, for clang.
+    libraries: Vec<OsString>,
+    /// Whether this makes a library for C programs, and what is in it.
+    is_library: bool,
+    exports: Vec<Export>,
+    /// The names of all public functions in the program's own file.
+    public: Vec<String>,
+}
+
+/// The error for a file that should only have definitions.
+fn does_things(span: Span, message: &str) -> Diagnostic {
+    Diagnostic::new(Code::E0139, span, message)
+        .fix("put this in a function, or use \"constant\" for a value that never changes.")
 }
 
 /// The files of one program, while they are read.
@@ -108,6 +126,10 @@ impl Compiler {
             sources: Sources::default(),
             types: Types::built_in(),
             parts: Vec::new(),
+            libraries: Vec::new(),
+            is_library: false,
+            exports: Vec::new(),
+            public: Vec::new(),
         }
     }
 
@@ -132,6 +154,15 @@ impl Compiler {
             is_done: false,
         });
         let block = self.load(file, &mut loading);
+        self.find_libraries(&mut loading);
+        if self.is_library
+            && let Some(first) = block.statements.first()
+        {
+            loading.mistakes.push(does_things(
+                first.span,
+                "C calls the functions of a library, so it can't do anything by itself.",
+            ));
+        }
         let mut mistakes = loading.mistakes;
         if mistakes.is_empty() {
             let program = ast::Program {
@@ -148,6 +179,32 @@ impl Compiler {
         // A function checked for several types finds the same mistake each time.
         mistakes.dedup_by_key(|mistake| (mistake.code, mistake.span));
         Err(mistakes)
+    }
+
+    /// The libraries and files with the functions in C that the program
+    /// describes, the way clang wants them.
+    fn find_libraries(&mut self, loading: &mut Loading) {
+        self.libraries.clear();
+        for library in &loading.headers.libraries {
+            let name = &library.text;
+            let argument: OsString = if name.ends_with(".c") {
+                let from = Path::new(&self.sources.file(library.span.file).path);
+                let path = folder(from).join(name);
+                if !path.is_file() {
+                    let message = format!("There is no file called {}.", path.display());
+                    let error = Diagnostic::new(Code::E0133, library.span, message);
+                    loading.mistakes.push(error.fix(
+                        "check its name. A file is found from the folder of the one that uses it.",
+                    ));
+                }
+                path.into()
+            } else {
+                format!("-l{name}").into()
+            };
+            if !self.libraries.contains(&argument) {
+                self.libraries.push(argument);
+            }
+        }
     }
 
     /// Reads a file after the files that it uses. Returns what it does by
@@ -259,10 +316,9 @@ impl Compiler {
         });
         let block = self.load(file, loading);
         if let Some(first) = block.statements.first() {
-            let message = "Another file uses this one, so it can't do anything by itself. Only the program can.";
-            let error = Diagnostic::new(Code::E0139, first.span, message);
-            loading.mistakes.push(error.fix(
-                "put this in a function, or use \"constant\" for a value that never changes.",
+            loading.mistakes.push(does_things(
+                first.span,
+                "Another file uses this one, so it can't do anything by itself. Only the program can.",
             ));
         }
         loading.files[at].is_done = true;
@@ -322,11 +378,24 @@ impl Compiler {
         headers: &Headers,
     ) -> Result<ir::Program, Vec<Diagnostic>> {
         self.types = Types::built_in();
-        let (program, mistakes) =
-            checker::check(file, program, headers, &mut self.types, &self.sources);
+        let defined = (0..headers.count_defined()).map(|id| headers.defined(FunctionId(id)));
+        let public = defined
+            .filter(|header| header.is_public && header.span.is_some_and(|span| span.file == file));
+        self.public = public.map(|header| header.name.clone()).collect();
+        let (program, mistakes) = checker::check(
+            file,
+            program,
+            headers,
+            &mut self.types,
+            &self.sources,
+            self.is_library,
+        );
         if !mistakes.is_empty() {
             return Err(mistakes);
         }
+        self.exports = (program.exports.iter())
+            .map(|instance| self.export(&program.functions[instance.0 as usize]))
+            .collect();
         let mut frees = Vec::new();
         let mut mistakes = Vec::new();
         for body in std::iter::once(&program.main).chain(&program.functions) {
@@ -343,11 +412,84 @@ impl Compiler {
         Ok(program)
     }
 
+    /// Makes a library for C programs in this folder, and its header file.
+    pub fn build_library(&mut self, path: &str, name: &str, output: &Path) -> Result<(), Failure> {
+        let is_plain = |c: char| c.is_ascii_alphanumeric() || c == '_';
+        if !name.starts_with(|c: char| c.is_ascii_alphabetic()) || !name.chars().all(is_plain) {
+            return Err(Failure::Other(format!(
+                "The name of the file is the start of every name in C, and {name} can't be. Use only the letters a to z, digits and _."
+            )));
+        }
+        let header = output.join(format!("{name}.h"));
+        let first = c_header::first_line(name);
+        if fs::read(&header).is_ok_and(|old| !old.starts_with(first.as_bytes())) {
+            return Err(Failure::Other(format!(
+                "{} already exists and isn't from Flowt, so Flowt won't replace it.",
+                header.display()
+            )));
+        }
+        self.is_library = true;
+        let end = if cfg!(target_os = "macos") {
+            "dylib"
+        } else {
+            "so"
+        };
+        let library = output.join(format!("lib{name}.{end}"));
+        self.build(path, &library, Speed::Optimized)?;
+        let text = c_header::write(name, &self.exports, &self.not_exported(), &self.types);
+        fs::write(&header, text).map_err(|error| {
+            Failure::Other(format!(
+                "{} couldn't be written: {error}.",
+                header.display()
+            ))
+        })
+    }
+
+    /// The public functions that C can't call.
+    fn not_exported(&self) -> Vec<String> {
+        let names = self.public.iter();
+        let names = names.filter(|name| self.exports.iter().all(|export| export.name != **name));
+        names.cloned().collect()
+    }
+
+    fn export(&self, body: &typed::Body) -> Export {
+        let parameters = body.parameters.iter().map(|parameter| {
+            let local = body.local(parameter.local);
+            (local.name.clone(), parameter.mode, local.ty)
+        });
+        let mut about = Vec::new();
+        if let Some(name) = body.name {
+            let file = self.sources.file(name.file);
+            let lines: Vec<&str> = file.text.lines().collect();
+            let above = lines[..self.sources.line(name) - 1].iter().rev();
+            let comments = above.map_while(|line| line.strip_prefix('#'));
+            about = comments.map(|line| line.trim().to_string()).collect();
+            about.reverse();
+        }
+        Export {
+            name: body.name_text.clone(),
+            about,
+            parameters: parameters.collect(),
+            result: body.result,
+        }
+    }
+
     pub fn build(&mut self, path: &str, output: &Path, speed: Speed) -> Result<(), Failure> {
         let program = self.check(path)?;
+        let library = match self.is_library {
+            true if program.exports.is_empty() => {
+                return Err(Failure::Other(format!(
+                    "{path} has no public function that C can call."
+                )));
+            }
+            true => output.file_stem().and_then(|name| name.to_str()),
+            false => None,
+        };
+        let library = library.map(|name| name.trim_start_matches("lib").to_string());
         let options = llvm::Options {
             format: self.format,
             sanitize: self.sanitize,
+            library,
         };
         let code = llvm::write(&program, &self.types, &self.sources, path, &options);
         let folder = Scratch::new().map_err(|error| {
@@ -365,11 +507,21 @@ impl Compiler {
             |step: &ir::Instruction| matches!(step, ir::Instruction::CallForeign { .. });
         // Parallel loops look after the random numbers in the library.
         let is_parallel = program.is_parallel();
-        let uses_library = is_parallel || program.instructions().any(is_foreign);
+        let is_c = |step: &ir::Instruction| matches!(step, ir::Instruction::CallC { .. });
+        let calls_c = program.instructions().any(is_c);
+        let uses_library = is_parallel || calls_c || program.instructions().any(is_foreign);
         let uses_network = program.instructions().any(|step| {
             matches!(step, ir::Instruction::CallForeign { function, .. } if function.starts_with("flowt_net_"))
         });
+        // A library brings text to C too.
+        let calls_c = calls_c || self.is_library;
+        let uses_library = uses_library || self.is_library;
         let runtime = [
+            if self.is_library {
+                "#define FLOWT_LIBRARY\n"
+            } else {
+                ""
+            },
             if is_parallel {
                 "#define FLOWT_PARALLEL\n"
             } else {
@@ -379,12 +531,13 @@ impl Compiler {
             if uses_library { LIBRARY } else { "" },
             if is_parallel { PARALLEL } else { "" },
             if uses_network { NETWORK } else { "" },
+            if calls_c { FOREIGN } else { "" },
         ];
         let runtime_path = write("flowt.c", &runtime.concat())?;
         let Some(built) = &self.built_runtimes else {
             return self.clang(speed, &[&code_path, &runtime_path], output);
         };
-        let parts = (uses_library, is_parallel, uses_network);
+        let parts = (uses_library, is_parallel, uses_network, calls_c);
         let kind = (speed, self.sanitize, parts);
         let mut name = format!("flowt-{kind:?}.o");
         name.retain(|letter| !matches!(letter, '(' | ')' | ' '));
@@ -434,6 +587,24 @@ impl Compiler {
             .args(inputs)
             .arg("-o")
             .arg(output);
+        if self.is_library {
+            clang.args(["-shared", "-fPIC", "-fvisibility=hidden"]);
+            #[cfg(target_os = "macos")]
+            if let Some(name) = output.file_name().and_then(|name| name.to_str()) {
+                clang.arg("-install_name").arg(format!("@rpath/{name}"));
+            }
+        }
+        // One file by itself isn't a program yet, and needs no libraries.
+        let uses_c = !self.libraries.is_empty() && inputs[0] != Path::new("-c");
+        if uses_c {
+            #[cfg(target_os = "macos")]
+            for folder in ["/opt/homebrew/lib", "/usr/local/lib"] {
+                if Path::new(folder).is_dir() {
+                    clang.arg(format!("-L{folder}"));
+                }
+            }
+            clang.args(&self.libraries);
+        }
         match self.sanitize {
             Some(Sanitizer::Memory) => {
                 clang.arg("-fsanitize=address,undefined");
@@ -446,6 +617,10 @@ impl Compiler {
         }
         match clang.output() {
             Ok(result) if result.status.success() => Ok(()),
+            Ok(result) if uses_c => Err(Failure::Other(format!(
+                "clang couldn't build this program together with the C code that it uses.\n{}",
+                String::from_utf8_lossy(&result.stderr)
+            ))),
             Ok(result) => Err(Failure::Other(format!(
                 "clang couldn't build this program. That is a bug in Flowt, not in your code.\n{}",
                 String::from_utf8_lossy(&result.stderr)

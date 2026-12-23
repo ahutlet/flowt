@@ -1,0 +1,44 @@
+E0143 tests/reject/foreign_headers.flowt line 11
+        to cosine of x returns Float as cos
+                     ^
+C has to know what x is, so it needs a type.
+Fix: write it like "x: Int32".
+E0143 tests/reject/foreign_headers.flowt line 12
+        to sine of x: Float returns Float or fails as sin
+           ^^^^
+A function in C has no reason to fail with. Many return a number or a Bool that says how it went.
+Fix: leave out "or fails", and check what it returns.
+E0143 tests/reject/foreign_headers.flowt line 13
+        to first of list: List of any Item returns Int as first
+                                  ^^^^^^^^
+A function in C is for the types it was written for, and not for any.
+E0143 tests/reject/foreign_headers.flowt line 14
+        to keep take n: Int as keep
+                     ^
+C doesn't know when a value of Flowt has to go, so it can't take one.
+Fix: leave out "take".
+E0143 tests/reject/foreign_headers.flowt line 15
+        to square of x: Float returns Float as "sqrt"
+                                               ^^^^^^
+The name that the function has in C comes after "as".
+Fix: write it without quotes, like "as SDL_Delay".
+E0143 tests/reject/foreign_headers.flowt line 16
+        print 5
+        ^^^^^
+Only the first lines of functions go under "foreign".
+Fix: write "foreign" and the library, like "foreign "SDL3"", and under it a line for each function, like "to pause of time: UInt32 as SDL_Delay".
+E0143 tests/reject/foreign_headers.flowt line 17
+    foreign m
+            ^
+The name of a library goes between quotes.
+Fix: write "foreign" and the library, like "foreign "SDL3"", and under it a line for each function, like "to pause of time: UInt32 as SDL_Delay".
+E0143 tests/reject/foreign_headers.flowt line 19
+    foreign "a b"
+            ^^^^^
+This can't be the name of a library, or of a file with C code.
+Fix: write "foreign" and the library, like "foreign "SDL3"", and under it a line for each function, like "to pause of time: UInt32 as SDL_Delay".
+E0143 tests/reject/foreign_headers.flowt line 21
+    foreign "m"
+    ^^^^^^^
+There is no function under this.
+Fix: write "foreign" and the library, like "foreign "SDL3"", and under it a line for each function, like "to pause of time: UInt32 as SDL_Delay".

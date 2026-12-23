@@ -1,0 +1,5 @@
+E0268 tests/reject/foreign_as_value.flowt line 4
+    act: function of Int32 returns Int32 = c_absolute
+                                           ^^^^^^^^^^
+c_absolute is a function in C, which can only be called.
+Fix: write a function of your own that calls it, and use that.

@@ -1,4 +1,4 @@
-# Flowt language spec, v0.18
+# Flowt language spec, v0.19
 
 Files end in `.flowt`.
 
@@ -397,7 +397,7 @@ Written in Rust. The stages are lexer, header pass, parser, type checker, owners
 
 - Emit textual LLVM IR and pass it to `clang`. Don't bind to the LLVM libraries yet.
 - Borrowed parameters should carry `readonly` and `changing` ones `noalias`, but only where the ownership checker guarantees it. A wrong attribute is a miscompile.
-- The library is written in Flowt, in files kept inside the compiler. What needs the system, or would be slow in Flowt, is a function in C behind it. Only the library can do that until milestone 14.
+- The library is written in Flowt, in files kept inside the compiler. What needs the system, or would be slow in Flowt, is a function in C behind it, which knows how Flowt keeps its values.
 - The runtime is a small amount of C, kept inside the compiler and built by the same `clang` as the program. Everything that stops a program goes through one function in it, which a system without an OS can replace.
 
 Commands:
@@ -405,7 +405,7 @@ Commands:
 | Command | Does |
 |---|---|
 | `flowt run file` | builds and runs. Anything after the file goes to the program |
-| `flowt build file` | makes an optimized binary |
+| `flowt build file` | makes an optimized binary, or with `--library` a library for C programs (section 23) |
 | `flowt check file` | errors only |
 | `flowt fmt file` | the one official format, for files and whole folders |
 | `flowt outline file` | headers, constants and things only, no bodies |
@@ -464,7 +464,7 @@ Not part of milestones 1 to 14. Don't build these early, but don't make choices 
 - Keep list and text operations in a runtime library where possible, so they can later be rewritten in Flowt.
 - Don't assume a 64-bit desktop target outside the code generator.
 - The ownership checker records which value each borrow came from, so functions that lend can be added.
-- Reserve these words now: `unsafe`, `async`, `wait`, `share`, `try`, `as`, `needs`, `foreign`.
+- Reserve these words now: `async`, `wait`, `share`, `try`.
 - When a shortcut would block something listed here, stop and ask.
 
 ## 16. Testing
@@ -951,3 +951,43 @@ serve at "localhost:8080" by respond otherwise fail
 - Only `http://` works so far. A site that everyone can use needs a program in front of it that does `https://`.
 
 `pause_seconds 0.5`, in `time`, does nothing for that long.
+
+## 23. Calling C, and being called from it
+
+**`foreign`** describes functions in a library that is written in C:
+
+```flowt
+foreign "m"
+    to cosine of angle: Float returns Float as cos
+    to power of base: Float by exponent: Float returns Float as pow
+
+to height at angle: Float returns Float
+    unsafe
+        return power of (cosine of angle) by 2.0
+
+print height at 0.0                     # 1.0
+```
+
+- After `foreign` comes the name of the library, as the system has it: `"SDL3"` for `libSDL3`. Without a name the functions are in the library of C itself. A name that ends in `.c` is a file with C code, which is built together with the program: `foreign "helper.c"`.
+- Under it, each function has a line like the first line of one in Flowt. `as` gives its name in C, if that is another one.
+- Every parameter needs a type, and C can't `take` a value or return a failure. A result that doesn't matter can be left out.
+- Flowt can't check that these lines are right, or what C does. So a function in C can only be called under **`unsafe`**. What a name gets there is there after it too. An `unsafe` that calls nothing in C is an error, so the word always means something.
+- It is best to keep `unsafe` in a small file that has functions in Flowt around it, such as [the window of the egg catcher](examples/egg_catcher/window.flowt).
+
+What C gets:
+
+| In Flowt | In C |
+|---|---|
+| `Int`, `Int32`, `UInt8`, ... | `int64_t`, `int32_t`, `uint8_t`, ... |
+| `Float`, `Float32`, `Bool` | `double`, `float`, `bool` |
+| `Text` | `const char *`, only until the function returns |
+| `Handle` | any pointer. A program can only keep it and hand it back |
+| `Text or nothing`, `Handle or nothing` | the same, with `NULL` for nothing |
+| a thing with numbers, `Bool`s, handles and such things | a pointer to a `struct` with these fields |
+| `List of Float32` and the like | a pointer to the first item. How many there are has to be told as well |
+| `changing` before a number, a thing or a list | a pointer that C can write to |
+| `(function of Int32 returns Bool)` | a pointer to a function, which C can call |
+
+A function in C can return a number, a `Bool`, a `Handle` or a `Text`, and the last two also `or nothing`. A text is copied, and stays with C. For a pointer that can be `NULL`, always say `or nothing`.
+
+**Libraries for C.** `flowt build --library barn.flowt` makes a library that C programs can use, such as `libbarn.so`, and `barn.h` to go with it. It has the public functions of that file, as `barn_total` and so on. C can call those with numbers, `Bool`s, handles, texts and things made of these. The header says which functions it can't call. A text that comes back is given to `free` in the end. What stops a Flowt program stops the C program too.

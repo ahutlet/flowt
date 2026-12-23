@@ -1,0 +1,22 @@
+# error: E0143 line 11
+# error: E0143 line 12
+# error: E0143 line 13
+# error: E0143 line 14
+# error: E0143 line 15
+# error: E0143 line 16
+# error: E0143 line 17
+# error: E0143 line 19
+# error: E0143 line 21
+foreign "m"
+    to cosine of x returns Float as cos
+    to sine of x: Float returns Float or fails as sin
+    to first of list: List of any Item returns Int as first
+    to keep take n: Int as keep
+    to square of x: Float returns Float as "sqrt"
+    print 5
+foreign m
+    to x returns Int
+foreign "a b"
+    to y returns Int
+foreign "m"
+print 1

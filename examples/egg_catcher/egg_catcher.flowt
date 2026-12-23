@@ -1,0 +1,175 @@
+# A game: hens drop eggs, and a basket catches them. The arrow keys move it.
+# A golden egg counts for five, and a rotten one costs a life, just like an egg
+# that breaks on the ground.
+#
+#     flowt run examples/egg_catcher/egg_catcher.flowt
+#
+# It needs the library SDL3. With the word "demo" after it, the game plays by
+# itself for a minute, as fast as it can.
+
+use input
+use random
+use time
+use "window.flowt"
+
+constant width: Float32 = 480
+constant height: Float32 = 640
+constant ground: Float32 = 600
+constant basket_width: Float32 = 84
+constant basket_speed: Float32 = 420
+
+choice Kind
+    Plain
+    Golden
+    Rotten
+
+thing Egg
+    kind: Kind
+    x: Float32
+    y: Float32
+    speed: Float32
+
+thing Game
+    eggs: List of Egg
+    basket: Float32
+    score: Int
+    lives: Int
+    until_next: Float32
+
+to new_game returns Game
+    return Game(eggs: [], basket: width / 2, score: 0, lives: 3, until_next: 0)
+
+# The rules
+
+# Moves everything on by a part of a second.
+to move_on changing game: Game by seconds: Float32 with keys: Keys
+    if keys.left, game.basket = game.basket - basket_speed * seconds
+    if keys.right, game.basket = game.basket + basket_speed * seconds
+    half = basket_width / 2
+    if game.basket < half, game.basket = half
+    if game.basket > width - half, game.basket = width - half
+
+    game.until_next = game.until_next - seconds
+    if game.until_next <= 0
+        add (new_egg with game.score) to changing game.eggs
+        game.until_next = 1.2 - quicker_by game.score
+
+    falling: List of Egg = []
+    for egg in game.eggs
+        y = egg.y + egg.speed * seconds
+        is_in_basket = y > ground - 40 and egg.x > game.basket - half and egg.x < game.basket + half
+        if is_in_basket
+            match egg.kind
+                Plain, game.score = game.score + 1
+                Golden, game.score = game.score + 5
+                Rotten, game.lives = game.lives - 1
+        else if y > ground
+            if egg.kind is not Rotten, game.lives = game.lives - 1
+        else
+            add Egg(kind: egg.kind, x: egg.x, y: y, speed: egg.speed) to changing falling
+    game.eggs = give falling
+
+# Eggs come faster as the score goes up, to a limit.
+to quicker_by score: Int returns Float32
+    if score > 60, return 0.7
+    return Float32 of score * 0.7 / 60
+
+to new_egg with score: Int returns Egg
+    kind = Plain
+    chance = random from 1 to 10
+    if chance is 1, kind = Golden
+    if chance is 2 or chance is 3, kind = Rotten
+    hen = random from 0 to 4
+    speed = Float32 of (random from 150 to 210) + (quicker_by score) * 200
+    return Egg(kind: kind, x: Float32 of (56 + hen * 92), y: 84, speed: speed)
+
+# Goes to the lowest egg that isn't rotten.
+to play_for game: Game in changing keys: Keys
+    keys.left = false
+    keys.right = false
+    lowest: Float32 = 0
+    for egg in game.eggs
+        if egg.kind is Rotten or egg.y < lowest, continue
+        lowest = egg.y
+        keys.left = egg.x < game.basket - 10
+        keys.right = egg.x > game.basket + 10
+
+# What is on the screen
+
+constant sky = Colour(red: 120, green: 180, blue: 220)
+constant grass = Colour(red: 90, green: 150, blue: 70)
+constant wood = Colour(red: 130, green: 85, blue: 45)
+constant straw = Colour(red: 200, green: 160, blue: 80)
+constant white = Colour(red: 250, green: 245, blue: 235)
+constant gold = Colour(red: 250, green: 200, blue: 40)
+constant mould = Colour(red: 110, green: 130, blue: 60)
+constant red = Colour(red: 210, green: 50, blue: 40)
+constant orange = Colour(red: 240, green: 150, blue: 40)
+constant dark = Colour(red: 40, green: 35, blue: 45)
+
+to draw game: Game in window: Window
+    fill_all of window with sky
+    fill Box(x: 0, y: ground, width: width, height: height - ground) in window with grass
+    fill Box(x: 0, y: 70, width: width, height: 10) in window with wood
+    for i in 0 to 4
+        draw_hen at (Float32 of (56 + i * 92)) in window
+    for egg in game.eggs
+        draw_egg egg in window
+    draw_basket at game.basket in window
+    write "{game.score}" in window at 14 at 614 with 2 with white
+    for life in 1 to game.lives
+        fill Box(x: width - 26 * Float32 of life, y: 612, width: 18, height: 18) in window with red
+    if game.lives <= 0
+        write "The eggs are broken" in window at 90 at 280 with 2 with dark
+        write "Space starts again" in window at 98 at 310 with 2 with dark
+
+to draw_hen at x: Float32 in window: Window
+    fill Box(x: x - 22, y: 36, width: 44, height: 34) in window with white
+    fill Box(x: x + 10, y: 16, width: 20, height: 28) in window with white
+    fill Box(x: x + 14, y: 8, width: 12, height: 8) in window with red
+    fill Box(x: x + 30, y: 26, width: 10, height: 6) in window with orange
+    fill Box(x: x + 22, y: 22, width: 4, height: 4) in window with dark
+
+to draw_egg egg: Egg in window: Window
+    shell = white
+    if egg.kind is Golden, shell = gold
+    if egg.kind is Rotten, shell = mould
+    fill Box(x: egg.x - 6, y: egg.y - 12, width: 12, height: 24) in window with shell
+    fill Box(x: egg.x - 9, y: egg.y - 6, width: 18, height: 15) in window with shell
+
+to draw_basket at x: Float32 in window: Window
+    half = basket_width / 2
+    fill Box(x: x - half, y: ground - 44, width: basket_width, height: 8) in window with wood
+    fill Box(x: x - half + 6, y: ground - 36, width: basket_width - 12, height: 36) in window with straw
+
+is_demo = "demo" is in arguments
+if is_demo, seed_random with 7
+
+window = open_window about "Egg catcher" by 480 by 640 otherwise fail
+keys = Keys(left: false, right: false, space: false, is_closed: false)
+game = new_game
+best = 0
+rounds = 0
+before = seconds_running
+while not keys.is_closed
+    look_at changing keys
+    seconds = Float32 of (1 / 60)
+    if is_demo
+        play_for game in changing keys
+        rounds = rounds + 1
+        if rounds is 3600, break
+    else
+        pause_seconds 0.005
+        moment = seconds_running
+        seconds = Float32 of (moment - before)
+        before = moment
+        if seconds > 0.1, seconds = 0.1
+    if game.lives > 0
+        move_on changing game by seconds with keys
+        if game.score > best, best = game.score
+    else if keys.space or is_demo
+        game = new_game
+    draw game in window
+    show window
+close_window
+print "Your best score was {best}."

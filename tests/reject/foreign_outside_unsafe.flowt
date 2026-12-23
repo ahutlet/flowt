@@ -1,0 +1,9 @@
+# error: E0142 line 6
+# error: E0142 line 7
+foreign
+    to c_absolute of n: Int32 returns Int32 as abs
+to work returns Int32
+    return c_absolute of 5
+print c_absolute of -5
+unsafe
+    print c_absolute of -5

@@ -1,0 +1,125 @@
+# A window to draw in, with keys. SDL, a library in C, does the work. This is
+# the only file of the game that calls it, so everything that Flowt can't check
+# is here, under "unsafe".
+
+foreign "SDL3"
+    to start_sdl with parts: UInt32 returns Bool as SDL_Init
+    to end_sdl as SDL_Quit
+    to sdl_error returns Text as SDL_GetError
+    to sdl_window about title: Text by width: Int32 by height: Int32 with flags: UInt64 returns Handle or nothing as SDL_CreateWindow
+    to sdl_pen for_window: Handle about name: Text or nothing returns Handle or nothing as SDL_CreateRenderer
+    to sdl_colour pen: Handle with red: UInt8 with green: UInt8 with blue: UInt8 with solid: UInt8 as SDL_SetRenderDrawColor
+    to sdl_clear pen: Handle as SDL_RenderClear
+    to sdl_fill pen: Handle in box: Box as SDL_RenderFillRect
+    to sdl_scale pen: Handle by across: Float32 by down: Float32 as SDL_SetRenderScale
+    to sdl_text pen: Handle at x: Float32 at y: Float32 with words: Text as SDL_RenderDebugText
+    to sdl_show pen: Handle as SDL_RenderPresent
+    to sdl_next_event into changing event: Event returns Bool as SDL_PollEvent
+
+constant video: UInt32 = 32
+constant closed: UInt32 = 256
+constant key_down: UInt32 = 768
+constant key_up: UInt32 = 769
+constant space_key: UInt32 = 44
+constant right_key: UInt32 = 79
+constant left_key: UInt32 = 80
+
+# What SDL writes about a key. Other events are longer, up to 128 bytes, so the
+# last fields only make room for them.
+thing Event
+    kind: UInt32
+    reserved: UInt32
+    time: UInt64
+    window: UInt32
+    keyboard: UInt32
+    key: UInt32
+    letter: UInt32
+    others: UInt16
+    raw: UInt16
+    is_down: Bool
+    is_repeated: Bool
+    room_1: Int
+    room_2: Int
+    room_3: Int
+    room_4: Int
+    room_5: Int
+    room_6: Int
+    room_7: Int
+    room_8: Int
+    room_9: Int
+    room_10: Int
+    room_11: Int
+
+# A part of the window, counted from its left and upper sides.
+public thing Box
+    x: Float32
+    y: Float32
+    width: Float32
+    height: Float32
+
+public thing Colour
+    red: UInt8
+    green: UInt8
+    blue: UInt8
+
+public thing Window
+    pen: Handle
+
+# Which keys are held down, and whether the window was closed.
+public thing Keys
+    left: Bool
+    right: Bool
+    space: Bool
+    is_closed: Bool
+
+public to open_window about title: Text by width: Int32 by height: Int32 returns Window or fails
+    unsafe
+        if not (start_sdl with video), fail "SDL can't start: {sdl_error}"
+        window = sdl_window about title by width by height with 0 otherwise fail "There is no window: {sdl_error}"
+        pen = sdl_pen window about nothing otherwise fail "Nothing can be drawn: {sdl_error}"
+    return Window(pen: pen)
+
+public to close_window
+    unsafe
+        end_sdl
+
+# Finds out what happened since the last time.
+public to look_at changing keys: Keys
+    event = Event(
+        kind: 0, reserved: 0, time: 0, window: 0, keyboard: 0, key: 0, letter: 0, others: 0, raw: 0,
+        is_down: false, is_repeated: false, room_1: 0, room_2: 0, room_3: 0, room_4: 0, room_5: 0,
+        room_6: 0, room_7: 0, room_8: 0, room_9: 0, room_10: 0, room_11: 0,
+    )
+    more = true
+    while more
+        unsafe
+            more = sdl_next_event into changing event
+        if not more, return
+        if event.kind is closed, keys.is_closed = true
+        if event.kind is key_down or event.kind is key_up
+            if event.key is left_key, keys.left = event.is_down
+            if event.key is right_key, keys.right = event.is_down
+            if event.key is space_key, keys.space = event.is_down
+
+public to fill_all of window: Window with colour: Colour
+    unsafe
+        sdl_colour window.pen with colour.red with colour.green with colour.blue with 255
+        sdl_clear window.pen
+
+public to fill box: Box in window: Window with colour: Colour
+    unsafe
+        sdl_colour window.pen with colour.red with colour.green with colour.blue with 255
+        sdl_fill window.pen in box
+
+# Letters are 8 wide and high, times their size.
+public to write words: Text in window: Window at x: Float32 at y: Float32 with size: Float32 with colour: Colour
+    unsafe
+        sdl_colour window.pen with colour.red with colour.green with colour.blue with 255
+        sdl_scale window.pen by size by size
+        sdl_text window.pen at x / size at y / size with words
+        sdl_scale window.pen by 1 by 1
+
+# Everything that was drawn appears at once.
+public to show window: Window
+    unsafe
+        sdl_show window.pen

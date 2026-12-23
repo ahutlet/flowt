@@ -18,6 +18,8 @@ pub struct Program {
     pub stops: Vec<Stop>,
     /// The types of the constants that have a place of their own.
     pub constants: Vec<TypeId>,
+    /// In a library for C programs, the functions that they can call.
+    pub exports: Vec<FunctionId>,
 }
 
 impl Program {
@@ -124,7 +126,8 @@ pub enum End {
     Unreachable,
 }
 
-/// A number, a `Bool` or a function. Everything larger stays in its slot.
+/// A number, a `Bool`, a function or a handle. Everything larger stays in its
+/// slot.
 #[derive(Clone, Copy, Debug)]
 pub enum Operand {
     Value(Value),
@@ -305,6 +308,14 @@ pub enum Instruction {
     CallForeign {
         to: Option<(Value, TypeId)>,
         into: Vec<Slot>,
+        function: String,
+        arguments: Vec<Argument>,
+    },
+    /// Calls any other function in C, with values the way C has them.
+    CallC {
+        to: Option<(Value, TypeId)>,
+        /// Where a result goes that isn't one value.
+        into: Option<Slot>,
         function: String,
         arguments: Vec<Argument>,
     },

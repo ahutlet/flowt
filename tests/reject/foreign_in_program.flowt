@@ -1,4 +1,4 @@
-# error: E0199 line 3
+# error: E0143 line 3
 to beep
     foreign beep
 beep

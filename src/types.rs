@@ -47,6 +47,8 @@ pub enum Type {
         /// Whether the function needs to compare it with `<`.
         compares: bool,
     },
+    /// Something that belongs to C. A program can only keep it and hand it back.
+    Handle,
     /// A function, as a value. [`Types::function`] has how it is called.
     Function,
     /// What a function without a result returns, and the type of `nothing`
@@ -131,6 +133,7 @@ const BUILT_IN: &[(&str, Type)] = &[
     ("UInt32", whole(32, false)),
     ("UInt64", whole(64, false)),
     ("Float32", Type::Decimal { bits: 32 }),
+    ("Handle", Type::Handle),
 ];
 
 const fn whole(bits: u32, signed: bool) -> Type {
@@ -149,6 +152,7 @@ impl Types {
     pub const TEXT: TypeId = TypeId(3);
     pub const UNKNOWN: TypeId = TypeId(4);
     pub const NOTHING: TypeId = TypeId(5);
+    pub const HANDLE: TypeId = TypeId(14);
 
     pub fn built_in() -> Types {
         let mut types = Types {
@@ -505,6 +509,7 @@ impl Types {
             }
             (_, Type::Decimal { .. }) => format!("{name} (a small decimal number)"),
             (_, Type::Bool) => format!("{name} (true or false)"),
+            (_, Type::Handle) => format!("{name} (something that belongs to C)"),
             (_, Type::Maybe(inner)) => format!("{} or nothing", self.described(inner)),
             _ => name,
         }
@@ -539,10 +544,15 @@ impl Types {
         matches!(self.get(id), Type::Whole { signed: true, .. })
     }
 
-    /// Whether it is one number, a `Bool` or a function. Everything else is made
-    /// of parts.
+    /// Whether it is one number, a `Bool`, a function or a handle. Everything
+    /// else is made of parts.
     pub fn is_single(&self, id: TypeId) -> bool {
-        self.is_number(id) || matches!(self.get(id), Type::Bool | Type::Function)
+        self.is_number(id) || self.get(id) == Type::Bool || self.is_pointer(id)
+    }
+
+    /// Whether it is only a place in memory, which can't be shown.
+    pub fn is_pointer(&self, id: TypeId) -> bool {
+        matches!(self.get(id), Type::Function | Type::Handle)
     }
 
     /// What a list holds.

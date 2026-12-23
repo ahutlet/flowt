@@ -1,0 +1,10 @@
+E0142 tests/reject/foreign_outside_unsafe.flowt line 6
+        return c_absolute of 5
+               ^^^^^^^^^^
+c_absolute is a function in C, where Flowt can't check what happens. So it can only be called under "unsafe".
+Fix: write a line with only "unsafe" above this one, and indent this one under it.
+E0142 tests/reject/foreign_outside_unsafe.flowt line 7
+    print c_absolute of -5
+          ^^^^^^^^^^
+c_absolute is a function in C, where Flowt can't check what happens. So it can only be called under "unsafe".
+Fix: write a line with only "unsafe" above this one, and indent this one under it.

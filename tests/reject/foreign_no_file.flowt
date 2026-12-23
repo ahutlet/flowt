@@ -1,0 +1,4 @@
+# error: E0133 line 2
+foreign "parts/none.c"
+    to work
+print 1

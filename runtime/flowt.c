@@ -143,6 +143,7 @@ enum {
     STACK_RESERVE = 256 << 10,
 };
 
+#ifndef FLOWT_LIBRARY
 static void find_stack_limit(char **arguments) {
     size_t size = USUAL_STACK;
     char *top = __builtin_frame_address(0);
@@ -166,11 +167,19 @@ static void find_stack_limit(char **arguments) {
     size_t reserve = size / 4 < STACK_RESERVE ? size / 4 : STACK_RESERVE;
     flowt_stack_limit = top - size + reserve;
 }
+#endif
 
 /* What the program was started with, for the library. */
 int flowt_argument_count;
 char **flowt_arguments_given;
 
+#ifdef FLOWT_LIBRARY
+/* For a C program. The constants get their values before anything can use them.
+ * There is no limit for the stack, because C can call from any thread. */
+__attribute__((constructor)) static void start_library(void) {
+    flowt_main();
+}
+#else
 int main(int count, char **arguments) {
     flowt_argument_count = count;
     flowt_arguments_given = arguments;
@@ -181,6 +190,7 @@ int main(int count, char **arguments) {
     }
     return 0;
 }
+#endif
 
 /* Whole numbers */
 

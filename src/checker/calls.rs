@@ -13,7 +13,7 @@ impl<'a> Checker<'a> {
         };
         let header = self.headers.get(name, value.span.file)?;
         match header.function {
-            Function::Defined(id) if !header.parameters.is_empty() => {
+            Function::Defined(id) if !header.parameters.is_empty() && header.foreign.is_none() => {
                 self.binding(name).is_none().then_some(id)
             }
             _ => None,

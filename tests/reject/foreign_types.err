@@ -1,0 +1,50 @@
+E0271 tests/reject/foreign_types.flowt line 16
+        to a of names: List of Text
+                       ^^^^^^^^^^^^
+A function in C can't get a List of Text like this.
+Fix: use a number, a Bool, a Text, a Handle, a thing or a list of numbers, or a function that works with these. A Text and a Handle can also be "or nothing".
+E0271 tests/reject/foreign_types.flowt line 17
+        to b of bird: Bird
+                      ^^^^
+A function in C can't get a Bird like this.
+Fix: use a number, a Bool, a Text, a Handle, a thing or a list of numbers, or a function that works with these. A Text and a Handle can also be "or nothing".
+E0271 tests/reject/foreign_types.flowt line 18
+        to c of ages: Map of Text to Int
+                      ^^^^^^^^^^^^^^^^^^
+A function in C can't get a Map of Text to Int like this.
+Fix: use a number, a Bool, a Text, a Handle, a thing or a list of numbers, or a function that works with these. A Text and a Handle can also be "or nothing".
+E0271 tests/reject/foreign_types.flowt line 19
+        to d returns List of Int
+                     ^^^^^^^^^^^
+A function in C can't return a List of Int.
+Fix: use a number, a Bool, a Text or a Handle. The last two can also be "or nothing".
+E0271 tests/reject/foreign_types.flowt line 20
+        to e of n: Int or nothing
+                   ^^^^^^^^^^^^^^
+A function in C can't get an Int or nothing like this.
+Fix: use a number, a Bool, a Text, a Handle, a thing or a list of numbers, or a function that works with these. A Text and a Handle can also be "or nothing".
+E0271 tests/reject/foreign_types.flowt line 21
+        to f returns Int or nothing
+                     ^^^^^^^^^^^^^^
+A function in C can't return an Int or nothing.
+Fix: use a number, a Bool, a Text or a Handle. The last two can also be "or nothing".
+E0271 tests/reject/foreign_types.flowt line 22
+        to g changing name: Text
+                            ^^^^
+A function in C can't get Text like this.
+Fix: use a number, a Bool, a Text, a Handle, a thing or a list of numbers, or a function that works with these. A Text and a Handle can also be "or nothing".
+E0271 tests/reject/foreign_types.flowt line 23
+        to h by act: (function of Text)
+                     ^^^^^^^^^^^^^^^^^^
+A function in C can't get a function of Text like this.
+Fix: use a number, a Bool, a Text, a Handle, a thing or a list of numbers, or a function that works with these. A Text and a Handle can also be "or nothing".
+E0271 tests/reject/foreign_types.flowt line 24
+        to i returns Bird
+                     ^^^^
+A function in C can't return a Bird.
+Fix: use a number, a Bool, a Text or a Handle. The last two can also be "or nothing".
+E0271 tests/reject/foreign_types.flowt line 25
+        to j by act: (function of Int returns Int or fails)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+A function in C can't get a function of Int returns Int or fails like this.
+Fix: use a number, a Bool, a Text, a Handle, a thing or a list of numbers, or a function that works with these. A Text and a Handle can also be "or nothing".

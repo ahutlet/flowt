@@ -1,0 +1,9 @@
+# error: E0143 line 6
+# error: E0143 line 7
+# error: E0143 line 8
+# These belong to every Flowt program.
+foreign
+    to start as main
+    to stop as flowt_stop
+    to count_all as
+print 1

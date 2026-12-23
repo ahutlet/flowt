@@ -1,0 +1,5 @@
+# error: E0268 line 4
+foreign
+    to c_absolute of n: Int32 returns Int32 as abs
+act: function of Int32 returns Int32 = c_absolute
+print act of 5

@@ -1,0 +1,5 @@
+E0133 tests/reject/foreign_no_file.flowt line 2
+    foreign "parts/none.c"
+            ^^^^^^^^^^^^^^
+There is no file called tests/reject/parts/none.c.
+Fix: check its name. A file is found from the folder of the one that uses it.

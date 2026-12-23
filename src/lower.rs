@@ -27,6 +27,7 @@ pub fn lower(program: &typed::Program, frees: &[Frees], types: &Types) -> Progra
         letters: shared.letters,
         stops: shared.stops,
         constants: program.constants.clone(),
+        exports: program.exports.iter().copied().map(function_of).collect(),
     };
     check_room(&mut lowered, used);
     lowered
@@ -120,6 +121,10 @@ fn check_room(program: &mut Program, bodies: &[Body]) {
                 .collect()
         })
         .collect();
+
+    let mut calls = calls;
+    let exports = program.exports.iter().map(|function| function.0 as usize);
+    calls[0].extend(exports);
 
     // Walk the calls from the top level. A call to a function that is still
     // being walked closes a cycle, and every cycle has one.
@@ -429,7 +434,7 @@ impl<'a> Lowering<'a> {
     }
 
     /// A function that only calls one in C.
-    fn foreign(&mut self, function: &str, body: &Body) {
+    fn foreign(&mut self, foreign: &typed::Foreign, body: &Body) {
         let mut arguments = Vec::new();
         for parameter in &body.parameters {
             let slot = self.slot_of(parameter.local);
@@ -438,6 +443,21 @@ impl<'a> Lowering<'a> {
                 false => Argument::Value(self.load(slot), self.type_of(slot)),
             });
         }
+        let function = match foreign {
+            typed::Foreign::Library(function) => function,
+            typed::Foreign::Any(function) => {
+                let is_value = self.types.is_single(body.result);
+                let to = is_value.then(|| (self.value(), body.result));
+                self.push(Instruction::CallC {
+                    to,
+                    into: self.result_slots.first().copied(),
+                    function: function.clone(),
+                    arguments,
+                });
+                self.end(End::Return(to.map(|(value, _)| Operand::Value(value))));
+                return;
+            }
+        };
         let any = body.any.iter();
         arguments.extend(any.map(|&(ty, compares)| Argument::Type { ty, compares }));
         let ty = match body.can_fail {
@@ -2090,7 +2110,7 @@ impl<'a> Lowering<'a> {
                 typed::Piece::Rounded(value, decimals) => {
                     Piece::Rounded(self.expression(value), value.ty, *decimals)
                 }
-                typed::Piece::Value(value) if self.types.function(value.ty).is_some() => {
+                typed::Piece::Value(value) if self.types.is_pointer(value.ty) => {
                     // What it does can't be shown, so this says what it is.
                     self.expression(value);
                     let name = self.types.name(value.ty).to_string();

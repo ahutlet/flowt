@@ -408,7 +408,8 @@ impl Format<'_> {
         }
     }
 
-    /// Whether this line starts a function, a thing or a choice.
+    /// Whether this line starts a function, a thing, a choice or a block with
+    /// functions in C.
     fn is_definition(&self, code: &Code) -> bool {
         let word = |at: usize| match self.kind(at) {
             TokenKind::Word(word) => Some(*word),
@@ -422,7 +423,12 @@ impl Format<'_> {
             Some(Word::Public) => word(code.first + 1),
             first => first,
         };
-        code.level == 0 && !is_store && matches!(first, Some(Word::To | Word::Thing | Word::Choice))
+        code.level == 0
+            && !is_store
+            && matches!(
+                first,
+                Some(Word::To | Word::Thing | Word::Choice | Word::Foreign)
+            )
     }
 
     /// One empty line at most, none at the start of a block, and one around
@@ -583,7 +589,10 @@ pub fn outline(id: FileId, file: &SourceFile) -> Result<String, Failure> {
             true => text,
             false => format!("{text}  # line {number}"),
         });
-        shows_block = matches!(first, TokenKind::Word(Word::Thing | Word::Choice));
+        shows_block = matches!(
+            first,
+            TokenKind::Word(Word::Thing | Word::Choice | Word::Foreign)
+        );
         program = program.or(None);
     }
     if let Some((first, last)) = program {

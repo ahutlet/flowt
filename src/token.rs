@@ -38,10 +38,9 @@ spelled! {
         Of "of", About "about", To "to", From "from", With "with", In "in", By "by",
         Into "into", At "at",
         Use "use", Choice "choice", Match "match", Constant "constant",
-        // Kept for later (SPEC.md section 15). The library already has `foreign`.
-        Parallel "parallel", Unsafe "unsafe",
-        Async "async", Wait "wait", Share "share", Try "try", As "as", Needs "needs",
-        Foreign "foreign",
+        Parallel "parallel", Unsafe "unsafe", Foreign "foreign", As "as",
+        // Kept for later (SPEC.md section 15).
+        Async "async", Wait "wait", Share "share", Try "try", Needs "needs",
     }
 }
 
@@ -54,7 +53,7 @@ impl Word {
     /// Whether it will start a line in a later version.
     pub fn is_planned(self) -> bool {
         use Word::*;
-        matches!(self, Unsafe | Async | Wait | Share | Foreign)
+        matches!(self, Async | Wait | Share)
     }
 }
 

@@ -113,6 +113,11 @@ codes! {
     E0140,
     /// Leaving a parallel loop.
     E0141,
+    /// Calling C outside of `unsafe`, or an `unsafe` that is written wrongly or
+    /// not needed.
+    E0142,
+    /// A `foreign` block that is written wrongly.
+    E0143,
     /// Part of Flowt, but not built yet.
     E0199,
 
@@ -256,6 +261,10 @@ codes! {
     E0269,
     /// A parallel loop through something that isn't a list or a range.
     E0270,
+    /// A type that C doesn't know.
+    E0271,
+    /// A function in C that is described in two ways.
+    E0272,
 
     // Ownership.
     /// Using a value after giving it away.

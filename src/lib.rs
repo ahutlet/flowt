@@ -15,6 +15,7 @@
 //! | LLVM output | [`llvm`] | textual LLVM IR, which `clang` builds |
 
 pub mod ast;
+pub mod c_header;
 pub mod checker;
 pub mod diagnostic;
 pub mod driver;

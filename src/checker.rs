@@ -21,6 +21,7 @@ mod any;
 mod calls;
 mod choices;
 mod facts;
+mod foreign;
 mod functions;
 mod maps;
 mod missing;
@@ -33,6 +34,7 @@ pub fn check<'a>(
     headers: &'a Headers,
     types: &'a mut Types,
     sources: &'a Sources,
+    is_library: bool,
 ) -> (Program, Vec<Diagnostic>) {
     let bodies = program
         .functions
@@ -52,6 +54,7 @@ pub fn check<'a>(
         known_instances: HashMap::new(),
         checked: HashSet::new(),
         constants: HashMap::new(),
+        in_c: HashMap::new(),
         plain_things: HashMap::new(),
         making: HashMap::new(),
         making_depth: 0,
@@ -87,6 +90,10 @@ pub fn check<'a>(
         any: Vec::new(),
         constants: frame.constants.into_iter().collect(),
     };
+    let exports = match is_library {
+        true => checker.exports(),
+        false => Vec::new(),
+    };
     let called = checker.instances.len();
     checker.check_uncalled();
     checker.check_constants_clash();
@@ -100,6 +107,7 @@ pub fn check<'a>(
         functions,
         called,
         constants,
+        exports,
     };
     (program, checker.errors)
 }
@@ -199,6 +207,8 @@ struct Checker<'a> {
     /// Functions with at least one instance.
     checked: HashSet<FunctionId>,
     constants: HashMap<(FileId, String), choices::Constant<'a>>,
+    /// The functions in C, with where each was described first.
+    in_c: HashMap<String, (Span, Vec<foreign::InC>)>,
     /// The type of each thing and choice that isn't for any type, by its place
     /// in the headers.
     plain_things: HashMap<usize, TypeId>,

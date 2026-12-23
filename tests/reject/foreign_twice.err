@@ -1,0 +1,5 @@
+E0272 tests/reject/foreign_twice.flowt line 4
+        to other_absolute of n: Int returns Int as abs
+           ^^^^^^^^^^^^^^
+This is the same function in C as on line 3, and the types there are different.
+Fix: describe it once.

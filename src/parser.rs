@@ -31,6 +31,7 @@ pub fn parse(tokens: &[Token], headers: &Headers, sources: &Sources) -> (Program
         errors: Vec::new(),
         depth: 0,
         loops: 0,
+        calls_c: None,
         parallel: None,
         functions: Vec::new(),
         constants: Vec::new(),
@@ -67,6 +68,8 @@ struct Parser<'a> {
     errors: Vec<Diagnostic>,
     depth: usize,
     loops: usize,
+    /// Under `unsafe`: whether something there calls a function in C.
+    calls_c: Option<bool>,
     /// Inside a parallel loop: how many loops are around it.
     parallel: Option<usize>,
     functions: Vec<(FunctionId, Block)>,
@@ -168,6 +171,14 @@ impl<'a> Parser<'a> {
             let start = self.at;
             let errors = self.errors.len();
             let is_if = self.is_word(Word::If);
+            if self.is_word(Word::Unsafe) && !self.next_is_store() {
+                // What it creates lives on after it, so its lines belong here.
+                match self.unsafe_block() {
+                    Ok(block) => statements.extend(block.statements),
+                    Err(Reported) => self.recover(start, false),
+                }
+                continue;
+            }
             let after_comma_if = self.is_word(Word::Else) && self.follows_comma_if(start);
             match self.statement(after_comma_if) {
                 Ok(Some(statement)) => statements.push(statement),
@@ -179,6 +190,33 @@ impl<'a> Parser<'a> {
             }
         }
         Block { statements }
+    }
+
+    /// `unsafe`, and the lines under it that can call functions in C.
+    fn unsafe_block(&mut self) -> Result<Block> {
+        let start = self.advance();
+        if *self.kind() != TokenKind::NewLine {
+            let message = "\"unsafe\" goes on a line of its own.";
+            return self.error(
+                Diagnostic::new(Code::E0142, start, message)
+                    .fix("indent what belongs to it on the lines below."),
+            );
+        }
+        let outer = self.calls_c.replace(false);
+        let errors = self.errors.len();
+        let block = self.block(start);
+        let calls_c = std::mem::replace(&mut self.calls_c, outer);
+        let block = block?;
+        if calls_c == Some(false) && self.errors.len() == errors {
+            let message =
+                "Nothing under this \"unsafe\" calls a function in C, so it isn't needed.";
+            let error = Diagnostic::new(Code::E0142, start, message);
+            self.errors.push(error.fix("leave it out."));
+        }
+        if let Some(outer) = &mut self.calls_c {
+            *outer |= calls_c == Some(true);
+        }
+        Ok(block)
     }
 
     /// In a line like `x = 1 // the first one`, the mistake isn't in the words
@@ -418,6 +456,22 @@ impl<'a> Parser<'a> {
                     )
                     .fix("put it after a value, or write \"else\" for the rest of an \"if\"."),
                 );
+            }
+            TokenKind::Word(Word::Foreign) if !self.next_is_store() => {
+                // The header pass has read it, and explained any mistakes.
+                let result = match self.headers.is_foreign_at(self.at) {
+                    true => Ok(None),
+                    false => self.error(
+                        Diagnostic::new(
+                            Code::E0143,
+                            start,
+                            "Functions in C can't be described inside another block.",
+                        )
+                        .fix("move it out to the start of a line, above or below this block."),
+                    ),
+                };
+                self.skip_definition();
+                return result;
             }
             TokenKind::Word(word) if word.is_planned() && !self.next_is_store() => {
                 let result = self.error(Diagnostic::new(
@@ -1657,7 +1711,7 @@ impl<'a> Parser<'a> {
         };
         let value = self.values.get(name).cloned();
         let header = value.or_else(|| self.headers.get_shared(name, self.file).cloned())?;
-        let is_own = matches!(header.function, Function::Defined(_));
+        let is_own = matches!(header.function, Function::Defined(_)) && header.foreign.is_none();
         let starts = match header.first_connector() {
             Some(connector) => *self.next_kind() == TokenKind::Word(connector),
             // Its name alone is the function itself, as a value.
@@ -1679,6 +1733,21 @@ impl<'a> Parser<'a> {
         let start = self.span();
         if header.function == Function::Broken {
             return Err(Reported);
+        }
+        if header.foreign.is_some() {
+            match &mut self.calls_c {
+                Some(calls_c) => *calls_c = true,
+                None => {
+                    let message = format!(
+                        "{} is a function in C, where Flowt can't check what happens. So it can only be called under \"unsafe\".",
+                        header.name
+                    );
+                    let error = Diagnostic::new(Code::E0142, start, message);
+                    return self.error(error.fix(
+                        "write a line with only \"unsafe\" above this one, and indent this one under it.",
+                    ));
+                }
+            }
         }
         self.advance();
         let mut arguments = Vec::new();

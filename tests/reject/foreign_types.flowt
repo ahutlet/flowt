@@ -1,0 +1,26 @@
+# error: E0271 line 16
+# error: E0271 line 17
+# error: E0271 line 18
+# error: E0271 line 19
+# error: E0271 line 20
+# error: E0271 line 21
+# error: E0271 line 22
+# error: E0271 line 23
+# error: E0271 line 24
+# error: E0271 line 25
+# Only what C knows can go there.
+thing Bird
+    name: Text
+    eggs: Int
+foreign
+    to a of names: List of Text
+    to b of bird: Bird
+    to c of ages: Map of Text to Int
+    to d returns List of Int
+    to e of n: Int or nothing
+    to f returns Int or nothing
+    to g changing name: Text
+    to h by act: (function of Text)
+    to i returns Bird
+    to j by act: (function of Int returns Int or fails)
+print 1

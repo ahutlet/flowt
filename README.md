@@ -11,8 +11,8 @@
   <a href="https://github.com/ahutlet/flowt/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/ahutlet/flowt/ci.yml?branch=main&style=for-the-badge&label=CI" alt="CI status"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/ahutlet/flowt?style=for-the-badge" alt="Licence"></a>
   <br>
-  <a href="SPEC.md"><img src="https://img.shields.io/badge/spec-v0.18-blue?style=for-the-badge" alt="Spec version"></a>
-  <a href="SPEC.md#14-milestones"><img src="https://img.shields.io/badge/milestone-13%20of%2014-blue?style=for-the-badge" alt="Milestone 13 of 14"></a>
+  <a href="SPEC.md"><img src="https://img.shields.io/badge/spec-v0.19-blue?style=for-the-badge" alt="Spec version"></a>
+  <a href="SPEC.md#14-milestones"><img src="https://img.shields.io/badge/milestone-14%20of%2014-blue?style=for-the-badge" alt="Milestone 14 of 14"></a>
   <a href="https://github.com/ahutlet/flowt/commits/main"><img src="https://img.shields.io/github/last-commit/ahutlet/flowt?style=for-the-badge" alt="Last commit"></a>
 </p>
 
@@ -43,16 +43,21 @@ There is more in [examples](examples), and the whole language is described in
 
 ## Status
 
-Flowt is at an early stage and isn't ready for real work. Milestones 1 to 13
-are done: numbers, text, loops, your own functions, lists, maps, sets, things,
-memory that is checked when the program is built, speed close to C, values that
-may be missing, values that have one of several shapes, functions for any type,
-loops on several cores, and a library for text, files, input, sorting, web
-pages and the clock. That is enough for small tools and games, such as
-[one that searches files](examples/find_text.flowt),
-[one in a dark cellar](examples/dark_cellar.flowt),
-[a small database](examples/farm_records.flowt) and
-[a web site](examples/web/farm_site.flowt).
+Flowt is at an early stage and isn't ready for real work. The 14 milestones of
+the first plan are done: numbers, text, loops, your own functions, lists, maps,
+sets, things, memory that is checked when the program is built, speed close to
+C, values that may be missing, values that have one of several shapes,
+functions for any type, loops on several cores, calling C, and a library for
+text, files, input, sorting, web pages and the clock. The examples show what
+that is enough for:
+
+- [a tool that searches files](examples/find_text.flowt)
+- [a small database](examples/farm_records.flowt)
+- [a web site](examples/web/farm_site.flowt)
+- [a game in the terminal](examples/dark_cellar.flowt), and
+  [one in a window](examples/egg_catcher/egg_catcher.flowt), which needs SDL3
+
+<p align="center"><img src="docs/egg_catcher.png" width="240" alt="Hens drop eggs, and a basket catches them"></p>
 
 The first stage of the compiler, the lexer, is also written
 [in Flowt](compiler/lexer.flowt). It gives the same tokens as the one in Rust
@@ -73,7 +78,7 @@ for every program here.
 | 11. Larger programs | functions as values, several files, libraries | done |
 | 12. Tools | formatter, outline, editor support | done |
 | 13. Several things at once | parallel loops, the network | done |
-| 14. Calling C | using existing C libraries | next |
+| 14. Calling C | using C libraries, and being used by C | done |
 
 ## Speed
 
@@ -116,7 +121,7 @@ cargo build --release
 | Command | Does |
 |---|---|
 | `flowt run file.flowt` | builds and runs. What follows goes to the program |
-| `flowt build file.flowt` | makes an optimized program in the current folder |
+| `flowt build file.flowt` | makes an optimized program in the current folder. With `--library` it makes a library for C programs |
 | `flowt check file.flowt` | looks for mistakes without building |
 | `flowt fmt file.flowt` | puts a file, or every file in a folder, into the one official format |
 | `flowt outline file.flowt` | shows what is in a file, without the bodies of its functions |

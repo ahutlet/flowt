@@ -1,0 +1,15 @@
+# From the library of C itself, and from the one for math.
+foreign
+    to c_absolute of n: Int32 returns Int32 as abs
+    to variable of name: Text returns Text or nothing as getenv
+foreign "m"
+    to cosine of x: Float returns Float as cos
+
+to turn of x: Float returns Float
+    unsafe
+        return cosine of x
+
+unsafe
+    print c_absolute of -5
+    print variable of "NO_SUCH_VARIABLE" is nothing
+print turn of 0.0

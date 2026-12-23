@@ -52,6 +52,8 @@ pub struct Header {
     /// `returns nothing or fails`.
     pub can_fail: bool,
     pub is_public: bool,
+    /// The name of the function in C that this is.
+    pub foreign: Option<String>,
     pub function: Function,
     /// Where the name is written. Built-in functions have no place.
     pub span: Option<Span>,
@@ -86,6 +88,7 @@ impl Header {
             compares: Vec::new(),
             can_fail: false,
             is_public: false,
+            foreign: None,
             function,
             span: None,
         }
@@ -234,6 +237,10 @@ pub struct Headers {
     definitions: HashMap<usize, Definition>,
     /// The token each thing's definition starts with.
     thing_starts: HashSet<usize>,
+    /// The same for blocks with functions in C.
+    foreign_starts: HashSet<usize>,
+    /// The libraries and files with these functions, and which file says so.
+    pub libraries: Vec<Name>,
 }
 
 impl Headers {
@@ -292,6 +299,10 @@ impl Headers {
         let shapes: Vec<&str> = thing.shapes.iter().map(|s| &s.name.text[..]).collect();
         let error = Diagnostic::new(Code::E0110, span, message);
         Some(error.fix(format!("use one of its shapes: {}.", shapes.join(", "))))
+    }
+
+    pub fn is_foreign_at(&self, token: usize) -> bool {
+        self.foreign_starts.contains(&token)
     }
 
     pub fn is_thing_at(&self, token: usize) -> bool {
@@ -395,10 +406,12 @@ impl Headers {
         self.file = file;
         self.definitions.clear();
         self.thing_starts.clear();
+        self.foreign_starts.clear();
         let first = self.headers.len();
         let mut reader = Reader {
             tokens,
             at: 0,
+            is_foreign: false,
             sources,
             errors: Vec::new(),
         };
@@ -433,6 +446,7 @@ impl Headers {
                     }
                 }
                 TokenKind::Word(Word::To) if starts => reader.definition(start, self),
+                TokenKind::Word(Word::Foreign) if starts => reader.foreign(start, self),
                 TokenKind::Word(Word::Thing) if starts => reader.thing(start, self),
                 TokenKind::Word(Word::Choice) if starts => reader.choice(start, self),
                 _ => {}
@@ -548,6 +562,7 @@ pub fn uses(tokens: &[Token], sources: &Sources) -> (Vec<Use>, Vec<Diagnostic>) 
     let mut reader = Reader {
         tokens,
         at: 0,
+        is_foreign: false,
         sources,
         errors: Vec::new(),
     };
@@ -640,6 +655,8 @@ struct Reported;
 struct Reader<'a> {
     tokens: &'a [Token],
     at: usize,
+    /// Under `foreign`.
+    is_foreign: bool,
     sources: &'a Sources,
     errors: Vec<Diagnostic>,
 }
@@ -718,6 +735,150 @@ impl<'a> Reader<'a> {
         self.error(error.fix(
             "write it like this: use \"shapes.flowt\". For a file in a folder: use \"parts/shapes.flowt\".",
         ))
+    }
+
+    /// `foreign "SDL3"`, and the functions under it.
+    fn foreign(&mut self, start: usize, headers: &mut Headers) {
+        headers.foreign_starts.insert(start);
+        self.at += 1;
+        let _ = self.foreign_library(headers);
+        self.skip_to_line_end();
+        self.at += usize::from(*self.kind() == TokenKind::NewLine);
+        if *self.kind() != TokenKind::Indent {
+            let span = self.tokens[start].span;
+            let _ = self.foreign_error::<()>(span, "There is no function under this.");
+            return;
+        }
+        self.at += 1;
+        let mut depth = 0;
+        while *self.kind() != TokenKind::End {
+            match self.kind() {
+                TokenKind::Outdent if depth == 0 => {
+                    self.at += 1;
+                    return;
+                }
+                TokenKind::Outdent => depth -= 1,
+                TokenKind::Indent => {
+                    if depth == 0 {
+                        let message = "A function in C has no lines under it here.";
+                        let _ = self.foreign_error::<()>(self.tokens[self.at + 1].span, message);
+                    }
+                    depth += 1;
+                }
+                TokenKind::Word(Word::To | Word::Public) if depth == 0 => {
+                    self.is_foreign = true;
+                    self.definition(self.at, headers);
+                    self.is_foreign = false;
+                }
+                TokenKind::NewLine => {}
+                _ => {
+                    if depth == 0 {
+                        let message = "Only the first lines of functions go under \"foreign\".";
+                        let _ = self.foreign_error::<()>(self.span(), message);
+                    }
+                    self.skip_to_line_end();
+                }
+            }
+            self.at += usize::from(*self.kind() != TokenKind::End);
+        }
+    }
+
+    /// The library after `foreign`. Without one the functions are in the library
+    /// of C itself.
+    fn foreign_library(&mut self, headers: &mut Headers) -> Result<(), Reported> {
+        let span = self.span();
+        let name = match self.kind() {
+            TokenKind::NewLine | TokenKind::End => return Ok(()),
+            TokenKind::Text(pieces) => match &pieces[..] {
+                [Piece::Letters(name)] => name.as_str(),
+                _ => "",
+            },
+            _ => {
+                let message = "The name of a library goes between quotes.";
+                return self.foreign_error(span, message);
+            }
+        };
+        let is_plain = |c: char| c.is_ascii_alphanumeric() || "_.+-/".contains(c);
+        if !name.starts_with(|c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '_'))
+            || !name.contains(|c: char| c.is_ascii_alphanumeric())
+            || !name.chars().all(is_plain)
+        {
+            let message = "This can't be the name of a library, or of a file with C code.";
+            return self.foreign_error(span, message);
+        }
+        self.at += 1;
+        if !matches!(self.kind(), TokenKind::NewLine | TokenKind::End) {
+            let message = "Only one library goes after \"foreign\".";
+            return self.foreign_error(self.span(), message);
+        }
+        let text = name.to_string();
+        headers.libraries.push(Name { text, span });
+        Ok(())
+    }
+
+    fn foreign_error<T>(&mut self, span: Span, message: &str) -> Result<T, Reported> {
+        self.error(Diagnostic::new(Code::E0143, span, message).fix(
+            "write \"foreign\" and the library, like \"foreign \"SDL3\"\", and under it a line for each function, like \"to pause of time: UInt32 as SDL_Delay\".",
+        ))
+    }
+
+    /// The name in C, after `as`. It is the same as the one here without that.
+    fn name_in_c(&mut self, name: &str) -> Result<String, Reported> {
+        let span = self.span();
+        if !self.eat_word(Word::As) {
+            return Ok(name.to_string());
+        }
+        let name = match self.kind() {
+            TokenKind::Name(name) | TokenKind::TypeName(name) => name.clone(),
+            TokenKind::Word(word) => word.text().to_string(),
+            _ => {
+                let message = "The name that the function has in C comes after \"as\".";
+                let error = Diagnostic::new(Code::E0143, self.here_or_before(), message);
+                return self.error(error.fix("write it without quotes, like \"as SDL_Delay\"."));
+            }
+        };
+        self.at += 1;
+        if name == "main" || name.starts_with("flowt_") {
+            let message = format!("{name} is a part of every Flowt program already.");
+            let span = span.to(self.tokens[self.at - 1].span);
+            return self.error(Diagnostic::new(Code::E0143, span, message));
+        }
+        Ok(name)
+    }
+
+    /// What a function in C can't have in its first line.
+    fn check_foreign(
+        &mut self,
+        span: Span,
+        parameters: &[Parameter],
+        any: &[Name],
+        can_fail: bool,
+    ) -> Result<(), Reported> {
+        for parameter in parameters {
+            let place = parameter.span.expect("it is written here");
+            let name = &parameter.name;
+            if parameter.written_type.is_none() {
+                let message = format!("C has to know what {name} is, so it needs a type.");
+                let error = Diagnostic::new(Code::E0143, place, message);
+                return self.error(error.fix(format!("write it like \"{name}: Int32\".")));
+            }
+            if parameter.mode == Mode::Take {
+                let message =
+                    "C doesn't know when a value of Flowt has to go, so it can't take one.";
+                let error = Diagnostic::new(Code::E0143, place, message);
+                return self.error(error.fix("leave out \"take\"."));
+            }
+        }
+        if let Some(name) = any.first() {
+            let message = "A function in C is for the types it was written for, and not for any.";
+            return self.error(Diagnostic::new(Code::E0143, name.span, message));
+        }
+        if can_fail {
+            let message = "A function in C has no reason to fail with. Many return a number or a Bool that says how it went.";
+            let error = Diagnostic::new(Code::E0143, span, message);
+            return self.error(error.fix("leave out \"or fails\", and check what it returns."));
+        }
+        Ok(())
     }
 
     fn definition(&mut self, start: usize, headers: &mut Headers) {
@@ -1292,6 +1453,13 @@ impl<'a> Reader<'a> {
             true => self.needs(&any)?,
             false => Vec::new(),
         };
+        let foreign = match self.is_foreign {
+            true => {
+                self.check_foreign(span, &parameters, &any, can_fail)?;
+                Some(self.name_in_c(&function_name)?)
+            }
+            false => None,
+        };
         self.end(&function_name)?;
         Ok(Header {
             name: function_name,
@@ -1301,6 +1469,7 @@ impl<'a> Reader<'a> {
             compares,
             can_fail,
             is_public,
+            foreign,
             function: Function::Defined(FunctionId(0)),
             span: Some(span),
         })

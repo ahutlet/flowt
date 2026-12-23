@@ -1,0 +1,10 @@
+# milestone: 14
+foreign "m"
+    to cosine of angle: Float returns Float as cos
+    to power of base: Float by exponent: Float returns Float as pow
+
+to height at angle: Float returns Float
+    unsafe
+        return power of (cosine of angle) by 2.0
+
+print height at 0.0                     # 1.0

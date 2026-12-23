@@ -27,6 +27,9 @@ impl<'a> Checker<'a> {
             };
             self.signatures.push(Signature { parameters, result });
             self.frame.type_names.clear();
+            if header.foreign.is_some() {
+                self.check_types_for_c(header, id);
+            }
             if header.is_public {
                 let written = header
                     .parameters
@@ -373,6 +376,29 @@ impl<'a> Checker<'a> {
             self.bind(&parameter.name, binding);
         }
         let name = header.span.expect("defined functions have a place");
+        if let Some(foreign) = &header.foreign {
+            let state = &mut self.instances[instance.0 as usize];
+            let result = *state.result.get_or_insert(Types::NOTHING);
+            let block = Block {
+                id: self.block_id(),
+                statements: Vec::new(),
+            };
+            let frame = std::mem::replace(&mut self.frame, outer);
+            self.instances[instance.0 as usize].body = Some(Body {
+                name: Some(name),
+                name_text: header.name.clone(),
+                parameters,
+                types_written: true,
+                result,
+                can_fail: false,
+                locals: frame.locals,
+                block,
+                foreign: Some(Foreign::Any(foreign.clone())),
+                any: Vec::new(),
+                constants: Vec::new(),
+            });
+            return instance;
+        }
         let written = self.bodies[&id];
         let (block, foreign) = match &written.statements[..] {
             [
@@ -383,7 +409,10 @@ impl<'a> Checker<'a> {
             ] => {
                 let id = self.block_id();
                 let statements = Vec::new();
-                (Block { id, statements }, Some(function.clone()))
+                (
+                    Block { id, statements },
+                    Some(Foreign::Library(function.clone())),
+                )
             }
             _ => {
                 let errors = self.errors.len();

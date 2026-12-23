@@ -20,6 +20,8 @@ pub struct Options {
     pub format: Format,
     /// Mark functions for AddressSanitizer.
     pub sanitize: Option<Sanitizer>,
+    /// The name of the library, if this is one for C programs.
+    pub library: Option<String>,
 }
 
 /// The runtime only uses a pointer until it returns, which is what `nocapture`
@@ -116,6 +118,11 @@ pub fn write(
     };
     let _ = writeln!(out, "@flowt_stack_limit = external {is_each}global ptr");
 
+    // Two libraries in one program each have their own.
+    let hidden = match options.library {
+        Some(_) => "hidden ",
+        None => "",
+    };
     for (code, name, message) in [
         (
             Code::E0903,
@@ -136,7 +143,7 @@ pub fn write(
         let message = options.format.render_without_line(code, path, message);
         let _ = writeln!(
             out,
-            "@flowt_{name}_message = constant {}\n@flowt_{name}_message_length = constant i64 {}",
+            "@flowt_{name}_message = {hidden}constant {}\n@flowt_{name}_message_length = {hidden}constant i64 {}",
             bytes(&message),
             message.len()
         );
@@ -177,11 +184,90 @@ pub fn write(
         }
         .function();
     }
+    if let Some(library) = &options.library {
+        for export in &program.exports {
+            write_export(library, *export, program, types, &mut functions);
+        }
+        for function in [
+            "ptr @flowt_c_text(ptr)",
+            "void @flowt_c_free(ptr)",
+            "void @flowt_c_text_back(ptr, ptr)",
+        ] {
+            intrinsics.insert(function.into());
+        }
+    }
     write_helpers(helpers, types, options, &mut functions);
     for intrinsic in intrinsics {
         let _ = writeln!(out, "declare {intrinsic}");
     }
     out + &functions + "\n" + MARKS
+}
+
+/// The function that C calls. It turns text from C into text of Flowt, and back.
+fn write_export(
+    library: &str,
+    export: FunctionId,
+    program: &Program,
+    types: &Types,
+    out: &mut String,
+) {
+    let at = export.0 as usize;
+    let function = &program.functions[at];
+    let name = &function.name;
+    let mut taken = Vec::new();
+    let mut passed = Vec::new();
+    let mut before = String::new();
+    let mut after = String::new();
+    let returns_text = !function.result_slots.is_empty();
+    if returns_text {
+        before += "  %result = alloca %Text\n";
+        passed.push("ptr %result".to_string());
+    }
+    for (number, (slot, mode)) in function.parameters.iter().enumerate() {
+        let ty = function.slots[slot.0 as usize].ty;
+        if ty == Types::TEXT {
+            taken.push(format!("ptr %a{number}"));
+            passed.push(format!("ptr %t{number}"));
+            let _ = writeln!(
+                before,
+                "  %t{number} = alloca %Text\n  call void @flowt_c_text_back(ptr %t{number}, ptr %a{number})"
+            );
+            let _ = writeln!(after, "  call void @flowt_text_free(ptr %t{number})");
+            continue;
+        }
+        let shown = match types.is_single(ty) && *mode != Mode::Change {
+            true => type_name(types, ty) + extension(types, ty),
+            false => "ptr".into(),
+        };
+        taken.push(format!("{shown} %a{number}"));
+        passed.push(format!("{shown} %a{number}"));
+    }
+    let extended = extension(types, function.result).trim_start();
+    let result = format!("{extended} {}", type_name(types, function.result));
+    let (taken, passed) = (taken.join(", "), passed.join(", "));
+    let (given, call, end) = match function.result {
+        _ if returns_text => (
+            "ptr",
+            format!(
+                "  call void @f{at}.{name}({passed})\n  %text = call ptr @flowt_c_text(ptr %result)\n  call void @flowt_text_free(ptr %result)\n"
+            ),
+            "  ret ptr %text".to_string(),
+        ),
+        Types::NOTHING => (
+            "void",
+            format!("  call void @f{at}.{name}({passed})\n"),
+            "  ret void".into(),
+        ),
+        ty => (
+            result.as_str(),
+            format!("  %value = call {result} @f{at}.{name}({passed})\n"),
+            format!("  ret {} %value", type_name(types, ty)),
+        ),
+    };
+    let _ = writeln!(
+        out,
+        "\ndefine {given} @{library}_{name}({taken}) nounwind {{\n{before}{call}{after}{end}\n}}"
+    );
 }
 
 /// What a person sees when the program stops.
@@ -271,7 +357,7 @@ fn type_name(types: &Types, ty: TypeId) -> String {
         Type::Decimal { bits: 32 } => "float".into(),
         Type::Decimal { .. } => "double".into(),
         Type::Bool => "i1".into(),
-        Type::Function => "ptr".into(),
+        Type::Function | Type::Handle => "ptr".into(),
         Type::Text => "%Text".into(),
         Type::List(_) => "%List".into(),
         Type::Map(..) | Type::Set(_) => "%Map".into(),
@@ -283,6 +369,17 @@ fn type_name(types: &Types, ty: TypeId) -> String {
         Type::Maybe(inner) => format!("{{ i1, {} }}", type_name(types, inner)),
         Type::Nothing => "void".into(),
         Type::Unknown | Type::Any { .. } => unreachable!("programs that run have real types"),
+    }
+}
+
+/// A number that is smaller than a register fills all of it when it goes in or
+/// out of a function. C counts on that too.
+fn extension(types: &Types, ty: TypeId) -> &'static str {
+    match types.get(ty) {
+        Type::Whole { bits: 64 | 32, .. } => "",
+        Type::Whole { signed: true, .. } => " signext",
+        Type::Whole { signed: false, .. } | Type::Bool => " zeroext",
+        _ => "",
     }
 }
 
@@ -332,7 +429,7 @@ fn layout(types: &Types, ty: TypeId) -> (u64, u64) {
     match types.get(ty) {
         Type::Whole { bits, .. } | Type::Decimal { bits } => single(u64::from(bits / 8)),
         Type::Bool => single(1),
-        Type::Function => single(8),
+        Type::Function | Type::Handle => single(8),
         Type::Text | Type::List(_) => (24, 8),
         Type::Map(..) | Type::Set(_) => (40, 8),
         Type::Maybe(inner) => laid_out([single(1), layout(types, inner)].into_iter()),
@@ -796,7 +893,7 @@ fn hash_single(ty: TypeId, types: &Types, out: &mut String) {
             "@flowt_hash_decimal(double %wide)".into()
         }
         Type::Whole { bits: 64, .. } => "@flowt_hash_whole(i64 %value)".into(),
-        Type::Function => {
+        Type::Function | Type::Handle => {
             let _ = writeln!(out, "  %wide = ptrtoint ptr %value to i64");
             "@flowt_hash_whole(i64 %wide)".into()
         }
@@ -886,7 +983,7 @@ fn maybe(
 /// The rest of a helper that adds a number, a `Bool` or a thing at `%b` to the
 /// text at `%a`.
 fn show(ty: TypeId, types: &Types, helpers: &mut Helpers, out: &mut String) {
-    if types.function(ty).is_some() {
+    if types.is_pointer(ty) {
         let number = ty.number().to_string();
         show_parts(types.name(ty), &number, ty, 0..0, types, helpers, out);
         return;
@@ -1077,7 +1174,7 @@ impl Writer<'_> {
         for (slot, mode) in &function.parameters {
             let number = slot.0;
             parameters.push(match (function.slots[number as usize].is_view, mode) {
-                (false, _) => format!("{} %p{number}", self.ty(self.slot_type(*slot))),
+                (false, _) => format!("{} %p{number}", self.taken(self.slot_type(*slot))),
                 (true, Mode::Look) => format!("ptr noalias readonly %s{number}"),
                 (true, Mode::Change | Mode::Take) => format!("ptr noalias %s{number}"),
             });
@@ -1187,13 +1284,28 @@ impl Writer<'_> {
     fn name(&self, at: usize) -> (&'static str, String) {
         let name = &self.program.functions[at].name;
         match at {
+            0 if self.options.library.is_some() => ("hidden ", format!("@flowt_{name}")),
             0 => ("", format!("@flowt_{name}")),
             _ => ("internal ", format!("@f{at}.{name}")),
         }
     }
 
     fn result(&self, function: &Function) -> String {
-        self.ty(function.result)
+        self.given_back(function.result)
+    }
+
+    /// The type of a value that a function takes.
+    fn taken(&self, ty: TypeId) -> String {
+        self.ty(ty) + extension(self.types, ty)
+    }
+
+    /// The type of a value that a function returns.
+    fn given_back(&self, ty: TypeId) -> String {
+        let extension = extension(self.types, ty).trim_start();
+        match extension {
+            "" => self.ty(ty),
+            _ => format!("{extension} {}", self.ty(ty)),
+        }
     }
 
     fn ty(&self, ty: TypeId) -> String {
@@ -1430,7 +1542,7 @@ impl Writer<'_> {
                 arguments,
             } => {
                 let name = self.operand(function, *ty);
-                let result = self.ty(*result);
+                let result = self.given_back(*result);
                 let passed = self.passed(into, arguments);
                 let to = to.map_or(String::new(), |to| format!("%v{} = ", to.0));
                 // It may be a call to this function again, as in `call`.
@@ -1622,14 +1734,10 @@ impl Writer<'_> {
                 function,
                 arguments,
             } => {
-                let result = match to {
-                    Some((_, Types::BOOL)) => "zeroext i1".to_string(),
-                    Some((_, ty)) => self.ty(*ty),
-                    None => "void".into(),
-                };
+                let result = to.map_or("void".into(), |(_, ty)| self.given_back(ty));
                 let mut types = vec!["ptr nocapture".to_string(); into.len()];
                 types.extend(arguments.iter().map(|argument| match argument {
-                    Argument::Value(_, ty) => self.ty(*ty),
+                    Argument::Value(_, ty) => self.taken(*ty),
                     Argument::Place(_) => "ptr nocapture".into(),
                     Argument::Type { .. } => "i64, ptr nocapture".into(),
                 }));
@@ -1640,6 +1748,12 @@ impl Writer<'_> {
                 let passed = self.passed(into, arguments);
                 line!(self, "  {to}call {result} @{function}({passed})");
             }
+            Instruction::CallC {
+                to,
+                into,
+                function,
+                arguments,
+            } => self.call_c(*to, *into, function, arguments),
             Instruction::TextBuild { to, pieces } => {
                 line!(self, "  call void @flowt_text_start(ptr %s{})", to.0);
                 self.pieces(pieces, "text_add", &format!("ptr %s{}, ", to.0));
@@ -2007,6 +2121,128 @@ impl Writer<'_> {
         line!(self, "  {to}{keep}call {result} {name}({passed})");
     }
 
+    /// Calls a function in C that knows nothing about Flowt.
+    fn call_c(
+        &mut self,
+        to: Option<(Value, TypeId)>,
+        into: Option<Slot>,
+        function: &str,
+        arguments: &[Argument],
+    ) {
+        let mut types = Vec::new();
+        let mut passed = Vec::new();
+        let mut copies = Vec::new();
+        for argument in arguments {
+            let (ty, value) = match argument {
+                Argument::Value(value, ty) => (self.taken(*ty), self.operand(value, *ty)),
+                Argument::Place(slot) => {
+                    ("ptr".to_string(), self.pointer_for_c(*slot, &mut copies))
+                }
+                Argument::Type { .. } => unreachable!("only the runtime gets types"),
+            };
+            passed.push(format!("{ty} {value}"));
+            types.push(ty);
+        }
+        let result = match (to, into) {
+            (Some((_, ty)), _) => self.given_back(ty),
+            (None, Some(_)) => "ptr".into(),
+            (None, None) => "void".into(),
+        };
+        self.intrinsics
+            .insert(format!("{result} @{function}({})", types.join(", ")));
+        let back = match (to, into) {
+            (Some((to, _)), _) => format!("%v{}", to.0),
+            (None, Some(_)) => self.extra(),
+            (None, None) => String::new(),
+        };
+        let start = if back.is_empty() { "" } else { " = " };
+        let passed = passed.join(", ");
+        line!(self, "  {back}{start}call {result} @{function}({passed})");
+        if let Some(into) = into {
+            self.pointer_from_c(&back, into);
+        }
+        for copy in copies {
+            line!(self, "  call void @flowt_c_free(ptr {copy})");
+        }
+    }
+
+    /// What C gets for a value that Flowt keeps in a place. Copies have to be
+    /// freed after the call.
+    fn pointer_for_c(&mut self, slot: Slot, copies: &mut Vec<String>) -> String {
+        let ty = self.slot_type(slot);
+        let place = format!("%s{}", slot.0);
+        match self.types.get(ty) {
+            Type::Text => {
+                self.intrinsics.insert("ptr @flowt_c_text(ptr)".into());
+                self.intrinsics.insert("void @flowt_c_free(ptr)".into());
+                let copy = self.extra();
+                line!(self, "  {copy} = call ptr @flowt_c_text(ptr {place})");
+                copies.push(copy.clone());
+                copy
+            }
+            Type::List(_) => {
+                let items = self.extra();
+                line!(self, "  {items} = load ptr, ptr {place}");
+                items
+            }
+            Type::Maybe(_) => {
+                let [there, inner, value, pointer] = [(); 4].map(|()| self.extra());
+                let ty = self.ty(ty);
+                line!(self, "  {there} = load i1, ptr {place}");
+                line!(
+                    self,
+                    "  {inner} = getelementptr inbounds {ty}, ptr {place}, i32 0, i32 1"
+                );
+                if self.types.present(self.slot_type(slot)) == Types::TEXT {
+                    let function = "ptr @flowt_c_text_if_any(i1 zeroext, ptr)";
+                    self.intrinsics.insert(function.into());
+                    self.intrinsics.insert("void @flowt_c_free(ptr)".into());
+                    line!(
+                        self,
+                        "  {pointer} = call ptr @flowt_c_text_if_any(i1 zeroext {there}, ptr {inner})"
+                    );
+                    copies.push(pointer.clone());
+                    return pointer;
+                }
+                line!(self, "  {value} = load ptr, ptr {inner}");
+                line!(
+                    self,
+                    "  {pointer} = select i1 {there}, ptr {value}, ptr null"
+                );
+                pointer
+            }
+            // A thing looks the same to both of them.
+            _ => place,
+        }
+    }
+
+    /// Keeps a text, or something that may be missing, from C.
+    fn pointer_from_c(&mut self, pointer: &str, into: Slot) {
+        let ty = self.slot_type(into);
+        let mut place = format!("%s{}", into.0);
+        if self.types.inside(ty).is_some() {
+            let [there, inner] = [(); 2].map(|()| self.extra());
+            line!(self, "  {there} = icmp ne ptr {pointer}, null");
+            line!(self, "  store i1 {there}, ptr {place}");
+            line!(
+                self,
+                "  {inner} = getelementptr inbounds {}, ptr {place}, i32 0, i32 1",
+                self.ty(ty)
+            );
+            place = inner;
+        }
+        if self.types.present(ty) == Types::TEXT {
+            self.intrinsics
+                .insert("void @flowt_c_text_back(ptr, ptr)".into());
+            line!(
+                self,
+                "  call void @flowt_c_text_back(ptr {place}, ptr {pointer})"
+            );
+        } else {
+            line!(self, "  store ptr {pointer}, ptr {place}");
+        }
+    }
+
     /// The type of what the rounds of a parallel loop share: the arguments, and
     /// the number of the first round.
     fn context(&self, instruction: &Instruction) -> String {
@@ -2047,6 +2283,13 @@ impl Writer<'_> {
             Argument::Place(slot) => ("ptr".to_string(), format!("%s{}", slot.0)),
             Argument::Type { .. } => unreachable!("only functions in C get types"),
         });
+        let mut extensions: Vec<&str> = (arguments.iter())
+            .map(|argument| match argument {
+                Argument::Value(_, ty) => extension(self.types, *ty),
+                _ => "",
+            })
+            .collect();
+        extensions.push("");
         let start = self.operand(first, *ty);
         let values: Vec<(String, String)> = values.chain([(type_name.clone(), start)]).collect();
         for (at, (value_type, value)) in values.iter().enumerate() {
@@ -2060,7 +2303,7 @@ impl Writer<'_> {
                 round,
                 "  %p{at} = getelementptr inbounds {context}, ptr %context, i32 0, i32 {at}\n  %a{at} = load {value_type}, ptr %p{at}"
             );
-            passed.push(format!("{value_type} %a{at}"));
+            passed.push(format!("{value_type}{} %a{at}", extensions[at]));
         }
         passed.pop();
         for (at, slot) in added.iter().enumerate() {
@@ -2097,7 +2340,7 @@ impl Writer<'_> {
             "  %number = add {type_name} %a{}, {from}",
             arguments.len()
         );
-        passed.push(format!("{type_name} %number"));
+        passed.push(format!("{} %number", self.taken(*ty)));
         let sanitize = sanitize(self.options);
         let _ = writeln!(
             self.globals,
@@ -2125,7 +2368,9 @@ impl Writer<'_> {
     fn passed(&mut self, into: &[Slot], arguments: &[Argument]) -> String {
         let into = into.iter().map(|slot| format!("ptr %s{}", slot.0));
         let arguments = arguments.iter().map(|argument| match argument {
-            Argument::Value(value, ty) => format!("{} {}", self.ty(*ty), self.operand(value, *ty)),
+            Argument::Value(value, ty) => {
+                format!("{} {}", self.taken(*ty), self.operand(value, *ty))
+            }
             Argument::Place(slot) => format!("ptr %s{}", slot.0),
             Argument::Type { ty, compares } => {
                 let order = match compares {

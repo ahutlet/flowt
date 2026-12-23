@@ -12,7 +12,8 @@ const USAGE: &str = "\
 Usage: flowt <command> [--json] <file.flowt>
 
   run      build a program and run it. What follows the file goes to the program
-  build    make an optimized program in the current folder
+  build    make an optimized program in the current folder. With --library it
+           makes a library for C programs, and its header file
   check    look for mistakes without building
   fmt      put files, or every file in a folder, into the official format.
            With --check it only says which ones aren't. For - it reads the
@@ -38,6 +39,7 @@ fn command() -> ExitCode {
     let mut words = Vec::new();
     let mut format = Format::Person;
     let mut only_checks = false;
+    let mut is_library = false;
     let mut arguments = std::env::args_os().skip(1);
     for argument in arguments.by_ref() {
         let Ok(argument) = argument.into_string() else {
@@ -45,6 +47,7 @@ fn command() -> ExitCode {
         };
         match argument.as_str() {
             "--json" => format = Format::Json,
+            "--library" if words.first().is_some_and(|word| word == "build") => is_library = true,
             "--check" if words.first().is_some_and(|word| word == "fmt") => only_checks = true,
             "--help" | "help" => {
                 print!("{USAGE}");
@@ -95,6 +98,11 @@ fn command() -> ExitCode {
     compiler.built_runtimes = std::env::var_os("FLOWT_BUILT_RUNTIMES").map(Into::into);
     let result = match command.as_str() {
         "check" => compiler.check(path).map(|_| ExitCode::SUCCESS),
+        "build" if is_library => {
+            let name = name.to_string_lossy();
+            let result = compiler.build_library(path, &name, Path::new(""));
+            result.map(|()| ExitCode::SUCCESS)
+        }
         "build" => build(&mut compiler, path, Path::new(name)),
         _ => run(&mut compiler, path, Path::new(name), &for_program),
     };

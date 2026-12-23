@@ -1,0 +1,5 @@
+# error: E0272 line 4
+foreign
+    to c_absolute of n: Int32 returns Int32 as abs
+    to other_absolute of n: Int returns Int as abs
+print 1

@@ -1,0 +1,110 @@
+# Functions that are written in C: numbers of every size, text, things, lists,
+# handles, and Flowt functions that C calls.
+foreign "parts/helper.c"
+    to small_sum of a: Int8 with b: UInt8 with c: Int16 with d: UInt16 returns Int8
+    to below_zero of a: Int8 with b: Int16 with c: Int32 with d: Int returns UInt8
+    to minus_one returns Int8
+    to largest_number returns UInt16 as largest
+    to huge of n: UInt64 returns UInt64
+    to half of x: Float32 returns Float32
+    to c_sum of a: Float with b: Float32 returns Float as sum
+    to turned of x: Bool returns Bool
+    to count_call
+    to call_count returns Int32
+    to bytes_in word: Text returns Int32
+    to bytes_if_any word: Text or nothing returns Int32
+    to greeting returns Text
+    to no_text returns Text or nothing
+    to some_text returns Text or nothing as greeting
+    to bad_text returns Text
+    to join_text of a: Text with b: Text returns Text as join
+    to across from a: Point to b: Point returns Float32
+    to next_event into changing event: Event returns Bool
+    to total of items: List of Int32 with count: Int returns Int
+    to fill changing items: List of UInt8 with count: Int by value: UInt8
+    to both into changing a: Int32 with changing b: Float
+    to counter_new from start: Int32 returns Handle or nothing
+    to counter_next of counter: Handle returns Int32
+    to counter_next_maybe of counter: Handle or nothing returns Int32 as counter_next
+    to counter_free of counter: Handle
+    to change_all of items: List of Int8 with count: Int by change: (function of Int8 with Bool returns Int8) returns Int32
+    to each_counter of counter: Handle by act: (function of Handle)
+
+thing Point
+    x: Float32
+    y: Float32
+
+thing Event
+    kind: UInt8
+    place: Point
+    down: Bool
+    time: Int
+    last: UInt16
+
+to doubled value: Int8 with is_last: Bool returns Int8
+    if is_last, return -value
+    return value * 2
+
+to step_twice counter: Handle
+    unsafe
+        first = counter_next of counter
+        second = counter_next of counter
+    print "{first} {second}"
+
+unsafe
+    print small_sum of -100 with 50 with -30 with 20
+    print below_zero of -1 with -1 with -1 with -1
+    print minus_one
+    print largest_number
+    print huge of 18446744073709551614
+    print half of 5
+    print c_sum of 1.5 with 0.25
+    print turned of false
+    count_call
+    count_call
+    print call_count
+    print bytes_in "hé"
+    print bytes_in ""
+    print bytes_if_any "abc"
+    print bytes_if_any nothing
+    print greeting
+    print no_text otherwise "nothing there"
+    print some_text otherwise "nothing there"
+    print bad_text
+    print join_text of "a" with "é"
+
+a = Point(x: 1.0, y: 2.0)
+event = Event(kind: 0, place: copy of a, down: false, time: 0, last: 0)
+unsafe
+    print across from a to Point(x: 4.0, y: 6.0)
+    more = true
+    while more
+        more = next_event into changing event
+        print event
+
+numbers: List of Int32 = [1, -2, 30]
+bytes: List of UInt8 = [1, 2, 3]
+n: Int32 = 0
+x = 0.0
+unsafe
+    print total of numbers with 3
+    none: List of Int32 = []
+    print total of none with 0
+    fill changing bytes with 2 by 255
+    both into changing n with changing x
+print bytes
+print "{n} {x}"
+
+unsafe
+    counter = counter_new from 5 otherwise fail "no counter"
+    print counter_next of counter
+    print counter_next_maybe of counter
+    print counter_next_maybe of nothing
+    if (counter_new from -1) is nothing, print "none"
+    each_counter of counter by step_twice
+    same = counter
+    print same is counter
+    counter_free of counter
+small: List of Int8 = [1, 2, 3]
+unsafe
+    print change_all of small with 3 by doubled

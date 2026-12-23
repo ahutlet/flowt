@@ -28,6 +28,8 @@ pub struct Program {
     pub called: usize,
     /// The types of the constants that are kept in a place of their own.
     pub constants: Vec<TypeId>,
+    /// In a library for C programs, the functions that they can call.
+    pub exports: Vec<Instance>,
 }
 
 pub struct Body {
@@ -43,13 +45,20 @@ pub struct Body {
     pub can_fail: bool,
     pub locals: Vec<LocalInfo>,
     pub block: Block,
-    /// The C function that is behind it, in the library. The block is empty.
-    pub foreign: Option<String>,
+    /// The C function that is behind it. The block is empty.
+    pub foreign: Option<Foreign>,
     /// What the names after `any` stand for, and whether it compares them. A C
     /// function has to be told.
     pub any: Vec<(TypeId, bool)>,
     /// The names of constants that it uses, and which ones they are.
     pub constants: Vec<(Local, u32)>,
+}
+
+pub enum Foreign {
+    /// In the runtime of the library, which knows how Flowt keeps its values.
+    Library(String),
+    /// Any other one. It gets values the way C has them.
+    Any(String),
 }
 
 #[derive(Clone, Copy)]

@@ -176,7 +176,8 @@ fn opposite(compare: Compare) -> Compare {
 
 /// Removes every check that can't fail.
 pub fn remove_checks(program: &mut Program, types: &Types) {
-    let mut analysis = Analysis::new(&program.functions, types);
+    let exports = program.exports.iter().map(|function| function.0 as usize);
+    let mut analysis = Analysis::new(&program.functions, exports.collect(), types);
     if !analysis.grow() {
         return;
     }
@@ -229,10 +230,14 @@ struct Facts {
 }
 
 impl Facts {
-    fn none(functions: &[Function]) -> Facts {
+    /// The program starts with the first function. C calls the `exports`, with
+    /// any number.
+    fn none(functions: &[Function], exports: &[usize]) -> Facts {
         let mut parameters = vec![None; functions.len()];
-        // The program starts with the first function.
         parameters[0] = Some(Vec::new());
+        for at in exports {
+            parameters[*at] = Some(vec![ANYTHING; functions[*at].parameters.len()]);
+        }
         Facts {
             parameters,
             results: vec![None; functions.len()],
@@ -246,6 +251,7 @@ impl Facts {
 
 struct Analysis<'a> {
     functions: &'a [Function],
+    exports: Vec<usize>,
     types: &'a Types,
     shapes: Vec<Shape>,
     calls: Calls,
@@ -263,8 +269,8 @@ struct Calls {
 }
 
 impl Calls {
-    fn new(functions: &[Function]) -> Calls {
-        let called: Vec<Vec<usize>> = functions
+    fn new(functions: &[Function], exports: &[usize]) -> Calls {
+        let mut called: Vec<Vec<usize>> = functions
             .iter()
             .map(|function| {
                 let blocks = function.blocks.iter();
@@ -283,6 +289,7 @@ impl Calls {
                 called
             })
             .collect();
+        called[0].extend(exports);
         let order = in_order(functions.len(), |at| called[at].clone());
         let mut callers = vec![Vec::new(); functions.len()];
         let mut is_after_callers = vec![true; functions.len()];
@@ -310,7 +317,7 @@ struct Outcome {
 }
 
 impl<'a> Analysis<'a> {
-    fn new(functions: &'a [Function], types: &'a Types) -> Analysis<'a> {
+    fn new(functions: &'a [Function], exports: Vec<usize>, types: &'a Types) -> Analysis<'a> {
         Analysis {
             functions,
             types,
@@ -318,8 +325,9 @@ impl<'a> Analysis<'a> {
                 .iter()
                 .map(|function| Shape::new(function, functions, types))
                 .collect(),
-            calls: Calls::new(functions),
-            facts: Facts::none(functions),
+            calls: Calls::new(functions, &exports),
+            facts: Facts::none(functions, &exports),
+            exports,
         }
     }
 
@@ -469,7 +477,7 @@ impl<'a> Analysis<'a> {
     /// that can happen, so the answer does too, and it can be smaller.
     fn shrink(&mut self) {
         for _ in 0..PASSES {
-            let mut next = Facts::none(self.functions);
+            let mut next = Facts::none(self.functions, &self.exports);
             for &at in &self.calls.order {
                 // After all of its callers, the new arguments are complete.
                 let arguments = match self.calls.is_after_callers[at] {
@@ -710,6 +718,13 @@ fn stores(instruction: &Instruction) -> Vec<Slot> {
             });
             places.chain(into.iter().copied()).collect()
         }
+        Instruction::CallC { arguments, .. } => {
+            let places = arguments.iter().filter_map(|argument| match argument {
+                Argument::Place(slot) => Some(*slot),
+                Argument::Value(..) | Argument::Type { .. } => None,
+            });
+            places.collect()
+        }
         Instruction::NextLetter { at, .. } | Instruction::NextEntry { at, .. } => vec![*at],
         Instruction::Parallel { added, .. } => added.clone(),
         // These only write to slots with text, lists and things.
@@ -776,7 +791,7 @@ fn made(
         | Instruction::IsIn { to, .. }
         | Instruction::NextLetter { to, .. }
         | Instruction::NextEntry { to, .. } => Some((*to, Types::BOOL)),
-        Instruction::CallForeign { to, .. } => *to,
+        Instruction::CallForeign { to, .. } | Instruction::CallC { to, .. } => *to,
         Instruction::ListCount { to, .. } | Instruction::Order { to, .. } => {
             Some((*to, Types::INT))
         }
@@ -840,6 +855,7 @@ fn uses(instruction: &Instruction, used: &mut Vec<Operand>) {
         Instruction::Call { arguments, .. }
         | Instruction::CallValue { arguments, .. }
         | Instruction::Parallel { arguments, .. }
+        | Instruction::CallC { arguments, .. }
         | Instruction::CallForeign { arguments, .. } => {
             if let Instruction::Parallel { first, last, .. } = instruction {
                 used.extend([*first, *last]);
@@ -1159,6 +1175,15 @@ impl<'a> Walk<'a> {
                 }
                 match to {
                     Some(to) => self.make(*to, Some(Range::of(self.types, *result))),
+                    None => true,
+                }
+            }
+            Instruction::CallC { to, .. } => {
+                for slot in stores(instruction) {
+                    self.forget(slot);
+                }
+                match to {
+                    Some((to, ty)) => self.make(*to, Some(Range::of(self.types, *ty))),
                     None => true,
                 }
             }

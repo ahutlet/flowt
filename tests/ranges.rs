@@ -676,6 +676,7 @@ impl Machine<'_> {
             | Instruction::FunctionValue { .. }
             | Instruction::CallValue { .. }
             | Instruction::Parallel { .. }
+            | Instruction::CallC { .. }
             | Instruction::Entry { .. }
             | Instruction::MapStore { .. }
             | Instruction::SetAdd { .. }
