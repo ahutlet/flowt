@@ -10,9 +10,10 @@
 <p align="center">
   <a href="https://github.com/ahutlet/flowt/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/ahutlet/flowt/ci.yml?branch=main&style=for-the-badge&label=CI" alt="CI status"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/ahutlet/flowt?style=for-the-badge" alt="Licence"></a>
+  <a href="https://ahutlet.github.io/flowt/"><img src="https://img.shields.io/badge/book-read_it-0073fc?style=for-the-badge" alt="The book"></a>
   <br>
-  <a href="SPEC.md"><img src="https://img.shields.io/badge/spec-v0.21-blue?style=for-the-badge" alt="Spec version"></a>
-  <a href="SPEC.md#14-milestones"><img src="https://img.shields.io/badge/milestone-14%20of%2014-blue?style=for-the-badge" alt="Milestone 14 of 14"></a>
+  <a href="https://github.com/ahutlet/flowt/releases"><img src="https://img.shields.io/github/v/release/ahutlet/flowt?style=for-the-badge&label=release" alt="Newest release"></a>
+  <a href="SPEC.md"><img src="https://img.shields.io/badge/dynamic/regex?url=https%3A%2F%2Fraw.githubusercontent.com%2Fahutlet%2Fflowt%2Fmain%2FSPEC.md&search=language%20spec%2C%20(v%5B0-9.%5D%2B)&replace=%241&label=spec&style=for-the-badge&color=blue" alt="Spec version"></a>
   <a href="https://github.com/ahutlet/flowt/commits/main"><img src="https://img.shields.io/github/last-commit/ahutlet/flowt?style=for-the-badge" alt="Last commit"></a>
 </p>
 
@@ -200,6 +201,8 @@ own data:
 ```sh
 cargo test
 ```
+
+The ones about `https://` need the program `openssl`.
 
 Every example in the spec is a test, and so is every rule about what must be
 rejected. Each program in `tests/` that runs is run three ways: as `flowt run`
