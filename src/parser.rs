@@ -1199,12 +1199,18 @@ impl<'a> Parser<'a> {
         if self.ended_with_block() {
             return Ok(());
         }
+        if self.kind() == &TokenKind::NewLine {
+            self.advance();
+            return Ok(());
+        }
+        let error = self.left_over("the line");
+        self.error(error)
+    }
+
+    /// The error for a token after something that was already complete.
+    fn left_over(&self, complete: &str) -> Diagnostic {
         let span = self.span();
-        let error = match self.kind() {
-            TokenKind::NewLine => {
-                self.advance();
-                return Ok(());
-            }
+        match self.kind() {
             TokenKind::Word(word) if word.is_connector() => self.stray_connector(*word),
             TokenKind::Symbol(Symbol::Colon) => {
                 Diagnostic::new(Code::E0111, span, "This colon doesn't belong here.")
@@ -1235,13 +1241,27 @@ impl<'a> Parser<'a> {
                     Code::E0111,
                     span,
                     format!(
-                        "{} doesn't belong here: the line was already complete before it.",
+                        "{} doesn't belong here: {complete} was already complete before it.",
                         self.sources.text(span)
                     ),
                 ),
             },
-        };
-        self.error(error)
+        }
+    }
+
+    /// Whether the bracket that this is in ends later on the same line.
+    fn closes_later(&self) -> bool {
+        let mut open = 0;
+        for token in &self.tokens[self.at..] {
+            match token.kind {
+                TokenKind::Symbol(Symbol::Open) => open += 1,
+                TokenKind::Symbol(Symbol::Close) if open == 0 => return true,
+                TokenKind::Symbol(Symbol::Close) => open -= 1,
+                TokenKind::NewLine | TokenKind::End => return false,
+                _ => {}
+            }
+        }
+        false
     }
 
     /// Whether this is a value after a name that nothing has, as in
@@ -1990,10 +2010,11 @@ impl<'a> Parser<'a> {
                 self.advance();
                 let inner = self.expression()?;
                 if !self.is_symbol(Symbol::Close) {
-                    return self.error(
-                        Diagnostic::new(Code::E0111, start, "This ( is never closed.")
-                            .fix("add ) where it should end."),
-                    );
+                    return self.error(if self.closes_later() {
+                        self.left_over("what is in the ( )")
+                    } else {
+                        self.never_closed(start, Symbol::Close)
+                    });
                 }
                 let end = self.advance();
                 return self.after_value(Expression {

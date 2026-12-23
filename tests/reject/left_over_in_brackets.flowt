@@ -1,0 +1,15 @@
+# error: E0111 line 9
+# error: E0111 line 10
+# error: E0111 line 11
+# error: E0111 line 12
+# error: E0111 line 13
+# error: E0111 line 14
+# error: E0111 line 15
+status = 301
+if not (status in [301, 302]), print "It has moved."
+if (status = 301), print "It has moved."
+print (status 302)
+print (count of [1, 2] "a")
+moved = (status, 302)
+print (1 to 3)
+print (status + (1 + 2)
