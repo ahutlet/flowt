@@ -46,17 +46,14 @@ to beyond numbers: List of Int at place: Int returns Int
 to respond to request: Request with changing farm: Farm returns Response
     if request.path is "/", return plain_page of (shown farm) with 200
     change changing farm by request.path
-    if request.path is "/item"
-        farm.motto = "{beyond [1, 2] at 7}"
+    if request.path is "/item", farm.motto = "{beyond [1, 2] at 7}"
     if request.path is "/taken"
         animals = give farm.animals
         remove at 0 from changing animals
         farm.visits = beyond [1] at (count of animals + 1)
         farm.animals = give animals
-    if request.path is "/divide"
-        farm.visits = 7 // (length of request.body)
-    if request.path is "/deep"
-        farm.visits = deeper 1
+    if request.path is "/divide", farm.visits = 7 // (length of request.body)
+    if request.path is "/deep", farm.visits = deeper 1
     if request.path is "/rounds"
         words: List of Text = []
         parallel for n in 1 to 1000

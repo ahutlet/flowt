@@ -1,10 +1,12 @@
-/* The network, for library/network.flowt: HTTP/1.1 on plain sockets.
+/* The network, for library/network.flowt: HTTP/1.1 on plain sockets, "https://"
+ * through libcurl, and connections of the program's own.
  *
  * A server has a thread for each connection, which reads whole requests and
  * sends the answers. In between a request waits in a queue until the program
  * takes it. So a slow visitor never holds up the others, and the program never
  * shares anything with these threads but the queue. */
 
+#include <dlfcn.h>
 #include <netdb.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
@@ -610,7 +612,8 @@ static const char *status_words(int64_t status) {
 
 /* Hands the answer to the thread of the connection. Each line of `headers` is
  * one of them. */
-void flowt_net_reply(int64_t visit_number, int64_t status, const Text *headers, const Text *body) {
+static void reply(int64_t visit_number, int64_t status, const Text *headers, const char *body,
+                  int64_t length) {
     Visit *visit = (Visit *)(intptr_t)visit_number;
     Server *server = visit->server;
     Connection *connection = visit->connection;
@@ -637,13 +640,13 @@ void flowt_net_reply(int64_t visit_number, int64_t status, const Text *headers, 
     }
     bool has_body = status != 204 && status != 304;
     if (has_body) {
-        snprintf(line, sizeof line, "Content-Length: %lld\r\n", (long long)body->length);
+        snprintf(line, sizeof line, "Content-Length: %lld\r\n", (long long)length);
         works = works && add_string(answer, line);
     }
     connection->answer_head = answer->length;
     bool only_head = connection->head >= 5 && memcmp(connection->input.letters, "HEAD ", 5) == 0;
-    if (has_body && !only_head) {
-        works = works && add_bytes(answer, body->letters, (size_t)body->length);
+    if (has_body && !only_head && length > 0) {
+        works = works && add_bytes(answer, body, (size_t)length);
     }
     if (!works) {
         flowt_stop(flowt_memory_message, flowt_memory_message_length);
@@ -652,6 +655,15 @@ void flowt_net_reply(int64_t visit_number, int64_t status, const Text *headers, 
     connection->answered = true;
     pthread_cond_signal(&connection->wake);
     pthread_mutex_unlock(&server->lock);
+}
+
+void flowt_net_reply(int64_t visit_number, int64_t status, const Text *headers, const Text *body) {
+    reply(visit_number, status, headers, body->letters, body->length);
+}
+
+void flowt_net_reply_bytes(int64_t visit_number, int64_t status, const Text *headers,
+                           const List *body) {
+    reply(visit_number, status, headers, (const char *)body->items, body->count);
 }
 
 /* From now on the lines of this thread are shown right away. Its loop never
@@ -664,10 +676,88 @@ void flowt_net_show_lines(void) {
 
 /* Asking */
 
+/* What a site answered. The body can be anything, such as a picture. */
 typedef struct {
     Text head;
-    Text body;
+    List body;
 } Answer;
+
+/* A request, and the parts of its address. "https://site:443/path?a=1" has the
+ * site "site:443". */
+typedef struct {
+    const char *method;
+    const char *address;
+    const char *site;
+    const char *path;
+    /* Whole lines, with their ends. */
+    Bytes headers;
+    const Text *body;
+} Asked;
+
+static void add_or_stop(bool works) {
+    if (!works) {
+        flowt_stop(flowt_memory_message, flowt_memory_message_length);
+    }
+}
+
+static char *new_string(const char *letters, size_t length) {
+    char *copy = resize(NULL, (int64_t)length + 1);
+    memcpy(copy, letters, length);
+    copy[length] = '\0';
+    return copy;
+}
+
+static char *string_of(const Text *text) {
+    return new_string(text->letters, (size_t)text->length);
+}
+
+static bool has_header(const Bytes *headers, const char *name) {
+    size_t size;
+    return find_header(headers->letters, headers->length, name, &size) != NULL;
+}
+
+/* Takes the headers of the program over, each on a line. The ones that say
+ * where a message ends are for Flowt alone. */
+static void take_headers(Bytes *into, const Text *headers) {
+    const char *at = headers->letters;
+    const char *end = at + headers->length;
+    while (at < end) {
+        const char *stop = memchr(at, '\n', (size_t)(end - at));
+        stop = stop == NULL ? end : stop;
+        size_t start = into->length;
+        for (; at < stop; at++) {
+            /* A control character could start a header of its own. */
+            if ((unsigned char)*at >= 0x20) {
+                add_or_stop(add_bytes(into, at, 1));
+            }
+        }
+        add_or_stop(add_string(into, "\r\n"));
+        const char *line = into->letters + start;
+        size_t length = into->length - start;
+        size_t size;
+        if (find_header(line, length, "content-length:", &size) != NULL ||
+            find_header(line, length, "transfer-encoding:", &size) != NULL ||
+            find_header(line, length, "connection:", &size) != NULL) {
+            into->length = start;
+        }
+        at = stop + 1;
+    }
+}
+
+static int connect_to(const struct addrinfo *found) {
+    for (; found != NULL; found = found->ai_next) {
+        int new = socket(found->ai_family, SOCK_STREAM, 0);
+        if (new < 0) {
+            continue;
+        }
+        prepare(new);
+        if (connect(new, found->ai_addr, found->ai_addrlen) == 0) {
+            return new;
+        }
+        close(new);
+    }
+    return -1;
+}
 
 /* Takes out what is between the parts of a body that came in chunks. Returns
  * whether that worked. */
@@ -707,110 +797,623 @@ static bool join_chunks(Bytes *input, size_t head) {
     }
 }
 
-static int connect_to(const struct addrinfo *found) {
-    for (; found != NULL; found = found->ai_next) {
-        int new = socket(found->ai_family, SOCK_STREAM, 0);
-        if (new < 0) {
-            continue;
-        }
-        prepare(new);
-        if (connect(new, found->ai_addr, found->ai_addrlen) == 0) {
-            return new;
-        }
-        close(new);
+/* The status in the first line of an answer, or 0. */
+static int status_in(const Bytes *input) {
+    const char *space = memchr(input->letters, ' ', input->length);
+    size_t at = space == NULL ? input->length : (size_t)(space - input->letters) + 1;
+    int status = 0;
+    for (; at < input->length && input->letters[at] >= '0' && input->letters[at] <= '9' &&
+           status < 1000;
+         at++) {
+        status = status * 10 + (input->letters[at] - '0');
     }
-    return -1;
+    return status;
 }
 
-/* Asks for one page, and reads the whole answer. */
-bool flowt_net_exchange(Answer *result, Text *reason, const Text *host, const Text *path) {
-    for (const Text *text = host; text != NULL; text = text == host ? path : NULL) {
-        for (int64_t at = 0; at < text->length; at++) {
-            if ((unsigned char)text->letters[at] <= 0x20) {
-                return refuse(reason, "", "An address", " can't have spaces in it. Write %20 instead.");
+/* Reads a whole answer, and says how much of it is the head. */
+static bool read_answer(int socket, const Asked *asked, Bytes *input, size_t *head,
+                        Text *reason) {
+    int64_t length = -1;
+    bool in_chunks = false;
+    for (;;) {
+        if (*head == 0 && (*head = find_head(input)) > 0) {
+            int status = status_in(input);
+            if (status >= 100 && status < 200) {
+                /* Only news about the answer, which comes after it. */
+                memmove(input->letters, input->letters + *head, input->length - *head);
+                input->length -= *head;
+                *head = 0;
+                continue;
+            }
+            size_t size;
+            in_chunks = header_has(input->letters, *head, "transfer-encoding:", "chunked");
+            if (strcmp(asked->method, "HEAD") == 0 || status == 204 || status == 304) {
+                in_chunks = false;
+                length = 0;
+            } else if (!in_chunks &&
+                       find_header(input->letters, *head, "content-length:", &size) != NULL) {
+                length = body_length(input->letters, *head, MOST_ANSWER);
+                if (length < 0) {
+                    return refuse(reason, "What ", asked->site, " sends is too large.");
+                }
             }
         }
+        if (*head > 0 && length >= 0 && input->length >= *head + (size_t)length) {
+            break;
+        }
+        if (input->length > MOST_ANSWER) {
+            return refuse(reason, "What ", asked->site, " sends is too large.");
+        }
+        errno = 0;
+        if (!receive(socket, input)) {
+            if (*head > 0 && length < 0 && errno == 0) {
+                break;
+            }
+            return refuse(reason, "", asked->site, " stopped before its answer was complete.");
+        }
     }
-    char *name = resize(NULL, host->length + 1);
-    memcpy(name, host->letters, (size_t)host->length);
-    name[host->length] = '\0';
-    struct addrinfo *found = look_up(host, "80", false, reason);
+    if (length >= 0) {
+        input->length = *head + (size_t)length;
+    }
+    if (in_chunks && !join_chunks(input, *head)) {
+        return refuse(reason, "", asked->site, " stopped before its answer was complete.");
+    }
+    return false;
+}
+
+/* "http://", on a plain socket. */
+static bool ask_openly(const Asked *asked, Bytes *input, size_t *head, Text *reason) {
+    Text site = {asked->site, (int64_t)strlen(asked->site), 0};
+    struct addrinfo *found = look_up(&site, "80", false, reason);
     if (found == NULL) {
-        release(name);
         return true;
     }
     int socket = connect_to(found);
     freeaddrinfo(found);
-    Bytes output_bytes = {0};
+    if (socket < 0) {
+        return refuse(reason, "", asked->site, " doesn't answer.");
+    }
+    Bytes request = {0};
+    bool works = add_string(&request, asked->method) && add_string(&request, " ") &&
+                 add_string(&request, asked->path) && add_string(&request, " HTTP/1.1\r\n");
+    static const char *const usual[][2] = {
+        {"host:", "Host: "}, {"user-agent:", "User-Agent: flowt"}, {"accept:", "Accept: */*"}};
+    for (int at = 0; at < 3; at++) {
+        if (!has_header(&asked->headers, usual[at][0])) {
+            works = works && add_string(&request, usual[at][1]) &&
+                    add_string(&request, at == 0 ? asked->site : "") &&
+                    add_string(&request, "\r\n");
+        }
+    }
+    if (asked->headers.length > 0) {
+        works = works && add_bytes(&request, asked->headers.letters, asked->headers.length);
+    }
+    bool sends = asked->body->length > 0 || strcmp(asked->method, "POST") == 0 ||
+                 strcmp(asked->method, "PUT") == 0 || strcmp(asked->method, "PATCH") == 0;
+    if (sends) {
+        char line[64];
+        snprintf(line, sizeof line, "Content-Length: %lld\r\n", (long long)asked->body->length);
+        works = works && add_string(&request, line);
+    }
+    works = works && add_string(&request, "Connection: close\r\n\r\n");
+    if (asked->body->length > 0) {
+        works = works && add_bytes(&request, asked->body->letters, (size_t)asked->body->length);
+    }
+    add_or_stop(works);
+    bool failed;
+    if (send_all(socket, request.letters, request.length)) {
+        failed = read_answer(socket, asked, input, head, reason);
+    } else {
+        failed = refuse(reason, "", asked->site, " ended the connection.");
+    }
+    close(socket);
+    free(request.letters);
+    return failed;
+}
+
+/* "https://" goes through libcurl, which is on nearly every computer and gets
+ * its security updates from the system. A program only needs it once it asks
+ * for such an address, so it is opened then. Its numbers never change. */
+enum {
+    CURL_URL = 10002,
+    CURL_WRITE_TO = 10001,
+    CURL_WRITE = 20011,
+    CURL_BODY = 10015,
+    CURL_BODY_LENGTH = 30120,
+    CURL_AGENT = 10018,
+    CURL_SLOW_LIMIT = 19,
+    CURL_SLOW_TIME = 20,
+    CURL_HEADERS = 10023,
+    CURL_HEAD_TO = 10029,
+    CURL_HEAD = 20079,
+    CURL_METHOD = 10036,
+    CURL_WITHOUT_BODY = 44,
+    CURL_CERTIFICATES = 10065,
+    CURL_CONNECT_TIME = 78,
+    CURL_WITHOUT_SIGNALS = 99,
+    CURL_PROTOCOLS = 181,
+    CURL_ONLY_HTTPS = 2,
+    CURL_EVERYTHING = 3,
+};
+
+static struct {
+    int (*start)(long parts);
+    void *(*new)(void);
+    int (*set)(void *request, int option, ...);
+    int (*perform)(void *request);
+    void (*free)(void *request);
+    void *(*add_header)(void *list, const char *line);
+    void (*free_headers)(void *list);
+    bool works;
+} curl;
+
+static void open_curl(void) {
+    static const char *const names[] = {
+        "libcurl.so.4",
+        "libcurl-gnutls.so.4",
+        "libcurl-nss.so.4",
+        "/usr/lib/libcurl.4.dylib",
+        "libcurl.4.dylib",
+    };
+    void *library = NULL;
+    for (size_t at = 0; library == NULL && at < sizeof names / sizeof *names; at++) {
+        library = dlopen(names[at], RTLD_NOW | RTLD_LOCAL);
+    }
+    if (library == NULL) {
+        return;
+    }
+    const struct {
+        void *function;
+        const char *name;
+    } functions[] = {
+        {&curl.start, "curl_global_init"},          {&curl.new, "curl_easy_init"},
+        {&curl.set, "curl_easy_setopt"},            {&curl.perform, "curl_easy_perform"},
+        {&curl.free, "curl_easy_cleanup"},          {&curl.add_header, "curl_slist_append"},
+        {&curl.free_headers, "curl_slist_free_all"},
+    };
+    for (size_t at = 0; at < sizeof functions / sizeof *functions; at++) {
+        void *found = dlsym(library, functions[at].name);
+        if (found == NULL) {
+            return;
+        }
+        memcpy(functions[at].function, &found, sizeof found);
+    }
+    curl.works = curl.start(CURL_EVERYTHING) == 0;
+}
+
+typedef struct {
+    Bytes head;
+    Bytes body;
+    bool is_too_large;
+} Arrived;
+
+static size_t take_head(char *letters, size_t size, size_t count, void *given) {
+    Arrived *arrived = (Arrived *)given;
+    size_t length = size * count;
+    if (length >= 5 && memcmp(letters, "HTTP/", 5) == 0) {
+        /* The head before this one only had news about the answer. */
+        arrived->head.length = 0;
+    } else if (find_head(&arrived->head) > 0) {
+        return length;
+    }
+    arrived->is_too_large = arrived->head.length + length > MOST_BODY;
+    return !arrived->is_too_large && add_bytes(&arrived->head, letters, length) ? length : 0;
+}
+
+static size_t take_body(char *letters, size_t size, size_t count, void *given) {
+    Arrived *arrived = (Arrived *)given;
+    size_t length = size * count;
+    arrived->is_too_large = arrived->body.length + length > MOST_ANSWER;
+    return !arrived->is_too_large && add_bytes(&arrived->body, letters, length) ? length : 0;
+}
+
+/* What went wrong, for the numbers that libcurl gives. */
+static bool refuse_curl(int error, const Asked *asked, bool is_too_large, Text *reason) {
+    const char *site = asked->site;
+    if (is_too_large) {
+        return refuse(reason, "What ", site, " sends is too large.");
+    }
+    switch (error) {
+    case 3: return refuse(reason, "", asked->address, " isn't an address.");
+    case 5: return refuse(reason, "The proxy on the way to ", site, " can't be found.");
+    case 6: return refuse(reason, "Nothing on the network is called ", site, ".");
+    case 7: return refuse(reason, "", site, " doesn't answer.");
+    case 28: return refuse(reason, "", site, " took too long to answer.");
+    case 35: return refuse(reason, "", site, " doesn't answer to https://.");
+    case 60:
+        return refuse(reason, "", site,
+                      " can't prove that it is the real one. Its certificate isn't right.");
+    case 77:
+        return refuse(reason, "This computer has no list of certificates to check ", site,
+                      " with.");
+    case 18:
+    case 52:
+    case 55:
+    case 56:
+    case 92:
+        return refuse(reason, "", site, " stopped before its answer was complete.");
+    default: {
+        char after[64];
+        snprintf(after, sizeof after, " failed, with the number %d of libcurl.", error);
+        return refuse(reason, "Asking ", site, after);
+    }
+    }
+}
+
+static bool ask_safely(const Asked *asked, Bytes *input, size_t *head, Text *reason) {
+    static pthread_once_t once = PTHREAD_ONCE_INIT;
+    pthread_once(&once, open_curl);
+    if (!curl.works) {
+        return refuse(reason, "Opening ", asked->address,
+                      " needs libcurl. Install it, for example with \"sudo apt install curl\".");
+    }
+    void *request = curl.new();
+    add_or_stop(request != NULL);
+    Arrived arrived = {.is_too_large = false};
+    void *headers = NULL;
+    /* libcurl adds these two by itself, unless they are here without a value. */
+    static const char *const without[] = {"Expect:", "Content-Type:"};
+    for (int at = 0; at < 2; at++) {
+        if (at == 0 || !has_header(&asked->headers, "content-type:")) {
+            headers = curl.add_header(headers, without[at]);
+            add_or_stop(headers != NULL);
+        }
+    }
+    for (size_t from = 0; from < asked->headers.length;) {
+        const char *line = asked->headers.letters + from;
+        size_t length = (size_t)((const char *)memchr(line, '\r', asked->headers.length - from) -
+                                 line);
+        from += length + 2;
+        char *copy = new_string(line, length);
+        /* A header without a value ends with ";" here. */
+        size_t end = length;
+        while (end > 0 && copy[end - 1] == ' ') {
+            end--;
+        }
+        if (end > 0 && copy[end - 1] == ':' && memchr(copy, ':', end - 1) == NULL) {
+            copy[end - 1] = ';';
+            copy[end] = '\0';
+        }
+        void *longer = curl.add_header(headers, copy);
+        add_or_stop(longer != NULL);
+        headers = longer;
+        release(copy);
+    }
+    curl.set(request, CURL_URL, asked->address);
+    curl.set(request, CURL_PROTOCOLS, (long)CURL_ONLY_HTTPS);
+    curl.set(request, CURL_WITHOUT_SIGNALS, 1L);
+    curl.set(request, CURL_CONNECT_TIME, (long)SECONDS_TO_WAIT);
+    curl.set(request, CURL_SLOW_LIMIT, 1L);
+    curl.set(request, CURL_SLOW_TIME, (long)SECONDS_TO_WAIT);
+    curl.set(request, CURL_AGENT, "flowt");
+    curl.set(request, CURL_HEAD, take_head);
+    curl.set(request, CURL_HEAD_TO, &arrived);
+    curl.set(request, CURL_WRITE, take_body);
+    curl.set(request, CURL_WRITE_TO, &arrived);
+    /* Certificates that the system doesn't know, such as those of a company. */
+    const char *certificates = getenv("FLOWT_CERTIFICATES");
+    if (certificates != NULL && *certificates != '\0') {
+        curl.set(request, CURL_CERTIFICATES, certificates);
+    }
+    bool sends = asked->body->length > 0 || strcmp(asked->method, "POST") == 0 ||
+                 strcmp(asked->method, "PUT") == 0 || strcmp(asked->method, "PATCH") == 0;
+    if (strcmp(asked->method, "HEAD") == 0) {
+        curl.set(request, CURL_WITHOUT_BODY, 1L);
+    } else if (sends) {
+        curl.set(request, CURL_BODY, asked->body->length == 0 ? "" : asked->body->letters);
+        curl.set(request, CURL_BODY_LENGTH, (int64_t)asked->body->length);
+    }
+    curl.set(request, CURL_METHOD, asked->method);
+    curl.set(request, CURL_HEADERS, headers);
+    int error = curl.perform(request);
+    curl.free(request);
+    curl.free_headers(headers);
+    bool failed = false;
+    if (error != 0) {
+        failed = refuse_curl(error, asked, arrived.is_too_large, reason);
+    } else {
+        *head = arrived.head.length;
+        *input = arrived.head;
+        arrived.head = (Bytes){0};
+        if (arrived.body.length > 0) {
+            add_or_stop(add_bytes(input, arrived.body.letters, arrived.body.length));
+        }
+    }
+    free(arrived.head.letters);
+    free(arrived.body.letters);
+    return failed;
+}
+
+/* Sends one request, and reads the whole answer. */
+bool flowt_net_ask(Answer *result, Text *reason, const Text *method, const Text *address,
+                   const Text *headers, const Text *body) {
+    for (int64_t at = 0; at < address->length; at++) {
+        unsigned char letter = (unsigned char)address->letters[at];
+        if (letter <= 0x20 || letter == 0x7F) {
+            return refuse(reason, "", "An address", " can't have spaces in it. Write %20 instead.");
+        }
+    }
+    bool is_method = method->length > 0 && method->length < 32;
+    for (int64_t at = 0; is_method && at < method->length; at++) {
+        is_method = method->letters[at] >= 'A' && method->letters[at] <= 'Z';
+    }
+    if (!is_method) {
+        return refuse(reason, "", "The method",
+                      " of a request is one word in capital letters, such as \"POST\".");
+    }
+    char *whole = string_of(address);
+    bool is_safe = strncmp(whole, "https://", 8) == 0;
+    if (!is_safe && strncmp(whole, "http://", 7) != 0) {
+        refuse(reason, "", whole, " doesn't start with http:// or https://.");
+        release(whole);
+        return true;
+    }
+    /* What comes after a "#" is only for whoever reads the page. */
+    whole[strcspn(whole, "#")] = '\0';
+    const char *site = whole + (is_safe ? 8 : 7);
+    size_t length = strcspn(site, "/?");
+    char *name = new_string(site, length);
+    char *path = new_string("/", 1);
+    if (site[length] != '\0') {
+        size_t size = strlen(site + length);
+        bool has_slash = site[length] == '/';
+        path = resize(path, (int64_t)size + 2);
+        memcpy(path + (has_slash ? 0 : 1), site + length, size + 1);
+    }
+    char *verb = string_of(method);
+    Asked asked = {verb, whole, name, path, {0}, body};
+    take_headers(&asked.headers, headers);
     Bytes input = {0};
-    bool failed = true;
+    size_t head = 0;
+    bool failed = is_safe ? ask_safely(&asked, &input, &head, reason)
+                          : ask_openly(&asked, &input, &head, reason);
+    if (!failed && !is_text(input.letters, (int64_t)head)) {
+        failed = refuse(reason, "What ", name, " sent isn't text.");
+    }
+    if (!failed) {
+        copy_letters(&result->head, input.letters, (int64_t)head);
+        list_of_bytes(&result->body, input.letters + head, (int64_t)(input.length - head));
+    }
+    free(input.letters);
+    free(asked.headers.letters);
+    release(verb);
+    release(path);
+    release(name);
+    release(whole);
+    return failed;
+}
+
+/* Connections of the program's own. It only has their numbers, which say where
+ * a connection is in this table and which of all that were there it is. So a
+ * closed one can't be mixed up with a new one. */
+typedef struct {
+    int socket;
+    bool is_open;
+    /* Somebody reads or sends at the moment. */
+    bool is_busy;
+    int64_t turn;
+    char *name;
+    /* What came, and how much of that the program already has. */
+    Bytes input;
+    size_t used;
+} Wire;
+
+enum { MOST_WIRES = 1024 };
+
+static Wire wires[MOST_WIRES];
+static pthread_mutex_t wires_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t wire_is_free = PTHREAD_COND_INITIALIZER;
+
+/* These two need the lock. */
+static Wire *find_wire(int64_t number) {
+    Wire *wire = number < 0 ? NULL : &wires[number % MOST_WIRES];
+    return wire != NULL && wire->is_open && wire->turn == number / MOST_WIRES ? wire : NULL;
+}
+
+static Wire *take_locked(int64_t number) {
+    Wire *wire;
+    while ((wire = find_wire(number)) != NULL && wire->is_busy) {
+        pthread_cond_wait(&wire_is_free, &wires_lock);
+    }
+    if (wire != NULL) {
+        wire->is_busy = true;
+    }
+    return wire;
+}
+
+/* For one thread alone, or NULL with a reason if it is closed. */
+static Wire *take_wire(int64_t number, Text *reason) {
+    /* Whoever looks at the output should see what happened so far. */
+    fflush(stdout);
+    pthread_mutex_lock(&wires_lock);
+    Wire *wire = take_locked(number);
+    pthread_mutex_unlock(&wires_lock);
+    if (wire == NULL) {
+        refuse(reason, "", "This connection", " is closed.");
+    }
+    return wire;
+}
+
+static void give_back(Wire *wire, bool ends) {
+    pthread_mutex_lock(&wires_lock);
+    wire->is_busy = false;
+    if (ends) {
+        close(wire->socket);
+        free(wire->input.letters);
+        free(wire->name);
+        wire->input = (Bytes){0};
+        wire->name = NULL;
+        wire->is_open = false;
+    }
+    pthread_cond_broadcast(&wire_is_free);
+    pthread_mutex_unlock(&wires_lock);
+}
+
+bool flowt_net_connect(int64_t *result, Text *reason, const Text *address) {
+    struct addrinfo *found = look_up(address, NULL, false, reason);
+    if (found == NULL) {
+        return true;
+    }
+    int socket = connect_to(found);
+    freeaddrinfo(found);
+    /* Not from `resize`, because this stays when an answer to a visitor stops
+     * with an error. */
+    char *name = malloc((size_t)address->length + 1);
+    add_or_stop(name != NULL);
+    memcpy(name, address->letters, (size_t)address->length);
+    name[address->length] = '\0';
     if (socket < 0) {
         refuse(reason, "", name, " doesn't answer.");
-        goto done;
+        free(name);
+        return true;
     }
-    if (!add_string(&output_bytes, "GET ") ||
-        !add_bytes(&output_bytes, path->letters, (size_t)path->length) ||
-        !add_string(&output_bytes, " HTTP/1.1\r\nHost: ") || !add_string(&output_bytes, name) ||
-        !add_string(&output_bytes, "\r\nUser-Agent: flowt\r\nAccept: */*\r\nConnection: close\r\n\r\n")) {
-        flowt_stop(flowt_memory_message, flowt_memory_message_length);
+    pthread_mutex_lock(&wires_lock);
+    int at = 0;
+    while (at < MOST_WIRES && wires[at].is_open) {
+        at++;
     }
-    if (!send_all(socket, output_bytes.letters, output_bytes.length)) {
-        refuse(reason, "", name, " ended the connection.");
-        goto done;
+    if (at < MOST_WIRES) {
+        /* The first turn is 1, so that small numbers mean nothing. */
+        wires[at] = (Wire){.socket = socket, .is_open = true, .turn = wires[at].turn + 1,
+                           .name = name};
+        *result = wires[at].turn * MOST_WIRES + at;
     }
-    size_t head = 0;
-    int64_t length = -1;
-    bool in_chunks = false;
-    for (;;) {
-        if (head > 0 && length >= 0 && input.length >= head + (size_t)length) {
-            break;
-        }
-        if (input.length > MOST_ANSWER) {
-            refuse(reason, "What ", name, " sends is too large.");
-            goto done;
-        }
-        errno = 0;
-        if (!receive(socket, &input)) {
-            if (head > 0 && length < 0 && errno == 0) {
-                break;
-            }
-            refuse(reason, "", name, " stopped before its answer was complete.");
-            goto done;
-        }
-        if (head == 0 && (head = find_head(&input)) > 0) {
-            size_t size;
-            in_chunks = header_has(input.letters, head, "transfer-encoding:", "chunked");
-            if (!in_chunks && find_header(input.letters, head, "content-length:", &size) != NULL) {
-                length = body_length(input.letters, head, MOST_ANSWER);
-                if (length < 0) {
-                    refuse(reason, "What ", name, " sends is too large.");
-                    goto done;
-                }
-            }
-        }
-    }
-    if (length >= 0) {
-        input.length = head + (size_t)length;
-    }
-    if (in_chunks && !join_chunks(&input, head)) {
-        refuse(reason, "", name, " stopped before its answer was complete.");
-        goto done;
-    }
-    if (!is_text(input.letters, (int64_t)input.length)) {
-        refuse(reason, "What ", name, " sent isn't text.");
-        goto done;
-    }
-    copy_letters(&result->head, input.letters, (int64_t)head);
-    copy_letters(&result->body, input.letters + head, (int64_t)(input.length - head));
-    failed = false;
-done:
-    if (socket >= 0) {
+    pthread_mutex_unlock(&wires_lock);
+    if (at == MOST_WIRES) {
         close(socket);
+        free(name);
+        return refuse(reason, "", "Too many connections",
+                      " are open. Close the ones that aren't needed any more.");
     }
-    free(output_bytes.letters);
-    free(input.letters);
-    release(name);
+    return false;
+}
+
+static bool send_on(Text *reason, const char *letters, int64_t length, int64_t number) {
+    Wire *wire = take_wire(number, reason);
+    if (wire == NULL) {
+        return true;
+    }
+    bool failed = !send_all(wire->socket, letters, (size_t)length) &&
+                  refuse(reason, "", wire->name, " doesn't take any more.");
+    give_back(wire, false);
     return failed;
+}
+
+bool flowt_net_send_text(Text *reason, const Text *words, int64_t number) {
+    return send_on(reason, words->letters, words->length, number);
+}
+
+bool flowt_net_send_bytes(Text *reason, const List *data, int64_t number) {
+    return send_on(reason, (const char *)data->items, data->count, number);
+}
+
+/* Waits for more. After a failure, `ended` says whether nothing can come any
+ * more. */
+static bool wait_for_more(Wire *wire, bool *ended, Text *reason) {
+    if (wire->used > 0) {
+        memmove(wire->input.letters, wire->input.letters + wire->used,
+                wire->input.length - wire->used);
+        wire->input.length -= wire->used;
+        wire->used = 0;
+    }
+    errno = 0;
+    if (receive(wire->socket, &wire->input)) {
+        return false;
+    }
+    *ended = errno != EAGAIN && errno != EWOULDBLOCK;
+    return refuse(reason, "", wire->name,
+                  *ended ? " ended the connection." : " sent nothing for 30 seconds.");
+}
+
+bool flowt_net_read_line(Text *result, Text *reason, int64_t number) {
+    Wire *wire = take_wire(number, reason);
+    if (wire == NULL) {
+        return true;
+    }
+    bool failed = false;
+    bool ended = false;
+    size_t seen = 0;
+    size_t length = 0;
+    size_t whole = 0;
+    while (!failed && whole == 0) {
+        size_t there = wire->input.length - wire->used;
+        const char *line = there == 0 ? "" : wire->input.letters + wire->used;
+        const char *end = seen == there ? NULL : memchr(line + seen, '\n', there - seen);
+        if (end != NULL) {
+            length = (size_t)(end - line);
+            whole = length + 1;
+        } else if (there > MOST_BODY) {
+            ended = true;
+            failed = refuse(reason, "A line from ", wire->name, " is too long.");
+        } else {
+            seen = there;
+            failed = wait_for_more(wire, &ended, reason);
+            if (failed && ended && there > 0) {
+                /* The last line may have no end. */
+                flowt_text_free(reason);
+                failed = false;
+                ended = false;
+                length = there;
+                whole = there;
+            }
+        }
+    }
+    if (!failed) {
+        const char *line = wire->input.letters + wire->used;
+        wire->used += whole;
+        if (length > 0 && line[length - 1] == '\r') {
+            length--;
+        }
+        if (is_text(line, (int64_t)length)) {
+            copy_letters(result, line, (int64_t)length);
+        } else {
+            failed = refuse(reason, "What ", wire->name, " sent isn't text.");
+        }
+    }
+    give_back(wire, ended);
+    return failed;
+}
+
+bool flowt_net_read_bytes(List *result, Text *reason, int64_t count, int64_t number) {
+    if (count < 0 || count > MOST_ANSWER) {
+        return refuse(reason, "", "Between 0 and 268435456 bytes", " can be read at once.");
+    }
+    Wire *wire = take_wire(number, reason);
+    if (wire == NULL) {
+        return true;
+    }
+    bool failed = false;
+    bool ended = false;
+    while (!failed && wire->input.length - wire->used < (size_t)count) {
+        failed = wait_for_more(wire, &ended, reason);
+    }
+    if (!failed) {
+        list_of_bytes(result, count == 0 ? "" : wire->input.letters + wire->used, count);
+        wire->used += (size_t)count;
+    }
+    give_back(wire, ended);
+    return failed;
+}
+
+bool flowt_net_is_open(int64_t number) {
+    pthread_mutex_lock(&wires_lock);
+    bool is_open = find_wire(number) != NULL;
+    pthread_mutex_unlock(&wires_lock);
+    return is_open;
+}
+
+void flowt_net_close(int64_t number) {
+    pthread_mutex_lock(&wires_lock);
+    Wire *wire = find_wire(number);
+    if (wire != NULL && wire->is_busy) {
+        /* This wakes whoever waits for something to come. */
+        shutdown(wire->socket, SHUT_RDWR);
+    }
+    wire = take_locked(number);
+    pthread_mutex_unlock(&wires_lock);
+    if (wire != NULL) {
+        give_back(wire, true);
+    }
 }
 
 /* "%C3%A9" becomes a letter, and "+" a space. What isn't text then stays as it

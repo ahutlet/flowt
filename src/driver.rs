@@ -619,6 +619,9 @@ impl Compiler {
             .args(inputs)
             .arg("-o")
             .arg(output);
+        // Where older systems keep what opens a library while a program runs.
+        #[cfg(target_os = "linux")]
+        clang.arg("-ldl");
         if self.is_library {
             clang.args(["-shared", "-fPIC", "-fvisibility=hidden"]);
             #[cfg(target_os = "macos")]

@@ -1,10 +1,20 @@
-E0234 tests/reject/field_missing.flowt line 7
+E0234 tests/reject/field_missing.flowt line 9
     a = Reading(temp: 21.5, time: 0)
         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 A Reading needs a value for every field, and this leaves out place.
 Fix: add "place: ...".
-E0234 tests/reject/field_missing.flowt line 8
+E0234 tests/reject/field_missing.flowt line 10
     b = Reading()
         ^^^^^^^^^
 A Reading needs a value for every field, and this leaves out temp, time and place.
 Fix: add "temp: ..., time: ..., place: ...".
+E0234 tests/reject/field_missing.flowt line 15
+    c = Note(words: "a", place: nothing)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+A Note needs a value for every field, and this leaves out owner.
+Fix: add "owner: ...". owner can be nothing.
+E0234 tests/reject/field_missing.flowt line 16
+    d = Note(words: "a")
+        ^^^^^^^^^^^^^^^^
+A Note needs a value for every field, and this leaves out owner and place.
+Fix: add "owner: ..., place: ...". owner and place can be nothing.

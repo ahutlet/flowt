@@ -572,7 +572,7 @@ fn fetch_everything(test: &str, sanitizer: Option<&str>) {
         ),
         (
             b"HTTP/1.1 200 OK\r\n\r\n\xff\xfe",
-            "failed: What {site} sent isn't text.",
+            "failed: What {address} sent isn't text. fetch_bytes can get it.",
         ),
         (
             b"",
@@ -602,12 +602,16 @@ fn fetch_everything(test: &str, sanitizer: Option<&str>) {
             format!("failed: 127.0.0.1:{nobody} doesn't answer."),
         ),
         (
-            "https://127.0.0.1".into(),
-            "failed: Flowt can only open http:// addresses so far, not https://127.0.0.1.".into(),
+            format!("https://127.0.0.1:{nobody}"),
+            format!("failed: 127.0.0.1:{nobody} doesn't answer."),
         ),
         (
             "127.0.0.1".into(),
-            "failed: 127.0.0.1 doesn't start with http://.".into(),
+            "failed: 127.0.0.1 doesn't start with http:// or https://.".into(),
+        ),
+        (
+            "ftp://127.0.0.1".into(),
+            "failed: ftp://127.0.0.1 doesn't start with http:// or https://.".into(),
         ),
         (
             "http://127.0.0.1/a b".into(),
@@ -631,4 +635,444 @@ fn fetch_reads_every_kind_of_answer() {
 #[test]
 fn fetch_with_checked_memory() {
     fetch_everything("fetch-memory", Some("1"));
+}
+
+/// Reads one request from a visitor: its head and its body.
+fn read_request(stream: &TcpStream) -> String {
+    let mut reader = BufReader::new(stream.try_clone().unwrap());
+    let mut request = String::new();
+    while !request.ends_with("\r\n\r\n") {
+        assert!(reader.read_line(&mut request).unwrap() > 0, "{request}");
+    }
+    let length = (request.lines())
+        .find_map(|line| line.strip_prefix("Content-Length: "))
+        .map_or(0, |length| length.parse().unwrap());
+    let mut body = vec![0; length];
+    reader.read_exact(&mut body).unwrap();
+    request + std::str::from_utf8(&body).unwrap()
+}
+
+/// A site that answers each visitor with the next of these, and then gives what
+/// they asked for. "{site}" in an answer is its own address.
+fn listen_to(answers: &[&[u8]]) -> (String, JoinHandle<Vec<String>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let site = listener.local_addr().unwrap().to_string();
+    let answers: Vec<Vec<u8>> = answers.iter().map(|answer| answer.to_vec()).collect();
+    let requests = std::thread::spawn(move || {
+        let answer_one = |answer: &Vec<u8>| {
+            let (mut stream, _) = listener.accept().unwrap();
+            let request = read_request(&stream);
+            stream.write_all(answer).unwrap();
+            request
+        };
+        answers.iter().map(answer_one).collect()
+    });
+    (site, requests)
+}
+
+/// Runs a program, and gives the lines that it prints.
+fn lines_of(program: &Path, arguments: &[String]) -> Vec<String> {
+    let output = Command::new(program).args(arguments).output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&output.stderr), "");
+    let shown = String::from_utf8(output.stdout).unwrap();
+    shown.lines().map(String::from).collect()
+}
+
+const ANSWERS: [&[u8]; 8] = [
+    b"HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 201 Created\r\nContent-Length: 2\r\n\r\nok",
+    b"HTTP/1.1 204 No Content\r\n\r\n",
+    b"HTTP/1.1 200 OK\r\nContent-Length: 500\r\n\r\n",
+    b"HTTP/1.1 302 Found\r\nLocation: /new\r\nContent-Length: 0\r\n\r\n",
+    b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n",
+    b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\n\x00\xff\r\n",
+    b"HTTP/1.1 404 Not Found\r\nContent-Length: 2\r\n\r\nno",
+    b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n",
+];
+
+/// What the program prints for those.
+fn shown_for(address: &str) -> Vec<String> {
+    let not_a_method =
+        "failed: The method of a request is one word in capital letters, such as \"POST\".";
+    let lines = [
+        "201 - ok",
+        "204 - ",
+        "200 - ",
+        "302 /new ",
+        "200 - ",
+        "[0, 255, 13, 10]",
+        &format!("failed: {address}/missing answered with the status 404."),
+        "[]",
+        not_a_method,
+        not_a_method,
+        not_a_method,
+    ];
+    lines.map(String::from).to_vec()
+}
+
+fn send_requests(test: &str, sanitizer: Option<&str>) {
+    let program = build(test, "tests/network/asking.flowt", sanitizer);
+    let (site, requests) = listen_to(&ANSWERS);
+    let address = format!("http://{site}");
+    let shown = lines_of(&program, std::slice::from_ref(&address));
+    assert_eq!(shown, shown_for(&address));
+    let start = |line: &str, agent: &str| {
+        format!("{line} HTTP/1.1\r\nHost: {site}\r\n{agent}Accept: */*\r\n")
+    };
+    let flowt = "User-Agent: flowt\r\n";
+    let end = "Connection: close\r\n\r\n";
+    let expected = [
+        start("POST /hens?a=1", flowt)
+            + "Content-Type: application/json\r\nX-Empty: \r\nContent-Length: 16\r\n"
+            + end
+            + "{\"name\": \"Zoë\"}",
+        start("DELETE /hens/3", flowt) + end,
+        start("HEAD /head", flowt) + end,
+        start("PUT /?b", flowt) + "Content-Length: 0\r\n" + end,
+        start("GET /breaks", "") + "X-A: 1X-B: 2\r\nUser-Agent: hen\r\n" + end,
+        start("GET /picture", flowt) + end,
+        start("GET /missing", flowt) + end,
+        start("GET /empty", flowt) + end,
+    ];
+    assert_eq!(requests.join().unwrap(), expected);
+}
+
+#[test]
+fn requests_go_out_as_they_should() {
+    send_requests("asking", None);
+}
+
+#[test]
+fn requests_with_checked_memory() {
+    send_requests("asking-memory", Some("1"));
+}
+
+/// The end of each way that a page can have moved.
+#[test]
+fn fetch_goes_where_a_page_has_moved() {
+    let program = build("moved", "tests/network/visitor.flowt", None);
+    let moved = |to: &str| {
+        let head = format!("HTTP/1.1 301 Moved\r\nLocation: {to}\r\nContent-Length: 0\r\n\r\n");
+        head.into_bytes()
+    };
+    let end = b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nhere".to_vec();
+    for (from, to, wanted) in [
+        ("/a/b?c=1", "/d?e", "/d?e"),
+        ("/a/b?c=1/2", "d", "/a/d"),
+        ("/a/b/", "d/", "/a/b/d/"),
+        ("/a/b?c=1", "?e=2", "/a/b?e=2"),
+        ("", "d", "/d"),
+        ("/a", "/b#part", "/b"),
+    ] {
+        let (site, requests) = listen_to(&[&moved(to), &end]);
+        let shown = lines_of(&program, &[format!("http://{site}{from}")]);
+        assert_eq!(shown, ["200 - here"], "{from} {to}");
+        let second = requests.join().unwrap().remove(1);
+        let start = format!("GET {wanted} HTTP/1.1\r\n");
+        assert!(second.starts_with(&start), "{from} {to}: {second}");
+    }
+    // To another site, with and without "http:".
+    for kind in ["http:", ""] {
+        let (other, _) = listen_to(&[&end]);
+        let (site, _) = listen_to(&[&moved(&format!("{kind}//{other}/x"))]);
+        let shown = lines_of(&program, &[format!("http://{site}/")]);
+        assert_eq!(shown, ["200 - here"]);
+    }
+    let again = moved("/again");
+    let (site, requests) = listen_to(&[again.as_slice(); 10]);
+    let address = format!("http://{site}/");
+    let shown = lines_of(&program, std::slice::from_ref(&address));
+    let expected = format!("failed: {address} only leads from one address to the next.");
+    assert_eq!(shown, [expected]);
+    assert_eq!(requests.join().unwrap().len(), 10);
+}
+
+/// A site with `https://`, which is the program `openssl` with a certificate of
+/// its own. It answers one visitor, and gives what they asked for.
+fn listen_safely(folder: &Path, answer: &[u8]) -> (String, JoinHandle<String>) {
+    let port = free_port();
+    let mut child = Command::new("openssl")
+        .args(["s_server", "-quiet", "-naccept", "1", "-accept"])
+        .arg(port.to_string())
+        .args(["-cert", "site.pem", "-key", "site.key"])
+        .current_dir(folder)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("this test needs the program openssl");
+    let answer = answer.to_vec();
+    let request = std::thread::spawn(move || {
+        let mut reader = BufReader::new(child.stdout.take().unwrap());
+        let mut request = String::new();
+        while !request.ends_with("\r\n\r\n") {
+            if reader.read_line(&mut request).unwrap() == 0 {
+                // Nobody trusted this site.
+                child.wait().unwrap();
+                return request;
+            }
+        }
+        let length = (request.lines())
+            .find_map(|line| line.strip_prefix("Content-Length: "))
+            .map_or(0, |length| length.parse().unwrap());
+        let mut body = vec![0; length];
+        reader.read_exact(&mut body).unwrap();
+        child.stdin.take().unwrap().write_all(&answer).unwrap();
+        child.wait().unwrap();
+        request + std::str::from_utf8(&body).unwrap()
+    });
+    // Asking whether it is there would use up its only visitor.
+    std::thread::sleep(Duration::from_millis(500));
+    (format!("https://localhost:{port}"), request)
+}
+
+fn make_certificate(folder: &Path) {
+    let settings = "[req]\ndistinguished_name=name\nx509_extensions=site\nprompt=no\n\
+                    [name]\nCN=localhost\n[site]\nsubjectAltName=DNS:localhost\n\
+                    basicConstraints=critical,CA:TRUE\n";
+    std::fs::write(folder.join("settings"), settings).unwrap();
+    let made = Command::new("openssl")
+        .args([
+            "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2",
+        ])
+        .args([
+            "-config", "settings", "-keyout", "site.key", "-out", "site.pem",
+        ])
+        .current_dir(folder)
+        .output()
+        .expect("this test needs the program openssl");
+    let errors = String::from_utf8_lossy(&made.stderr);
+    assert!(made.status.success(), "{errors}");
+}
+
+fn ask_safely(test: &str, sanitizer: Option<&str>) {
+    let program = build(test, "tests/network/safely.flowt", sanitizer);
+    let folder = program.parent().unwrap();
+    make_certificate(folder);
+    let run = |answer: &[u8], arguments: &[&str], trusts: bool| {
+        let (site, request) = listen_safely(folder, answer);
+        let mut command = Command::new(&program);
+        command.arg(&site).args(arguments);
+        if trusts {
+            command.env("FLOWT_CERTIFICATES", folder.join("site.pem"));
+        }
+        // The certificate is for this name, and nothing in between may help.
+        command.env("no_proxy", "localhost");
+        let output = command.output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&output.stderr), "");
+        let shown = String::from_utf8(output.stdout).unwrap();
+        (shown, request.join().unwrap().replace(&site[8..], "SITE"))
+    };
+    let answer = b"HTTP/1.1 200 OK\r\nX-Kind: a\r\nContent-Length: 6\r\n\r\nh\xc3\xa9llo";
+    let (shown, request) = run(answer, &["GET", "/a?b=1#c", ""], true);
+    assert_eq!(shown, "200 a héllo\n");
+    assert!(
+        request.starts_with("GET /a?b=1 HTTP/1.1\r\nHost: SITE\r\n"),
+        "{request}"
+    );
+    assert!(request.contains("\r\nX-Empty:"), "{request}");
+    assert!(request.contains("\r\nX-Full: b c\r\n"), "{request}");
+
+    let (shown, request) = run(answer, &["POST", "/", "Zoë"], true);
+    assert_eq!(shown, "200 a héllo\n");
+    assert!(request.starts_with("POST / HTTP/1.1\r\n"), "{request}");
+    assert!(
+        request.ends_with("\r\nContent-Length: 4\r\n\r\nZoë"),
+        "{request}"
+    );
+    assert!(!request.contains("Content-Type"), "{request}");
+    assert!(!request.contains("Expect"), "{request}");
+
+    // Nobody says that this certificate is right.
+    let (shown, request) = run(answer, &["GET", "/", ""], false);
+    let end = " can't prove that it is the real one. Its certificate isn't right.\n";
+    assert!(
+        shown.starts_with("failed: localhost:") && shown.ends_with(end),
+        "{shown}"
+    );
+    assert_eq!(request, "");
+
+    // A page that has moved to where anyone can listen.
+    let away = b"HTTP/1.1 302 Found\r\nLocation: http://localhost/x\r\nContent-Length: 0\r\n\r\n";
+    let (shown, _) = run(away, &["fetch", "/", ""], true);
+    let end = " leads to http://localhost/x, which isn't safe any more.\n";
+    assert!(shown.ends_with(end), "{shown}");
+}
+
+#[test]
+fn https_works_and_checks_who_answers() {
+    ask_safely("safely", None);
+}
+
+#[test]
+fn https_with_checked_memory() {
+    ask_safely("safely-memory", Some("1"));
+}
+
+fn talk(test: &str, sanitizer: Option<&str>) {
+    let program = build(test, "tests/network/connections.flowt", sanitizer);
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let site = listener.local_addr().unwrap().to_string();
+    let other = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut got = vec![0; "LIST hens\n".len()];
+        stream.read_exact(&mut got).unwrap();
+        // In pieces, with both kinds of line ends, and two lines at once.
+        for piece in ["Bel", "la\r\nRo", "sa\n\nEND\n"] {
+            stream.write_all(piece.as_bytes()).unwrap();
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let mut more = vec![0; 6];
+        stream.read_exact(&mut more).unwrap();
+        got.extend(more);
+        stream.write_all(b"\x00\xff\n\n\xff\nlast").unwrap();
+        drop(stream);
+        let (mut stream, _) = listener.accept().unwrap();
+        stream.write_all(b"12345678").unwrap();
+        got
+    });
+    let output = Command::new(program).arg(&site).output().unwrap();
+    let shown = String::from_utf8(output.stdout).unwrap();
+    let expected = [
+        "Bella",
+        "Rosa",
+        "",
+        "[0, 255, 10, 10]",
+        "[]",
+        &format!("failed: What {site} sent isn't text."),
+        "last",
+        "true",
+        &format!("failed: {site} ended the connection."),
+        "false",
+        "failed: This connection is closed.",
+        "false",
+        "failed: This connection is closed.",
+        "failed: This connection is closed.",
+        "true",
+        &format!("failed: {site} ended the connection."),
+    ];
+    assert_eq!(shown.lines().collect::<Vec<_>>(), expected);
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        errors.contains("fail \"done\"") && !errors.contains("Sanitizer"),
+        "{errors}"
+    );
+    assert_eq!(other.join().unwrap(), b"LIST hens\nab\n\x00\xff\n");
+}
+
+#[test]
+fn a_program_can_talk_to_another() {
+    talk("connections", None);
+}
+
+#[test]
+fn a_program_can_talk_to_another_with_checked_memory() {
+    talk("connections-memory", Some("1"));
+}
+
+/// Everything after the head of an answer, which may not be text.
+fn bytes_at(site: &Site, path: &str) -> (String, Vec<u8>) {
+    let mut stream = site.connect();
+    let request = format!("GET {path} HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n");
+    stream.write_all(request.as_bytes()).unwrap();
+    let mut answer = Vec::new();
+    stream.read_to_end(&mut answer).unwrap();
+    let end = answer
+        .windows(4)
+        .position(|part| part == b"\r\n\r\n")
+        .unwrap()
+        + 4;
+    let body = answer.split_off(end);
+    (String::from_utf8(answer).unwrap(), body)
+}
+
+fn show_pictures(test: &str, sanitizer: Option<&str>) {
+    let program = build(test, "tests/network/picture_site.flowt", sanitizer);
+    // It looks for its pages beside itself.
+    let pages = program.parent().unwrap().join("pages");
+    for (from, to) in [
+        ("hen.PNG", "hen.PNG"),
+        ("deep/style.css", "deep/style.css"),
+        (".secret/key.txt", ".secret/key.txt"),
+    ] {
+        std::fs::create_dir_all(pages.join(to).parent().unwrap()).unwrap();
+        std::fs::copy(
+            root().join("tests/network/pages").join(from),
+            pages.join(to),
+        )
+        .unwrap();
+    }
+    std::fs::write(program.parent().unwrap().join("outside.txt"), "no").unwrap();
+    let site = Site::start(&program);
+    let (head, body) = bytes_at(&site, "/made");
+    assert!(
+        head.contains("\r\nContent-Type: image/x-test\r\nContent-Length: 5\r\n"),
+        "{head}"
+    );
+    assert_eq!(body, b"\x00\xff\r\n\x00");
+    let (head, body) = bytes_at(&site, "/hen.PNG");
+    assert!(
+        head.starts_with("HTTP/1.1 200 OK\r\nContent-Type: image/png\r\n"),
+        "{head}"
+    );
+    assert_eq!(body, b"\x89PNG\x00\xff\n");
+    let (head, body) = bytes_at(&site, "/deep/style.css");
+    assert!(
+        head.contains("Content-Type: text/css; charset=utf-8\r\n"),
+        "{head}"
+    );
+    assert_eq!(body, b"body { color: teal }\n");
+    for path in [
+        "/",
+        "/deep",
+        "/deep/",
+        "/none.png",
+        "/../outside.txt",
+        "/deep/../../outside.txt",
+        "/%2e%2e/outside.txt",
+        "/..%2foutside.txt",
+        "//../outside.txt",
+        "/.secret/key.txt",
+        "/%2esecret/key.txt",
+        "/hen.PNG%00.css",
+    ] {
+        let (head, body) = bytes_at(&site, path);
+        assert!(head.starts_with("HTTP/1.1 404 "), "{path}: {head}");
+        assert_eq!(body, b"There is no such page.", "{path}");
+    }
+    let (_, errors) = site.stop();
+    assert_eq!(errors, "");
+}
+
+#[test]
+fn a_site_can_have_pictures() {
+    show_pictures("pictures", None);
+}
+
+#[test]
+fn a_site_can_have_pictures_with_checked_memory() {
+    show_pictures("pictures-memory", Some("1"));
+}
+
+/// The example in the spec talks to a database, or here to a program that knows
+/// the same word.
+#[test]
+fn the_connection_in_the_spec_works() {
+    let source = std::fs::read_to_string(root().join("tests/network/database.flowt")).unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("network-database");
+    std::fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("asks.flowt");
+    std::fs::write(&path, source.replace("localhost:6379", &address)).unwrap();
+    let program = build("database", path.to_str().unwrap(), None);
+    let other = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut line = String::new();
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        reader.read_line(&mut line).unwrap();
+        stream.write_all(b"+PONG\r\n").unwrap();
+        line
+    });
+    assert_eq!(lines_of(&program, &[]), ["+PONG"]);
+    assert_eq!(other.join().unwrap(), "PING\n");
 }

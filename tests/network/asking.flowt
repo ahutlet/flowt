@@ -1,0 +1,27 @@
+# Sends requests of its own, for tests/network.rs.
+use input
+use network
+
+to ask method: Text about address: Text with headers: Map of Text to Text with body: Text
+    answer = send_request method to address with headers with body otherwise
+        print "failed: {problem}"
+        return
+    print "{answer.status} {answer.headers["location"] otherwise "-"} {answer.body}"
+
+site = copy of arguments[0]
+headers = ["Content-Type": "application/json", "X-Empty": "", "Content-Length": "999"]
+ask "POST" about "{site}/hens?a=1#top" with headers with "{{\"name\": \"Zoë\"}}"
+ask "DELETE" about "{site}/hens/3" with [] with ""
+ask "HEAD" about "{site}/head" with [] with ""
+ask "PUT" about "{site}?b" with [] with ""
+
+# A line break would start another header.
+ask "GET" about "{site}/breaks" with ["X-A": "1\nX-B: 2", "User-Agent": "hen"] with ""
+
+for path in ["/picture", "/missing", "/empty"]
+    print fetch_bytes from "{site}{path}" otherwise
+        print "failed: {problem}"
+        continue
+
+for method in ["get it", "", "get"]
+    ask method about site with [] with ""

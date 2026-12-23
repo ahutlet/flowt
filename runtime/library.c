@@ -41,6 +41,15 @@ static void start_list(List *list) {
     *list = (List){NULL, 0, 0};
 }
 
+/* A list of bytes. */
+static void list_of_bytes(List *list, const char *letters, int64_t length) {
+    start_list(list);
+    if (length > 0) {
+        *list = (List){resize(NULL, length), length, length};
+        memcpy(list->items, letters, (size_t)length);
+    }
+}
+
 static void add_to_list(List *list, const char *letters, int64_t length) {
     if (list->count == list->room) {
         flowt_list_grow(list, sizeof(Text));
@@ -434,6 +443,18 @@ static bool is_text(const char *letters, int64_t length) {
     return true;
 }
 
+void flowt_text_bytes(List *result, const Text *word) {
+    list_of_bytes(result, word->letters, word->length);
+}
+
+bool flowt_text_from_bytes(Text *result, Text *reason, const List *data) {
+    if (!is_text((const char *)data->items, data->count)) {
+        return refuse(reason, "", "These bytes", " aren't text in UTF-8.");
+    }
+    copy_letters(result, (const char *)data->items, data->count);
+    return false;
+}
+
 /* Text from outside, with a question mark in a diamond for every byte that
  * isn't text. */
 static void copy_outside(Text *result, const char *letters, int64_t length) {
@@ -585,7 +606,25 @@ bool flowt_file_contents(Text *result, Text *reason, const Text *path) {
     return failed;
 }
 
-static bool write_file(Text *reason, const Text *page, const Text *path, const char *how) {
+/* The same for a file with anything in it, such as a picture. */
+bool flowt_file_bytes(List *result, Text *reason, const Text *path) {
+    char *name = system_path(path, reason);
+    Text page;
+    bool failed = name == NULL || read_all(&page, name, reason);
+    if (!failed) {
+        start_list(result);
+        if (page.length > 0) {
+            *result = (List){(void *)page.letters, page.length, page.room};
+        } else {
+            flowt_text_free(&page);
+        }
+    }
+    release(name);
+    return failed;
+}
+
+static bool write_file(Text *reason, const char *letters, int64_t count, const Text *path,
+                       const char *how) {
     char *name = system_path(path, reason);
     if (name == NULL) {
         return true;
@@ -593,8 +632,8 @@ static bool write_file(Text *reason, const Text *page, const Text *path, const c
     FILE *file = fopen(name, how);
     int error = file == NULL ? errno : 0;
     if (file != NULL) {
-        size_t length = (size_t)page->length;
-        if (fwrite(page->letters, 1, length, file) != length) {
+        size_t length = (size_t)count;
+        if (length > 0 && fwrite(letters, 1, length, file) != length) {
             error = errno;
         }
         if (fclose(file) != 0 && error == 0) {
@@ -609,11 +648,15 @@ static bool write_file(Text *reason, const Text *page, const Text *path, const c
 }
 
 bool flowt_file_save(Text *reason, const Text *page, const Text *path) {
-    return write_file(reason, page, path, "wb");
+    return write_file(reason, page->letters, page->length, path, "wb");
+}
+
+bool flowt_file_save_bytes(Text *reason, const List *data, const Text *path) {
+    return write_file(reason, (const char *)data->items, data->count, path, "wb");
 }
 
 bool flowt_file_append(Text *reason, const Text *line, const Text *path) {
-    return write_file(reason, line, path, "ab");
+    return write_file(reason, line->letters, line->length, path, "ab");
 }
 
 static int compare_texts(const void *a, const void *b) {

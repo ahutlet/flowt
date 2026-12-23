@@ -5,6 +5,7 @@ use std::ops::Range;
 
 use super::*;
 use crate::headers::DEEPEST_TYPE;
+use crate::types::Field;
 
 impl<'a> Checker<'a> {
     pub(super) fn expression(&mut self, value: &'a ast::Expression) -> Expression {
@@ -670,9 +671,9 @@ impl<'a> Checker<'a> {
             values.push((at as u32, self.fitted(value, holds)));
         }
 
-        let missing: Vec<&str> = range
+        let missing: Vec<&Field> = range
             .filter(|at| !values.iter().any(|(given, _)| *given as usize == *at))
-            .map(|at| self.types.fields(ty)[at].name.as_str())
+            .map(|at| &self.types.fields(ty)[at])
             .collect();
         let unknown_field = values.len() < written.len();
         if !missing.is_empty() && !unknown_field {
@@ -681,12 +682,19 @@ impl<'a> Checker<'a> {
                 span,
                 format!(
                     "{what} needs a value for every field, and this leaves out {}.",
-                    joined(&missing)
+                    joined(&names_of(&missing))
                 ),
             );
-            let fields: Vec<String> = missing.iter().map(|name| format!("{name}: ...")).collect();
-            let error = error.fix(format!("add \"{}\".", fields.join(", ")));
-            self.error(capitalized(error));
+            let fields: Vec<String> = (names_of(&missing).iter())
+                .map(|name| format!("{name}: ..."))
+                .collect();
+            let mut fix = format!("add \"{}\".", fields.join(", "));
+            let mut optional = missing;
+            optional.retain(|field| matches!(self.types.get(field.ty), Type::Maybe(_)));
+            if !optional.is_empty() {
+                fix += &format!(" {} can be nothing.", joined(&names_of(&optional)));
+            }
+            self.error(capitalized(error.fix(fix)));
         }
         Expression {
             kind: match shape {
@@ -1364,4 +1372,8 @@ pub(super) fn joined(names: &[&str]) -> String {
 pub(super) fn capitalized(mut error: Diagnostic) -> Diagnostic {
     error.message = error.message[..1].to_uppercase() + &error.message[1..];
     error
+}
+
+fn names_of<'a>(fields: &[&'a Field]) -> Vec<&'a str> {
+    fields.iter().map(|field| field.name.as_str()).collect()
 }

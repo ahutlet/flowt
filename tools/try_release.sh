@@ -41,6 +41,9 @@ sleep 2
 curl -fsS http://127.0.0.1:8766/ | grep -q chess.js
 curl -fsS -d 'moves=e2e4 e7e5 d1h5 b8c6 f1c4 g8f6&level=6' http://127.0.0.1:8766/move | grep -q h5f7
 rm chess
+flowt skills
+grep -q "^name: flowt$" "$HOME/.claude/skills/flowt/SKILL.md"
+cmp docs/guide.md "$HOME/.agents/skills/flowt/guide.md"
 
 # Again, over examples that someone changed.
 echo "# My own line" >> examples/thermostat.flowt

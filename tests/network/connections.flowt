@@ -1,0 +1,42 @@
+# Talks to a server in lines and in bytes, for tests/network.rs.
+use input
+use network
+
+to try_line server: Connection
+    line = read_line from server otherwise "failed: {problem}"
+    print line
+
+server = connect to arguments[0] otherwise fail
+send_line "LIST hens" to server otherwise fail
+while true
+    line = read_line from server otherwise fail
+    if line is "END", break
+    print line
+send_text "a" to server otherwise fail
+send_text "b\n" to server otherwise fail
+some: List of UInt8 = [0, 255, 10]
+send_bytes some to server otherwise fail
+print read_bytes 4 from server otherwise fail
+print read_bytes 0 from server otherwise fail
+try_line server
+try_line server
+print is_open server
+try_line server
+print is_open server
+for word in ["more"]
+    send_line word to server otherwise
+        print "failed: {problem}"
+        continue
+close server
+close server
+print is_open server
+try_line server
+
+# The number of a closed connection never belongs to a new one.
+other = connect to arguments[0] otherwise fail
+try_line server
+print is_open other
+print read_bytes 9 from other otherwise
+    print "failed: {problem}"
+    close other
+    fail "done"

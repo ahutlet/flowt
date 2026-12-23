@@ -38,6 +38,8 @@ Taking text apart, joining it, and finding things in it. Positions count letters
 | `repeated word by times` | Text | The same text many times, such as "repeated "-" by 20". |
 | `left_aligned word in width` | Text | With spaces after it, up to this many letters. A longer text stays whole. |
 | `right_aligned word in width` | Text | With spaces before it, up to this many letters. A longer text stays whole. |
+| `text_bytes of word` | List of UInt8 | The bytes that a text has in a file, which are numbers from 0 to 255. Letters like "é" have more than one. |
+| `text_from data` | Text or fails | The other way around. It fails if the bytes aren't text. |
 
 ## lists
 
@@ -67,6 +69,8 @@ Files and folders. A path is a text, such as `"photos/2026/hen.jpg"`.
 | `program_folder` | Text | Where the program itself is, for files that belong to it. With "flowt run" that is the folder of its ".flowt" file, wherever it was started from. |
 | `contents of path` | Text or fails | All the text in a file. It fails if that isn't text. |
 | `save page to path` | or fails | Replaces what is in the file, if there is one. |
+| `file_bytes of path` | List of UInt8 or fails | What is in a file that isn't text, such as a picture. Each byte is a number from 0 to 255. |
+| `save_bytes data to path` | or fails |  |
 | `append line to path` | or fails | Adds to the end of a file, and makes it if there is none. |
 | `files in folder` | List of Text or fails | The names are in order, and don't have the folder in them. |
 | `folders in folder` | List of Text or fails | The same for the folders in a folder. |
@@ -124,16 +128,29 @@ Web pages: asking for them, and answering those who ask.
 | `web_page of html` | Response | A page in HTML, for the browser. |
 | `plain_page of words with status` | Response | A page with only text, and a status such as 404. |
 | `redirect to path` | Response | Sends the browser to another page, such as after a form. |
+| `file_page of path in folder` | Response | A file from a folder of the site, such as a picture or a style sheet. The path comes from the visitor, so it can't lead out of the folder or to a hidden file. |
 | `escaped of words` | Text | Text for a web page. What people typed can have marks that mean something in HTML, so everything from outside has to go through this. |
 | `form of request` | Map of Text to Text | The fields of a form that was sent, by their names. |
 | `serve at address by answer` | or fails | Answers everyone who asks, several at the same time. It only ends if it can't start, for example because another program has the address. "localhost:8080" is for this computer alone, and "0.0.0.0:8080" for everyone who can reach it.  If an answer stops with an error, that visitor gets an error page, and the others don't notice. |
 | `serve_sharing shared at address by answer` | or fails | The same with something that all answers look at and none of them changes, such as tables that take a while to make. It isn't copied for each answer. |
 | `serve_with changing state at address by answer` | or fails | The same with something that the answers can change. They come one after the other, so that each sees what the one before it did. One that stops with an error changes nothing: each works on a copy, which is only kept if all went well. |
-| `fetch from address` | Response or fails | Fails if there is no answer. A page that doesn't exist is an answer too, with the status 404. |
+| `fetch from address` | Response or fails | Opens an address with "http://" or "https://". If the page has moved, this goes where it is now. It fails if there is no answer. A page that doesn't exist is an answer too, with the status 404. |
+| `fetch_bytes from address` | List of UInt8 or fails | The same for what isn't text, such as a picture. This also fails if the page doesn't exist. |
+| `send_request method to address with headers with body` | Response or fails | Sends a request to a program on the web, such as "POST" with what it should store. The answer comes as it is, also if the page has moved. |
+| `connect to address` | Connection or fails | To a program that isn't a website, such as "localhost:3493". What goes over the connection is up to that program. |
+| `send_line line to connection` | or fails | With the end of the line after it. |
+| `send_text words to connection` | or fails | Without an end of the line. |
+| `send_bytes data to connection` | or fails |  |
+| `read_line from connection` | Text or fails | Waits for the next line, and gives it without its end. It fails when the other side ends the connection, or sends nothing for 30 seconds. After 30 seconds the connection is still open, and a program can go on waiting. |
+| `read_bytes count from connection` | List of UInt8 or fails | Waits for exactly so many bytes. |
+| `is_open connection` | Bool | Whether something can still come. |
+| `close connection` |  | Ends the connection. It is fine if that has already happened. |
 
 A **`Request`** has `method: Text`, `path: Text`, `query: Map of Text to Text`, `headers: Map of Text to Text`, `body: Text`. 
 
-A **`Response`** has `status: Int`, `headers: Map of Text to Text`, `body: Text`. 
+A **`Response`** has `status: Int`, `headers: Map of Text to Text`, `body: Text`, `bytes: List of UInt8 or nothing`. 
+
+A **`Connection`** has `number: Int`. To another program. Copies of it are still the same connection.
 
 ## numbers
 

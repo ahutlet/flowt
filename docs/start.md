@@ -59,5 +59,13 @@ flowt run hens.flowt
 
 ## With an agent
 
-Give your agent [guide.md](guide.md). That is the whole language on two pages.
-Ask it for a program, read what it wrote, and tell it what to change.
+```sh
+flowt skills
+```
+
+That teaches Claude Code, Codex, Cursor and others to write Flowt, and to explain
+it to you. For any other agent, [guide.md](guide.md) is the whole language on two
+pages. Ask for a program, read what your agent wrote, and tell it what to change.
+
+[The book](https://ahutlet.github.io/flowt/) has much more, also for people who
+have never programmed.

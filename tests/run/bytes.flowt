@@ -1,0 +1,27 @@
+# folder: new
+use files
+use text
+
+picture: List of UInt8 = [137, 80, 0, 255, 10]
+save_bytes picture to "hen.png" otherwise fail
+print file_size of "hen.png" otherwise fail
+data = file_bytes of "hen.png" otherwise fail
+print data
+page = contents of "hen.png" otherwise problem
+print page
+
+none: List of UInt8 = []
+save_bytes none to "hen.png" otherwise fail
+print file_bytes of "hen.png" otherwise fail
+for path in ["nowhere.png", "."]
+    print file_bytes of path otherwise
+        print problem
+        continue
+
+letters = text_bytes of "é!"
+print letters
+print text_from letters otherwise fail
+print count of (text_bytes of "")
+gone = remove at 0 from changing letters
+print gone
+print text_from letters otherwise "That isn't text."

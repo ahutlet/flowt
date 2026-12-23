@@ -1,0 +1,6 @@
+use network
+
+database = connect to "localhost:6379" otherwise fail
+send_line "PING" to database otherwise fail
+print read_line from database otherwise fail
+close database

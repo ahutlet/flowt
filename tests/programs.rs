@@ -341,9 +341,11 @@ fn every_spec_example_is_a_test() {
         .filter(|program| program.path.starts_with("tests/spec"))
         .map(|program| fs::read_to_string(root().join(&program.path)).unwrap())
         .collect();
-    // A server never ends by itself, so tests/network.rs runs this one.
-    let site = root().join("tests/network/hello_site.flowt");
-    tests.push(fs::read_to_string(site).unwrap());
+    // These need somebody at the other end, so tests/network.rs runs them.
+    for program in ["hello_site.flowt", "database.flowt"] {
+        let path = root().join("tests/network").join(program);
+        tests.push(fs::read_to_string(path).unwrap());
+    }
     let examples: Vec<&str> = spec
         .split("```flowt\n")
         .skip(1)

@@ -47,5 +47,21 @@ says what happens then.
 A program that brings files of its own finds them with `program_folder`, wherever it is
 started from: `contents of "{program_folder}/names.txt"`.
 
+## Files that aren't text
+
+A picture or a sound is a list of bytes, which are numbers from 0 to 255:
+
+```flowt
+use files
+
+data: List of UInt8 = [71, 73, 70]
+save_bytes data to "start.gif" otherwise fail
+print file_bytes of "start.gif" otherwise fail
+```
+
+```text
+[71, 73, 70]
+```
+
 The [library page](/reference/library#files) has everything about files, folders, the
 clock and random numbers.

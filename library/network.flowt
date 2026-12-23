@@ -1,6 +1,7 @@
-# Web pages: asking for them, and answering those who ask. Only "http://" so
-# far. What comes in and goes out has to be text.
+# Web pages, asking for them and answering those who ask, and connections to other
+# programs on the network.
 
+use files
 use text
 
 public thing Request
@@ -19,21 +20,36 @@ public thing Response
     status: Int
     headers: Map of Text to Text
     body: Text
+    # What to send in place of the body if it isn't text, such as a picture.
+    bytes: List of UInt8 or nothing
+
+# To another program. Copies of it are still the same connection.
+public thing Connection
+    number: Int
 
 # Answers
 
 # A page in HTML, for the browser.
 public to web_page of html: Text returns Response
-    return Response(status: 200, headers: ["Content-Type": "text/html; charset=utf-8"], body: copy of html)
+    return Response(status: 200, headers: ["Content-Type": "text/html; charset=utf-8"], body: copy of html, bytes: nothing)
 
 # A page with only text, and a status such as 404.
 public to plain_page of words: Text with status: Int returns Response
     kind = "text/plain; charset=utf-8"
-    return Response(status: status, headers: ["Content-Type": give kind], body: copy of words)
+    return Response(status: status, headers: ["Content-Type": give kind], body: copy of words, bytes: nothing)
 
 # Sends the browser to another page, such as after a form.
 public to redirect to path: Text returns Response
-    return Response(status: 303, headers: ["Location": copy of path], body: "")
+    return Response(status: 303, headers: ["Location": copy of path], body: "", bytes: nothing)
+
+# A file from a folder of the site, such as a picture or a style sheet. The path
+# comes from the visitor, so it can't lead out of the folder or to a hidden file.
+public to file_page of path: Text in folder: Text returns Response
+    missing = plain_page of "There is no such page." with 404
+    for name in parts of path by "/"
+        if starts name with ".", return missing
+    data = file_bytes of "{folder}/{path}" otherwise return missing
+    return Response(status: 200, headers: ["Content-Type": kind_of path], body: "", bytes: give data)
 
 # Text for a web page. What people typed can have marks that mean something in
 # HTML, so everything from outside has to go through this.
@@ -104,23 +120,65 @@ public to serve_with changing state: any State at address: Text by answer: (func
 
 # Asking
 
-# Fails if there is no answer. A page that doesn't exist is an answer too, with
-# the status 404.
+# Opens an address with "http://" or "https://". If the page has moved, this goes
+# where it is now. It fails if there is no answer. A page that doesn't exist is an
+# answer too, with the status 404.
 public to fetch from address: Text returns Response or fails
-    if starts address with "https://"
-        fail "Flowt can only open http:// addresses so far, not {address}."
-    if not (starts address with "http://")
-        fail "{address} doesn't start with http://."
-    host = rest of address from 7
-    path = "/"
-    slash = place of "/" in host
-    if slash is not nothing
-        path = rest of host from slash
-        host = part of host from 0 to (slash - 1)
-    answer = exchange with host about path otherwise fail
-    lines = lines of answer.head
-    status = Int from (word_at 1 in lines[0]) otherwise fail "What {address} answered isn't a web page."
-    return Response(status: status, headers: headers_in lines, body: give answer.body)
+    answer = arrival from address otherwise fail
+    body = text_from answer.body otherwise fail "What {address} sent isn't text. fetch_bytes can get it."
+    return Response(status: answer.status, headers: headers_in answer.lines, body: give body, bytes: nothing)
+
+# The same for what isn't text, such as a picture. This also fails if the page
+# doesn't exist.
+public to fetch_bytes from address: Text returns List of UInt8 or fails
+    answer = arrival from address otherwise fail
+    if answer.status < 200 or answer.status > 299
+        fail "{address} answered with the status {answer.status}."
+    return copy of answer.body
+
+# Sends a request to a program on the web, such as "POST" with what it should
+# store. The answer comes as it is, also if the page has moved.
+public to send_request method: Text to address: Text with headers: Map of Text to Text with body: Text returns Response or fails
+    answer = answer_to method about address with headers with body otherwise fail
+    words = text_from answer.body otherwise fail "What {address} sent isn't text."
+    return Response(status: answer.status, headers: headers_in answer.lines, body: give words, bytes: nothing)
+
+# Connections
+
+# To a program that isn't a website, such as "localhost:3493". What goes over the
+# connection is up to that program.
+public to connect to address: Text returns Connection or fails
+    number = connected to address otherwise fail
+    return Connection(number: number)
+
+# With the end of the line after it.
+public to send_line line: Text to connection: Connection returns nothing or fails
+    send_words "{line}\n" to connection.number otherwise fail
+
+# Without an end of the line.
+public to send_text words: Text to connection: Connection returns nothing or fails
+    send_words words to connection.number otherwise fail
+
+public to send_bytes data: List of UInt8 to connection: Connection returns nothing or fails
+    send_data data to connection.number otherwise fail
+
+# Waits for the next line, and gives it without its end. It fails when the other
+# side ends the connection, or sends nothing for 30 seconds. After 30 seconds the
+# connection is still open, and a program can go on waiting.
+public to read_line from connection: Connection returns Text or fails
+    return line_on connection.number otherwise fail
+
+# Waits for exactly so many bytes.
+public to read_bytes count: Int from connection: Connection returns List of UInt8 or fails
+    return data_on count from connection.number otherwise fail
+
+# Whether something can still come.
+public to is_open connection: Connection returns Bool
+    return is_known connection.number
+
+# Ends the connection. It is fine if that has already happened.
+public to close connection: Connection
+    end_of connection.number
 
 # Parts
 
@@ -131,7 +189,13 @@ thing Incoming
 
 thing Answer
     head: Text
-    body: Text
+    body: List of UInt8
+
+# An answer with its status, and its head in lines.
+thing Arrival
+    status: Int
+    lines: List of Text
+    body: List of UInt8
 
 # An answer, and what it made of the state.
 thing Done of any State
@@ -172,8 +236,97 @@ to next_request of server: Int returns Incoming
 to send connection: Int with status: Int with headers: Text with body: Text
     foreign flowt_net_reply
 
-to exchange with host: Text about path: Text returns Answer or fails
-    foreign flowt_net_exchange
+to send_data_page connection: Int with status: Int with headers: Text with body: List of UInt8
+    foreign flowt_net_reply_bytes
+
+to exchange method: Text about address: Text with headers: Text with body: Text returns Answer or fails
+    foreign flowt_net_ask
+
+to connected to address: Text returns Int or fails
+    foreign flowt_net_connect
+
+to send_words words: Text to number: Int returns nothing or fails
+    foreign flowt_net_send_text
+
+to send_data data: List of UInt8 to number: Int returns nothing or fails
+    foreign flowt_net_send_bytes
+
+to line_on number: Int returns Text or fails
+    foreign flowt_net_read_line
+
+to data_on count: Int from number: Int returns List of UInt8 or fails
+    foreign flowt_net_read_bytes
+
+to is_known number: Int returns Bool
+    foreign flowt_net_is_open
+
+to end_of number: Int
+    foreign flowt_net_close
+
+to answer_to method: Text about address: Text with headers: Map of Text to Text with body: Text returns Arrival or fails
+    answer = exchange method about address with (header_lines headers) with body otherwise fail
+    lines = lines of answer.head
+    status = Int from (word_at 1 in lines[0]) otherwise fail "What {address} answered isn't a web page."
+    return Arrival(status: status, lines: give lines, body: copy of answer.body)
+
+# Goes from one address to the next for as long as the page has moved.
+to arrival from address: Text returns Arrival or fails
+    place = copy of address
+    for turn in 1 to 10
+        answer = answer_to "GET" about place with [] with "" otherwise fail
+        next = new_place in answer
+        if next is nothing, return answer
+        next = address_after next from place
+        if starts place with "https://" and not (starts next with "https://")
+            fail "{place} leads to {next}, which isn't safe any more."
+        place = give next
+    fail "{address} only leads from one address to the next."
+
+to new_place in answer: Arrival returns Text or nothing
+    if not (answer.status is in [301, 302, 303, 307, 308]), return nothing
+    headers = headers_in answer.lines
+    return copy of headers["location"]
+
+# Where a link on a page leads. It can leave out what is the same as in the
+# address of that page.
+to address_after link: Text from address: Text returns Text
+    kind = part of address from 0 to ((place of "://" in address otherwise 0) - 1)
+    if starts link with "http://" or starts link with "https://"
+        return copy of link
+    if starts link with "//", return "{kind}:{link}"
+    whole = parts of address by "?"
+    steps = parts of whole[0] by "/"
+    site = "{kind}://{steps[2]}"
+    if starts link with "/", return "{site}{link}"
+    if starts link with "?", return "{whole[0]}{link}"
+    if count of steps < 4, return "{site}/{link}"
+    gone = remove at (count of steps - 1) from changing steps
+    return "{joined from steps with "/"}/{link}"
+
+# What browsers have to know about a file, by the end of its name.
+to kind_of path: Text returns Text
+    names = parts of path by "."
+    ending = lowercase of names[count of names - 1]
+    kinds = [
+        "css": "text/css; charset=utf-8",
+        "gif": "image/gif",
+        "html": "text/html; charset=utf-8",
+        "ico": "image/x-icon",
+        "jpeg": "image/jpeg",
+        "jpg": "image/jpeg",
+        "js": "text/javascript; charset=utf-8",
+        "json": "application/json",
+        "mp3": "audio/mpeg",
+        "mp4": "video/mp4",
+        "pdf": "application/pdf",
+        "png": "image/png",
+        "svg": "image/svg+xml",
+        "txt": "text/plain; charset=utf-8",
+        "wasm": "application/wasm",
+        "webp": "image/webp",
+        "woff2": "font/woff2",
+    ]
+    return copy of kinds[ending] otherwise "application/octet-stream"
 
 to show_lines_directly
     foreign flowt_net_show_lines
@@ -224,10 +377,17 @@ to request_in incoming: Incoming returns Request
     )
 
 to send_response response: Response to connection: Int
-    headers = ""
-    for name, value in response.headers
-        headers = "{headers}{on_one_line name}: {on_one_line value}\n"
-    send connection with response.status with headers with response.body
+    headers = header_lines response.headers
+    if response.bytes is nothing
+        send connection with response.status with headers with response.body
+    else
+        send_data_page connection with response.status with headers with response.bytes
+
+to header_lines headers: Map of Text to Text returns Text
+    lines = ""
+    for name, value in headers
+        lines = "{lines}{on_one_line name}: {on_one_line value}\n"
+    return lines
 
 # A line break in a header would start another one.
 to on_one_line word: Text returns Text

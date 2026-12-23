@@ -1,6 +1,5 @@
 # All of its answers look at the same tables, for tests/network.rs.
 use input
-use lists
 use network
 use text
 use time

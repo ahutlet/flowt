@@ -1,0 +1,19 @@
+# Asks a site with "https://", for tests/network.rs.
+use input
+use network
+
+to answer_of method: Text at address: Text with body: Text returns Response or fails
+    if method is "fetch"
+        moved = fetch from address otherwise fail
+        return moved
+    headers = ["X-Empty": "", "X-Full": "b c"]
+    answer = send_request method to address with headers with body otherwise fail
+    return answer
+
+to show method: Text at address: Text with body: Text
+    answer = answer_of method at address with body otherwise
+        print "failed: {problem}"
+        return
+    print "{answer.status} {answer.headers["x-kind"] otherwise "-"} {answer.body}"
+
+show arguments[1] at "{arguments[0]}{arguments[2]}" with arguments[3]

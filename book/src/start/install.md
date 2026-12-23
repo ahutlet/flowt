@@ -41,7 +41,7 @@ the game again, and it plays differently.
 flowt skills
 ```
 
-Now Claude Code, Codex, Cursor and others can write Flowt. This needs Flowt 0.1.1 or
+Now Claude Code, Codex, Cursor and others can write Flowt. This needs Flowt 0.2.0 or
 newer. [Skills for your agent](/agents/skills) says more, and has other ways.
 
 ## Without a script

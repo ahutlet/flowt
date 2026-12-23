@@ -1,4 +1,4 @@
-# Flowt language spec, v0.21
+# Flowt language spec, v0.22
 
 Files end in `.flowt`.
 
@@ -629,6 +629,7 @@ age = Int from "42" otherwise 0
 |---|---|
 | `contents of path` | gives all the text in a file, or fails |
 | `save page to path` | makes a file with this text, or replaces what is in it, or fails |
+| `file_bytes of path`, `save_bytes list to path` | the same for files that aren't text. A byte is a number from 0 to 255, and the list is a `List of UInt8` |
 | `append line to path` | adds this text to the end of a file, or fails |
 | `files in folder`, `folders in folder` | gives the names in a folder, in order, or fails |
 | `is_file at path`, `is_folder at path` | says whether there is one |
@@ -941,7 +942,7 @@ print primes[0]                         # 2
 - A parallel loop inside a round does its own rounds one after the other.
 - There are at least 16 threads, and one for each core if there are more cores. So a loop also helps when its rounds wait for something slow, such as pages from the network. The environment variable `FLOWT_THREADS` can ask for another number.
 
-**`network`** is a part of the library for web pages:
+**`network`** is a part of the library for web pages, and for talking to other programs:
 
 ```flowt
 use network
@@ -958,21 +959,50 @@ serve at "localhost:8080" by respond otherwise fail
 | `serve at address by respond` | answers everyone who asks, several at the same time. It only ends if it can't start |
 | `serve_sharing tables at address by respond` | the same as `serve` with something that all answers look at and none can change. It isn't copied for each answer |
 | `serve_with changing farm at address by respond` | the same with something that the answers can change. They come one after the other |
-| `fetch from "http://..."` | asks for a page and gives the `Response`, or a failure |
+| `fetch from "https://..."` | asks for a page and gives the `Response`, or a failure. If the page has moved, it goes where it is now |
+| `fetch_bytes from "https://..."` | the same for what isn't text, such as a picture. It gives a `List of UInt8` |
+| `send_request "POST" to address with headers with body` | sends a request of any kind. The answer comes as it is, also if the page has moved |
 | `web_page of html` | a `Response` with a web page |
 | `plain_page of text with 404` | one with plain text and a status |
 | `redirect to "/"` | one that sends the browser to another page |
+| `file_page of path in folder` | one with a file, such as a picture. It never leaves the folder, whatever the visitor asks for |
 | `escaped of text` | text that can go into a web page, whatever is in it |
 | `form of request` | the fields of a form that was sent |
 
-- A `Request` has `method`, `path`, `query`, `headers` and `body`. A `Response` has `status`, `headers` and `body`. The names of headers that come in are in small letters.
+- A `Request` has `method`, `path`, `query`, `headers` and `body`. A `Response` has `status`, `headers`, `body` and `bytes`. If `bytes` isn't nothing, that is sent and not the body. The names of headers that come in are in small letters.
 - `"localhost:8080"` is only for this computer. `"0.0.0.0:8080"` is for everyone who can reach it.
 - A slow visitor never holds up the others. A request can be up to 16 MB, and has to be text.
 - Because `serve_with` gives its answers one after the other, nothing they change needs protection.
 - An answer that stops with an error, such as a position that isn't in its list, doesn't end the site. That visitor gets a page with the status 500, the program shows the error and what was asked for, and the others don't notice. With `serve_with`, the farm is then as it was before that visitor. What was already written to files or handed to C stays.
 - For that, each answer of `serve_with` works on a copy of the farm. With 10,000 animals that takes about half a millisecond.
 - Two things still end the site: C code that crashes, and an error in a function that C is calling.
-- Only `http://` works so far. A site that everyone can use needs a program in front of it that does `https://`.
+- `serve` only does `http://`. A site that everyone can use needs a program in front of it that does `https://`.
+- To ask for `https://` addresses, a program uses libcurl, which nearly every system has. It is only needed once the program asks for one. Whoever can't prove that it is the right site is a failure, and there is no way to turn that off. For a certificate that the system doesn't know, the environment variable `FLOWT_CERTIFICATES` names a file with it.
+
+A connection to another program is for everything that isn't a website:
+
+```flowt
+use network
+
+database = connect to "localhost:6379" otherwise fail
+send_line "PING" to database otherwise fail
+print read_line from database otherwise fail
+close database
+```
+
+| Function | Does |
+|---|---|
+| `connect to "localhost:6379"` | gives a `Connection`, or fails |
+| `send_line line to connection` | sends a text and the end of the line |
+| `send_text text to connection` | sends only the text |
+| `send_bytes list to connection` | sends a `List of UInt8` |
+| `read_line from connection` | waits for a line and gives it without its end |
+| `read_bytes 4 from connection` | waits for that many bytes |
+| `is_open connection` | whether something can still come |
+| `close connection` | ends it |
+
+- Reading fails when the other side ends the connection, and after 30 seconds without anything. Then `is_open` tells the two apart, and nothing that came is lost.
+- A connection that was closed is a failure and never another connection, also in a copy of it.
 
 `pause_seconds 0.5`, in `time`, does nothing for that long.
 

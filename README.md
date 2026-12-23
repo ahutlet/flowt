@@ -128,7 +128,7 @@ and the installer says how to get it. The
 [book](https://ahutlet.github.io/flowt/start/install) has the next steps, and the
 [releases](https://github.com/ahutlet/flowt/releases) have the files.
 
-To teach your agents Flowt, run `flowt skills` (in 0.1.1 and newer) or
+To teach your agents Flowt, run `flowt skills` (in 0.2.0 and newer) or
 `npx skills add ahutlet/flowt`. Both work for Claude Code, Codex, Cursor and others.
 In Claude Code there is also a plugin:
 `/plugin install flowt --marketplace ahutlet/flowt`.

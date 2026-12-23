@@ -55,14 +55,58 @@ line, and the site goes on. With `serve_with`, the data is then as it was before
 reach it. Flowt serves `http://`, so a public site needs a program such as Caddy in front
 of it that does `https://`.
 
+## Pictures and other files
+
+`file_page` sends a file from a folder. The path comes from the visitor, so it never
+leaves that folder:
+
+```flowt
+use files
+use network
+
+to respond to request: Request returns Response
+    if request.path is "/", return web_page of "<img src=/hen.jpg>"
+    return file_page of request.path in "{program_folder}/public"
+
+serve at "localhost:8080" by respond otherwise fail
+```
+
 ## Asking other sites
 
 ```flowt
 use network
 
-to status_of address: Text returns Int or fails
-    page = fetch from address otherwise fail
-    return page.status
+page = fetch from "https://example.com/" otherwise fail
+if page.status is 200, print page.body
 
-print status_of "http://example.com/" otherwise 0
+picture = fetch_bytes from "https://example.com/hen.jpg" otherwise fail
+print "The picture has {count of picture} bytes."
 ```
+
+`send_request` sends something to a program on the web:
+
+```flowt
+use network
+
+headers = ["Content-Type": "application/json"]
+order = "{{\"eggs\": 12}}"
+answer = send_request "POST" to "https://example.com/orders" with headers with order otherwise fail
+print answer.status
+```
+
+## Programs that aren't websites
+
+Databases, printers and chat servers have rules of their own for what goes over a
+connection. Often it is lines of text:
+
+```flowt
+use network
+
+database = connect to "localhost:6379" otherwise fail
+send_line "PING" to database otherwise fail
+print read_line from database otherwise fail
+close database
+```
+
+`read_line` fails when the other side ends the connection, or sends nothing for 30
+seconds.

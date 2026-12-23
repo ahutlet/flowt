@@ -106,3 +106,12 @@ public to right_aligned word: Text in width: Int returns Text
     for i in length of word + 1 to width
         line = "{line} "
     return "{line}{word}"
+
+# The bytes that a text has in a file, which are numbers from 0 to 255. Letters
+# like "é" have more than one.
+public to text_bytes of word: Text returns List of UInt8
+    foreign flowt_text_bytes
+
+# The other way around. It fails if the bytes aren't text.
+public to text_from data: List of UInt8 returns Text or fails
+    foreign flowt_text_from_bytes

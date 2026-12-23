@@ -61,7 +61,7 @@ to respond to request: Request returns Response
     return plain_page of "There is no page called {path}." with 404
 
 to json_page of answer: Text with status: Int returns Response
-    return Response(status: status, headers: ["Content-Type": "application/json; charset=utf-8"], body: copy of answer)
+    return Response(status: status, headers: ["Content-Type": "application/json; charset=utf-8"], body: copy of answer, bytes: nothing)
 
 # The page itself. Its files are next to this one. A program that was made with
 # "flowt build" can also be started from the folder that has examples/chess in it.
@@ -71,16 +71,10 @@ to page_folder returns Text or nothing
     return nothing
 
 to page_file name: Text returns Response
-    folder = page_folder otherwise ""
-    page = contents of "{folder}/{name}" otherwise
-        return plain_page of "The page can't be read: {problem}" with 500
-    kind = "text/plain"
-    if ends name with ".html", kind = "text/html"
-    if ends name with ".css", kind = "text/css"
-    if ends name with ".js", kind = "text/javascript"
-    if ends name with ".svg", kind = "image/svg+xml"
-    headers = ["Content-Type": "{kind}; charset=utf-8", "Cache-Control": "no-cache"]
-    return Response(status: 200, headers: give headers, body: give page)
+    response = file_page of name in (page_folder otherwise "")
+    # The browser asks each time if there is a new one.
+    response.headers["Cache-Control"] = "no-cache"
+    return response
 
 address = "localhost:8090"
 if count of arguments > 0, address = copy of arguments[0]

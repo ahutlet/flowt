@@ -1,17 +1,26 @@
 # Changes
 
-## 0.1.1
+## 0.2.0
 
 - **`flowt skills`** teaches your agents Flowt: one skill for writing programs, and
   one for explaining them to someone who doesn't program.
 - **A book:** [ahutlet.github.io/flowt](https://ahutlet.github.io/flowt/), with an
   introduction for people who have never programmed, and every function and error.
+- **The internet:** `fetch` opens `https://` addresses, and follows pages that have
+  moved. `send_request` sends any kind of request, and `connect` talks to programs
+  that aren't websites.
+- **Files that aren't text,** such as pictures: `file_bytes`, `save_bytes`,
+  `fetch_bytes`, and `file_page` to show them on a site.
 - **Tables:** the columns of numbers on several lines line up, and `flowt fmt` keeps
   them so.
 - **Library:** `filled with 0 by 240` makes a list, `program_folder` finds the files
   that belong to a program, and `serve_sharing` answers visitors from tables that
   aren't copied.
 - What a program printed goes out while it waits for a line of input.
+- A mistake inside of `( )` says what is wrong there, and no longer that the bracket
+  is never closed.
+
+A program that makes a `Response` by hand has to change: add `bytes: nothing` to it.
 
 ## 0.1.0
 

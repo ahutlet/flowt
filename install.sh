@@ -152,3 +152,11 @@ echo "    cd $home"
 echo "    $command run examples/chess/chess.flowt"
 echo
 echo "and open http://localhost:8090 in a browser."
+
+# 0.1.0 doesn't have this yet.
+if "$home/bin/flowt" --help 2>&1 | grep -q "^ *skills "; then
+    echo
+    echo "To teach your agents Flowt:"
+    echo
+    echo "    $command skills"
+fi

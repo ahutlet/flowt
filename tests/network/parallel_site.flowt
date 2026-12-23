@@ -11,7 +11,7 @@ to respond to request: Request returns Response
     if request.path is "/echo", return plain_page of request.body with 200
     if request.path is "/wrong", return plain_page of "" with 9999
     if request.path is "/header"
-        return Response(status: 200, headers: ["X-Name": "a\nX-Other: b"], body: "é")
+        return Response(status: 200, headers: ["X-Name": "a\nX-Other: b"], body: "é", bytes: nothing)
     print "{request.method} {request.path}"
     lines = ["{greeting} {request.path}"]
     for name, value in request.query
