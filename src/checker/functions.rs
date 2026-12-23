@@ -228,7 +228,7 @@ impl<'a> Checker<'a> {
         let errors = self.errors.len();
         let (block, inside) = self.block(name, written, None);
         if self.errors.len() == errors {
-            self.check_seems_to_change(header, written);
+            self.check_seems_to_change(header, written, parameters.len());
         }
         if !inside.leaves {
             self.check_end(header, instance, name);
@@ -254,13 +254,14 @@ impl<'a> Checker<'a> {
     }
 
     /// `total = 5` in a function looks like it changes a total outside.
-    fn check_seems_to_change(&mut self, header: &Header, body: &ast::Block) {
-        for local in &self.frame.locals {
+    /// What is stored into a parameter does go outside, if it is `changing`.
+    fn check_seems_to_change(&mut self, header: &Header, body: &ast::Block, parameters: usize) {
+        for local in self.frame.locals.iter().skip(parameters) {
             let name = &local.name;
             if self.frame.used.contains(name) || find_store(self.top_level, name).is_none() {
                 continue;
             }
-            // Parameters and loop variables have no store.
+            // Loop variables have no store.
             let Some(store) = find_store(&body.statements, name) else {
                 continue;
             };

@@ -1,0 +1,13 @@
+# The function stores into what it was given, whatever that is called outside.
+to reset changing level: Int
+    level = 0
+
+to clear changing names: List of Text
+    names = []
+
+level = 7
+reset changing level
+print level
+names = ["Ada", "Grace"]
+clear changing names
+print count of names
