@@ -545,7 +545,7 @@ function drawPlayer(strip, side) {
     says.innerHTML = "Thinking<span class='dots'><b></b><b></b><b></b></span>";
   } else if (isEngine && lastThought && !isOver()) {
     says.textContent = lastThought.depth
-      ? `Looked ${lastThought.depth} ${lastThought.depth === 1 ? "half-move" : "half-moves"} ahead`
+      ? `${lastThought.depth} ${lastThought.depth === 1 ? "half-move" : "half-moves"} ahead`
       : "Knows this opening";
   } else if (kept.isStarted && side === kept.you && canMove()) {
     says.textContent = "Your move";
@@ -670,7 +670,7 @@ function describe(points) {
   const better = points > 0 ? "White" : "Black";
   const much = Math.abs(points);
   if (much < 15) return "About even";
-  if (much < 60) return `${better} is a little better`;
+  if (much < 60) return `${better} is slightly better`;
   if (much < 150) return `${better} is better`;
   if (much < 400) return `${better} is much better`;
   return `${better} is winning`;
@@ -685,10 +685,10 @@ function drawLook(seen) {
   find("total").classList.toggle("long", total.length > 6);
   find("verdict").textContent = describe(seen.total);
   // These have to fit on one line, so that nothing moves.
-  let phase = `Middlegame, ${seen.middlegame}% of pieces`;
-  if (seen.middlegame === 100) phase = "All pieces are still there";
+  let phase = `${seen.middlegame}% of pieces left`;
+  if (seen.middlegame === 100) phase = "All pieces still there";
   if (seen.middlegame < 25) phase = "Endgame";
-  if (seen.percent < 100) phase = `Hard to win, ${seen.percent}% counts`;
+  if (seen.percent < 100) phase = `Only ${seen.percent}% of it counts`;
   find("phase").textContent = phase;
   find("phase").title = seen.percent < 100 ? `This is hard to win, so only ${seen.percent}% of the lead counts.` : "";
 

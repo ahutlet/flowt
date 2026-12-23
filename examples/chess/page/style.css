@@ -89,7 +89,7 @@ button svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke
 
 .layout {
   display: grid;
-  grid-template-columns: minmax(280px, 340px) auto minmax(240px, 300px);
+  grid-template-columns: minmax(280px, 340px) calc(var(--board) + 24px) minmax(240px, 300px);
   grid-template-rows: auto 1fr;
   grid-template-areas: "brand table side" "sheet table side";
   justify-content: center;
@@ -99,7 +99,9 @@ button svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke
 }
 
 .brand { grid-area: brand; }
-.table { grid-area: table; }
+/* As wide as the board and the scale, whatever is written above it. Otherwise
+   everything beside it would move. */
+.table { grid-area: table; width: calc(var(--board) + 24px); min-width: 0; }
 .side { grid-area: side; }
 .sheet { grid-area: sheet; }
 
@@ -212,13 +214,16 @@ button svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke
   height: 44px;
   padding-left: 24px;
 }
-.player-name { font-weight: 650; white-space: nowrap; }
+.player-name { flex: none; font-weight: 650; white-space: nowrap; }
 .player-name small { font-size: 13px; font-weight: 450; color: var(--soft); margin-left: 7px; }
-.taken { display: flex; align-items: center; min-width: 0; height: 22px; }
-.taken i { width: 13px; height: 21px; background: center / 21px no-repeat; }
+.taken { display: flex; align-items: center; flex: 1 1 0; min-width: 0; height: 22px; padding-left: 4px; }
+/* Each piece is wider than its place, so they overlap. With many of them and
+   little room they move closer together. */
+.taken i { position: relative; flex: 0 1 13px; min-width: 3px; height: 21px; background-size: 0; }
+.taken i::before { content: ""; position: absolute; left: -4px; width: 21px; height: 21px; background: center / 21px no-repeat; background-image: inherit; }
 .taken i.new-kind { margin-left: 5px; }
-.taken span { font-size: 13px; font-weight: 600; color: var(--soft); margin-left: 9px; }
-.player-says { margin-left: auto; font-size: 13px; color: var(--soft); white-space: nowrap; }
+.taken span { flex: none; font-size: 13px; font-weight: 600; color: var(--soft); margin-left: 9px; }
+.player-says { flex: none; font-size: 13px; color: var(--soft); white-space: nowrap; }
 
 .dots { display: inline-flex; gap: 4px; margin-left: 7px; }
 .dots b { width: 5px; height: 5px; border-radius: 50%; background: currentColor; animation: wait 1.1s infinite; }
@@ -337,9 +342,9 @@ input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2
 
 /* The number and the words beside it change with every move. Both have their own
    room, so that nothing below them moves. */
-.verdict { display: flex; align-items: center; gap: 12px; padding: 10px 0 16px; height: 74px; }
-.verdict strong { flex: none; min-width: 126px; font-size: 38px; line-height: 1; font-weight: 700; letter-spacing: -0.035em; font-variant-numeric: tabular-nums; }
-.verdict strong.long { font-size: 32px; }
+.verdict { display: flex; align-items: center; gap: 10px; padding: 10px 0 16px; height: 74px; }
+.verdict strong { flex: none; width: 122px; font-size: 36px; line-height: 1; font-weight: 700; letter-spacing: -0.035em; font-variant-numeric: tabular-nums; }
+.verdict strong.long { font-size: 30px; }
 .verdict p { flex: 1; min-width: 0; line-height: 1.35; font-weight: 550; white-space: nowrap; }
 .verdict small { display: block; font-size: 12.5px; font-weight: 450; color: var(--soft); }
 
@@ -399,7 +404,7 @@ input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2
 @media (max-width: 1160px) {
   :root { --board: min(calc(100vh - 196px), calc(100vw - 370px), 760px); }
   .layout {
-    grid-template-columns: auto minmax(240px, 300px);
+    grid-template-columns: calc(var(--board) + 24px) minmax(240px, 300px);
     grid-template-rows: auto auto auto;
     grid-template-areas: "brand brand" "table side" "sheet sheet";
     padding: 20px;
@@ -421,6 +426,7 @@ input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2
 @media (max-width: 760px) {
   :root { --board: min(100vw, calc(100vh - 210px)); }
   .layout { display: block; padding: 0 0 24px; }
+  .table { width: auto; }
   .brand { margin: 0; padding: 0 14px; height: 48px; column-gap: 8px; }
   .brand img { width: 30px; height: 30px; }
   .brand h1 { font-size: 17px; }
@@ -432,8 +438,7 @@ input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2
   .side { padding: 6px 14px 0; }
   .setup { padding-top: 8px; }
   .game { height: auto; }
-  .opening { min-height: 0; padding: 4px 0 6px; }
-  .opening:empty { display: none; }
+  .opening { display: block; min-height: 0; height: 28px; padding: 4px 0 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .moves {
     flex: none;
     min-height: 0;
@@ -449,6 +454,11 @@ input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2
   .sheet { padding: 30px 14px 0; }
   .topics { columns: 1; }
   .topics button { padding: 7px 0 9px; }
+}
+
+/* A narrow window on a computer, where the scroll bar takes some room too. */
+@media (max-width: 760px) and (pointer: fine) {
+  :root { --board: min(calc(100vw - 16px), calc(100vh - 210px)); }
 }
 
 @media (prefers-reduced-motion: reduce) {
