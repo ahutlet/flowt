@@ -745,6 +745,11 @@ impl<'a> Parser<'a> {
         {
             return self.error(header.unfinished(first, value.span));
         }
+        if let Some(last) = last_of_call(&value) {
+            let math = self.sources.text(last.to(value.span));
+            let error = does_nothing(value.span, self.in_function);
+            return self.error(error.fix(format!("put ( ) around \"{math}\" if it is one value.")));
+        }
         self.error(does_nothing(value.span, self.in_function))
     }
 
@@ -2212,6 +2217,27 @@ fn binary(operator: Operator, left: Expression, right: Expression) -> Expression
             left: Box::new(left),
             right: Box::new(right),
         },
+    }
+}
+
+/// The last value in a call that has math after it.
+fn last_of_call(value: &Expression) -> Option<Span> {
+    let mut first = value;
+    while let ExpressionKind::Binary {
+        operator: Operator::Math(_),
+        left,
+        ..
+    } = &first.kind
+    {
+        first = left;
+    }
+    match &first.kind {
+        ExpressionKind::Call { arguments, .. } | ExpressionKind::CallValue { arguments, .. }
+            if !std::ptr::eq(first, value) =>
+        {
+            arguments.last().map(|last| last.span)
+        }
+        _ => None,
     }
 }
 

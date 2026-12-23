@@ -1,0 +1,8 @@
+# error: E0114 line 7
+# error: E0114 line 8
+# Math after the last value of a call belongs to the whole call.
+to show word: Text in depth: Int
+    print "{depth} {word}"
+depth = 1
+show "a" in depth + 2
+show "a" in depth * 2 - 1

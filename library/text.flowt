@@ -55,6 +55,21 @@ public to replace old: Text with new: Text in word: Text returns Text
 public to trimmed of line: Text returns Text
     foreign flowt_text_trimmed
 
+# Whether this is one letter of any alphabet, and not a digit, a space or a mark.
+public to is_letter c: Text returns Bool
+    foreign flowt_text_is_letter
+
+public to is_digit c: Text returns Bool
+    return length of c is 1 and c >= "0" and c <= "9"
+
+# The number that Unicode gives the first letter, such as 97 for "a". It is -1
+# for an empty text.
+public to unicode of c: Text returns Int
+    foreign flowt_text_unicode
+
+public to letter from number: Int returns Text or fails
+    foreign flowt_text_from_unicode
+
 public to uppercase of word: Text returns Text
     foreign flowt_text_uppercase
 

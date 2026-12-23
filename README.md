@@ -11,8 +11,8 @@
   <a href="https://github.com/ahutlet/flowt/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/ahutlet/flowt/ci.yml?branch=main&style=for-the-badge&label=CI" alt="CI status"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/ahutlet/flowt?style=for-the-badge" alt="Licence"></a>
   <br>
-  <a href="SPEC.md"><img src="https://img.shields.io/badge/spec-v0.15-blue?style=for-the-badge" alt="Spec version"></a>
-  <a href="SPEC.md#14-milestones"><img src="https://img.shields.io/badge/milestone-10%20of%2014-blue?style=for-the-badge" alt="Milestone 10 of 14"></a>
+  <a href="SPEC.md"><img src="https://img.shields.io/badge/spec-v0.16-blue?style=for-the-badge" alt="Spec version"></a>
+  <a href="SPEC.md#14-milestones"><img src="https://img.shields.io/badge/milestone-11%20of%2014-blue?style=for-the-badge" alt="Milestone 11 of 14"></a>
   <a href="https://github.com/ahutlet/flowt/commits/main"><img src="https://img.shields.io/github/last-commit/ahutlet/flowt?style=for-the-badge" alt="Last commit"></a>
 </p>
 
@@ -43,7 +43,7 @@ There is more in [examples](examples), and the whole language is described in
 
 ## Status
 
-Flowt is at an early stage and isn't ready for real work. Milestones 1 to 10
+Flowt is at an early stage and isn't ready for real work. Milestones 1 to 11
 are done: numbers, text, loops, your own functions, lists, maps, sets, things,
 memory that is checked when the program is built, speed close to C, values that
 may be missing, values that have one of several shapes, functions for any type,
@@ -52,6 +52,10 @@ small tools and games, such as
 [one that searches files](examples/find_text.flowt),
 [one in a dark cellar](examples/dark_cellar.flowt) and
 [a small database](examples/farm_records.flowt).
+
+The first stage of the compiler, the lexer, is also written
+[in Flowt](compiler/lexer.flowt). It gives the same tokens as the one in Rust
+for every program here.
 
 | Milestone | Adds | |
 |---|---|---|
@@ -65,8 +69,8 @@ small tools and games, such as
 | 8. Choice types | a value that is one of several shapes, `match` | done |
 | 9. Maps and any type | maps, sets, things and functions for any type | done |
 | 10. Agent benchmark | the same tasks in Flowt, Python and C | done |
-| 11. Larger programs | functions as values, several files, libraries | next |
-| 12. Tools | formatter, outline, editor support | |
+| 11. Larger programs | functions as values, several files, libraries | done |
+| 12. Tools | formatter, outline, editor support | next |
 | 13. Several things at once | threads, waiting, the network | |
 | 14. Calling C | using existing C libraries | |
 
@@ -164,7 +168,8 @@ Other tests make their own programs. Some are full of lists and things that
 move around, and have to give the same answers as a separate interpreter. Some
 are full of math, to make sure that no check was removed that was needed. The
 compiler is also fed thousands of damaged programs, and may never crash.
-Decimal printing is compared with Rust's on about 1.1 million numbers.
+Decimal printing is compared with Rust's on about 1.1 million numbers, and the
+lexer in Flowt with the one in Rust on every program and 3,000 damaged ones.
 
 ## How this was built
 

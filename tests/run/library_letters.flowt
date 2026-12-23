@@ -1,0 +1,22 @@
+use text
+
+for c in "aZ5 _é中٣!🐔ß"
+    print "{c}: {is_letter c} {is_digit c} {unicode of c}"
+print is_letter "ab"
+print is_letter ""
+print is_digit "12"
+print is_digit ""
+print unicode of ""
+print unicode of "abc"
+for number in 95 to 99
+    print letter from number otherwise fail
+print letter from 128020 otherwise fail
+print unicode of (letter from 233 otherwise "?")
+for number in [-1, 55296, 1114112]
+    print letter from number otherwise problem
+print length of (letter from 13 otherwise "")
+missing = 0
+for number in 0 to 70000
+    c = letter from number otherwise continue
+    if unicode of c is not number, missing = missing + 1
+print missing

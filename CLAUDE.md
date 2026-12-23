@@ -41,6 +41,8 @@ Write the tests for a feature first, including programs that must be rejected.
 - Don't assume a 64-bit desktop target outside the code generator.
 - The ownership checker records which value each borrow came from.
 - Keep the reserved words reserved.
+- `compiler/` is the compiler in Flowt itself, so far the lexer. A change to
+  `src/lexer.rs` goes there too; `tests/lexer.rs` compares them.
 - Library functions go in `library/`, in Flowt. Only what needs the system or
   would be slow goes in `runtime/library.c`. They never stop the program: they
   fail with a reason, or give something sensible.

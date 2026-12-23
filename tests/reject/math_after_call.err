@@ -1,0 +1,10 @@
+E0114 tests/reject/math_after_call.flowt line 7
+    show "a" in depth + 2
+    ^^^^^^^^^^^^^^^^^^^^^
+This line works out a value and then does nothing with it.
+Fix: put ( ) around "depth + 2" if it is one value.
+E0114 tests/reject/math_after_call.flowt line 8
+    show "a" in depth * 2 - 1
+    ^^^^^^^^^^^^^^^^^^^^^^^^^
+This line works out a value and then does nothing with it.
+Fix: put ( ) around "depth * 2 - 1" if it is one value.

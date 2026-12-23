@@ -1,0 +1,29 @@
+a: true false 97
+Z: true false 90
+5: false true 53
+ : false false 32
+_: false false 95
+é: true false 233
+中: true false 20013
+٣: false false 1635
+!: false false 33
+🐔: false false 128020
+ß: true false 223
+false
+false
+false
+false
+-1
+97
+_
+`
+a
+b
+c
+🐔
+233
+No letter has the number -1.
+No letter has the number 55296.
+No letter has the number 1114112.
+1
+0

@@ -167,6 +167,15 @@ bool flowt_read_float32(float *result, Text *reason, const Text *line) {
     return false;
 }
 
+/* Writes "<before><path><after>" as the reason, and frees nothing. */
+static bool refuse(Text *reason, const char *before, const char *path, const char *after) {
+    flowt_text_start(reason);
+    add_words(reason, before);
+    add_words(reason, path);
+    add_words(reason, after);
+    return true;
+}
+
 /* Text */
 
 static bool is_space(char letter) {
@@ -348,6 +357,46 @@ void flowt_text_lowercase(Text *result, const Text *word) {
     change_letters(result, word, to_small, sizeof to_small / sizeof *to_small, false);
 }
 
+/* Whether this is one letter of an alphabet. */
+bool flowt_text_is_letter(const Text *word) {
+    if (word->length == 0 || letter_size(*word->letters) != word->length) {
+        return false;
+    }
+    uint32_t letter = letter_at(word->letters);
+    if (letter < 0x80) {
+        return (letter | 0x20) >= 'a' && (letter | 0x20) <= 'z';
+    }
+    size_t low = 0;
+    size_t high = sizeof alphabets / sizeof *alphabets;
+    while (low < high) {
+        size_t middle = (low + high) / 2;
+        if (letter < alphabets[middle].first) {
+            high = middle;
+        } else if (letter > alphabets[middle].last) {
+            low = middle + 1;
+        } else {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* The number that Unicode gives the first letter, or -1 without one. */
+int64_t flowt_text_unicode(const Text *word) {
+    return word->length == 0 ? -1 : (int64_t)letter_at(word->letters);
+}
+
+bool flowt_text_from_unicode(Text *result, Text *reason, int64_t number) {
+    if (number < 0 || number > 0x10FFFF || (number >= 0xD800 && number <= 0xDFFF)) {
+        char shown[32];
+        snprintf(shown, sizeof shown, "%lld", (long long)number);
+        return refuse(reason, "No letter has the number ", shown, ".");
+    }
+    flowt_text_start(result);
+    add_letter(result, (uint32_t)number);
+    return false;
+}
+
 /* How many bytes the letter that starts here takes, or 0 if it isn't UTF-8. */
 static int64_t whole_letter(const char *letters, int64_t length) {
     const unsigned char *bytes = (const unsigned char *)letters;
@@ -401,15 +450,6 @@ static void copy_outside(Text *result, const char *letters, int64_t length) {
 }
 
 /* Files */
-
-/* Writes "<before><path><after>" as the reason, and frees nothing. */
-static bool refuse(Text *reason, const char *before, const char *path, const char *after) {
-    flowt_text_start(reason);
-    add_words(reason, before);
-    add_words(reason, path);
-    add_words(reason, after);
-    return true;
-}
 
 /* The reason for an error from the system. */
 static bool refuse_system(Text *reason, const char *path, const char *done, int error) {

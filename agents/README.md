@@ -3,7 +3,7 @@
 50 small tasks, each solved in Flowt, Python and C by the same model. Some read
 input, some work with text and files, and some are small programs: a bank, a
 maze, the game of life. The model gets the task and one example. For Flowt it
-also gets the [guide](../docs/guide.md), 1,844 tokens long, because it has never
+also gets the [guide](../docs/guide.md), 1,844 tokens long then, because it has never
 seen the language. It has no tools. A program that is wrong comes back with the
 error, up to five times.
 

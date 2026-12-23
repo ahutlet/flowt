@@ -58,11 +58,15 @@ match command
 
 **Any type.** `to first of list: List of any Item returns Item or nothing`.
 
+**Functions as values.** By name: `ordered of animals by weight_of`. As a parameter, `test: (function of Int returns Bool)`, called with `test of 3`.
+
+**Files.** `use "shapes.flowt"` brings in what that file says is `public`: `public to`, `public thing`.
+
 **Library.** Each part needs its `use` line at the top. `from 0 to 2` always includes 2:
 
-- `text`: `length of w`, `letters of w`, `words of line`, `lines of page`, `parts of line by ","`, `joined from list with ", "`, `part of w from 0 to 2` (3 letters), `rest of w from 3`, `place of "x" in w` (or nothing), `starts w with "a"`, `ends w with "z"`, `replace "a" with "b" in w`, `trimmed of w`, `uppercase of w`, `lowercase of w`, `repeated "-" by 5`, `left_aligned w in 10`, `right_aligned w in 10`. Without `use`: `for letter in w`, `"x" is in w`.
+- `text`: `length of w`, `letters of w`, `words of line`, `lines of page`, `parts of line by ","`, `joined from list with ", "`, `part of w from 0 to 2` (3 letters), `rest of w from 3`, `place of "x" in w` (or nothing), `starts w with "a"`, `ends w with "z"`, `replace "a" with "b" in w`, `trimmed of w`, `uppercase of w`, `lowercase of w`, `is_letter c`, `is_digit c`, `repeated "-" by 5`, `left_aligned w in 10`, `right_aligned w in 10`. Without `use`: `for letter in w`, `"x" is in w`.
 - `input`: `next_line` and `answer to "Name? "` give a line or nothing at the end, `arguments` is a list.
 - `files`: `contents of path`, `save text to path`, `append text to path`, `files in folder`, `delete_file at path` can fail; `is_file at path`.
-- `lists`: numbers or texts in order with `sorted of list`, `sort changing list`, `reversed of list`, `position of x in list` (or nothing), `items of list from 0 to 2`, `keys of map`, `values of map`.
+- `lists`: numbers or texts in order with `sorted of list`, `sort changing list`, `reversed of list`, `position of x in list` (or nothing), `ordered of list by weight_of`, `filtered of list by is_heavy`, `converted of list by name_of`, `items of list from 0 to 2`, `keys of map`, `values of map`.
 - `random`: `random from 1 to 6`, `random_item of list`, `shuffle changing list`, `seed_random with 42`.
 - `time`: `now`, `date of now`, `seconds_running`.

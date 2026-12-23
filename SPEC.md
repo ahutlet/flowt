@@ -597,6 +597,9 @@ age = Int from "42" otherwise 0
 | `replace "a" with "b" in word` | a new text with every one replaced |
 | `trimmed of line` | the same without spaces around it |
 | `uppercase of word`, `lowercase of word` | the same in capital or small letters |
+| `is_letter c`, `is_digit c` | whether this is one letter of any alphabet, or one digit from 0 to 9 |
+| `unicode of c` | the number of the first letter, such as 97 for "a" |
+| `letter from 97` | the letter with this number, or a failure |
 | `repeated "-" by 20` | the same text 20 times |
 | `left_aligned name in 10` | the text with spaces after it, up to 10 letters |
 | `right_aligned name in 10` | the text with spaces before it, up to 10 letters |

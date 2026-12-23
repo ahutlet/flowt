@@ -1,0 +1,498 @@
+# The first stage of the Flowt compiler, written in Flowt: it turns source code
+# into tokens, including the ones that mark blocks. src/lexer.rs does the same
+# in Rust, and tests/lexer.rs checks that both agree on every test program.
+
+use text
+
+public choice Kind
+    Word
+        word: Text
+    Symbol
+        symbol: Text
+    Name
+        name: Text
+    TypeName
+        name: Text
+    Whole
+        digits: Text
+    Decimal
+        digits: Text
+    Quoted
+        pieces: List of Piece
+    NewLine
+    # The next line is one level deeper, or one level shallower.
+    Indent
+    Outdent
+    # The rest of this line has a mistake in it.
+    Rejected
+    End
+
+# A part of a text: letters, or a value between braces.
+public choice Piece
+    Letters
+        letters: Text
+    Insert
+        tokens: List of Token
+
+# Positions count letters from the start of the file.
+public thing Token
+    kind: Kind
+    start: Int
+    end: Int
+
+public thing Mistake
+    code: Text
+    start: Int
+    end: Int
+
+public thing Lexed
+    tokens: List of Token
+    mistakes: List of Mistake
+    # The indentation is wrong, so the blocks can't be trusted.
+    is_broken: Bool
+
+constant words_of_flowt = [
+    "if", "else", "for", "while", "break", "continue", "return", "print",
+    "and", "or", "not", "is", "true", "false",
+    "thing", "public", "returns", "changing", "take", "give",
+    "nothing", "fail", "fails", "otherwise", "problem",
+    "of", "about", "to", "from", "with", "in", "by", "into", "at",
+    "use", "choice", "match", "constant",
+    "parallel", "unsafe", "async", "wait", "share", "try", "as", "needs", "foreign",
+]
+
+# The long ones come first, because "<=" starts with "<".
+constant symbols = [
+    "//", "==", "!=", "<=", ">=",
+    "+", "-", "*", "/", "%", "=", "<", ">", "(", ")", "[", "]", ",", ":", ".",
+]
+
+# From other languages, each with a mistake of its own.
+constant updates = ["++", "+=", "-=", "*=", "/="]
+constant foreign_symbols = ["&&", "||", "!", ";", "'", "`", "“", "”", "{{", "}}"]
+
+# A bracket that isn't closed yet, and how many spaces its line starts with.
+thing Bracket
+    start: Int
+    end: Int
+    width: Int
+
+thing Lexer
+    letters: List of Text
+    position: Int
+    tokens: List of Token
+    mistakes: List of Mistake
+    level: Int
+    # The first token of this line, and how many spaces it starts with.
+    line_first: Int
+    line_width: Int
+    brackets: List of Bracket
+    # How many braces are open around this position.
+    inserts: Int
+    is_broken: Bool
+
+public to tokens_of page: Text returns Lexed
+    lexer = Lexer(
+        letters: letters of page,
+        position: 0,
+        tokens: [],
+        mistakes: [],
+        level: 0,
+        line_first: 0,
+        line_width: 0,
+        brackets: [],
+        inserts: 0,
+        is_broken: false,
+    )
+    while lexer.position < count of lexer.letters and not lexer.is_broken
+        read_line in changing lexer
+    go_to_level 0 in changing lexer
+    push End from lexer.position to changing lexer
+    return Lexed(tokens: give lexer.tokens, mistakes: give lexer.mistakes, is_broken: lexer.is_broken)
+
+# Looking at what comes next
+
+to is_here mark: Text in lexer: Lexer returns Bool
+    place = lexer.position
+    for letter in mark
+        if place >= count of lexer.letters, return false
+        if lexer.letters[place] is not letter, return false
+        place = place + 1
+    return true
+
+to is_line_end at place: Int in lexer: Lexer returns Bool
+    if place >= count of lexer.letters, return true
+    if lexer.letters[place] is "\n", return true
+    is_return = unicode of lexer.letters[place] is 13
+    return is_return and place + 1 < count of lexer.letters and lexer.letters[place + 1] is "\n"
+
+to is_at_line_end lexer: Lexer returns Bool
+    return is_line_end at lexer.position in lexer
+
+to has_brace_ahead lexer: Lexer returns Bool
+    place = lexer.position
+    while not (is_line_end at place in lexer)
+        if lexer.letters[place] is "}}", return true
+        place = place + 1
+    return false
+
+to source from start: Int to end: Int in lexer: Lexer returns Text
+    line = ""
+    for i in start to end - 1
+        line = "{line}{lexer.letters[i]}"
+    return line
+
+to has_tab from start: Int to end: Int in lexer: Lexer returns Bool
+    for i in start to end - 1
+        if lexer.letters[i] is "\t", return true
+    return false
+
+# Tokens and mistakes
+
+to push take kind: Kind from start: Int to changing lexer: Lexer
+    add Token(kind: give kind, start: start, end: lexer.position) to changing lexer.tokens
+
+# Always fails, so that what was being read stops there.
+to report code: Text from start: Int to end: Int in changing lexer: Lexer returns nothing or fails
+    add Mistake(code: copy of code, start: start, end: end) to changing lexer.mistakes
+    fail "reported"
+
+# Lines
+
+to skip_line in changing lexer: Lexer
+    while lexer.position < count of lexer.letters and lexer.letters[lexer.position] is not "\n"
+        lexer.position = lexer.position + 1
+
+to read_line in changing lexer: Lexer
+    start = lexer.position
+    while is_here " " in lexer or is_here "\t" in lexer
+        lexer.position = lexer.position + 1
+    if not (is_at_line_end lexer) and not (is_here "#" in lexer)
+        read_indentation from start in changing lexer otherwise
+            lexer.is_broken = true
+            return
+        lexer.line_width = lexer.position - start
+        lexer.line_first = count of lexer.tokens
+        lexer.brackets = []
+        read_statement in changing lexer otherwise
+            mistake_at = lexer.position
+            skip_line in changing lexer
+            push Rejected from mistake_at to changing lexer
+            skip_brackets in changing lexer
+        push NewLine from lexer.position to changing lexer
+    skip_line in changing lexer
+    if lexer.position < count of lexer.letters, lexer.position = lexer.position + 1
+
+to read_indentation from start: Int in changing lexer: Lexer returns nothing or fails
+    end = lexer.position
+    width = end - start
+    if has_tab from start to end in lexer
+        report "E0102" from start to end in changing lexer otherwise fail
+    if width % 4 is not 0 or width // 4 > lexer.level + 1
+        report "E0103" from start to end in changing lexer otherwise fail
+    go_to_level (width // 4) in changing lexer
+
+to go_to_level level: Int in changing lexer: Lexer
+    while lexer.level < level
+        lexer.level = lexer.level + 1
+        push Indent from lexer.position to changing lexer
+    while lexer.level > level
+        lexer.level = lexer.level - 1
+        push Outdent from lexer.position to changing lexer
+
+# The rest of a line, and the lines below that belong to it.
+to read_statement in changing lexer: Lexer returns nothing or fails
+    while true
+        if is_at_line_end lexer
+            more = goes_on in changing lexer otherwise fail
+            if not more, return
+        else if is_here " " in lexer
+            lexer.position = lexer.position + 1
+        else if is_here "#" in lexer
+            skip_line in changing lexer
+        else if count of lexer.tokens is lexer.line_first and is_here "//" in lexer
+            start = lexer.position
+            lexer.position = start + 2
+            report "E0101" from start to (start + 2) in changing lexer otherwise fail
+        else
+            read_token in changing lexer otherwise fail
+
+# Where a line starts, and where its first letter is.
+thing Line
+    start: Int
+    first: Int
+
+# The next line that has something on it.
+to next_line_after lexer: Lexer returns Line or nothing
+    size = count of lexer.letters
+    place = lexer.position
+    while true
+        while place < size and lexer.letters[place] is not "\n"
+            place = place + 1
+        if place >= size, return nothing
+        place = place + 1
+        first = place
+        while first < size and (lexer.letters[first] is " " or lexer.letters[first] is "\t")
+            first = first + 1
+        if not (is_line_end at first in lexer) and lexer.letters[first] is not "#"
+            return Line(start: place, first: first)
+
+to closes at place: Int in lexer: Lexer returns Bool
+    return lexer.letters[place] is ")" or lexer.letters[place] is "]"
+
+# At the end of a line: whether an open bracket goes on in the next one. Moves
+# there if it does.
+to goes_on in changing lexer: Lexer returns Bool or fails
+    if count of lexer.brackets is 0, return false
+    bracket = lexer.brackets[count of lexer.brackets - 1]
+    found = next_line_after lexer
+    if found is nothing, return false
+    line = found
+    closing = closes at line.first in lexer
+    last = lexer.tokens[count of lexer.tokens - 1].end
+    last_start = lexer.tokens[count of lexer.tokens - 1].start
+    can_end_here = lexer.letters[last_start] is in ["(", "[", ","] and last is last_start + 1
+    width = line.first - line.start
+    if not can_end_here and not closing
+        # The parser explains that the bracket is never closed.
+        if width <= bracket.width, return false
+        report "E0111" from last_start to last in changing lexer otherwise fail
+    deeper = 4
+    if closing, deeper = 0
+    if width < bracket.width + deeper // 4
+        lexer.is_broken = true
+        report "E0111" from bracket.start to bracket.end in changing lexer otherwise fail
+    if has_tab from line.start to line.first in lexer
+        lexer.is_broken = true
+        report "E0102" from line.start to line.first in changing lexer otherwise fail
+    if width is not bracket.width + deeper
+        lexer.is_broken = true
+        report "E0103" from line.start to line.first in changing lexer otherwise fail
+    lexer.position = line.first
+    lexer.line_width = width
+    return true
+
+# Skips the lines below a mistake that are still inside its brackets.
+to skip_brackets in changing lexer: Lexer
+    if count of lexer.brackets is 0, return
+    width = lexer.brackets[0].width
+    while true
+        found = next_line_after lexer
+        if found is nothing, return
+        line = found
+        spaces = line.first - line.start
+        is_last = spaces is width and closes at line.first in lexer
+        if spaces <= width and not is_last, return
+        lexer.position = line.first
+        skip_line in changing lexer
+        if is_last, return
+
+# Tokens
+
+to read_token in changing lexer: Lexer returns nothing or fails
+    start = lexer.position
+    c = copy of lexer.letters[start]
+    has_next = start + 1 < count of lexer.letters
+    if is_digit c or (c is "." and has_next and is_digit lexer.letters[start + 1])
+        read_number in changing lexer otherwise fail
+        return
+    if is_letter c or c is "_"
+        read_name in changing lexer otherwise fail
+        return
+    if c is "\""
+        pieces = read_text in changing lexer otherwise fail
+        push Quoted(pieces: give pieces) from start to changing lexer
+        return
+    for update in updates
+        if is_here update in lexer
+            lexer.position = start + 2
+            report "E0101" from start to (start + 2) in changing lexer otherwise fail
+    if c is "\t"
+        lexer.position = start + 1
+        report "E0102" from start to (start + 1) in changing lexer otherwise fail
+    if not (is_here "!=" in lexer)
+        for symbol in foreign_symbols
+            if is_here symbol in lexer
+                lexer.position = start + (length of symbol)
+                report "E0101" from start to lexer.position in changing lexer otherwise fail
+    for symbol in symbols
+        if is_here symbol in lexer
+            lexer.position = start + (length of symbol)
+            push Symbol(symbol: copy of symbol) from start to changing lexer
+            if symbol is "(" or symbol is "["
+                bracket = Bracket(start: start, end: lexer.position, width: lexer.line_width)
+                add bracket to changing lexer.brackets
+            if (symbol is ")" or symbol is "]") and count of lexer.brackets > 0
+                remove at (count of lexer.brackets - 1) from changing lexer.brackets
+            return
+    lexer.position = start + 1
+    report "E0101" from start to lexer.position in changing lexer otherwise fail
+
+to read_name in changing lexer: Lexer returns nothing or fails
+    start = lexer.position
+    name = ""
+    is_plain = true
+    while lexer.position < count of lexer.letters
+        c = copy of lexer.letters[lexer.position]
+        if not (is_letter c or is_digit c or c is "_"), break
+        if unicode of c > 127, is_plain = false
+        name = "{name}{c}"
+        lexer.position = lexer.position + 1
+    if not is_plain or starts name with "_"
+        report "E0110" from start to lexer.position in changing lexer otherwise fail
+    first = copy of lexer.letters[start]
+    if name is in words_of_flowt
+        push Word(word: give name) from start to changing lexer
+    else if first >= "A" and first <= "Z"
+        push TypeName(name: give name) from start to changing lexer
+    else
+        push Name(name: give name) from start to changing lexer
+
+# Takes everything that looks like it was meant as one number.
+to read_number in changing lexer: Lexer returns nothing or fails
+    start = lexer.position
+    written = ""
+    while lexer.position < count of lexer.letters
+        c = copy of lexer.letters[lexer.position]
+        is_exponent = (ends written with "e" or ends written with "E") and not (starts written with "0x")
+        is_part = is_digit c or (is_letter c and unicode of c < 128) or c is "_" or c is "."
+        if not is_part and not (is_exponent and (c is "+" or c is "-")), break
+        written = "{written}{c}"
+        lexer.position = lexer.position + 1
+    if is_whole written
+        push Whole(digits: give written) from start to changing lexer
+    else if is_decimal written
+        push Decimal(digits: give written) from start to changing lexer
+    else
+        report "E0105" from start to lexer.position in changing lexer otherwise fail
+
+to is_digits written: Text returns Bool
+    for c in written
+        if not (is_digit c), return false
+    return written is not ""
+
+# 0 or 12, but not 012.
+to is_whole written: Text returns Bool
+    return is_digits written and (written is "0" or not (starts written with "0"))
+
+# 2.5, 1.5e9 or 1.5e-9
+to is_decimal written: Text returns Bool
+    point = place of "." in written otherwise return false
+    whole = part of written from 0 to (point - 1)
+    fraction = rest of written from (point + 1)
+    exponent = place of "e" in fraction
+    if exponent is not nothing
+        digits = rest of fraction from (exponent + 1)
+        if starts digits with "-", digits = rest of digits from 1
+        if not (is_digits digits), return false
+        fraction = part of fraction from 0 to (exponent - 1)
+    return is_whole whole and is_digits fraction
+
+# Text
+
+# Starts at the opening quote.
+to read_text in changing lexer: Lexer returns List of Piece or fails
+    open = lexer.position
+    lexer.position = open + 1
+    pieces: List of Piece = []
+    letters = ""
+    while true
+        start = lexer.position
+        if is_at_line_end lexer
+            lexer.position = open + 1
+            report "E0104" from open to (open + 1) in changing lexer otherwise fail
+        if is_here "{{{{" in lexer or is_here "}}}}" in lexer
+            letters = "{letters}{lexer.letters[start]}"
+            lexer.position = start + 2
+            continue
+        c = copy of lexer.letters[start]
+        lexer.position = start + 1
+        if c is "\"", break
+        if c is "\\"
+            escaped = read_escape from start in changing lexer otherwise fail
+            letters = "{letters}{escaped}"
+        else if c is "{{"
+            if letters is not ""
+                add Letters(letters: give letters) to changing pieces
+                letters = ""
+            tokens = read_insert from start in changing lexer otherwise fail
+            add Insert(tokens: give tokens) to changing pieces
+        else if c is "}}"
+            if lexer.inserts > 0
+                lexer.position = open + 1
+                report "E0104" from open to (open + 1) in changing lexer otherwise fail
+            report "E0107" from start to (start + 1) in changing lexer otherwise fail
+        else
+            letters = "{letters}{c}"
+    if letters is not "", add Letters(letters: give letters) to changing pieces
+    return pieces
+
+to read_escape from start: Int in changing lexer: Lexer returns Text or fails
+    if lexer.position < count of lexer.letters
+        c = copy of lexer.letters[lexer.position]
+        lexer.position = lexer.position + 1
+        if c is "n", return "\n"
+        if c is "t", return "\t"
+        if c is "\"" or c is "\\", return c
+    report "E0106" from start to lexer.position in changing lexer otherwise fail
+    return ""
+
+# The tokens of a value between braces, starting after the first brace.
+to read_insert from open: Int in changing lexer: Lexer returns List of Token or fails
+    outer_tokens = give lexer.tokens
+    outer_brackets = give lexer.brackets
+    lexer.tokens = []
+    lexer.brackets = []
+    lexer.inserts = lexer.inserts + 1
+    worked = true
+    read_insert_tokens from open in changing lexer otherwise
+        worked = false
+    lexer.inserts = lexer.inserts - 1
+    tokens = give lexer.tokens
+    lexer.tokens = give outer_tokens
+    lexer.brackets = give outer_brackets
+    if not worked, fail "reported"
+    return tokens
+
+to read_insert_tokens from open: Int in changing lexer: Lexer returns nothing or fails
+    while true
+        start = lexer.position
+        is_empty = count of lexer.tokens is 0
+        if is_here "}}" in lexer
+            if is_empty
+                lexer.position = start + 1
+                report "E0107" from open to (start + 1) in changing lexer otherwise fail
+            push End from start to changing lexer
+            lexer.position = start + 1
+            return
+        # A quote right after a value can't start another text, so it ends the
+        # outer one and the brace was never closed.
+        ends_text = false
+        if is_here "\"" in lexer
+            has_brace = has_brace_ahead lexer
+            if is_empty
+                ends_text = not has_brace
+            else
+                ends_text = is_value_end lexer.tokens[count of lexer.tokens - 1].kind with has_brace
+        if ends_text or is_at_line_end lexer
+            lexer.position = open + 1
+            report "E0107" from open to (open + 1) in changing lexer otherwise fail
+        if is_here " " in lexer
+            lexer.position = start + 1
+        else
+            read_token in changing lexer otherwise fail
+
+# Whether a value ends with this token, so that no text can follow it. After a
+# name it can if the name is a function, and then the brace is closed later.
+to is_value_end kind: Kind with has_brace: Bool returns Bool
+    match kind
+        Name
+            return not has_brace
+        TypeName or Whole or Decimal or Quoted
+            return true
+        Word
+            return kind.word is "true" or kind.word is "false"
+        Symbol
+            return kind.symbol is ")" or kind.symbol is "]"
+        else
+            return false
