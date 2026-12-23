@@ -11,8 +11,8 @@
   <a href="https://github.com/ahutlet/flowt/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/ahutlet/flowt/ci.yml?branch=main&style=for-the-badge&label=CI" alt="CI status"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/ahutlet/flowt?style=for-the-badge" alt="Licence"></a>
   <br>
-  <a href="SPEC.md"><img src="https://img.shields.io/badge/spec-v0.14-blue?style=for-the-badge" alt="Spec version"></a>
-  <a href="SPEC.md#14-milestones"><img src="https://img.shields.io/badge/milestone-9%20of%2014-blue?style=for-the-badge" alt="Milestone 9 of 14"></a>
+  <a href="SPEC.md"><img src="https://img.shields.io/badge/spec-v0.15-blue?style=for-the-badge" alt="Spec version"></a>
+  <a href="SPEC.md#14-milestones"><img src="https://img.shields.io/badge/milestone-10%20of%2014-blue?style=for-the-badge" alt="Milestone 10 of 14"></a>
   <a href="https://github.com/ahutlet/flowt/commits/main"><img src="https://img.shields.io/github/last-commit/ahutlet/flowt?style=for-the-badge" alt="Last commit"></a>
 </p>
 
@@ -43,7 +43,7 @@ There is more in [examples](examples), and the whole language is described in
 
 ## Status
 
-Flowt is at an early stage and isn't ready for real work. Milestones 1 to 9
+Flowt is at an early stage and isn't ready for real work. Milestones 1 to 10
 are done: numbers, text, loops, your own functions, lists, maps, sets, things,
 memory that is checked when the program is built, speed close to C, values that
 may be missing, values that have one of several shapes, functions for any type,
@@ -64,8 +64,8 @@ small tools and games, such as
 | 7. Text, input and files | the first library functions | done |
 | 8. Choice types | a value that is one of several shapes, `match` | done |
 | 9. Maps and any type | maps, sets, things and functions for any type | done |
-| 10. Agent benchmark | the same tasks in Flowt, Python and C | next |
-| 11. Larger programs | functions as values, several files, libraries | |
+| 10. Agent benchmark | the same tasks in Flowt, Python and C | done |
+| 11. Larger programs | functions as values, several files, libraries | next |
 | 12. Tools | formatter, outline, editor support | |
 | 13. Several things at once | threads, waiting, the network | |
 | 14. Calling C | using existing C libraries | |
@@ -84,6 +84,16 @@ The same three programs in Flowt and in C, both built by clang 23.1.5 with
 Flowt checks every list position and every whole number that could grow too
 large, and C checks neither. [benchmarks](benchmarks) has the programs and
 where the rest of the time goes. Run them with `cargo bench`.
+
+## Agents
+
+Flowt is meant to be written by agents, so [50 small tasks](agents) measure how
+well that goes. With only a short [guide](docs/guide.md), Claude Haiku solved
+all 50 in Flowt, 36 of them at the first try. That took 5,096 tokens a task.
+C took 1,031 and Python 353, but the model already knows those.
+
+The other half is a person reading it. Whether that works, only people who
+don't program can say: [ten questions](docs/reading_test.md) to try.
 
 ## Building
 

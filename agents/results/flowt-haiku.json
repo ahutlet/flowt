@@ -1,0 +1,796 @@
+{
+ "language": "flowt",
+ "model": "haiku",
+ "results": [
+  {
+   "task": "fizzbuzz",
+   "tokens": 2707,
+   "written": 623,
+   "cost": 0.00033858,
+   "attempts": [
+    {
+     "program": "for i in 1 to 30\n    if (i % 15) is 0\n        print \"FizzBuzz\"\n    else if (i % 3) is 0\n        print \"Fizz\"\n    else if (i % 5) is 0\n        print \"Buzz\"\n    else\n        print i\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "fibonacci",
+   "tokens": 2344,
+   "written": 287,
+   "cost": 0.00017031,
+   "attempts": [
+    {
+     "program": "a = 0\nb = 1\nfor i in 1 to 40\n    print a\n    temp = a + b\n    a = b\n    b = temp\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "primes",
+   "tokens": 2752,
+   "written": 724,
+   "cost": 0.00038852,
+   "attempts": [
+    {
+     "program": "use text\n\nto is_prime of n: Int returns Bool\n    if n < 2\n        return false\n    d = 2\n    while d * d <= n\n        if (n % d) is 0\n            return false\n        d = d + 1\n    return true\n\nfound: List of Text = []\nfor n in 2 to 199\n    if is_prime of n\n        add \"{n}\" to changing found\n\nprint joined from found with \" \"\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "factorial",
+   "tokens": 3150,
+   "written": 1197,
+   "cost": 0.00062427,
+   "attempts": [
+    {
+     "program": "use input\n\nto factorial of n: Int returns Int\n    result = 1\n    for i in 1 to n\n        result = result * i\n    return result\n\nline = next_line otherwise \"\"\nn = Int from line otherwise 0\n\nif n < 0\n    print \"no factorial\"\nelse\n    print \"{factorial of n}\"\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "divisor",
+   "tokens": 3142,
+   "written": 1190,
+   "cost": 0.00062076,
+   "attempts": [
+    {
+     "program": "use input\n\nto gcd of a: Int with b: Int returns Int\n    x = a\n    y = b\n    if x < 0, x = 0 - x\n    if y < 0, y = 0 - y\n    while y is not 0\n        r = x % y\n        x = y\n        y = r\n    return x\n\nfirst_line = next_line otherwise \"\"\nsecond_line = next_line otherwise \"\"\na = Int from first_line otherwise 0\nb = Int from second_line otherwise 0\nprint \"{gcd of a with b}\"\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "collatz",
+   "tokens": 3492,
+   "written": 1511,
+   "cost": 0.00078155,
+   "attempts": [
+    {
+     "program": "use input\n\nto collatz_steps of start: Int returns Int\n    n = start\n    steps = 0\n    while n > 1\n        if (n % 2) is 0\n            n = n // 2\n        else\n            n = 3 * n + 1\n        steps = steps + 1\n    return steps\n\nline = next_line otherwise \"\"\nn = Int from line otherwise 0\nprint collatz_steps of n\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "table",
+   "tokens": 2942,
+   "written": 812,
+   "cost": 0.00043354,
+   "attempts": [
+    {
+     "program": "use text\n\nfor i in 1 to 9\n    row_text = \"\"\n    for j in 1 to 9\n        p = i * j\n        cell = \"{p}\"\n        cell = right_aligned cell in 4\n        row_text = \"{row_text}{cell}\"\n    print row_text\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "interest",
+   "tokens": 2582,
+   "written": 499,
+   "cost": 0.00027657,
+   "attempts": [
+    {
+     "program": "constant rate = 0.04\n\nbalance = 1000.00\nfor year in 1 to 10\n    balance = balance * (1 + rate)\n    print \"Year {year}: {balance with 2 decimals}\"\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "binary",
+   "tokens": 5869,
+   "written": 1716,
+   "cost": 0.0010803499999999999,
+   "attempts": [
+    {
+     "program": "use input\nuse text\n\nraw = next_line otherwise \"\"\nn = Int from raw otherwise 0\n\nif n < 1\n    print \"Please enter a whole number above zero\"\nelse\n    bits: List of Text = []\n    m = n\n    while m > 0\n        if (m % 2) is 1\n            add \"1\" to changing bits\n        else\n            add \"0\" to changing bits\n        m = m // 2\n    ordered = reversed of bits\n    digits = joined from ordered with \"\"\n    print digits\n",
+     "wrong": [
+      "build",
+      "E0218 program.flowt line 18\n        ordered = reversed of bits\n                  ^^^^^^^^\nThere is no function called reversed.\nFix: write \"use lists\" at the top of the file. That part of the library has reversed.\n"
+     ]
+    },
+    {
+     "program": "use input\nuse text\nuse lists\n\nraw = next_line otherwise \"\"\nn = Int from raw otherwise 0\n\nif n < 1\n    print \"Please enter a whole number above zero\"\nelse\n    bits: List of Text = []\n    m = n\n    while m > 0\n        if (m % 2) is 1\n            add \"1\" to changing bits\n        else\n            add \"0\" to changing bits\n        m = m // 2\n    ordered = reversed of bits\n    digits = joined from ordered with \"\"\n    print digits\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "perfect",
+   "tokens": 2510,
+   "written": 552,
+   "cost": 0.00030182,
+   "attempts": [
+    {
+     "program": "# Print every perfect number below 10000.\n# A perfect number equals the sum of its proper divisors (divisors less than itself).\n\nfor n in 2 to 9999\n    total = 0\n    for d in 1 to n // 2\n        if n % d is 0\n            total = total + d\n    if total is n\n        print \"{n}\"\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "add_lines",
+   "tokens": 2507,
+   "written": 559,
+   "cost": 0.00030522000000000004,
+   "attempts": [
+    {
+     "program": "use input\n\ntotal = 0\nwhile true\n    line = next_line\n    if line is nothing, break\n    n = Int from line otherwise 0\n    total = total + n\n\nprint \"{total}\"\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "statistics",
+   "tokens": 3486,
+   "written": 1484,
+   "cost": 0.00076826,
+   "attempts": [
+    {
+     "program": "use input\nuse lists\n\nnumbers: List of Int = []\nwhile true\n    line = next_line\n    if line is nothing, break\n    n = Int from line otherwise\n        continue\n    add n to changing numbers\n\nif count of numbers is 0\n    print \"nothing\"\nelse\n    total = 0\n    for n in numbers\n        total = total + n\n    average = total / (count of numbers)\n    print \"min {smallest of numbers}, max {largest of numbers}, average {average with 2 decimals}\"\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "number_lines",
+   "tokens": 2471,
+   "written": 498,
+   "cost": 0.00027497,
+   "attempts": [
+    {
+     "program": "use input\n\nnumber = 0\nwhile true\n    line = next_line\n    if line is nothing, break\n    number = number + 1\n    print \"{number}: {line}\"\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "sum_valid",
+   "tokens": 3069,
+   "written": 1088,
+   "cost": 0.00057005,
+   "attempts": [
+    {
+     "program": "use input\n\ntotal = 0\nothers = 0\nwhile true\n    line = next_line\n    if line is nothing, break\n    n = Int from line otherwise\n        others = others + 1\n        continue\n    total = total + n\nprint total\nprint others\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "fahrenheit",
+   "tokens": 2973,
+   "written": 1009,
+   "cost": 0.00053038,
+   "attempts": [
+    {
+     "program": "use input\n\nline = next_line otherwise \"\"\ncelsius = Float from line otherwise 0.0\nfahrenheit = celsius * 9 / 5 + 32\nprint \"{fahrenheit with 1 decimal}\"\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "reverse_words",
+   "tokens": 2921,
+   "written": 958,
+   "cost": 0.00050487,
+   "attempts": [
+    {
+     "program": "use input\nuse lists\nuse text\n\nif (count of arguments) is 0\n    print \"no words\"\nelse\n    result = joined from (reversed of arguments) with \" \"\n    print result\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "stack",
+   "tokens": 3614,
+   "written": 1612,
+   "cost": 0.0008322599999999999,
+   "attempts": [
+    {
+     "program": "use input\nuse text\n\nstack: List of Int = []\n\nwhile true\n    line = next_line\n    if line is nothing, break\n    if starts line with \"push \"\n        n = Int from (rest of line from 5) otherwise\n            continue\n        add n to changing stack\n    else if line is \"pop\"\n        if count of stack is 0\n            print \"empty\"\n        else\n            top = remove at (count of stack - 1) from changing stack\n            print \"{top}\"\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "winner",
+   "tokens": 3499,
+   "written": 1518,
+   "cost": 0.00078505,
+   "attempts": [
+    {
+     "program": "use input\nuse text\n\nbest_name: Text or nothing = nothing\nbest_score = 0\n\nwhile true\n    line = next_line\n    if line is nothing, break\n    parts = words of line\n    if count of parts is not 2, continue\n    score = Int from parts[1] otherwise\n        continue\n    if best_name is nothing or score > best_score\n        best_name = copy of parts[0]\n        best_score = score\n\nif best_name is not nothing\n    print best_name\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "reverse",
+   "tokens": 3059,
+   "written": 1115,
+   "cost": 0.0005831800000000001,
+   "attempts": [
+    {
+     "program": "use input\n\ninput_line = next_line otherwise \"\"\nreversed_text = \"\"\nfor letter in input_line\n    reversed_text = \"{letter}{reversed_text}\"\nprint reversed_text\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "palindrome",
+   "tokens": 9812,
+   "written": 3050,
+   "cost": 0.00201889,
+   "attempts": [
+    {
+     "program": "use text\n\nline = next_line otherwise \"\"\nlower = lowercase of line\nalphabet = \"abcdefghijklmnopqrstuvwxyz\"\n\nletters_only: List of Text = []\nfor ch in lower\n    if ch is in alphabet\n        add ch to changing letters_only\n\nn = count of letters_only\nsame = true\nfor i in 0 to (n // 2) - 1\n    if letters_only[i] is not letters_only[n - 1 - i]\n        same = false\n\nif same is true\n    print \"yes\"\nelse\n    print \"no\"\n",
+     "wrong": [
+      "build",
+      "E0201 program.flowt line 3\n    line = next_line otherwise \"\"\n           ^^^^^^^^^\nThere is no value called next_line.\nFix: write \"use input\" at the top of the file. That part of the library has next_line.\n"
+     ]
+    },
+    {
+     "program": "use input\nuse text\n\nline = next_line otherwise \"\"\nlower = lowercase of line\nalphabet = \"abcdefghijklmnopqrstuvwxyz\"\n\nletters_only: List of Text = []\nfor ch in lower\n    if ch is in alphabet\n        add ch to changing letters_only\n\nn = count of letters_only\nsame = true\nfor i in 0 to (n // 2) - 1\n    if letters_only[i] is not letters_only[n - 1 - i]\n        same = false\n\nif same is true\n    print \"yes\"\nelse\n    print \"no\"\n",
+     "wrong": [
+      "build",
+      "E0302 program.flowt line 11\n            add ch to changing letters_only\n                ^^\nFlowt doesn't copy text unless you ask for it, so ch can't go in here.\nFix: write \"copy of ch\".\n"
+     ]
+    },
+    {
+     "program": "use input\nuse text\n\nline = next_line otherwise \"\"\nlower = lowercase of line\nalphabet = \"abcdefghijklmnopqrstuvwxyz\"\n\nletters_only: List of Text = []\nfor ch in lower\n    if ch is in alphabet\n        add copy of ch to changing letters_only\n\nn = count of letters_only\nsame = true\nfor i in 0 to (n // 2) - 1\n    if letters_only[i] is not letters_only[n - 1 - i]\n        same = false\n\nif same is true\n    print \"yes\"\nelse\n    print \"no\"\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "vowels",
+   "tokens": 2903,
+   "written": 939,
+   "cost": 0.00049538,
+   "attempts": [
+    {
+     "program": "use input\nuse text\n\nvowels = 0\nline = next_line otherwise \"\"\nlowered = lowercase of line\n\nfor letter in lowered\n    if letter is in \"aeiou\"\n        vowels = vowels + 1\n\nprint vowels\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "longest",
+   "tokens": 2717,
+   "written": 753,
+   "cost": 0.00040238,
+   "attempts": [
+    {
+     "program": "use text\nuse input\n\nline = next_line otherwise \"\"\nwords = words of line\nlongest = \"\"\nfor word in words\n    if length of word > length of longest\n        longest = copy of word\nprint longest\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "count_words",
+   "tokens": 6928,
+   "written": 4907,
+   "cost": 0.00247995,
+   "attempts": [
+    {
+     "program": "use text\nuse input\n\nthing Entry\n    word: Text\n    times: Int\n\nto comes_first of a: Entry with b: Entry returns Bool\n    if a.times is not b.times\n        return a.times > b.times\n    return a.word < b.word\n\ncounts: Map of Text to Int = []\nwhile true\n    line = next_line\n    if line is nothing, break\n    for word in words of (lowercase of line)\n        current = counts[word] otherwise 0\n        counts[copy of word] = current + 1\n\nentries: List of Entry = []\nfor word, amount in counts\n    add Entry(word: copy of word, times: amount) to changing entries\n\ntotal = count of entries\nfor pass in 0 to total\n    for j in 0 to total - 2\n        if comes_first of entries[j + 1] with entries[j]\n            held = copy of entries[j]\n            entries[j] = copy of entries[j + 1]\n            entries[j + 1] = give held\n\nfor entry in entries\n    print \"{entry.word} {entry.times}\"\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "title",
+   "tokens": 3603,
+   "written": 1626,
+   "cost": 0.0008390100000000001,
+   "attempts": [
+    {
+     "program": "use text\nuse input\n\nline = next_line otherwise \"\"\npieces = words of line\nfixed: List of Text = []\nfor word in pieces\n    head = uppercase of (part of word from 0 to 0)\n    tail = lowercase of (rest of word from 1)\n    add \"{head}{tail}\" to changing fixed\nresult = joined from fixed with \" \"\nprint \"{result}\"\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "caesar",
+   "tokens": 4841,
+   "written": 2841,
+   "cost": 0.00144674,
+   "attempts": [
+    {
+     "program": "use text\nuse input\n\nnumber_line = next_line otherwise \"\"\nshift = Int from (trimmed of number_line) otherwise 0\nsteps = ((shift % 26) + 26) % 26\n\nmessage = next_line otherwise \"\"\n\nalphabet_list = letters of \"abcdefghijklmnopqrstuvwxyz\"\n\npieces: List of Text = []\nfor letter in message\n    spot = place of letter in \"abcdefghijklmnopqrstuvwxyz\" otherwise -1\n    if spot < 0\n        add copy of letter to changing pieces\n    else\n        add copy of alphabet_list[(spot + steps) % 26] to changing pieces\n\nresult = joined from pieces with \"\"\nprint result\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "runs",
+   "tokens": 3101,
+   "written": 1116,
+   "cost": 0.00058409,
+   "attempts": [
+    {
+     "program": "use text\nuse input\n\nline = next_line otherwise \"\"\nletters_list = letters of line\nresult = \"\"\nrun_letter = \"\"\nrun_length = 0\n\nfor letter in letters_list\n    if letter is run_letter\n        run_length = run_length + 1\n    else\n        if run_length > 0\n            result = \"{result}{run_letter}{run_length}\"\n        run_letter = copy of letter\n        run_length = 1\n\nif run_length > 0\n    result = \"{result}{run_letter}{run_length}\"\n\nprint result\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "anagram",
+   "tokens": 3493,
+   "written": 1508,
+   "cost": 0.00078009,
+   "attempts": [
+    {
+     "program": "use input\nuse text\nuse lists\n\nto letter_key of w: Text returns Text\n    cleaned = lowercase of w\n    cleaned = replace \" \" with \"\" in cleaned\n    letter_list = letters of cleaned\n    return joined from (sorted of letter_list) with \"\"\n\nfirst = next_line otherwise \"\"\nsecond = next_line otherwise \"\"\n\nkey_one = letter_key of first\nkey_two = letter_key of second\n\nif key_one is key_two\n    print \"yes\"\nelse\n    print \"no\"\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "brackets",
+   "tokens": 7015,
+   "written": 2637,
+   "cost": 0.00157958,
+   "attempts": [
+    {
+     "program": "use input\n\nstack: List of Text = []\nline = next_line otherwise \"\"\nok = true\n\nfor letter in line\n    if letter is \"(\"\n        add \")\" to changing stack\n    else if letter is \"[\"\n        add \"]\" to changing stack\n    else if letter is \"{\"\n        add \"}\" to changing stack\n    else if letter is \")\" or letter is \"]\" or letter is \"}\"\n        if count of stack is 0\n            ok = false\n            break\n        expected = remove at (count of stack - 1) from changing stack\n        if expected is not letter\n            ok = false\n            break\n\nif ok and (count of stack is 0)\n    print \"ok\"\nelse\n    print \"bad\"\n",
+     "wrong": [
+      "build",
+      "E0107 program.flowt line 12\n        else if letter is \"{\"\n                           ^\nThis { is never closed.\nFix: add } after the value, or write {{ to show a brace.\nE0107 program.flowt line 13\n            add \"}\" to changing stack\n                 ^\nThis } has no { before it.\nFix: write }} to show a brace in text.\nE0107 program.flowt line 14\n        else if letter is \")\" or letter is \"]\" or letter is \"}\"\n                                                             ^\nThis } has no { before it.\nFix: write }} to show a brace in text.\n"
+     ]
+    },
+    {
+     "program": "use input\n\nstack: List of Text = []\nline = next_line otherwise \"\"\nok = true\n\nfor letter in line\n    if letter is \"(\"\n        add \")\" to changing stack\n    else if letter is \"[\"\n        add \"]\" to changing stack\n    else if letter is \"{{\"\n        add \"}}\" to changing stack\n    else if letter is \")\" or letter is \"]\" or letter is \"}}\"\n        if (count of stack) is 0\n            ok = false\n            break\n        expected = remove at ((count of stack) - 1) from changing stack\n        if expected is not letter\n            ok = false\n            break\n\nif ok and ((count of stack) is 0)\n    print \"ok\"\nelse\n    print \"bad\"\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "calculate",
+   "tokens": 10317,
+   "written": 3195,
+   "cost": 0.00215864,
+   "attempts": [
+    {
+     "program": "use text\n\nto calculate of line: Text returns Text\n    parts = parts of line by \" \"\n    if count of parts is not 3\n        return \"Invalid input\"\n    a = Int from parts[0] otherwise\n        return \"Invalid input\"\n    op = parts[1]\n    b = Int from parts[2] otherwise\n        return \"Invalid input\"\n    if op is \"+\"\n        total = a + b\n        return \"{total}\"\n    if op is \"-\"\n        difference = a - b\n        return \"{difference}\"\n    if op is \"*\"\n        product = a * b\n        return \"{product}\"\n    if op is \"/\"\n        if b is 0\n            return \"cannot divide by zero\"\n        quotient = a / b\n        return \"{quotient with 2 decimals}\"\n    return \"Invalid input\"\n\nline = next_line otherwise \"\"\nprint calculate of line\n",
+     "wrong": [
+      "build",
+      "E0201 program.flowt line 28\n    line = next_line otherwise \"\"\n           ^^^^^^^^^\nThere is no value called next_line.\nFix: write \"use input\" at the top of the file. That part of the library has next_line.\n"
+     ]
+    },
+    {
+     "program": "use text\nuse input\n\nto calculate of line: Text returns Text\n    parts = parts of line by \" \"\n    if count of parts is not 3\n        return \"Invalid input\"\n    a = Int from parts[0] otherwise\n        return \"Invalid input\"\n    op = parts[1]\n    b = Int from parts[2] otherwise\n        return \"Invalid input\"\n    if op is \"+\"\n        total = a + b\n        return \"{total}\"\n    if op is \"-\"\n        difference = a - b\n        return \"{difference}\"\n    if op is \"*\"\n        product = a * b\n        return \"{product}\"\n    if op is \"/\"\n        if b is 0\n            return \"cannot divide by zero\"\n        quotient = a / b\n        return \"{quotient with 2 decimals}\"\n    return \"Invalid input\"\n\nline = next_line otherwise \"\"\nprint calculate of line\n",
+     "wrong": [
+      "build",
+      "E0302 program.flowt line 10\n        op = parts[1]\n             ^^^^^^^^\nFlowt doesn't copy text unless you ask for it, so this can't store parts[1] in op.\nFix: write \"op = copy of parts[1]\".\n"
+     ]
+    },
+    {
+     "program": "use text\nuse input\n\nto calculate of line: Text returns Text\n    parts = parts of line by \" \"\n    if count of parts is not 3\n        return \"Invalid input\"\n    a = Int from parts[0] otherwise\n        return \"Invalid input\"\n    op = copy of parts[1]\n    b = Int from parts[2] otherwise\n        return \"Invalid input\"\n    if op is \"+\"\n        total = a + b\n        return \"{total}\"\n    if op is \"-\"\n        difference = a - b\n        return \"{difference}\"\n    if op is \"*\"\n        product = a * b\n        return \"{product}\"\n    if op is \"/\"\n        if b is 0\n            return \"cannot divide by zero\"\n        quotient = a / b\n        return \"{quotient with 2 decimals}\"\n    return \"Invalid input\"\n\nline = next_line otherwise \"\"\nprint calculate of line\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "roman",
+   "tokens": 4333,
+   "written": 2375,
+   "cost": 0.00121332,
+   "attempts": [
+    {
+     "program": "use input\nuse text\n\nconstant amounts = [1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1]\nconstant numerals = [\"M\", \"CM\", \"D\", \"CD\", \"C\", \"XC\", \"L\", \"XL\", \"X\", \"IX\", \"V\", \"IV\", \"I\"]\n\nto roman of number: Int returns Text\n    result = \"\"\n    left = number\n    for i in 0 to 12\n        while left >= amounts[i]\n            result = \"{result}{numerals[i]}\"\n            left = left - amounts[i]\n    return result\n\nto show_roman\n    line = next_line otherwise \"\"\n    number = Int from (trimmed of line) otherwise\n        print \"That is not a whole number.\"\n        return\n    if number < 1 or number > 3999\n        print \"Please give a number from 1 to 3999.\"\n        return\n    print roman of number\n\nshow_roman\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "price_table",
+   "tokens": 3484,
+   "written": 1458,
+   "cost": 0.0007555000000000001,
+   "attempts": [
+    {
+     "program": "use input\nuse text\n\nwhile true\n    line = next_line\n    if line is nothing, break\n    parts = parts of line by \",\"\n    name = trimmed of parts[0]\n    price = Float from (trimmed of parts[1]) otherwise 0.0\n    amount = \"{price with 2 decimals}\"\n    print \"{left_aligned name in 12}{right_aligned amount in 8}\"\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "count_file",
+   "tokens": 3665,
+   "written": 1648,
+   "cost": 0.00085041,
+   "attempts": [
+    {
+     "program": "use text\nuse files\n\nto report of path: Text\n    page = contents of path otherwise\n        print \"Cannot read {problem}\"\n        return\n    line_list = lines of page\n    line_count = count of line_list\n    word_count = 0\n    letter_count = 0\n    for line in line_list\n        word_count = word_count + count of (words of line)\n        letter_count = letter_count + length of line\n    print \"{line_count} lines, {word_count} words, {letter_count} letters\"\n\nreport of \"text.txt\"\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "filter_file",
+   "tokens": 10997,
+   "written": 4179,
+   "cost": 0.00259193,
+   "attempts": [
+    {
+     "program": "use text\nuse files\n\nto copy_hens returns Int or fails\n    page = contents of \"in.txt\" otherwise fail\n    matches: List of Text = []\n    for line in lines of page\n        if \"hen\" is in line\n            add copy of line to changing matches\n    save joined from matches with \"\\n\" to \"out.txt\" otherwise fail\n    print \"{count of matches}\"\n    shown = contents of \"out.txt\" otherwise fail\n    print shown\n    return count of matches\n\ncopy_hens otherwise fail\n",
+     "wrong": [
+      "build",
+      "E0124 program.flowt line 10\n        save joined from matches with \"\\n\" to \"out.txt\" otherwise fail\n             ^^^^^^\nA call inside another call needs parentheses, so that it is clear what belongs together.\nFix: put ( ) around the inner call, from \"joined\" to its last value.\n"
+     ]
+    },
+    {
+     "program": "use text\nuse files\n\nto copy_hens returns Int or fails\n    page = contents of \"in.txt\" otherwise fail\n    matches: List of Text = []\n    for line in lines of page\n        if \"hen\" is in line\n            add copy of line to changing matches\n    save (joined from matches with \"\\n\") to \"out.txt\" otherwise fail\n    print \"{count of matches}\"\n    shown = contents of \"out.txt\" otherwise fail\n    print shown\n    return count of matches\n\ncopy_hens otherwise fail\n",
+     "wrong": [
+      "build",
+      "E0114 program.flowt line 16\n    copy_hens otherwise fail\n    ^^^^^^^^^\nThis line works out a value and then does nothing with it.\nFix: store it in a name, print it, or remove the line.\n"
+     ]
+    },
+    {
+     "program": "use text\nuse files\n\nto copy_hens returns Int or fails\n    page = contents of \"in.txt\" otherwise fail\n    matches: List of Text = []\n    for line in lines of page\n        if \"hen\" is in line\n            add copy of line to changing matches\n    save (joined from matches with \"\\n\") to \"out.txt\" otherwise fail\n    print \"{count of matches}\"\n    shown = contents of \"out.txt\" otherwise fail\n    print shown\n    return count of matches\n\nfound = copy_hens otherwise 0\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "csv_total",
+   "tokens": 3729,
+   "written": 1731,
+   "cost": 0.0008917199999999999,
+   "attempts": [
+    {
+     "program": "use text\nuse files\n\npage = contents of \"sales.csv\" otherwise fail\ntotal = 0.0\nfor i, line in lines of page\n    if i is 0, continue\n    if length of line is 0, continue\n    parts = parts of line by \",\"\n    amount = Float from parts[1] otherwise 0.0\n    price = Float from parts[2] otherwise 0.0\n    total = total + amount * price\nprint \"{total with 2 decimals}\"\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "capitals",
+   "tokens": 3144,
+   "written": 1169,
+   "cost": 0.00061049,
+   "attempts": [
+    {
+     "program": "use text\nuse files\nuse input\n\nto show of path: Text\n    content = contents of path otherwise\n        print \"no file\"\n        return\n    print uppercase of content\n\nargs = arguments\nif count of args is 0\n    print \"no file\"\nelse\n    show of args[0]\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "config",
+   "tokens": 4874,
+   "written": 2880,
+   "cost": 0.00146618,
+   "attempts": [
+    {
+     "program": "use text\nuse files\nuse input\n\nto value of wanted: Text from path: Text returns Text or nothing\n    page = contents of path otherwise\n        return nothing\n    found: Text or nothing = nothing\n    for line in lines of page\n        parts = parts of line by \"=\"\n        if count of parts >= 2\n            name = trimmed of parts[0]\n            if name is wanted\n                found = trimmed of parts[1]\n    return found\n\nkey = next_line otherwise \"\"\nwanted = trimmed of key\nanswer = value of wanted from \"config.txt\" otherwise \"unknown\"\nprint answer\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "in_both",
+   "tokens": 7280,
+   "written": 2992,
+   "cost": 0.0017371799999999996,
+   "attempts": [
+    {
+     "program": "use text\nuse files\nuse lists\n\nto names_in of body: Text returns List of Text\n    found: List of Text = []\n    for raw in lines of body\n        name = trimmed of raw\n        if length of name is 0, continue\n        add name to changing found\n    return found\n\na_text = contents of \"a.txt\" otherwise fail\nb_text = contents of \"b.txt\" otherwise fail\na_names = names_in of a_text\nb_names = names_in of b_text\n\ncommon: List of Text = []\nfor name in a_names\n    if name is in b_names\n        add copy of name to changing common\n\nsort changing common\nfor name in common\n    print name\n",
+     "wrong": [
+      "build",
+      "E0302 program.flowt line 10\n            add name to changing found\n                ^^^^\nFlowt doesn't copy text unless you ask for it, so name can't go in here.\nFix: write \"give name\" to hand it over, or \"copy of name\" to keep both.\n"
+     ]
+    },
+    {
+     "program": "use text\nuse files\nuse lists\n\nto names_in of body: Text returns List of Text\n    found: List of Text = []\n    for raw in lines of body\n        name = trimmed of raw\n        if length of name is 0, continue\n        add copy of name to changing found\n    return found\n\na_text = contents of \"a.txt\" otherwise fail\nb_text = contents of \"b.txt\" otherwise fail\na_names = names_in of a_text\nb_names = names_in of b_text\n\ncommon: List of Text = []\nfor name in a_names\n    if name is in b_names\n        add copy of name to changing common\n\nsort changing common\nfor name in common\n    print name\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "log",
+   "tokens": 11629,
+   "written": 4929,
+   "cost": 0.00294466,
+   "attempts": [
+    {
+     "program": "use input\nuse files\nuse text\n\nconstant log_path = \"log.txt\"\n\nto count_lines of path: Text returns Int or fails\n    if not (is_file at path)\n        return 0\n    content = contents of path otherwise fail\n    return count of lines of content\n\nwhile true\n    line = next_line\n    if line is nothing\n        break\n    append line to log_path otherwise\n        print \"Could not write: {problem}\"\n        break\n\nn = count_lines of log_path otherwise 0\nprint \"{n}\"\n",
+     "wrong": [
+      "build",
+      "E0124 program.flowt line 11\n        return count of lines of content\n                        ^^^^^\nA call inside another call needs parentheses, so that it is clear what belongs together.\nFix: put ( ) around the inner call, from \"lines\" to its last value.\n"
+     ]
+    },
+    {
+     "program": "use input\nuse files\nuse text\n\nconstant log_path = \"log.txt\"\n\nto count_lines of path: Text returns Int or fails\n    if not (is_file at path)\n        return 0\n    content = contents of path otherwise fail\n    return count of (lines of content)\n\nwhile true\n    line = next_line\n    if line is nothing\n        break\n    append line to log_path otherwise\n        print \"Could not write: {problem}\"\n        break\n\nn = count_lines of log_path otherwise 0\nprint \"{n}\"\n",
+     "wrong": [
+      "output",
+      "With this file log.txt:\na\nb\n\nWith this input:\nc\nd\n\nIt should print:\n4\n\nIt printed:\n3\n\n"
+     ]
+    },
+    {
+     "program": "use input\nuse files\nuse text\n\nconstant log_path = \"log.txt\"\n\nto count_lines of path: Text returns Int or fails\n    if not (is_file at path)\n        return 0\n    content = contents of path otherwise fail\n    return count of (lines of content)\n\nwhile true\n    line = next_line\n    if line is nothing\n        break\n    append \"{line}\\n\" to log_path otherwise\n        print \"Could not write: {problem}\"\n        break\n\nn = count_lines of log_path otherwise 0\nprint \"{n}\"\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "columns",
+   "tokens": 3853,
+   "written": 1862,
+   "cost": 0.0009571499999999999,
+   "attempts": [
+    {
+     "program": "use text\nuse files\nuse lists\n\npage = contents of \"grid.txt\" otherwise fail\nsums: List of Int = []\n\nfor line in lines of page\n    numbers = words of line\n    if count of numbers is 0, continue\n    if count of sums is 0\n        for word in numbers\n            add 0 to changing sums\n    for i, word in numbers\n        n = Int from word otherwise 0\n        sums[i] = sums[i] + n\n\ntexts: List of Text = []\nfor total in sums\n    add \"{total}\" to changing texts\nresult = joined from texts with \" \"\nprint result\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "sort_unique",
+   "tokens": 5489,
+   "written": 1307,
+   "cost": 0.0008742400000000001,
+   "attempts": [
+    {
+     "program": "use text\nuse input\n\nnums: List of Int = []\n\nwhile true\n    line = next_line\n    if line is nothing, break\n    n = Int from line otherwise\n        continue\n    if not (n is in nums)\n        add n to changing nums\n\nsort changing nums\n\ntexts: List of Text = []\nfor n in nums\n    add \"{n}\" to changing texts\n\nprint joined from texts with \" \"\n",
+     "wrong": [
+      "build",
+      "E0218 program.flowt line 14\n    sort changing nums\n    ^^^^\nThere is no function called sort.\nFix: write \"use lists\" at the top of the file. That part of the library has sort.\n"
+     ]
+    },
+    {
+     "program": "use text\nuse input\nuse lists\n\nnums: List of Int = []\n\nwhile true\n    line = next_line\n    if line is nothing, break\n    n = Int from line otherwise\n        continue\n    if not (n is in nums)\n        add n to changing nums\n\nsort changing nums\n\ntexts: List of Text = []\nfor n in nums\n    add \"{n}\" to changing texts\n\nprint joined from texts with \" \"\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "search",
+   "tokens": 4437,
+   "written": 2434,
+   "cost": 0.0012432699999999999,
+   "attempts": [
+    {
+     "program": "use text\nuse input\n\nto parse_numbers of line: Text returns List of Int\n    result: List of Int = []\n    for word in words of line\n        n = Int from word otherwise 0\n        add n to changing result\n    return result\n\nto binary_search of numbers: List of Int with target: Int returns Int\n    low = 0\n    high = (count of numbers) - 1\n    while low <= high\n        mid = (low + high) // 2\n        if numbers[mid] is target\n            return mid\n        if numbers[mid] < target\n            low = mid + 1\n        else\n            high = mid - 1\n    return -1\n\nfirst = next_line otherwise \"\"\nsecond = next_line otherwise \"\"\nnumbers = parse_numbers of first\ntarget = Int from second otherwise -1\nposition = binary_search of numbers with target\nprint position\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "by_age",
+   "tokens": 7965,
+   "written": 3596,
+   "cost": 0.00205101,
+   "attempts": [
+    {
+     "program": "use input\nuse text\n\nthing Person\n    name: Text\n    age: Int\n\npeople: List of Person = []\n\nwhile true\n    line = next_line\n    if line is nothing, break\n    parts = words of line\n    n = count of parts\n    if n < 2, continue\n    who = copy of parts[0]\n    age = Int from parts[1] otherwise 0\n    add Person(name: who, age: age) to changing people\n\nwhile true\n    n = count of people\n    if n is 0, break\n    best = 0\n    i = 1\n    while i < n\n        if people[i].age < people[best].age\n            best = i\n        i = i + 1\n    gone = remove at best from changing people\n    print \"{gone.name} ({gone.age})\"\n",
+     "wrong": [
+      "build",
+      "E0302 program.flowt line 18\n        add Person(name: who, age: age) to changing people\n                         ^^^\nFlowt doesn't copy text unless you ask for it, so who can't go in here.\nFix: write \"give who\" to hand it over, or \"copy of who\" to keep both.\n"
+     ]
+    },
+    {
+     "program": "use input\nuse text\n\nthing Person\n    name: Text\n    age: Int\n\npeople: List of Person = []\n\nwhile true\n    line = next_line\n    if line is nothing, break\n    parts = words of line\n    n = count of parts\n    if n < 2, continue\n    who = copy of parts[0]\n    age = Int from parts[1] otherwise 0\n    add Person(name: copy of who, age: age) to changing people\n\nwhile true\n    n = count of people\n    if n is 0, break\n    best = 0\n    i = 1\n    while i < n\n        if people[i].age < people[best].age\n            best = i\n        i = i + 1\n    gone = remove at best from changing people\n    print \"{gone.name} ({gone.age})\"\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "group",
+   "tokens": 7707,
+   "written": 3357,
+   "cost": 0.00192961,
+   "attempts": [
+    {
+     "program": "use input\nuse text\nuse lists\n\nkinds: List of Text = []\ngroups: Map of Text to List of Text = []\n\nwhile true\n    line = next_line\n    if line is nothing, break\n    parts = words of line\n    if count of parts is not 2\n        continue\n    kind = copy of parts[0]\n    name = copy of parts[1]\n    if groups[kind] is nothing\n        add copy of kind to changing kinds\n        groups[kind] = []\n    current = copy of groups[kind] otherwise []\n    add name to changing current\n    groups[kind] = give current\n\nfor kind in kinds\n    names = copy of groups[kind] otherwise []\n    shown = joined from names with \", \"\n    print \"{kind}: {shown}\"\n",
+     "wrong": [
+      "build",
+      "E0302 program.flowt line 20\n        add name to changing current\n            ^^^^\nFlowt doesn't copy text unless you ask for it, so name can't go in here.\nFix: write \"give name\" to hand it over, or \"copy of name\" to keep both.\n"
+     ]
+    },
+    {
+     "program": "use input\nuse text\nuse lists\n\nkinds: List of Text = []\ngroups: Map of Text to List of Text = []\n\nwhile true\n    line = next_line\n    if line is nothing, break\n    parts = words of line\n    if count of parts is not 2\n        continue\n    kind = copy of parts[0]\n    name = copy of parts[1]\n    if groups[kind] is nothing\n        add copy of kind to changing kinds\n        groups[kind] = []\n    current = copy of groups[kind] otherwise []\n    add copy of name to changing current\n    groups[kind] = give current\n\nfor kind in kinds\n    names = copy of groups[kind] otherwise []\n    shown = joined from names with \", \"\n    print \"{kind}: {shown}\"\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "turn",
+   "tokens": 4084,
+   "written": 2101,
+   "cost": 0.00107657,
+   "attempts": [
+    {
+     "program": "use text\nuse input\n\nto read_grid returns List of List of Int\n    grid: List of List of Int = []\n    while true\n        line = next_line\n        if line is nothing, break\n        parts = words of line\n        if count of parts is 0, continue\n        row: List of Int = []\n        for w in parts\n            n = Int from w otherwise 0\n            add n to changing row\n        add give row to changing grid\n    return grid\n\ngrid = read_grid\nsize = count of grid\n\nfor i in 0 to size - 1\n    line = \"\"\n    for j in 0 to size - 1\n        value = grid[size - 1 - j][i]\n        if j > 0\n            line = \"{line} \"\n        line = \"{line}{value}\"\n    print line\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "bank",
+   "tokens": 13723,
+   "written": 6182,
+   "cost": 0.0037196,
+   "attempts": [
+    {
+     "program": "use input\nuse text\n\nbalances: Map of Text to Int = [:]\n\nwhile true\n    line = next_line\n    if line is nothing, break\n    parts = words of line\n    if count of parts < 2, continue\n    command = copy of parts[0]\n    name = copy of parts[1]\n    if command is not \"open\" and command is not \"pay\" and command is not \"take\", continue\n    current = balances[name] otherwise -1\n    if command is \"open\"\n        if current < 0\n            balances[name] = 0\n            current = 0\n        print \"{name} {current}\"\n    else if current < 0\n        print \"no account\"\n    else if command is \"pay\"\n        amount = Int from parts[2] otherwise 0\n        new_balance = current + amount\n        balances[name] = new_balance\n        print \"{name} {new_balance}\"\n    else\n        amount = Int from parts[2] otherwise 0\n        new_balance = current - amount\n        if new_balance < 0\n            print \"not enough\"\n        else\n            balances[name] = new_balance\n            print \"{name} {new_balance}\"\n",
+     "wrong": [
+      "build",
+      "E0111 program.flowt line 4\n    balances: Map of Text to Int = [:]\n                                    ^\nA value should come here, not :.\n"
+     ]
+    },
+    {
+     "program": "use input\nuse text\n\nnames: List of Text = []\nbalances: List of Int = []\n\nwhile true\n    line = next_line\n    if line is nothing, break\n    parts = words of line\n    if count of parts < 2, continue\n    command = copy of parts[0]\n    name = copy of parts[1]\n    if command is not \"open\" and command is not \"pay\" and command is not \"take\", continue\n    index = position of name in names otherwise -1\n    if command is \"open\"\n        if index < 0\n            add copy of name to changing names\n            add 0 to changing balances\n            index = count of names - 1\n        current = balances[index]\n        print \"{name} {current}\"\n    else if index < 0\n        print \"no account\"\n    else\n        amount = 0\n        if count of parts > 2\n            amount = Int from parts[2] otherwise 0\n        current = balances[index]\n        if command is \"pay\"\n            new_balance = current + amount\n            balances[index] = new_balance\n            print \"{name} {new_balance}\"\n        else if current - amount < 0\n            print \"not enough\"\n        else\n            new_balance = current - amount\n            balances[index] = new_balance\n            print \"{name} {new_balance}\"\n",
+     "wrong": [
+      "build",
+      "E0218 program.flowt line 15\n        index = position of name in names otherwise -1\n                ^^^^^^^^\nThere is no function called position.\nFix: write \"use lists\" at the top of the file. That part of the library has position.\n"
+     ]
+    },
+    {
+     "program": "use input\nuse text\nuse lists\n\nnames: List of Text = []\nbalances: List of Int = []\n\nwhile true\n    line = next_line\n    if line is nothing, break\n    parts = words of line\n    if count of parts < 2, continue\n    command = copy of parts[0]\n    name = copy of parts[1]\n    if command is not \"open\" and command is not \"pay\" and command is not \"take\", continue\n    index = position of name in names otherwise -1\n    if command is \"open\"\n        if index < 0\n            add copy of name to changing names\n            add 0 to changing balances\n            index = count of names - 1\n        current = balances[index]\n        print \"{name} {current}\"\n    else if index < 0\n        print \"no account\"\n    else\n        amount = 0\n        if count of parts > 2\n            amount = Int from parts[2] otherwise 0\n        current = balances[index]\n        if command is \"pay\"\n            new_balance = current + amount\n            balances[index] = new_balance\n            print \"{name} {new_balance}\"\n        else if current - amount < 0\n            print \"not enough\"\n        else\n            new_balance = current - amount\n            balances[index] = new_balance\n            print \"{name} {new_balance}\"\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "postfix",
+   "tokens": 4623,
+   "written": 2606,
+   "cost": 0.0013294099999999998,
+   "attempts": [
+    {
+     "program": "use text\nuse input\n\nline = next_line otherwise \"\"\nstack: List of Int = []\nok = true\ntop = 0\nb = 0\na = 0\nr = 0\nnum = 0\n\nfor word in words of line\n    if word is \"+\" or word is \"-\" or word is \"*\"\n        if count of stack < 2\n            ok = false\n            break\n        top = count of stack\n        b = remove at (top - 1) from changing stack\n        top = count of stack\n        a = remove at (top - 1) from changing stack\n        if word is \"+\"\n            r = a + b\n        else if word is \"-\"\n            r = a - b\n        else\n            r = a * b\n        add r to changing stack\n    else\n        num = Int from word otherwise\n            ok = false\n            break\n        add num to changing stack\n\nsize = count of stack\nif ok is false or size is not 1\n    print \"error\"\nelse\n    print \"{stack[0]}\"\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "life",
+   "tokens": 9900,
+   "written": 4987,
+   "cost": 0.0028383999999999996,
+   "attempts": [
+    {
+     "program": "use text\nuse input\n\nto neighbours of grid: List of List of Bool at r: Int by c: Int returns Int\n    n = 0\n    for dr in -1 to 1\n        for dc in -1 to 1\n            if not (dr is 0 and dc is 0)\n                nr = r + dr\n                nc = c + dc\n                if nr >= 0 and nr < 8 and nc >= 0 and nc < 8\n                    if grid[nr][nc]\n                        n = n + 1\n    return n\n\nto next_grid of grid: List of List of Bool returns List of List of Bool\n    result: List of List of Bool = []\n    for r in 0 to 7\n        row: List of Bool = []\n        for c in 0 to 7\n            n = neighbours of grid at r by c\n            alive = grid[r][c]\n            stays = alive and (n is 2 or n is 3)\n            born = (not alive) and n is 3\n            cell = stays or born\n            add cell to changing row\n        add row to changing result\n    return result\n\ngrid: List of List of Bool = []\nfor y in 0 to 7\n    text_line = next_line otherwise \"\"\n    row: List of Bool = []\n    for ch in letters of text_line\n        alive = ch is \"#\"\n        add alive to changing row\n    add row to changing grid\n\nfor step in 1 to 4\n    grid = next_grid of grid\n\nfor r in 0 to 7\n    cells: List of Text = []\n    for c in 0 to 7\n        if grid[r][c]\n            add \"#\" to changing cells\n        else\n            add \".\" to changing cells\n    print joined from cells with \"\"\n",
+     "wrong": [
+      "build",
+      "E0302 program.flowt line 27\n            add row to changing result\n                ^^^\nFlowt doesn't copy lists unless you ask for it, so row can't go in here.\nFix: write \"give row\" to hand it over, or \"copy of row\" to keep both.\nE0302 program.flowt line 37\n        add row to changing grid\n            ^^^\nFlowt doesn't copy lists unless you ask for it, so row can't go in here.\nFix: write \"give row\" to hand it over, or \"copy of row\" to keep both.\n"
+     ]
+    },
+    {
+     "program": "use text\nuse input\n\nto neighbours of grid: List of List of Bool at r: Int by c: Int returns Int\n    n = 0\n    for dr in -1 to 1\n        for dc in -1 to 1\n            if not (dr is 0 and dc is 0)\n                nr = r + dr\n                nc = c + dc\n                if nr >= 0 and nr < 8 and nc >= 0 and nc < 8\n                    if grid[nr][nc]\n                        n = n + 1\n    return n\n\nto next_grid of grid: List of List of Bool returns List of List of Bool\n    result: List of List of Bool = []\n    for r in 0 to 7\n        row: List of Bool = []\n        for c in 0 to 7\n            n = neighbours of grid at r by c\n            alive = grid[r][c]\n            stays = alive and (n is 2 or n is 3)\n            born = (not alive) and n is 3\n            cell = stays or born\n            add cell to changing row\n        add give row to changing result\n    return result\n\ngrid: List of List of Bool = []\nfor y in 0 to 7\n    text_line = next_line otherwise \"\"\n    row: List of Bool = []\n    for ch in letters of text_line\n        alive = ch is \"#\"\n        add alive to changing row\n    add give row to changing grid\n\nfor step in 1 to 4\n    grid = next_grid of grid\n\nfor r in 0 to 7\n    cells: List of Text = []\n    for c in 0 to 7\n        if grid[r][c]\n            add \"#\" to changing cells\n        else\n            add \".\" to changing cells\n    print joined from cells with \"\"\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "maze",
+   "tokens": 14166,
+   "written": 6137,
+   "cost": 0.0038114200000000007,
+   "attempts": [
+    {
+     "program": "use text\n\ngrid: List of Text = []\nwhile true\n    line = next_line\n    if line is nothing\n        break\n    if length of line is 0\n        continue\n    add line to changing grid\n\nrows = count of grid\nif rows is 0\n    print \"no way\"\nelse\n    width = length of grid[0]\n    total = rows * width\n\n    cells: List of Text = []\n    for row in grid\n        for letter in row\n            add copy of letter to changing cells\n\n    start = 0 - 1\n    goal = 0 - 1\n    for i in 0 to total - 1\n        if cells[i] is \"S\"\n            start = i\n        if cells[i] is \"E\"\n            goal = i\n\n    if start < 0 or goal < 0\n        print \"no way\"\n    else\n        minus_one = 0 - 1\n        dist: List of Int = []\n        for i in 0 to total - 1\n            add minus_one to changing dist\n        dist[start] = 0\n\n        drs = [-1, 1, 0, 0]\n        dcs = [0, 0, -1, 1]\n        queue: List of Int = []\n        add start to changing queue\n        head = 0\n        while head < (count of queue)\n            cur = queue[head]\n            head = head + 1\n            r = cur // width\n            c = cur % width\n            for k in 0 to 3\n                nr = r + drs[k]\n                nc = c + dcs[k]\n                if nr < 0 or nr >= rows or nc < 0 or nc >= width\n                    continue\n                ni = nr * width + nc\n                if cells[ni] is \"#\"\n                    continue\n                if dist[ni] < 0\n                    dist[ni] = dist[cur] + 1\n                    add ni to changing queue\n\n        d = dist[goal]\n        if d < 0\n            print \"no way\"\n        else\n            print \"{d}\"\n",
+     "wrong": [
+      "build",
+      "E0201 program.flowt line 5\n        line = next_line\n               ^^^^^^^^^\nThere is no value called next_line.\nFix: write \"use input\" at the top of the file. That part of the library has next_line.\n"
+     ]
+    },
+    {
+     "program": "use input\nuse text\n\ngrid: List of Text = []\nwhile true\n    line = next_line\n    if line is nothing\n        break\n    if length of line is 0\n        continue\n    add line to changing grid\n\nrows = count of grid\nif rows is 0\n    print \"no way\"\nelse\n    width = length of grid[0]\n    total = rows * width\n\n    cells: List of Text = []\n    for row in grid\n        for letter in row\n            add copy of letter to changing cells\n\n    start = 0 - 1\n    goal = 0 - 1\n    for i in 0 to total - 1\n        if cells[i] is \"S\"\n            start = i\n        if cells[i] is \"E\"\n            goal = i\n\n    if start < 0 or goal < 0\n        print \"no way\"\n    else\n        minus_one = 0 - 1\n        dist: List of Int = []\n        for i in 0 to total - 1\n            add minus_one to changing dist\n        dist[start] = 0\n\n        drs = [-1, 1, 0, 0]\n        dcs = [0, 0, -1, 1]\n        queue: List of Int = []\n        add start to changing queue\n        head = 0\n        while head < (count of queue)\n            cur = queue[head]\n            head = head + 1\n            r = cur // width\n            c = cur % width\n            for k in 0 to 3\n                nr = r + drs[k]\n                nc = c + dcs[k]\n                if nr < 0 or nr >= rows or nc < 0 or nc >= width\n                    continue\n                ni = nr * width + nc\n                if cells[ni] is \"#\"\n                    continue\n                if dist[ni] < 0\n                    dist[ni] = dist[cur] + 1\n                    add ni to changing queue\n\n        d = dist[goal]\n        if d < 0\n            print \"no way\"\n        else\n            print \"{d}\"\n",
+     "wrong": [
+      "build",
+      "E0302 program.flowt line 11\n        add line to changing grid\n            ^^^^\nFlowt doesn't copy text unless you ask for it, so line can't go in here.\nFix: write \"give line\" to hand it over, or \"copy of line\" to keep both.\n"
+     ]
+    },
+    {
+     "program": "use input\nuse text\n\ngrid: List of Text = []\nwhile true\n    line = next_line\n    if line is nothing\n        break\n    if length of line is 0\n        continue\n    add copy of line to changing grid\n\nrows = count of grid\nif rows is 0\n    print \"no way\"\nelse\n    width = length of grid[0]\n    total = rows * width\n\n    cells: List of Text = []\n    for row in grid\n        for letter in row\n            add copy of letter to changing cells\n\n    start = 0 - 1\n    goal = 0 - 1\n    for i in 0 to total - 1\n        if cells[i] is \"S\"\n            start = i\n        if cells[i] is \"E\"\n            goal = i\n\n    if start < 0 or goal < 0\n        print \"no way\"\n    else\n        minus_one = 0 - 1\n        dist: List of Int = []\n        for i in 0 to total - 1\n            add minus_one to changing dist\n        dist[start] = 0\n\n        drs = [-1, 1, 0, 0]\n        dcs = [0, 0, -1, 1]\n        queue: List of Int = []\n        add start to changing queue\n        head = 0\n        while head < (count of queue)\n            cur = queue[head]\n            head = head + 1\n            r = cur // width\n            c = cur % width\n            for k in 0 to 3\n                nr = r + drs[k]\n                nc = c + dcs[k]\n                if nr < 0 or nr >= rows or nc < 0 or nc >= width\n                    continue\n                ni = nr * width + nc\n                if cells[ni] is \"#\"\n                    continue\n                if dist[ni] < 0\n                    dist[ni] = dist[cur] + 1\n                    add ni to changing queue\n\n        d = dist[goal]\n        if d < 0\n            print \"no way\"\n        else\n            print \"{d}\"\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "areas",
+   "tokens": 8109,
+   "written": 3550,
+   "cost": 0.00206145,
+   "attempts": [
+    {
+     "program": "use text\nuse input\n\nconstant pi = 3.14159\n\nwhile true\n    line = next_line\n    if line is nothing, break\n    parts = words of line\n    if count of parts is 0\n        print \"unknown shape\"\n        continue\n    shape = parts[0]\n    if shape is \"circle\" and count of parts is 2\n        r = Float from parts[1] otherwise\n            print \"unknown shape\"\n            continue\n        area = pi * r * r\n        print \"{area with 2 decimals}\"\n    else if shape is \"box\" and count of parts is 3\n        w = Float from parts[1] otherwise\n            print \"unknown shape\"\n            continue\n        h = Float from parts[2] otherwise\n            print \"unknown shape\"\n            continue\n        area = w * h\n        print \"{area with 2 decimals}\"\n    else if shape is \"triangle\" and count of parts is 3\n        b = Float from parts[1] otherwise\n            print \"unknown shape\"\n            continue\n        h = Float from parts[2] otherwise\n            print \"unknown shape\"\n            continue\n        area = b * h / 2\n        print \"{area with 2 decimals}\"\n    else\n        print \"unknown shape\"\n",
+     "wrong": [
+      "build",
+      "E0302 program.flowt line 13\n        shape = parts[0]\n                ^^^^^^^^\nFlowt doesn't copy text unless you ask for it, so this can't store parts[0] in shape.\nFix: write \"shape = copy of parts[0]\".\n"
+     ]
+    },
+    {
+     "program": "use text\nuse input\n\nconstant pi = 3.14159\n\nwhile true\n    line = next_line\n    if line is nothing, break\n    parts = words of line\n    if count of parts is 0\n        print \"unknown shape\"\n        continue\n    shape = copy of parts[0]\n    if shape is \"circle\" and count of parts is 2\n        r = Float from parts[1] otherwise\n            print \"unknown shape\"\n            continue\n        area = pi * r * r\n        print \"{area with 2 decimals}\"\n    else if shape is \"box\" and count of parts is 3\n        w = Float from parts[1] otherwise\n            print \"unknown shape\"\n            continue\n        h = Float from parts[2] otherwise\n            print \"unknown shape\"\n            continue\n        area = w * h\n        print \"{area with 2 decimals}\"\n    else if shape is \"triangle\" and count of parts is 3\n        b = Float from parts[1] otherwise\n            print \"unknown shape\"\n            continue\n        h = Float from parts[2] otherwise\n            print \"unknown shape\"\n            continue\n        area = b * h / 2\n        print \"{area with 2 decimals}\"\n    else\n        print \"unknown shape\"\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "queens",
+   "tokens": 3767,
+   "written": 1821,
+   "cost": 0.0009362,
+   "attempts": [
+    {
+     "program": "# Count the ways to place 8 queens on a chess board so that none attacks another.\n\n# Returns true if a queen in column col of the next row does not attack\n# any queen already placed in the earlier rows of cols.\nto safe of col: Int with cols: List of Int returns Bool\n    row = count of cols\n    for i in 0 to (row - 1)\n        other = cols[i]\n        if other is col\n            return false\n        gap = row - i\n        if ((col - other) is gap) or ((other - col) is gap)\n            return false\n    return true\n\n# Counts the solutions that extend the queens already placed in cols.\nto solve of cols: List of Int returns Int\n    if (count of cols) is 8\n        return 1\n    total = 0\n    for c in 0 to 7\n        if safe of c with cols\n            extended = copy of cols\n            add c to changing extended\n            total = total + (solve of extended)\n    return total\n\nstart: List of Int = []\nways = solve of start\nprint ways\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  }
+ ]
+}

@@ -1,4 +1,4 @@
-# Flowt language spec, v0.14
+# Flowt language spec, v0.15
 
 Files end in `.flowt`.
 

@@ -1,0 +1,656 @@
+{
+ "language": "python",
+ "model": "haiku",
+ "results": [
+  {
+   "task": "fizzbuzz",
+   "tokens": 307,
+   "written": 95,
+   "cost": 0.0002109,
+   "attempts": [
+    {
+     "program": "for i in range(1, 31):\n    if i % 15 == 0:\n        print(\"FizzBuzz\")\n    elif i % 3 == 0:\n        print(\"Fizz\")\n    elif i % 5 == 0:\n        print(\"Buzz\")\n    else:\n        print(i)\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "fibonacci",
+   "tokens": 227,
+   "written": 42,
+   "cost": 0.00017900000000000001,
+   "attempts": [
+    {
+     "program": "a, b = 0, 1\nfor _ in range(40):\n    print(a)\n    a, b = b, a + b\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "primes",
+   "tokens": 255,
+   "written": 99,
+   "cost": 0.0002017,
+   "attempts": [
+    {
+     "program": "def is_prime(n):\n    if n < 2:\n        return False\n    for d in range(2, int(n ** 0.5) + 1):\n        if n % d == 0:\n            return False\n    return True\n\nprint(\" \".join(str(n) for n in range(2, 200) if is_prime(n)))\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "factorial",
+   "tokens": 165,
+   "written": 84,
+   "cost": 0.0001792,
+   "attempts": [
+    {
+     "program": "import sys\n\ndata = sys.stdin.read().split()\nn = int(data[0])\n\nif n < 0:\n    print(\"no factorial\")\nelse:\n    result = 1\n    for i in range(2, n + 1):\n        result *= i\n    print(result)\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "divisor",
+   "tokens": 141,
+   "written": 61,
+   "cost": 0.0001675,
+   "attempts": [
+    {
+     "program": "import math\nimport sys\n\nlines = sys.stdin.read().split()\na = int(lines[0])\nb = int(lines[1])\nprint(math.gcd(a, b))\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "collatz",
+   "tokens": 255,
+   "written": 146,
+   "cost": 0.0002158,
+   "attempts": [
+    {
+     "program": "n = int(input())\nsteps = 0\nwhile n != 1:\n    if n % 2 == 0:\n        n //= 2\n    else:\n        n = 3 * n + 1\n    steps += 1\nprint(steps)\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "table",
+   "tokens": 304,
+   "written": 46,
+   "cost": 0.0001956,
+   "attempts": [
+    {
+     "program": "for i in range(1, 10):\n    print(\"\".join(f\"{i * j:4d}\" for j in range(1, 10)))\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "interest",
+   "tokens": 509,
+   "written": 298,
+   "cost": 0.0003122,
+   "attempts": [
+    {
+     "program": "balance = 1000.00\nfor year in range(1, 11):\n    balance *= 1.04\n    print(f\"Year {year}: {balance:.2f}\")\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "binary",
+   "tokens": 100,
+   "written": 25,
+   "cost": 0.00014850000000000003,
+   "attempts": [
+    {
+     "program": "n = int(input())\nprint(bin(n)[2:])\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "perfect",
+   "tokens": 206,
+   "written": 120,
+   "cost": 0.0001982,
+   "attempts": [
+    {
+     "program": "def is_perfect(n):\n    total = 1 if n > 1 else 0\n    i = 2\n    while i * i <= n:\n        if n % i == 0:\n            total += i\n            if i != n // i:\n                total += n // i\n        i += 1\n    return total == n\n\nfor num in range(2, 10000):\n    if is_perfect(num):\n        print(num)\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "add_lines",
+   "tokens": 129,
+   "written": 53,
+   "cost": 0.00016270000000000002,
+   "attempts": [
+    {
+     "program": "import sys\n\ntotal = 0\nfor line in sys.stdin:\n    line = line.strip()\n    if line:\n        total += int(line)\nprint(total)\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "statistics",
+   "tokens": 338,
+   "written": 208,
+   "cost": 0.000251,
+   "attempts": [
+    {
+     "program": "import sys\n\nnumbers = []\nfor line in sys.stdin:\n    line = line.strip()\n    if line:\n        numbers.append(int(line))\n\nif not numbers:\n    print(\"nothing\")\nelse:\n    smallest = min(numbers)\n    largest = max(numbers)\n    average = sum(numbers) / len(numbers)\n    print(f\"min {smallest}, max {largest}, average {average:.2f}\")\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "number_lines",
+   "tokens": 158,
+   "written": 57,
+   "cost": 0.0001697,
+   "attempts": [
+    {
+     "program": "import sys\n\nfor number, line in enumerate(sys.stdin, start=1):\n    print(f\"{number}: {line.rstrip(chr(10))}\")\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "sum_valid",
+   "tokens": 518,
+   "written": 409,
+   "cost": 0.00034730000000000004,
+   "attempts": [
+    {
+     "program": "import re\nimport sys\n\nWHOLE = re.compile(r\"[+-]?\\d+\")\n\ntotal = 0\nnot_whole = 0\n\nfor line in sys.stdin.read().splitlines():\n    s = line.strip()\n    if WHOLE.fullmatch(s):\n        total += int(s)\n    else:\n        not_whole += 1\n\nprint(total)\nprint(not_whole)\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "fahrenheit",
+   "tokens": 203,
+   "written": 111,
+   "cost": 0.0001949,
+   "attempts": [
+    {
+     "program": "c = float(input().strip())\nf = c * 9 / 5 + 32\nprint(f\"{f:.1f}\")\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "reverse_words",
+   "tokens": 144,
+   "written": 53,
+   "cost": 0.0001657,
+   "attempts": [
+    {
+     "program": "import sys\n\nwords = sys.argv[1:]\n\nif not words:\n    print(\"no words\")\nelse:\n    print(\" \".join(reversed(words)))\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "stack",
+   "tokens": 493,
+   "written": 363,
+   "cost": 0.00018904,
+   "attempts": [
+    {
+     "program": "import sys\n\nstack = []\n\nfor line in sys.stdin:\n    parts = line.split()\n    if len(parts) == 2 and parts[0] == \"push\":\n        try:\n            stack.append(int(parts[1]))\n        except ValueError:\n            pass\n    elif len(parts) == 1 and parts[0] == \"pop\":\n        if stack:\n            print(stack.pop())\n        else:\n            print(\"empty\")\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "winner",
+   "tokens": 241,
+   "written": 132,
+   "cost": 0.0002088,
+   "attempts": [
+    {
+     "program": "import sys\n\nbest_name = None\nbest_score = None\n\nfor line in sys.stdin:\n    parts = line.split()\n    if len(parts) < 2:\n        continue\n    name = \" \".join(parts[:-1])\n    score = int(parts[-1])\n    if best_score is None or score > best_score:\n        best_name = name\n        best_score = score\n\nif best_name is not None:\n    print(best_name)\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "reverse",
+   "tokens": 92,
+   "written": 20,
+   "cost": 0.0001454,
+   "attempts": [
+    {
+     "program": "line = input()\nprint(line[::-1])\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "palindrome",
+   "tokens": 172,
+   "written": 67,
+   "cost": 0.0001755,
+   "attempts": [
+    {
+     "program": "import sys\n\nline = sys.stdin.readline()\nletters = [c.lower() for c in line if c.isalpha()]\nprint(\"yes\" if letters == letters[::-1] else \"no\")\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "vowels",
+   "tokens": 130,
+   "written": 38,
+   "cost": 0.0001584,
+   "attempts": [
+    {
+     "program": "line = input()\nprint(sum(1 for c in line if c in \"aeiouAEIOU\"))\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "longest",
+   "tokens": 170,
+   "written": 78,
+   "cost": 0.0001784,
+   "attempts": [
+    {
+     "program": "import sys\n\nline = sys.stdin.readline().rstrip(\"\\n\")\nwords = line.split(\" \")\nlongest = \"\"\nfor word in words:\n    if len(word) > len(longest):\n        longest = word\nprint(longest)\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "count_words",
+   "tokens": 334,
+   "written": 185,
+   "cost": 0.0002433,
+   "attempts": [
+    {
+     "program": "import sys\nfrom collections import Counter\n\nwords = sys.stdin.read().lower().split()\ncounts = Counter(words)\n\nfor word, count in sorted(counts.items(), key=lambda item: (-item[1], item[0])):\n    print(f\"{word} {count}\")\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "title",
+   "tokens": 152,
+   "written": 47,
+   "cost": 0.0001655,
+   "attempts": [
+    {
+     "program": "line = input()\nprint(\" \".join(word[:1].upper() + word[1:].lower() for word in line.split(\" \")))\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "caesar",
+   "tokens": 359,
+   "written": 231,
+   "cost": 0.00026210000000000003,
+   "attempts": [
+    {
+     "program": "import sys\n\nk = int(sys.stdin.readline().strip())\ntext = sys.stdin.readline().rstrip(\"\\n\")\n\nresult = []\nfor ch in text:\n    if 'a' <= ch <= 'z':\n        result.append(chr((ord(ch) - ord('a') + k) % 26 + ord('a')))\n    else:\n        result.append(ch)\n\nprint(\"\".join(result))\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "runs",
+   "tokens": 233,
+   "written": 120,
+   "cost": 0.0002036,
+   "attempts": [
+    {
+     "program": "import sys\n\nline = sys.stdin.readline().rstrip(\"\\n\")\n\nresult = []\ni = 0\nwhile i < len(line):\n    ch = line[i]\n    count = 1\n    while i + count < len(line) and line[i + count] == ch:\n        count += 1\n    result.append(f\"{ch}{count}\")\n    i += count\n\nprint(\"\".join(result))\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "anagram",
+   "tokens": 227,
+   "written": 114,
+   "cost": 0.0002006,
+   "attempts": [
+    {
+     "program": "import sys\nfrom collections import Counter\n\nfirst = sys.stdin.readline().rstrip(\"\\n\")\nsecond = sys.stdin.readline().rstrip(\"\\n\")\n\ndef normalize(s):\n    return Counter(c.lower() for c in s if c != \" \")\n\nprint(\"yes\" if normalize(first) == normalize(second) else \"no\")\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "brackets",
+   "tokens": 291,
+   "written": 183,
+   "cost": 0.0002341,
+   "attempts": [
+    {
+     "program": "import sys\n\ndef check_brackets(line):\n    pairs = {')': '(', ']': '[', '}': '{'}\n    openers = set(pairs.values())\n    stack = []\n    for ch in line:\n        if ch in openers:\n            stack.append(ch)\n        elif ch in pairs:\n            if not stack or stack[-1] != pairs[ch]:\n                return False\n            stack.pop()\n    return not stack\n\nline = sys.stdin.readline().rstrip('\\n')\nprint(\"ok\" if check_brackets(line) else \"bad\")\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "calculate",
+   "tokens": 375,
+   "written": 245,
+   "cost": 0.0002695,
+   "attempts": [
+    {
+     "program": "line = input().strip()\na_str, op, b_str = line.split(\" \")\na = int(a_str)\nb = int(b_str)\n\nif op == \"+\":\n    print(a + b)\nelif op == \"-\":\n    print(a - b)\nelif op == \"*\":\n    print(a * b)\nelif op == \"/\":\n    if b == 0:\n        print(\"cannot divide by zero\")\n    else:\n        print(f\"{a / b:.2f}\")\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "roman",
+   "tokens": 284,
+   "written": 198,
+   "cost": 0.0002372,
+   "attempts": [
+    {
+     "program": "def to_roman(n):\n    values = [\n        (1000, \"M\"), (900, \"CM\"), (500, \"D\"), (400, \"CD\"),\n        (100, \"C\"), (90, \"XC\"), (50, \"L\"), (40, \"XL\"),\n        (10, \"X\"), (9, \"IX\"), (5, \"V\"), (4, \"IV\"),\n        (1, \"I\"),\n    ]\n    result = []\n    for value, symbol in values:\n        count, n = divmod(n, value)\n        result.append(symbol * count)\n    return \"\".join(result)\n\n\nnumber = int(input())\nprint(to_roman(number))\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "price_table",
+   "tokens": 621,
+   "written": 467,
+   "cost": 0.0003853,
+   "attempts": [
+    {
+     "program": "import sys\n\n\ndef main():\n    for line in sys.stdin:\n        line = line.strip()\n        if not line:\n            continue\n        name, price = line.rsplit(\",\", 1)\n        print(f\"{name.strip():<12}{float(price):>8.2f}\")\n\n\nif __name__ == \"__main__\":\n    main()\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "count_file",
+   "tokens": 1191,
+   "written": 1046,
+   "cost": 0.000673,
+   "attempts": [
+    {
+     "program": "with open(\"text.txt\", encoding=\"utf-8\") as f:\n    lines = f.read().splitlines()\n\nline_count = len(lines)\nword_count = sum(len(line.split()) for line in lines)\nletter_count = sum(len(line) for line in lines)\n\nprint(f\"{line_count} lines, {word_count} words, {letter_count} letters\")\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "filter_file",
+   "tokens": 352,
+   "written": 233,
+   "cost": 0.0002613,
+   "attempts": [
+    {
+     "program": "with open(\"in.txt\", \"r\") as f:\n    lines = f.read().splitlines()\n\nmatches = [line for line in lines if \"hen\" in line]\n\nwith open(\"out.txt\", \"w\") as f:\n    for line in matches:\n        f.write(line + \"\\n\")\n\nprint(len(matches))\n\nwith open(\"out.txt\", \"r\") as f:\n    print(f.read(), end=\"\")\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "csv_total",
+   "tokens": 317,
+   "written": 191,
+   "cost": 0.00024170000000000002,
+   "attempts": [
+    {
+     "program": "import csv\nfrom decimal import Decimal\n\ntotal = Decimal(\"0\")\nwith open(\"sales.csv\", newline=\"\") as f:\n    for row in csv.DictReader(f):\n        total += Decimal(row[\"amount\"].strip()) * Decimal(row[\"price\"].strip())\n\nprint(f\"{total:.2f}\")\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "capitals",
+   "tokens": 202,
+   "written": 99,
+   "cost": 0.00019109999999999998,
+   "attempts": [
+    {
+     "program": "import sys\nimport os\n\nif len(sys.argv) < 2 or not os.path.isfile(sys.argv[1]):\n    print(\"no file\")\nelse:\n    with open(sys.argv[1], \"r\") as f:\n        for line in f:\n            print(line.rstrip(\"\\n\").upper())\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "config",
+   "tokens": 382,
+   "written": 260,
+   "cost": 0.00027539999999999997,
+   "attempts": [
+    {
+     "program": "import sys\n\ndef main():\n    key = sys.stdin.readline().strip()\n\n    result = None\n    try:\n        with open(\"config.txt\", \"r\", encoding=\"utf-8\") as f:\n            for line in f:\n                line = line.strip()\n                if not line or \"=\" not in line:\n                    continue\n                k, v = line.split(\"=\", 1)\n                if k.strip() == key:\n                    result = v.strip()\n    except FileNotFoundError:\n        pass\n\n    print(result if result is not None else \"unknown\")\n\nif __name__ == \"__main__\":\n    main()\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "in_both",
+   "tokens": 209,
+   "written": 91,
+   "cost": 0.0001901,
+   "attempts": [
+    {
+     "program": "def read_names(path):\n    with open(path, encoding=\"utf-8\") as f:\n        return {line.strip() for line in f if line.strip()}\n\ncommon = read_names(\"a.txt\") & read_names(\"b.txt\")\nfor name in sorted(common):\n    print(name)\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "log",
+   "tokens": 1005,
+   "written": 893,
+   "cost": 0.0005899,
+   "attempts": [
+    {
+     "program": "import os\nimport sys\n\nLOG = \"log.txt\"\n\nlines = [line.rstrip(\"\\r\\n\") for line in sys.stdin]\n\nprefix = \"\"\nif os.path.exists(LOG) and os.path.getsize(LOG) > 0:\n    with open(LOG, \"rb\") as f:\n        f.seek(-1, os.SEEK_END)\n        if f.read(1) != b\"\\n\":\n            prefix = \"\\n\"\n\nwith open(LOG, \"a\", encoding=\"utf-8\") as f:\n    if prefix:\n        f.write(prefix)\n    for line in lines:\n        f.write(line + \"\\n\")\n\nwith open(LOG, \"r\", encoding=\"utf-8\") as f:\n    count = sum(1 for _ in f)\n\nprint(count)\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "columns",
+   "tokens": 203,
+   "written": 84,
+   "cost": 0.00018680000000000001,
+   "attempts": [
+    {
+     "program": "with open(\"grid.txt\") as f:\n    rows = [list(map(int, line.split())) for line in f if line.strip()]\n\nsums = [sum(column) for column in zip(*rows)]\nprint(\" \".join(map(str, sums)))\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "sort_unique",
+   "tokens": 354,
+   "written": 240,
+   "cost": 0.0002638,
+   "attempts": [
+    {
+     "program": "import sys\n\nnumbers = set()\nfor line in sys.stdin:\n    line = line.strip()\n    if line:\n        numbers.add(int(line))\n\nprint(\" \".join(str(n) for n in sorted(numbers)))\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "search",
+   "tokens": 376,
+   "written": 245,
+   "cost": 0.0002697,
+   "attempts": [
+    {
+     "program": "def main():\n    import sys\n\n    lines = sys.stdin.read().split(\"\\n\")\n    numbers = list(map(int, lines[0].split()))\n    target = int(lines[1].strip())\n\n    low, high = 0, len(numbers) - 1\n    result = -1\n    while low <= high:\n        mid = (low + high) // 2\n        if numbers[mid] == target:\n            result = mid\n            break\n        elif numbers[mid] < target:\n            low = mid + 1\n        else:\n            high = mid - 1\n\n    print(result)\n\n\nif __name__ == \"__main__\":\n    main()\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "by_age",
+   "tokens": 284,
+   "written": 143,
+   "cost": 0.00022070000000000002,
+   "attempts": [
+    {
+     "program": "import sys\n\npeople = []\nfor line in sys.stdin:\n    parts = line.split()\n    if len(parts) < 2:\n        continue\n    name = \" \".join(parts[:-1])\n    age = int(parts[-1])\n    people.append((name, age))\n\npeople.sort(key=lambda p: p[1])  # stable sort keeps input order for equal ages\n\nfor name, age in people:\n    print(f\"{name} ({age})\")\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "group",
+   "tokens": 388,
+   "written": 257,
+   "cost": 0.00027570000000000003,
+   "attempts": [
+    {
+     "program": "import sys\n\ngroups = {}\n\nfor line in sys.stdin:\n    parts = line.strip().split(maxsplit=1)\n    if len(parts) != 2:\n        continue\n    kind, name = parts\n    groups.setdefault(kind, []).append(name)\n\nfor kind, names in groups.items():\n    print(f\"{kind}: {', '.join(names)}\")\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "turn",
+   "tokens": 436,
+   "written": 325,
+   "cost": 0.0003057,
+   "attempts": [
+    {
+     "program": "import sys\n\ndef main():\n    grid = []\n    for line in sys.stdin:\n        line = line.strip()\n        if line:\n            grid.append(line.split(\" \"))\n\n    n = len(grid)\n    if n == 0:\n        return\n\n    # Rotate a quarter turn clockwise: new[i][j] = old[n-1-j][i]\n    rotated = [[grid[n - 1 - j][i] for j in range(n)] for i in range(n)]\n\n    for row in rotated:\n        print(\" \".join(row))\n\nif __name__ == \"__main__\":\n    main()\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "bank",
+   "tokens": 806,
+   "written": 590,
+   "cost": 0.0004592,
+   "attempts": [
+    {
+     "program": "import sys\n\ndef main():\n    accounts = {}\n    for line in sys.stdin:\n        parts = line.split()\n        if not parts:\n            continue\n        cmd = parts[0]\n        if cmd == \"open\" and len(parts) == 2:\n            name = parts[1]\n            accounts.setdefault(name, 0)\n            print(f\"{name} {accounts[name]}\")\n        elif cmd in (\"pay\", \"take\") and len(parts) == 3:\n            name = parts[1]\n            try:\n                amount = int(parts[2])\n            except ValueError:\n                continue\n            if name not in accounts:\n                print(\"no account\")\n                continue\n            if cmd == \"pay\":\n                accounts[name] += amount\n                print(f\"{name} {accounts[name]}\")\n            else:\n                if accounts[name] - amount < 0:\n                    print(\"not enough\")\n                else:\n                    accounts[name] -= amount\n                    print(f\"{name} {accounts[name]}\")\n\nif __name__ == \"__main__\":\n    main()\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "postfix",
+   "tokens": 747,
+   "written": 602,
+   "cost": 0.000451,
+   "attempts": [
+    {
+     "program": "def main():\n    tokens = input().split()\n    stack = []\n\n    for tok in tokens:\n        if tok in ('+', '-', '*'):\n            if len(stack) < 2:\n                print('error')\n                return\n            b = stack.pop()\n            a = stack.pop()\n            if tok == '+':\n                stack.append(a + b)\n            elif tok == '-':\n                stack.append(a - b)\n            else:\n                stack.append(a * b)\n        else:\n            stack.append(int(tok))\n\n    if len(stack) != 1:\n        print('error')\n    else:\n        print(stack[0])\n\n\nif __name__ == '__main__':\n    main()\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "life",
+   "tokens": 633,
+   "written": 403,
+   "cost": 0.0003685,
+   "attempts": [
+    {
+     "program": "import sys\n\nN = 8\n\ndef read_grid():\n    lines = []\n    for _ in range(N):\n        line = sys.stdin.readline().rstrip(\"\\n\").rstrip(\"\\r\")\n        lines.append(line[:N].ljust(N, \".\"))\n    return [[c == \"#\" for c in row] for row in lines]\n\ndef step(grid):\n    new = [[False] * N for _ in range(N)]\n    for r in range(N):\n        for c in range(N):\n            count = 0\n            for dr in (-1, 0, 1):\n                for dc in (-1, 0, 1):\n                    if dr == 0 and dc == 0:\n                        continue\n                    nr, nc = r + dr, c + dc\n                    if 0 <= nr < N and 0 <= nc < N and grid[nr][nc]:\n                        count += 1\n            if grid[r][c]:\n                new[r][c] = count in (2, 3)\n            else:\n                new[r][c] = count == 3\n    return new\n\ndef main():\n    grid = read_grid()\n    for _ in range(4):\n        grid = step(grid)\n    for row in grid:\n        print(\"\".join(\"#\" if cell else \".\" for cell in row))\n\nif __name__ == \"__main__\":\n    main()\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "maze",
+   "tokens": 747,
+   "written": 619,
+   "cost": 0.0004561,
+   "attempts": [
+    {
+     "program": "import sys\nfrom collections import deque\n\n\ndef shortest_path(grid):\n    start = end = None\n    for r, row in enumerate(grid):\n        for c, ch in enumerate(row):\n            if ch == 'S':\n                start = (r, c)\n            elif ch == 'E':\n                end = (r, c)\n\n    if start is None or end is None:\n        return None\n\n    dist = {start: 0}\n    queue = deque([start])\n    while queue:\n        r, c = queue.popleft()\n        if (r, c) == end:\n            return dist[(r, c)]\n        for dr, dc in ((-1, 0), (1, 0), (0, -1), (0, 1)):\n            nr, nc = r + dr, c + dc\n            if 0 <= nr < len(grid) and 0 <= nc < len(grid[nr]):\n                if grid[nr][nc] != '#' and (nr, nc) not in dist:\n                    dist[(nr, nc)] = dist[(r, c)] + 1\n                    queue.append((nr, nc))\n    return None\n\n\ndef main():\n    grid = [line.rstrip('\\n') for line in sys.stdin]\n    grid = [row for row in grid if row.strip() != '']\n    result = shortest_path(grid)\n    print(result if result is not None else \"no way\")\n\n\nif __name__ == \"__main__\":\n    main()\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "areas",
+   "tokens": 610,
+   "written": 445,
+   "cost": 0.0003765,
+   "attempts": [
+    {
+     "program": "import sys\n\nPI = 3.14159\n\n\ndef area(line):\n    parts = line.split()\n    if not parts:\n        return None\n    kind = parts[0]\n    try:\n        if kind == \"circle\" and len(parts) == 2:\n            r = float(parts[1])\n            return PI * r * r\n        if kind == \"box\" and len(parts) == 3:\n            w, h = float(parts[1]), float(parts[2])\n            return w * h\n        if kind == \"triangle\" and len(parts) == 3:\n            b, h = float(parts[1]), float(parts[2])\n            return 0.5 * b * h\n    except ValueError:\n        pass\n    return \"unknown\"\n\n\nfor raw in sys.stdin:\n    line = raw.strip()\n    if not line:\n        continue\n    result = area(line)\n    if result is None:\n        continue\n    if result == \"unknown\":\n        print(\"unknown shape\")\n    else:\n        print(f\"{result:.2f}\")\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  },
+  {
+   "task": "queens",
+   "tokens": 256,
+   "written": 182,
+   "cost": 0.00022680000000000004,
+   "attempts": [
+    {
+     "program": "def count_eight_queens():\n    n = 8\n    count = 0\n    cols = [0] * n\n\n    def safe(row, col):\n        for r in range(row):\n            c = cols[r]\n            if c == col or abs(c - col) == row - r:\n                return False\n        return True\n\n    def place(row):\n        nonlocal count\n        if row == n:\n            count += 1\n            return\n        for col in range(n):\n            if safe(row, col):\n                cols[row] = col\n                place(row + 1)\n\n    place(0)\n    return count\n\nprint(count_eight_queens())\n",
+     "wrong": null
+    }
+   ],
+   "solved": true
+  }
+ ]
+}
