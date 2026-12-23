@@ -1,0 +1,83 @@
+# error: E0246 line 32
+# error: E0246 line 35
+# error: E0246 line 38
+# error: E0246 line 41
+# error: E0246 line 44
+# error: E0246 line 47
+# error: E0246 line 50
+# error: E0246 line 53
+# error: E0246 line 56
+# error: E0246 line 57
+# error: E0246 line 58
+# error: E0246 line 59
+# error: E0246 line 63
+# error: E0246 line 68
+# error: E0246 line 73
+# error: E0246 line 79
+# error: E0246 line 83
+# A check on an item only counts while it is sure to be the same item, with
+# the same value.
+to clear changing slot: Int or nothing
+    slot = nothing
+
+to empty changing slots: List of (Int or nothing)
+    slots[0] = nothing
+
+list: List of (Int or nothing) = [1, 2, 3]
+i = 0
+j = 1
+
+if list[0] is not nothing
+    list[0] = nothing
+    print list[0] + 1
+if list[0] is not nothing
+    list[i] = nothing
+    print list[0] + 2
+if list[i] is not nothing
+    list[j] = nothing
+    print list[i] + 3
+if list[i] is not nothing
+    list[j + 1] = nothing
+    print list[i] + 4
+if list[i] is not nothing
+    i = i + 1
+    print list[i] + 5
+if list[i] is not nothing
+    clear changing list[j]
+    print list[i] + 6
+if list[0] is not nothing
+    empty changing list
+    print list[0] + 7
+if list[0] is not nothing
+    old = remove at 0 from changing list
+    print list[0] + 8
+if list[0] is not nothing
+    list = [nothing]
+    print list[0] + 9
+if list[i] is not nothing, print list[j] + 10
+if list[0] is not nothing, print list[1] + 11
+if list[j + 1] is not nothing, print list[j + 1] + 12
+
+if list[i] is not nothing
+    for round in 1 to 3
+        print list[i] + 13
+        i = round
+if list[0] is not nothing
+    while i < 3
+        i = i + 1
+        print list[0] + 14
+        list[i] = nothing
+if list[0] is not nothing
+    for round in 1 to 3
+        position = round - 1
+        print list[0] + 15
+        list[position] = nothing
+
+for round in 0 to 1
+    if round is 0
+        if list[round] is nothing, break
+    print list[round] + 16
+    k = round
+    if list[k] is nothing, continue
+    k = 2
+    print list[k] + 17

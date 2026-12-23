@@ -38,13 +38,15 @@ enum Mode {
     Take,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, PartialEq)]
 enum At {
     Position(usize),
+    /// The position that a name holds.
+    Named(String),
     Last,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, PartialEq)]
 enum Step {
     Field(usize),
     Item(At),
@@ -290,6 +292,7 @@ fn written(place: &Place) -> String {
             Step::Inside => out,
             Step::Field(field) => format!("{out}.f{field}"),
             Step::Item(At::Position(n)) => format!("{out}[{n}]"),
+            Step::Item(At::Named(name)) => format!("{out}[{name}]"),
             Step::Item(At::Last) => format!("{out}[count of {out} - 1]"),
         };
     }
@@ -333,6 +336,7 @@ fn source(value: &Expression) -> String {
             let list = written(list);
             let at = match at {
                 At::Position(n) => n.to_string(),
+                At::Named(name) => name.clone(),
                 At::Last => format!("(count of {list} - 1)"),
             };
             format!("remove at {at} from changing {list}")
@@ -514,6 +518,10 @@ impl Machine<'_> {
                 },
                 Step::Field(field) => Known::Field(*field),
                 Step::Item(At::Position(n)) => Known::Item(Some(*n)),
+                Step::Item(At::Named(name)) => match names[name] {
+                    Value::Whole(n) => Known::Item(usize::try_from(n).ok()),
+                    _ => unreachable!("only these are positions"),
+                },
                 Step::Item(At::Last) => {
                     let list = reach(names, &place.name, &known)?;
                     Known::Item(count(list, place)?.checked_sub(1))
@@ -590,7 +598,7 @@ impl Machine<'_> {
                 .call(names, *function, arguments)?
                 .unwrap_or(Value::Empty),
             Expression::Remove(at, list) => {
-                let last = Step::Item(*at);
+                let last = Step::Item(at.clone());
                 let mut item = list.clone();
                 item.steps.push(last);
                 let known = self.known(names, &item)?;
@@ -836,6 +844,19 @@ fn fields_of(place: &Place) -> Fields {
     (place.name.clone(), fields.collect())
 }
 
+/// A name and steps in it that lead to a value that may be missing.
+type Checked = (String, Vec<Step>);
+
+fn checked(name: &str, steps: &[Step]) -> Checked {
+    let steps = steps.iter().filter(|step| **step != Step::Inside);
+    (name.into(), steps.cloned().collect())
+}
+
+/// Whether the place is the same one for as long as nothing in it changes.
+fn can_be_checked(place: &Place) -> bool {
+    !place.steps.contains(&Step::Item(At::Last))
+}
+
 fn contains(outer: &Fields, inner: &Fields) -> bool {
     outer.0 == inner.0 && inner.1.starts_with(&outer.1)
 }
@@ -872,7 +893,7 @@ struct Generator {
     looped: Vec<Fields>,
     /// What may be missing in general, but is there now. The compiler may know
     /// about more.
-    there: Vec<Fields>,
+    there: Vec<Checked>,
     /// How many `otherwise` are around this place, and how many loops there
     /// were outside the innermost one that has a `problem`.
     handlers: usize,
@@ -1075,8 +1096,8 @@ impl Generator {
             for at in 0..fields.len() {
                 if let Type::Maybe(inner) = ty {
                     // Outside the check, only all of it can get a new value.
-                    let around = (name.clone(), fields[..at].to_vec());
-                    if !self.there.contains(&around) {
+                    let steps = fields[..at].iter().map(|field| Step::Field(*field));
+                    if !self.there.contains(&(name.clone(), steps.collect())) {
                         fields.truncate(at);
                         break;
                     }
@@ -1194,7 +1215,7 @@ impl Generator {
                 {
                     return None;
                 }
-                if !self.allows(&place, Use::Fill) {
+                if !self.allows(&place, Use::Fill) || !self.still_there(&place) {
                     return None;
                 }
                 let fields = fields_of(&place);
@@ -1258,7 +1279,23 @@ impl Generator {
 
     /// Something in this name got a new value.
     fn changed(&mut self, name: &str) {
-        self.there.retain(|there| there.0 != name);
+        if self.slip() {
+            return;
+        }
+        let position = Step::Item(At::Named(name.into()));
+        self.there
+            .retain(|(there, steps)| there != name && !steps.contains(&position));
+    }
+
+    /// Whether everything that this place is in is still there.
+    fn still_there(&mut self, place: &Place) -> bool {
+        let mut steps = place.steps.iter().enumerate();
+        steps.all(|(at, step)| {
+            *step != Step::Inside || {
+                let around = checked(&place.name, &place.steps[..at]);
+                self.there.contains(&around)
+            }
+        }) || self.slip()
     }
 
     /// A value whose type is clear without its place. That isn't so for a list
@@ -1418,8 +1455,8 @@ impl Generator {
             let places = self.places(&ty, Use::Look);
             if let Some(place) = self.random.pick(places) {
                 let is_nothing = self.random.chance(40);
-                if !place.steps.iter().any(|step| matches!(step, Step::Item(_))) {
-                    known[usize::from(is_nothing)] = Some(fields_of(&place));
+                if can_be_checked(&place) {
+                    known[usize::from(is_nothing)] = Some(checked(&place.name, &place.steps));
                 }
                 condition = Expression::IsNothing(place, is_nothing);
             }
@@ -1486,10 +1523,11 @@ impl Generator {
 
     /// What a check says on one of its two paths. On the other one the value is
     /// missing, whatever was known before.
-    fn learn(&mut self, known: &[Option<Fields>; 2], path: usize) {
+    fn learn(&mut self, known: &[Option<Checked>; 2], path: usize) {
         self.there.extend(known[path].clone());
-        if let Some(missing) = &known[1 - path] {
-            self.there.retain(|there| !contains(missing, there));
+        if let Some((name, steps)) = &known[1 - path] {
+            self.there
+                .retain(|there| there.0 != *name || !there.1.starts_with(steps));
         }
     }
 
@@ -1525,7 +1563,10 @@ impl Generator {
             empty_before: empty_before.clone(),
             empty_at_breaks: Vec::new(),
         });
-        self.there.clear();
+        // What the loop changes isn't known yet.
+        if !self.slip() {
+            self.there.clear();
+        }
         self.scopes.push(Vec::new());
         match kind {
             0 => self.create(&name, ty, Kind::Fixed),
@@ -1554,6 +1595,17 @@ impl Generator {
     // Places
 
     fn position(&mut self) -> At {
+        // Loops count from a small number, so theirs are often good positions.
+        let any = self.random.chance(20);
+        let names = self.scopes.iter().flatten();
+        let numbers =
+            names.filter(|name| name.ty == Type::Int && (any || name.kind == Kind::Fixed));
+        let numbers: Vec<String> = numbers.map(|name| name.name.clone()).collect();
+        if self.random.chance(30)
+            && let Some(name) = self.random.pick(numbers)
+        {
+            return At::Named(name);
+        }
         match self.random.below(8) {
             0..=4 => At::Position(0),
             5 => At::Position(1),
@@ -1601,13 +1653,10 @@ impl Generator {
             return;
         }
         match ty {
-            Type::Maybe(inner) if self.there.contains(&fields_of(&place)) => {
-                let is_in_list = place.steps.iter().any(|step| matches!(step, Step::Item(_)));
-                if !is_in_list {
-                    let mut part = place;
-                    part.steps.push(Step::Inside);
-                    self.parts(part, inner, wanted, for_use, depth, found);
-                }
+            Type::Maybe(inner) if self.there.contains(&checked(&place.name, &place.steps)) => {
+                let mut part = place;
+                part.steps.push(Step::Inside);
+                self.parts(part, inner, wanted, for_use, depth, found);
             }
             Type::List(item) if for_use != Use::Give => {
                 let mut part = place;
@@ -1735,7 +1784,7 @@ impl Generator {
         let there = self.there.clone();
         if let Expression::Place(place) | Expression::Copy(place) | Expression::Give(place) = &value
         {
-            let missing = Some(fields_of(place));
+            let missing = Some(checked(&place.name, &place.steps));
             self.learn(&[None, missing], 0);
         }
         let can_leave = self.handlers < 2 && (!self.loops.is_empty() || self.result.is_some());

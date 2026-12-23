@@ -1,0 +1,10 @@
+# milestone: 7
+word = "hello"
+for letter in word
+    print letter
+
+if "ell" is in word, print "found"
+if 3 is not in [1, 2], print "not there"
+
+age = Int from "42" otherwise 0
+print age + 1

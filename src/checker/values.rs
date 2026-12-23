@@ -396,7 +396,8 @@ impl<'a> Checker<'a> {
         }
         let source = self.sources.text(list.span);
         let last = |back| format!("{source}[count of {source} - {back}]");
-        self.item_at(span, list, position, last)
+        let item = self.item_at(span, list, position, last);
+        self.narrowed(item)
     }
 
     /// `remove at 0 from changing jobs`

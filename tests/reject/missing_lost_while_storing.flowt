@@ -1,0 +1,35 @@
+# error: E0246 line 25
+# error: E0246 line 27
+# error: E0246 line 31
+# error: E0246 line 35
+# The value is worked out before it is stored. If that empties the place around
+# it, there is nothing left to store into.
+thing Order
+    name: Text
+    limit: Int
+
+to wipe changing slot: Order or nothing returns Text
+    slot = nothing
+    return "wiped"
+
+to wipe_first changing orders: List of (Order or nothing) returns Text or fails
+    orders[0] = nothing
+    return "wiped"
+
+to step changing position: Int returns Text
+    position = position + 1
+    return "next"
+
+order: Order or nothing = Order(name: "a", limit: 1)
+if order is not nothing
+    order.name = wipe changing order
+if order is not nothing
+    order.name = (wipe changing order)
+
+orders: List of (Order or nothing) = [Order(name: "b", limit: 1), nothing]
+if orders[0] is not nothing
+    orders[0].name = wipe_first changing orders otherwise fail
+i = 0
+if orders[i] is not nothing
+    # This may mean another order now.
+    orders[i].name = step changing i

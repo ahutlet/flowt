@@ -1,0 +1,70 @@
+# A check also counts for an item of a list, when its position is a number or
+# a name.
+thing Room
+    name: Text
+    guest: Text or nothing
+    nights: List of (Int or nothing)
+
+to clear changing slot: Int or nothing
+    slot = nothing
+
+numbers: List of (Int or nothing) = [4, nothing, 6]
+if numbers[0] is not nothing
+    print numbers[0] + 1
+if numbers[0] is not nothing and numbers[0] > 3, print "large"
+if numbers[1] is nothing, print "gap"
+
+for i in 0 to count of numbers - 1
+    if numbers[i] is nothing
+        print "{i}: gap"
+        continue
+    print "{i}: {numbers[i] * 10}"
+
+# Storing a value counts too, and other items keep their check.
+numbers[1] = 5
+print numbers[1] + 1
+if numbers[0] is not nothing
+    numbers[2] = nothing
+    clear changing numbers[1]
+    add 8 to changing numbers
+    print numbers[0] + 2
+print numbers
+
+rooms = [
+    Room(name: "blue", guest: "Ann", nights: [2, nothing]),
+    Room(name: "red", guest: nothing, nights: [nothing, 3]),
+]
+for i in 0 to 1
+    if rooms[i].guest is not nothing
+        print "{rooms[i].name}: {rooms[i].guest}"
+        guest = copy of rooms[i].guest
+        rooms[i].name = "taken by {guest}"
+        print count of [copy of guest, copy of rooms[i].guest]
+    for night in 0 to 1
+        if rooms[i].nights[night] is not nothing
+            print "{rooms[i].name}, {rooms[i].nights[night] + 0}"
+
+# The first item that is there.
+first = 0
+gaps: List of (Int or nothing) = [nothing, nothing, 7]
+while first < count of gaps and gaps[first] is nothing
+    first = first + 1
+print first
+
+# Whole things, and positions of other types.
+places: List of (Room or nothing) = [nothing, Room(name: "green", guest: "Bo", nights: [])]
+small = UInt8 of 1
+found: Int or nothing = 1
+if places[small] is not nothing
+    print places[small].name
+    places[small].name = "lime"
+    if places[small].guest is not nothing, print places[small].guest
+if found is not nothing and places[found] is not nothing
+    print places[found].name
+
+grid: List of List of (Int or nothing) = [[1, nothing], [nothing, 4]]
+total = 0
+for row in 0 to 1
+    for column in 0 to 1
+        if grid[row][column] is not nothing, total = total + grid[row][column]
+print total

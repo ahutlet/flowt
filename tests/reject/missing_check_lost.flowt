@@ -9,9 +9,9 @@
 # error: E0246 line 60
 # error: E0246 line 63
 # error: E0246 line 68
-# error: E0246 line 72
-# error: E0246 line 78
-# error: E0246 line 84
+# error: E0246 line 73
+# error: E0246 line 79
+# error: E0246 line 85
 # A check doesn't count any more once something new is stored.
 thing Order
     limit: Int or nothing
@@ -69,6 +69,7 @@ print found + 8
 
 list: List of (Int or nothing) = [1]
 if list[0] is not nothing
+    list[0] = find of 1
     print list[0] + 9
 
 maybe_order: Order or nothing = Order(limit: 3, name: "hay")

@@ -14,7 +14,7 @@ use crate::similar::similar;
 use crate::source::{FileId, Sources, Span};
 use crate::typed::*;
 use crate::types::{TypeId, Types};
-use missing::{Facts, Lost, meet};
+use missing::{Facts, Losses, meet};
 
 mod functions;
 mod missing;
@@ -181,7 +181,7 @@ struct Frame<'a> {
     /// What is known here about values that may be missing.
     facts: Facts,
     /// The checks that don't count any more.
-    lost: HashMap<(Local, Vec<u32>), Lost>,
+    lost: Losses,
     /// The reasons that end with an `otherwise` in this line.
     ending: Vec<Local>,
     /// Inside the value before an `otherwise`.
@@ -1098,6 +1098,7 @@ impl<'a> Checker<'a> {
         let value = self.next_to(value, place.ty);
         self.check_field(source, place.ty, &value);
         let value = self.fitted(value, place.ty);
+        self.still_there(&place);
         self.stored(&place, &value);
         let id = self.store_id();
         Some(StatementKind::StoreInto { id, place, value })
@@ -1137,7 +1138,6 @@ impl<'a> Checker<'a> {
             self.error_with_conversion(error, item, &value);
         }
         let value = self.fitted(value, item);
-        self.changed(&list);
         Some(StatementKind::Add { list, value })
     }
 }

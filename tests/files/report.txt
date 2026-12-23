@@ -1,0 +1,4 @@
+Eggs sold: 30
+Hay bought: 4
+
+Done.

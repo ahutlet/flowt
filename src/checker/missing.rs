@@ -24,8 +24,32 @@ pub(super) struct Handles {
     pub no_value: bool,
 }
 
-/// A name, or a field in what it holds, whose value may be missing.
-type Key = (Local, Vec<u32>);
+/// A step from a name into what it holds.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(super) enum Step {
+    Field(u32),
+    /// The item at this position.
+    Item(i128),
+    /// The item at the position that a name holds.
+    ItemAt(Local),
+    /// An item at a position that takes some math.
+    AnyItem,
+}
+
+impl Step {
+    /// Whether two steps from the same place can lead to the same one.
+    fn may_be(self, other: Step) -> bool {
+        match (self, other) {
+            (Step::Field(a), Step::Field(b)) => a == b,
+            (Step::Item(a), Step::Item(b)) => a == b,
+            (Step::Field(_), _) | (_, Step::Field(_)) => false,
+            _ => true,
+        }
+    }
+}
+
+/// A name, or a part of what it holds, whose value may be missing.
+type Key = (Local, Vec<Step>);
 
 #[derive(Clone, Copy)]
 pub(super) struct Fact {
@@ -35,6 +59,9 @@ pub(super) struct Fact {
 }
 
 pub(super) type Facts = BTreeMap<Key, Fact>;
+
+/// The checks that no longer count.
+pub(super) type Losses = HashMap<Key, Lost>;
 
 /// A check that no longer counts.
 #[derive(Clone, Copy)]
@@ -62,18 +89,16 @@ pub(super) fn meet(a: Option<Facts>, b: Option<Facts>) -> Option<Facts> {
 }
 
 /// Forgets what is in a place that changes, and with `whole` also whether
-/// there is anything in the place itself.
-fn forget(
-    facts: &mut Facts,
-    lost: &mut HashMap<Key, Lost>,
-    (local, path): &Key,
-    whole: bool,
-    change: Span,
-) {
+/// there is anything in the place itself. If the place holds a position, that
+/// now means another item.
+fn forget(facts: &mut Facts, lost: &mut Losses, (local, path): &Key, whole: bool, change: Span) {
     facts.retain(|key, fact| {
         let (other, steps) = key;
-        let is_part = other == local && steps.starts_with(path);
-        let is_forgotten = is_part && (whole || steps.len() > path.len());
+        let may_be = |(a, b): (&Step, &Step)| a.may_be(*b);
+        let is_part =
+            other == local && steps.len() >= path.len() && steps.iter().zip(path).all(may_be);
+        let is_moved = path.is_empty() && steps.contains(&Step::ItemAt(*local));
+        let is_forgotten = is_moved || is_part && (whole || steps.len() > path.len());
         if is_forgotten && fact.is_there {
             let check = fact.since;
             lost.insert(key.clone(), Lost { check, change });
@@ -82,19 +107,38 @@ fn forget(
     });
 }
 
-/// Where a value is kept, if facts about it can be remembered. An item of a
-/// list has no name of its own.
-fn key(value: &Expression) -> Option<Key> {
-    match &value.kind {
-        ExpressionKind::Local(local) => Some((*local, Vec::new())),
-        ExpressionKind::Field(inner, field) => {
-            let (local, mut fields) = key(inner)?;
-            fields.push(*field);
-            Some((local, fields))
-        }
-        ExpressionKind::Inside(inner) => key(inner),
-        _ => None,
+/// Where a value is kept, if it has a place.
+fn place_of(value: &Expression) -> Option<Key> {
+    let (inner, step) = match &value.kind {
+        ExpressionKind::Local(local) => return Some((*local, Vec::new())),
+        ExpressionKind::Inside(inner) => return place_of(inner),
+        ExpressionKind::Field(inner, field) => (inner, Step::Field(*field)),
+        ExpressionKind::Item(list, position) => (list, step_to(position)),
+        _ => return None,
+    };
+    let (local, mut steps) = place_of(inner)?;
+    steps.push(step);
+    Some((local, steps))
+}
+
+fn step_to(position: &Expression) -> Step {
+    match &position.kind {
+        ExpressionKind::Whole(n) => Step::Item(*n),
+        ExpressionKind::Local(local) => Step::ItemAt(*local),
+        ExpressionKind::Convert(inner) | ExpressionKind::Inside(inner) => step_to(inner),
+        _ => Step::AnyItem,
     }
+}
+
+/// The place of a value, if facts about it can be remembered.
+fn key(value: &Expression) -> Option<Key> {
+    place_of(value).filter(|(_, steps)| !steps.contains(&Step::AnyItem))
+}
+
+/// Whether it is a name or a field, whose type is written somewhere.
+fn has_name(value: &Expression) -> bool {
+    let is_field = |step: &Step| matches!(step, Step::Field(_));
+    place_of(value).is_some_and(|(_, steps)| steps.iter().all(is_field))
 }
 
 /// Something that a loop changes.
@@ -154,8 +198,14 @@ impl<'a> Checker<'a> {
     /// A place got this value, so what was known about it is over.
     pub(super) fn stored(&mut self, place: &Expression, value: &Expression) {
         let mut facts = std::mem::take(&mut self.frame.facts);
-        if let Some(key) = key(place) {
-            forget(&mut facts, &mut self.frame.lost, &key, true, place.span);
+        if let Some(place_of) = place_of(place) {
+            forget(
+                &mut facts,
+                &mut self.frame.lost,
+                &place_of,
+                true,
+                place.span,
+            );
         }
         if self.types.inside(place.ty).is_some() {
             match value.kind {
@@ -167,19 +217,42 @@ impl<'a> Checker<'a> {
         self.frame.facts = facts;
     }
 
+    /// Reports an error if working out a value emptied the place it goes into.
+    pub(super) fn still_there(&mut self, place: &Expression) {
+        match &place.kind {
+            ExpressionKind::Inside(inner) if !self.is_there(inner) => {
+                let source = self.sources.text(inner.span);
+                let error = Diagnostic::new(
+                    Code::E0246,
+                    inner.span,
+                    format!("Once the value on this line is worked out, {source} may be nothing."),
+                );
+                self.error(error.fix(format!(
+                    "store the value in a name first, and then check {source} again."
+                )));
+            }
+            ExpressionKind::Inside(inner)
+            | ExpressionKind::Field(inner, _)
+            | ExpressionKind::Item(inner, _) => self.still_there(inner),
+            _ => {}
+        }
+    }
+
     /// A call may have changed this place.
     pub(super) fn changed(&mut self, place: &Expression) {
         let whole = !matches!(place.kind, ExpressionKind::Inside(_));
-        if let Some(key) = key(place) {
+        if let Some(place_of) = place_of(place) {
             let Frame { facts, lost, .. } = &mut self.frame;
-            forget(facts, lost, &key, whole, place.span);
+            forget(facts, lost, &place_of, whole, place.span);
         }
     }
 
     /// Nothing is known yet about a name that starts here.
     pub(super) fn starts(&mut self, local: Local) {
-        self.frame.facts.retain(|(other, _), _| *other != local);
-        self.frame.lost.retain(|(other, _), _| *other != local);
+        let has_no =
+            |(other, steps): &Key| *other != local && !steps.contains(&Step::ItemAt(local));
+        self.frame.facts.retain(|key, _| has_no(key));
+        self.frame.lost.retain(|key, _| has_no(key));
     }
 
     /// Each round of a loop starts with what holds on every round, so
@@ -196,32 +269,43 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// The key of a place that isn't checked yet. Names that don't exist yet
-    /// have none.
-    fn written_key(&self, place: &ast::Expression) -> Option<Key> {
-        let mut names = Vec::new();
-        let mut root = place;
-        while let ast::ExpressionKind::Field(inner, name) = &root.kind {
-            names.push(&name.text);
-            root = inner;
+    /// The key of a place that isn't checked yet, and its type. Names that
+    /// don't exist yet have none.
+    fn written_key(&self, place: &ast::Expression) -> Option<(Key, TypeId)> {
+        match &place.kind {
+            ast::ExpressionKind::Name(name) => {
+                let binding = self.binding(name)?;
+                Some(((binding.local, Vec::new()), binding.ty))
+            }
+            ast::ExpressionKind::Field(inner, name) => {
+                let ((local, mut steps), ty) = self.written_key(inner)?;
+                let fields = self.types.fields(self.types.present(ty));
+                let at = fields.iter().position(|field| field.name == name.text)?;
+                steps.push(Step::Field(at as u32));
+                Some(((local, steps), fields[at].ty))
+            }
+            ast::ExpressionKind::Item(list, position) => {
+                let ((local, mut steps), ty) = self.written_key(list)?;
+                let item = self.types.item(self.types.present(ty))?;
+                steps.push(self.written_step(position));
+                Some(((local, steps), item))
+            }
+            _ => None,
         }
-        let ast::ExpressionKind::Name(name) = &root.kind else {
-            return None;
-        };
-        let binding = self.binding(name)?;
-        let mut ty = binding.ty;
-        let mut steps = Vec::new();
-        for name in names.into_iter().rev() {
-            let fields = self.types.fields(self.types.present(ty));
-            let at = fields.iter().position(|field| field.name == *name)?;
-            ty = fields[at].ty;
-            steps.push(at as u32);
+    }
+
+    fn written_step(&self, position: &ast::Expression) -> Step {
+        match &position.kind {
+            ast::ExpressionKind::Whole(n) => Step::Item(*n),
+            ast::ExpressionKind::Name(name) => self
+                .binding(name)
+                .map_or(Step::AnyItem, |binding| Step::ItemAt(binding.local)),
+            _ => Step::AnyItem,
         }
-        Some((binding.local, steps))
     }
 
     fn add_change(&self, place: &ast::Expression, whole: bool, found: &mut Vec<Change>) {
-        found.extend(self.written_key(place).map(|key| Change {
+        found.extend(self.written_key(place).map(|(key, _)| Change {
             place: key,
             whole,
             span: place.span,
@@ -295,7 +379,9 @@ impl<'a> Checker<'a> {
                         }
                     }
                 }
-                Function::Add | Function::Remove => self.add_change(&arguments[1], false, found),
+                Function::Remove => self.add_change(&arguments[1], false, found),
+                // The other items stay where they are.
+                Function::Add => {}
                 Function::Copy | Function::BuiltIn(_) | Function::Broken => {}
             },
             _ => {}
@@ -446,7 +532,7 @@ impl<'a> Checker<'a> {
         let is_always_there = self.types.inside(value.ty).is_none() && value.ty != Types::UNKNOWN;
         if is_always_there && self.types_are_written() {
             let source = self.sources.text(value.span);
-            let is_name = key(&value).is_some();
+            let is_name = has_name(&value);
             let error = match value.ty {
                 Types::NOTHING => {
                     Diagnostic::new(Code::E0247, span, "This compares nothing with itself.")
@@ -963,9 +1049,9 @@ impl<'a> Checker<'a> {
             ));
             return;
         }
-        let what = match key(value) {
-            Some(_) => self.sources.text(value.span),
-            None => "What comes before this",
+        let what = match has_name(value) {
+            true => self.sources.text(value.span),
+            false => "What comes before this",
         };
         let error = Diagnostic::new(
             Code::E0250,

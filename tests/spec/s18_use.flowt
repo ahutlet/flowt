@@ -1,0 +1,7 @@
+# milestone: 7
+# folder: tests/files
+use files
+use text
+
+report = contents of "report.txt" otherwise fail
+print "It has {count of (lines of report)} lines."

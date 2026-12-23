@@ -52,18 +52,18 @@ E0246 tests/reject/missing_check_lost.flowt line 68
           ^^^^^
 found may be nothing, so it needs a check before this.
 Fix: put this under "if found is not nothing", or write what to use instead: "found otherwise 0".
-E0246 tests/reject/missing_check_lost.flowt line 72
+E0246 tests/reject/missing_check_lost.flowt line 73
         print list[0] + 9
               ^^^^^^^
-This may be nothing, so it needs a check before it is used.
-Fix: store it in a name first, and check that with "is nothing".
-E0246 tests/reject/missing_check_lost.flowt line 78
+list[0] may be nothing here. Line 71 makes sure that it isn't, but line 72 can change it after that.
+Fix: put this under "if list[0] is not nothing", or write what to use instead: "list[0] otherwise 0".
+E0246 tests/reject/missing_check_lost.flowt line 79
         print maybe_order.limit + 10
               ^^^^^^^^^^^^^^^^^
-maybe_order.limit may be nothing here. Line 75 makes sure that it isn't, but line 76 can change it after that.
+maybe_order.limit may be nothing here. Line 76 makes sure that it isn't, but line 77 can change it after that.
 Fix: put this under "if maybe_order.limit is not nothing", or write what to use instead: "maybe_order.limit otherwise 0".
-E0246 tests/reject/missing_check_lost.flowt line 84
+E0246 tests/reject/missing_check_lost.flowt line 85
             print maybe_order.limit + 11
                   ^^^^^^^^^^^^^^^^^
-maybe_order.limit may be nothing here. Line 80 makes sure that it isn't, but line 85 can change it after that.
+maybe_order.limit may be nothing here. Line 81 makes sure that it isn't, but line 86 can change it after that.
 Fix: put this under "if maybe_order.limit is not nothing", or write what to use instead: "maybe_order.limit otherwise 0".

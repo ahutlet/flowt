@@ -494,7 +494,8 @@ else
 - A value that may be missing can be stored, passed on and compared with `is`. Everything else needs a check first, such as math, `{}` or `<`.
 - After a check with `is nothing` or `is not nothing`, the compiler knows which one it is. That holds for a name, or a field of one, until something is stored in it. It also works after `if found is nothing, return` and on the right of `and` and `or`.
 - Storing a value that is there counts as a check: after `found = 3`, `found + 1` works.
-- An item of a list can't be checked in place, because a position can mean another item a line later. Store it in a name first.
+- It holds for an item of a list too, if its position is a number or a name: `rooms[0]`, or `rooms[i].guest`. It ends when that item, the list or the position gets a new value. An item at a position that takes some math, such as `rooms[i + 1]`, needs a name of its own first.
+- A value is worked out before it is stored. If that can empty the place it goes into, the line is an error.
 - An `Int` can go wherever an `Int or nothing` is expected.
 - `or nothing` belongs to everything before it. A list with gaps in it is a `List of (Int or nothing)`.
 - A function that can return `nothing` has to say so in its first line.
@@ -538,3 +539,102 @@ for people in 0 to 2
 A number that is too large or a list position that isn't there still stops the program. Those are mistakes in the program, and not something to plan for.
 
 `nothing`, `fail`, `fails`, `otherwise` and `problem` are reserved words.
+
+## 18. Text, input and files
+
+Arrives with milestone 7.
+
+**`use`** brings in a part of the library:
+
+```flowt
+use files
+use text
+
+report = contents of "report.txt" otherwise fail
+print "It has {count of (lines of report)} lines."
+```
+
+- The `use` lines come first in a file, one part to a line. So the top of a program shows what it touches.
+- The parts are `files`, `input`, `text` and `time`. They hold functions, and `time` also a thing.
+- A `use` that nothing in the file needs is an error.
+- Calling a library function without its `use` is an error that says which line to add.
+- Your own functions and things can't have the name of one that a `use` brings in.
+
+**Text in the language itself.** Three things don't need a `use`, because every kind of program does them:
+
+```flowt
+word = "hello"
+for letter in word
+    print letter
+
+if "ell" is in word, print "found"
+if 3 is not in [1, 2], print "not there"
+
+age = Int from "42" otherwise 0
+```
+
+- `for letter in word` goes through the letters. A letter is one Unicode character, and is a `Text` too.
+- `is in` looks for a text in a text, or for an item in a list. `is not in` is the opposite. They stand where `is` does in section 7.
+- `Int from line` reads a number that is written in a text, and fails if it isn't one: `"4o" isn't a whole number.` It works for every number type. The number has to be written the way Flowt writes it, with nothing around it.
+
+**`text`**
+
+| Function | Gives |
+|---|---|
+| `length of word` | how many letters it has |
+| `letters of word` | its letters, as a list |
+| `lines of page` | its lines, without the ends of the lines |
+| `words of line` | what is between the spaces |
+| `parts of line by ","` | what is between the commas |
+| `joined from names with ", "` | one text with all of them |
+| `part of word from 0 to 2` | the letters at these positions, as far as there are any |
+| `place of "x" in word` | the position of the first one, or nothing |
+| `starts word with "un"` | `true` or `false` |
+| `ends word with ".txt"` | `true` or `false` |
+| `replace "a" with "b" in word` | a new text with every one replaced |
+| `trimmed of line` | the same without spaces around it |
+| `uppercase of word`, `lowercase of word` | the same in capital or small letters |
+| `repeated "-" by 20` | the same text 20 times |
+| `left_aligned name in 10` | the text with spaces after it, up to 10 letters |
+| `right_aligned name in 10` | the text with spaces before it, up to 10 letters |
+
+**`files`**
+
+| Function | Does |
+|---|---|
+| `contents of path` | gives all the text in a file, or fails |
+| `save page to path` | makes a file with this text, or replaces what is in it, or fails |
+| `append line to path` | adds this text to the end of a file, or fails |
+| `files in folder`, `folders in folder` | gives the names in a folder, in order, or fails |
+| `is_file at path`, `is_folder at path` | says whether there is one |
+| `file_size of path` | gives its size in bytes, or fails |
+| `copy_file from path to path`, `move_file from path to path` | does that, or fails |
+| `delete_file at path` | deletes a file, or fails |
+| `make_folder at path` | makes a folder and the ones it is in, or fails |
+
+- A path is a text, such as `"notes.txt"` or `"photos/2026/hen.jpg"`.
+- Only `save` replaces what is in a file. `copy_file` and `move_file` fail if there is already something at the new place.
+- `contents` fails if what is in the file isn't UTF-8 text.
+
+**`input`**
+
+| Function | Gives |
+|---|---|
+| `answer to "Name? "` | the line typed after this question, or nothing |
+| `next_line` | the next line of the input, or nothing |
+| `arguments` | what was written after the program's name, as a list |
+
+- `nothing` means that the input is at its end, so `line = next_line otherwise break` goes through all of it.
+- `flowt run tool.flowt a b` starts the program with `a` and `b`.
+
+**`time`**
+
+| Function | Gives |
+|---|---|
+| `now` | the time on the clock here, as a `Time` |
+| `date of time` | the date as text, like `2026-12-22` |
+| `clock of time` | the time of day as text, like `09:05:00` |
+| `seconds_since_1970` | the seconds since the start of 1970, for a time to store or compare |
+| `seconds_running` | how long the program has been running, for measuring |
+
+A `Time` has the fields `year`, `month`, `day`, `hour`, `minute` and `second`.

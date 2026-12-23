@@ -1,0 +1,20 @@
+E0246 tests/reject/missing_lost_while_storing.flowt line 25
+        order.name = wipe changing order
+        ^^^^^
+Once the value on this line is worked out, order may be nothing.
+Fix: store the value in a name first, and then check order again.
+E0246 tests/reject/missing_lost_while_storing.flowt line 27
+        order.name = (wipe changing order)
+        ^^^^^
+Once the value on this line is worked out, order may be nothing.
+Fix: store the value in a name first, and then check order again.
+E0246 tests/reject/missing_lost_while_storing.flowt line 31
+        orders[0].name = wipe_first changing orders otherwise fail
+        ^^^^^^^^^
+Once the value on this line is worked out, orders[0] may be nothing.
+Fix: store the value in a name first, and then check orders[0] again.
+E0246 tests/reject/missing_lost_while_storing.flowt line 35
+        orders[i].name = step changing i
+        ^^^^^^^^^
+Once the value on this line is worked out, orders[i] may be nothing.
+Fix: store the value in a name first, and then check orders[i] again.
