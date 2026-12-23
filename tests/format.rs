@@ -157,10 +157,12 @@ fn formatting_changes_no_program() {
     let mut paths = Vec::new();
     find(&root().join("tests"), &mut paths);
     paths.sort();
-    // Some of them call this.
-    let helper = "tests/run/parts/helper.c";
+    // Some of them call these.
     fs::create_dir_all(folder.join("tests/run/parts")).unwrap();
-    fs::copy(root().join(helper), folder.join(helper)).unwrap();
+    for name in ["helper.c", "threads.c"] {
+        let helper = Path::new("tests/run/parts").join(name);
+        fs::copy(root().join(&helper), folder.join(&helper)).unwrap();
+    }
     let mut programs = Vec::new();
     for path in &paths {
         let Ok(text) = String::from_utf8(fs::read(path).unwrap()) else {

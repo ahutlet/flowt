@@ -1,0 +1,76 @@
+# Some of its answers stop with an error, in the middle of changing something,
+# for tests/network.rs.
+use input
+use network
+use text
+
+choice Place
+    Stable
+        number: Int
+    Field
+        name: Text
+        neighbours: List of Place
+
+thing Animal
+    name: Text
+    places: List of Place
+
+thing Farm
+    animals: List of Animal
+    owners: Map of Text to List of Text
+    motto: Text
+    visits: Int
+
+to deeper n: Int returns Int
+    return deeper (n + 1) + 1
+
+to shown farm: Farm returns Text
+    line = "{farm.visits} {farm.motto}"
+    for animal in farm.animals
+        line = "{line} {animal.name}{count of animal.places}"
+    for owner, names in farm.owners
+        line = "{line} {owner}:{joined from names with "+"}"
+    return line
+
+to change changing farm: Farm by name: Text
+    farm.visits = farm.visits + 1
+    farm.motto = "{farm.motto}!"
+    field = Field(name: "far {name}", neighbours: [Stable(number: 3)])
+    add Animal(name: copy of name, places: [give field, Stable(number: 1)]) to changing farm.animals
+    farm.owners[name] = ["Ann", copy of name]
+
+# A list whose items are wanted long after its end.
+to beyond numbers: List of Int at place: Int returns Int
+    return numbers[place]
+
+to respond to request: Request with changing farm: Farm returns Response
+    if request.path is "/", return plain_page of (shown farm) with 200
+    change changing farm by request.path
+    if request.path is "/item"
+        farm.motto = "{beyond [1, 2] at 7}"
+    if request.path is "/taken"
+        animals = give farm.animals
+        remove at 0 from changing animals
+        farm.visits = beyond [1] at (count of animals + 1)
+        farm.animals = give animals
+    if request.path is "/divide"
+        farm.visits = 7 // (length of request.body)
+    if request.path is "/deep"
+        farm.visits = deeper 1
+    if request.path is "/rounds"
+        words: List of Text = []
+        parallel for n in 1 to 1000
+            word = "round {n} of {request.path}"
+            if n > 400 and n % 100 is 77, print "{word} {10 // (n - n)}"
+            add give word to changing words
+        farm.motto = joined from words with " "
+    if request.path is "/large"
+        lines: List of Text = []
+        for n in 1 to 20000
+            add "This is line {n} of many, and it is long enough to take some memory." to changing lines
+        farm.motto = copy of lines[beyond [0] at 1]
+    return plain_page of (shown farm) with 200
+
+farm = Farm(animals: [], owners: [], motto: "Moo", visits: 0)
+change changing farm by "Bella"
+serve_with changing farm at arguments[0] by respond otherwise fail

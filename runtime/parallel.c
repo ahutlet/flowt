@@ -41,7 +41,27 @@ typedef struct {
     int64_t next;
     int64_t shown;
     pthread_mutex_t lock;
+#ifdef FLOWT_GUARDED
+    /* A round of a loop in an answer for a web site can stop that answer. The
+     * other threads then finish what they are doing, and `pieces` gets what
+     * each of them took from the memory. */
+    bool is_guarded;
+    bool stopped;
+    const char *busy_with;
+    int64_t ended;
+    Pieces pieces[MOST_THREADS];
+#endif
 } Loop;
+
+/* Whether no more rounds should start. */
+static bool has_stopped(const Loop *loop) {
+#ifdef FLOWT_GUARDED
+    return __atomic_load_n(&loop->stopped, __ATOMIC_RELAXED);
+#else
+    (void)loop;
+    return false;
+#endif
+}
 
 /* Every round has random numbers of its own, which don't depend on the thread
  * that it is on. */
@@ -53,7 +73,7 @@ static void do_round(const Loop *loop, List *parts, int64_t round) {
 static void do_chunks(Loop *loop) {
     for (;;) {
         int64_t chunk = __atomic_fetch_add(&loop->next, 1, __ATOMIC_RELAXED);
-        if (chunk >= loop->chunks) {
+        if (chunk >= loop->chunks || has_stopped(loop)) {
             return;
         }
         output = &loop->outputs[chunk];
@@ -74,11 +94,66 @@ static void do_chunks(Loop *loop) {
     }
 }
 
-static void *start_thread(void *loop) {
+/* Does its part of a loop, until there is nothing left or a round stops. */
+static void work_on(Loop *loop) {
+#ifdef FLOWT_GUARDED
+    if (loop->is_guarded) {
+        WayOut *outer = way_out;
+        WayOut mine;
+        way_out = &mine;
+        if (REMEMBER(mine) == 0) {
+            do_chunks(loop);
+        } else {
+            output = NULL;
+            __atomic_store_n(&loop->stopped, true, __ATOMIC_RELAXED);
+        }
+        way_out = outer;
+        return;
+    }
+#endif
+    do_chunks(loop);
+}
+
+static void *start_thread(void *given) {
+    Loop *loop = given;
     in_loop = true;
     flowt_stack_limit = (char *)__builtin_frame_address(0) - THREAD_STACK + STACK_RESERVE;
-    do_chunks(loop);
+#ifdef FLOWT_GUARDED
+    busy_with = loop->busy_with;
+#endif
+    work_on(loop);
+#ifdef FLOWT_GUARDED
+    loop->pieces[__atomic_fetch_add(&loop->ended, 1, __ATOMIC_RELAXED)] = taken;
+#endif
     return NULL;
+}
+
+/* After the other threads of a loop: takes over what they took, and stops the
+ * answer that the loop is part of if one of them stopped. */
+static void finish_guarded(Loop *loop) {
+#ifdef FLOWT_GUARDED
+    for (int64_t at = 0; at < loop->ended; at++) {
+        Pieces *pieces = &loop->pieces[at];
+        for (size_t place = 0; place < pieces->room; place++) {
+            uintptr_t piece = pieces->pieces[place];
+            if (piece != 0 && !write_down(&taken, piece)) {
+                /* It never goes back, which is better than stopping here. */
+                break;
+            }
+        }
+        clear(pieces, true);
+    }
+    if (loop->stopped) {
+        for (int64_t at = loop->shown; at < loop->chunks; at++) {
+            free(loop->outputs[at].letters);
+        }
+        free(loop->outputs);
+        free(loop->done);
+        GO_BACK(*way_out);
+    }
+#else
+    (void)loop;
+#endif
 }
 
 /* How many threads work on a loop. FLOWT_THREADS can say so. */
@@ -111,7 +186,7 @@ static void join_parts(const Added *added, const List *parts, int64_t count, int
             list->count += part->count;
         }
         if (part->room > 0) {
-            free(part->items);
+            release(part->items);
         }
     }
 }
@@ -124,12 +199,22 @@ static void *cleared(int64_t count, size_t size) {
     return memory;
 }
 
+/* The lists of the chunks. */
+static List *empty_lists(int64_t count) {
+    int64_t size = (count + 1) * (int64_t)sizeof(List);
+    return memset(resize(NULL, size), 0, (size_t)size);
+}
+
 void flowt_parallel(int64_t count, Round *round, const void *context, int64_t lists,
                     const Added *added) {
     if (count <= 0) {
         return;
     }
     Loop loop = {.round = round, .context = context, .count = count, .lists = lists};
+#ifdef FLOWT_GUARDED
+    loop.is_guarded = way_out != NULL;
+    loop.busy_with = busy_with;
+#endif
     loop.random = next_random();
     uint64_t outer_random[4];
     memcpy(outer_random, random_state, sizeof outer_random);
@@ -140,7 +225,7 @@ void flowt_parallel(int64_t count, Round *round, const void *context, int64_t li
         threads = count;
     }
     if (threads == 1) {
-        loop.parts = cleared(lists, sizeof(List));
+        loop.parts = empty_lists(lists);
         for (int64_t at = 0; at < count; at++) {
             do_round(&loop, loop.parts, at);
         }
@@ -148,7 +233,7 @@ void flowt_parallel(int64_t count, Round *round, const void *context, int64_t li
     } else {
         loop.length = (count - 1) / (threads * CHUNKS_FOR_EACH) + 1;
         loop.chunks = (count - 1) / loop.length + 1;
-        loop.parts = cleared(loop.chunks * lists, sizeof(List));
+        loop.parts = empty_lists(loop.chunks * lists);
         loop.outputs = cleared(loop.chunks, sizeof(Output));
         loop.done = cleared(loop.chunks, sizeof(bool));
         pthread_mutex_init(&loop.lock, NULL);
@@ -164,18 +249,19 @@ void flowt_parallel(int64_t count, Round *round, const void *context, int64_t li
         }
         pthread_attr_destroy(&settings);
         in_loop = true;
-        do_chunks(&loop);
+        work_on(&loop);
         in_loop = false;
         for (int64_t at = 0; at < started_threads; at++) {
             pthread_join(others[at], NULL);
         }
         pthread_mutex_destroy(&loop.lock);
+        finish_guarded(&loop);
         free(loop.outputs);
         free(loop.done);
     }
     for (int64_t at = 0; at < lists; at++) {
         join_parts(&added[at], loop.parts + at, loop.chunks, lists);
     }
-    free(loop.parts);
+    release(loop.parts);
     memcpy(random_state, outer_random, sizeof outer_random);
 }

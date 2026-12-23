@@ -5,6 +5,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 fn root() -> &'static Path {
@@ -36,6 +37,17 @@ fn free_port() -> u16 {
 struct Site {
     child: Child,
     port: u16,
+    /// What it writes, and its errors. Something has to read them all the time,
+    /// because a program waits when nobody does.
+    written: [Option<JoinHandle<String>>; 2],
+}
+
+fn read_along(mut from: impl Read + Send + 'static) -> Option<JoinHandle<String>> {
+    Some(std::thread::spawn(move || {
+        let mut text = String::new();
+        from.read_to_string(&mut text).unwrap();
+        text
+    }))
 }
 
 impl Site {
@@ -58,7 +70,14 @@ impl Site {
             assert!(start.elapsed() < Duration::from_secs(20), "it never starts");
             std::thread::sleep(Duration::from_millis(20));
         }
-        Site { child, port }
+        let output = read_along(child.stdout.take().unwrap());
+        let errors = read_along(child.stderr.take().unwrap());
+        let written = [output, errors];
+        Site {
+            child,
+            port,
+            written,
+        }
     }
 
     fn connect(&self) -> TcpStream {
@@ -86,13 +105,9 @@ impl Site {
     /// Ends the server, and gives what it wrote.
     fn stop(mut self) -> (String, String) {
         self.child.kill().unwrap();
-        let mut output = String::new();
-        let mut errors = String::new();
-        let (stdout, stderr) = (self.child.stdout.take(), self.child.stderr.take());
-        stdout.unwrap().read_to_string(&mut output).unwrap();
-        stderr.unwrap().read_to_string(&mut errors).unwrap();
         self.child.wait().unwrap();
-        (output, errors)
+        let [output, errors] = (self.written.each_mut()).map(|part| part.take().unwrap());
+        (output.join().unwrap(), errors.join().unwrap())
     }
 }
 
@@ -293,6 +308,127 @@ fn several_visitors_with_checked_memory() {
 #[test]
 fn several_visitors_with_checked_threads() {
     visit_parallel("parallel-threads", Some("threads"));
+}
+
+/// How much memory a program has, in kilobytes, where the system says so.
+fn memory_of(child: &Child) -> Option<u64> {
+    let status = std::fs::read_to_string(format!("/proc/{}/status", child.id())).ok()?;
+    let line = status
+        .lines()
+        .find_map(|line| line.strip_prefix("VmRSS:"))?;
+    line.trim().strip_suffix(" kB")?.parse().ok()
+}
+
+const WENT_WRONG: &str = "Something went wrong here.";
+
+/// Answers that stop with an error, and what is left of what they changed.
+fn stop_some_answers(test: &str, sanitizer: Option<&str>) {
+    let program = build(test, "tests/network/stopping_site.flowt", sanitizer);
+    let site = Site::start(&program);
+    let before = "1 Moo! Bella2 Bella:Ann+Bella";
+    let paths = ["/item", "/taken", "/divide", "/deep", "/rounds", "/large"];
+    for path in paths {
+        // The checker for threads can't follow endless recursion in any program.
+        if path == "/deep" && sanitizer == Some("threads") {
+            continue;
+        }
+        let answer = site.get(path);
+        assert!(answer.starts_with("HTTP/1.1 500 "), "{path}: {answer}");
+        assert_eq!(body(&answer), WENT_WRONG, "{path}");
+        // Nothing of it is left.
+        assert_eq!(body(&site.get("/")), before, "{path}");
+    }
+    // The others change things as always, also on the same connection.
+    let after = "2 Moo!! Bella2 /hen2 Bella:Ann+Bella /hen:Ann+/hen";
+    assert_eq!(body(&site.get("/hen")), after);
+    let stream = site.connect();
+    let mut answers = BufReader::new(stream.try_clone().unwrap());
+    let mut stream = stream;
+    for (path, expected) in [("/item", WENT_WRONG), ("/", after), ("/rounds", WENT_WRONG)] {
+        let request = format!("GET {path} HTTP/1.1\r\nHost: a\r\n\r\n");
+        stream.write_all(request.as_bytes()).unwrap();
+        assert_eq!(read_answer(&mut answers).1, expected, "{path}");
+    }
+
+    // What they had taken goes back. One of these takes more than a megabyte.
+    if sanitizer.is_none()
+        && let Some(start) = memory_of(&site.child)
+    {
+        for _ in 0..200 {
+            assert_eq!(body(&site.get("/large")), WENT_WRONG);
+            assert_eq!(body(&site.get("/rounds")), WENT_WRONG);
+        }
+        let end = memory_of(&site.child).unwrap();
+        assert!(end < start + (50 << 10), "from {start} to {end} kB");
+    }
+    assert_eq!(body(&site.get("/")), after);
+
+    let (_, errors) = site.stop();
+    assert!(errors.starts_with("E0906 "), "{errors}");
+    let note = "\nThis happened while answering \"GET /item\". That visitor got an error page, and the site goes on.\n";
+    assert!(errors.contains(note), "{errors}");
+    assert!(errors.contains("while answering \"GET /rounds\""));
+}
+
+#[test]
+fn an_answer_that_stops_changes_nothing() {
+    stop_some_answers("stopping", None);
+}
+
+#[test]
+fn an_answer_that_stops_with_checked_memory() {
+    stop_some_answers("stopping-memory", Some("1"));
+}
+
+#[test]
+fn an_answer_that_stops_with_checked_threads() {
+    stop_some_answers("stopping-threads", Some("threads"));
+}
+
+/// Visitors whose answers stop, beside others whose answers don't.
+fn stop_beside_others(test: &str, sanitizer: Option<&str>) {
+    let program = build(test, "tests/network/stopping_parallel.flowt", sanitizer);
+    let site = Site::start(&program);
+    std::thread::scope(|scope| {
+        for visitor in 0..12 {
+            let site = &site;
+            scope.spawn(move || {
+                for _ in 0..15 {
+                    // 1 is in the list, 0 can't divide, and 5 isn't there.
+                    let (path, expected) = match visitor % 3 {
+                        0 => ("/a-1", "100 1"),
+                        1 => ("/a-0", WENT_WRONG),
+                        _ => ("/a-5", WENT_WRONG),
+                    };
+                    assert_eq!(body(&site.get(path)), expected);
+                }
+            });
+        }
+    });
+    let (output, errors) = site.stop();
+    assert_eq!(
+        output.lines().filter(|line| *line == "/a-0 starts").count(),
+        60
+    );
+    // The lines about one answer stay together.
+    assert_eq!(errors.matches("so the program stopped.").count(), 120);
+    let both = "\nThis happened while answering \"GET /a-5\". That visitor got an error page, and the site goes on.\n";
+    assert_eq!(errors.matches(both).count(), 60, "{errors}");
+}
+
+#[test]
+fn an_answer_that_stops_leaves_the_others_alone() {
+    stop_beside_others("beside", None);
+}
+
+#[test]
+fn an_answer_that_stops_beside_others_with_checked_memory() {
+    stop_beside_others("beside-memory", Some("1"));
+}
+
+#[test]
+fn an_answer_that_stops_beside_others_with_checked_threads() {
+    stop_beside_others("beside-threads", Some("threads"));
 }
 
 /// The one in the spec always has the same address, so its text gets another.

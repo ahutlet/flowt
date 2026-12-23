@@ -74,7 +74,145 @@ static EACH_THREAD bool in_loop;
 #define EACH_THREAD
 #endif
 
+#ifdef FLOWT_GUARDED
+/* Web sites go on when one of their answers stops. So everything that an answer
+ * takes from the memory is written down, and goes back if it stops. */
+#if defined(__has_feature)
+#if __has_feature(thread_sanitizer) && defined(__x86_64__)
+/* The checker for threads knows only the setjmp of older systems. */
+#define BUILT_IN_JUMP
+#endif
+#endif
+#ifdef BUILT_IN_JUMP
+typedef void *WayOut[5];
+#define REMEMBER(way) __builtin_setjmp(way)
+#define GO_BACK(way) __builtin_longjmp(way, 1)
+#else
+#include <setjmp.h>
+typedef jmp_buf WayOut;
+#define REMEMBER(way) setjmp(way)
+#define GO_BACK(way) longjmp(way, 1)
+#endif
+
+/* A hash table of pieces of memory, with 0 where there is none. */
+typedef struct {
+    uintptr_t *pieces;
+    size_t count;
+    size_t room; /* a power of two, or 0 */
+} Pieces;
+
+/* Where to go on, or NULL if stopping ends the program. */
+static _Thread_local WayOut *way_out;
+static _Thread_local Pieces taken;
+/* What the program is busy with, for whoever reads the error. */
+static _Thread_local const char *busy_with;
+/* How many functions in C it is inside of. Those can't be left halfway. */
+static _Thread_local int inside_c;
+
+void flowt_c_enter(void) {
+    inside_c++;
+}
+
+void flowt_c_leave(void) {
+    inside_c--;
+}
+
+static size_t home_of(const Pieces *in, uintptr_t piece) {
+    return (size_t)((piece * UINT64_C(0x9E3779B97F4A7C15)) >> 32) & (in->room - 1);
+}
+
+/* The place that has this piece, or the empty one where it could go. */
+static size_t place_of(const Pieces *in, uintptr_t piece) {
+    size_t at = home_of(in, piece);
+    while (in->pieces[at] != 0 && in->pieces[at] != piece) {
+        at = (at + 1) & (in->room - 1);
+    }
+    return at;
+}
+
+/* Returns false if there is no memory to write it down in. */
+static bool write_down(Pieces *in, uintptr_t piece) {
+    if (in->count * 2 >= in->room) {
+        Pieces larger = {.count = in->count, .room = in->room == 0 ? 64 : in->room * 2};
+        larger.pieces = calloc(larger.room, sizeof *larger.pieces);
+        if (larger.pieces == NULL) {
+            return false;
+        }
+        for (size_t at = 0; at < in->room; at++) {
+            if (in->pieces[at] != 0) {
+                larger.pieces[place_of(&larger, in->pieces[at])] = in->pieces[at];
+            }
+        }
+        free(in->pieces);
+        *in = larger;
+    }
+    in->pieces[place_of(in, piece)] = piece;
+    in->count++;
+    return true;
+}
+
+static void cross_out(Pieces *in, uintptr_t piece) {
+    if (in->room == 0) {
+        return;
+    }
+    size_t hole = place_of(in, piece);
+    if (in->pieces[hole] == 0) {
+        return;
+    }
+    /* What comes after it moves up, unless that is before its own place. */
+    for (size_t at = hole;;) {
+        at = (at + 1) & (in->room - 1);
+        if (in->pieces[at] == 0) {
+            break;
+        }
+        size_t home = home_of(in, in->pieces[at]);
+        if (((at - home) & (in->room - 1)) >= ((at - hole) & (in->room - 1))) {
+            in->pieces[hole] = in->pieces[at];
+            hole = at;
+        }
+    }
+    in->pieces[hole] = 0;
+    in->count--;
+}
+
+/* Forgets all pieces. They go back too if they are not `kept`. */
+static void clear(Pieces *in, bool kept) {
+    for (size_t at = 0; !kept && at < in->room; at++) {
+        free((void *)in->pieces[at]);
+    }
+    free(in->pieces);
+    *in = (Pieces){0};
+}
+
+/* Shows why it stopped, and leaves what the thread was doing. */
+static _Noreturn void give_up(const char *message, int64_t length) {
+#ifdef FLOWT_PARALLEL
+    if (output != NULL && output->length > 0) {
+        fwrite(output->letters, 1, (size_t)output->length, stdout);
+        output->length = 0;
+    }
+#endif
+    fflush(stdout);
+    flockfile(stderr);
+    fwrite(message, 1, (size_t)length, stderr);
+    /* The messages for tools are JSON, and stay that. */
+    if (message[0] != '{') {
+        fprintf(stderr,
+                "This happened while answering \"%s\". That visitor got an error page, and the "
+                "site goes on.\n",
+                busy_with);
+    }
+    funlockfile(stderr);
+    GO_BACK(*way_out);
+}
+#endif
+
 _Noreturn void flowt_stop(const char *message, int64_t length) {
+#ifdef FLOWT_GUARDED
+    if (way_out != NULL && inside_c == 0) {
+        give_up(message, length);
+    }
+#endif
 #ifdef FLOWT_PARALLEL
     /* The first thread that stops the program does it for all of them. */
     static pthread_mutex_t stopping = PTHREAD_MUTEX_INITIALIZER;
@@ -123,18 +261,46 @@ static void write_out(const char *letters, int64_t length) {
 
 static char *resize(char *memory, int64_t size) {
     char *resized = NULL;
+#ifdef FLOWT_GUARDED
+    uintptr_t before = (uintptr_t)memory;
+#endif
     if ((uint64_t)size <= SIZE_MAX) {
         resized = realloc(memory, (size_t)size);
     }
     if (resized == NULL) {
         flowt_stop(flowt_memory_message, flowt_memory_message_length);
     }
+#ifdef FLOWT_GUARDED
+    if (way_out != NULL) {
+        cross_out(&taken, before);
+        if (!write_down(&taken, (uintptr_t)resized)) {
+            free(resized);
+            flowt_stop(flowt_memory_message, flowt_memory_message_length);
+        }
+    }
+#endif
     return resized;
 }
 
+/* Gives back what `resize` gave. */
+static void release(void *memory) {
+#ifdef FLOWT_GUARDED
+    if (way_out != NULL) {
+        cross_out(&taken, (uintptr_t)memory);
+    }
+#endif
+    free(memory);
+}
+
 /* Functions that call themselves compare their position on the stack with this
- * and stop before it is full. The stack grows down. */
-EACH_THREAD char *flowt_stack_limit;
+ * and stop before it is full. The stack grows down. On a thread that C made it
+ * is NULL, because nothing says how large that one's stack is. */
+#ifdef FLOWT_GIVES_FUNCTIONS
+_Thread_local
+#else
+EACH_THREAD
+#endif
+char *flowt_stack_limit;
 
 enum {
     USUAL_STACK = 1 << 20,
@@ -659,7 +825,7 @@ void flowt_text_copy(Text *to, const Text *from) {
 
 void flowt_text_free(Text *text) {
     if (text->room > 0) {
-        free((char *)text->letters);
+        release((char *)text->letters);
     }
 }
 
@@ -805,7 +971,7 @@ void flowt_list_free(List *list, int64_t size, FreeItem *free_item) {
             free_item((char *)list->items + at * size);
         }
     }
-    free(list->items);
+    release(list->items);
 }
 
 bool flowt_list_equal(const List *a, const List *b, int64_t size, EqualItems *equal_items) {
@@ -1010,8 +1176,8 @@ static void grow_map(Map *map, const MapKind *kind) {
         }
         grown.table[place] = ++grown.used;
     }
-    free(map->entries);
-    free(map->table);
+    release(map->entries);
+    release(map->table);
     *map = grown;
 }
 
@@ -1123,8 +1289,8 @@ void flowt_map_free(Map *map, const MapKind *kind) {
             free_entry((char *)entry, kind);
         }
     }
-    free(map->entries);
-    free(map->table);
+    release(map->entries);
+    release(map->table);
 }
 
 /* The order doesn't matter. */

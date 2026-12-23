@@ -1,0 +1,11 @@
+# C calls a function on a thread of its own, which has a stack of its own.
+foreign "parts/threads.c"
+    to on_a_thread act: (function of Int returns Int) with n: Int returns Int
+
+to depth of n: Int returns Int
+    if n is 0, return 0
+    return depth of (n - 1) + 1
+
+print depth of 100
+unsafe
+    print on_a_thread depth with 1000

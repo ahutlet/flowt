@@ -111,7 +111,7 @@ pub fn write(
 ) -> String {
     let mut out = String::from(RUNTIME);
     // Each thread has a stack of its own.
-    let is_each = if program.is_parallel() {
+    let is_each = if program.is_parallel() || program.gives_functions {
         "thread_local "
     } else {
         ""
@@ -166,9 +166,11 @@ pub fn write(
     let mut intrinsics = BTreeSet::new();
     let mut functions = String::new();
     let mut helpers = BTreeSet::new();
+    let is_guarded = program.is_guarded();
     for (at, function) in program.functions.iter().enumerate() {
         Writer {
             program,
+            is_guarded,
             at,
             function,
             types,
@@ -1119,6 +1121,8 @@ fn bytes(text: &str) -> String {
 
 struct Writer<'a> {
     program: &'a Program,
+    /// Whether the answers of a web site can stop without the program.
+    is_guarded: bool,
     /// The number of this function.
     at: usize,
     function: &'a Function,
@@ -1195,19 +1199,14 @@ impl Writer<'_> {
                 line!(self, "  %s{at} = alloca {}", self.ty(slot.ty));
             }
         }
+        if function.checks_room.is_some() && self.options.sanitize.is_none() {
+            line!(self, "  %here = alloca i8");
+        }
         for (slot, _) in &function.parameters {
             if !function.slots[slot.0 as usize].is_view {
                 let ty = self.ty(self.slot_type(*slot));
                 line!(self, "  store {ty} %p{}, ptr %s{}", slot.0, slot.0);
             }
-        }
-        if let Some(stop) = function.checks_room {
-            self.intrinsics
-                .insert("ptr @llvm.frameaddress.p0(i32 immarg)".into());
-            line!(self, "  %frame = call ptr @llvm.frameaddress.p0(i32 0)");
-            line!(self, "  %limit = load ptr, ptr @flowt_stack_limit");
-            line!(self, "  %full = icmp ult ptr %frame, %limit");
-            self.stop_if("%full", stop, "room");
         }
         for instruction in function.blocks.iter().flat_map(|block| &block.instructions) {
             if let Instruction::Parallel { number, added, .. } = instruction {
@@ -1529,7 +1528,10 @@ impl Writer<'_> {
                 function,
                 arguments,
             } => self.call(*to, into, function.0 as usize, arguments),
-            Instruction::Parallel { .. } => self.parallel(instruction),
+            Instruction::Parallel { .. } => {
+                self.check_room();
+                self.parallel(instruction);
+            }
             Instruction::FunctionValue { to, function, .. } => {
                 let (_, name) = self.name(function.0 as usize);
                 line!(self, "  %v{} = getelementptr i8, ptr {name}, i64 0", to.0);
@@ -1542,6 +1544,7 @@ impl Writer<'_> {
                 result,
                 arguments,
             } => {
+                self.check_room();
                 let name = self.operand(function, *ty);
                 let result = self.ty(*result);
                 let passed = self.passed(into, arguments);
@@ -1735,6 +1738,7 @@ impl Writer<'_> {
                 function,
                 arguments,
             } => {
+                self.check_room();
                 let result = to.map_or("void".into(), |(_, ty)| self.ty(ty));
                 let mut types = vec!["ptr nocapture".to_string(); into.len()];
                 types.extend(arguments.iter().map(|argument| match argument {
@@ -2106,8 +2110,48 @@ impl Writer<'_> {
         }
     }
 
+    /// Before a call that may lead back to this function: stops if there isn't
+    /// much room left. Most calls of a function that calls itself return before
+    /// they get here, and those are as fast as any others.
+    fn check_room(&mut self) {
+        let Some(stop) = self.function.checks_room else {
+            return;
+        };
+        let [limit, full, room] = [(); 3].map(|()| self.extra());
+        // The memory checker can keep what is on the stack somewhere else.
+        // Asking for the address of the frame makes LLVM set one up for every
+        // call, also for those that return right away.
+        let here = match self.options.sanitize {
+            None => "%here".to_string(),
+            Some(_) => {
+                self.intrinsics
+                    .insert("ptr @llvm.frameaddress.p0(i32 immarg)".into());
+                let frame = self.extra();
+                line!(self, "  {frame} = call ptr @llvm.frameaddress.p0(i32 0)");
+                frame
+            }
+        };
+        // The limit is there before the program starts and never changes.
+        line!(
+            self,
+            "  {limit} = load ptr, ptr @flowt_stack_limit, !invariant.load !{{}}"
+        );
+        line!(self, "  {full} = icmp ult ptr {here}, {limit}");
+        let is_new = self.stops.iter().all(|needed| needed.id != stop);
+        if is_new {
+            self.stops.push(NeededStop {
+                id: stop,
+                item: None,
+            });
+        }
+        self.branch_to_stop(&full, stop, &room[1..]);
+    }
+
     fn call(&mut self, to: Option<Value>, into: &[Slot], at: usize, arguments: &[Argument]) {
         let function = &self.program.functions[at];
+        if function.cycle == self.function.cycle {
+            self.check_room();
+        }
         let result = self.ty(function.result);
         let (_, name) = self.name(at);
         let passed = self.passed(into, arguments);
@@ -2130,6 +2174,7 @@ impl Writer<'_> {
         function: &str,
         arguments: &[Argument],
     ) {
+        self.check_room();
         let mut types = Vec::new();
         let mut passed = Vec::new();
         let mut copies = Vec::new();
@@ -2158,7 +2203,17 @@ impl Writer<'_> {
         };
         let start = if back.is_empty() { "" } else { " = " };
         let passed = passed.join(", ");
+        // An answer of a web site can't be left while C is in the middle of
+        // something.
+        if self.is_guarded {
+            self.intrinsics.insert("void @flowt_c_enter()".into());
+            self.intrinsics.insert("void @flowt_c_leave()".into());
+            line!(self, "  call void @flowt_c_enter()");
+        }
         line!(self, "  {back}{start}call {result} @{function}({passed})");
+        if self.is_guarded {
+            line!(self, "  call void @flowt_c_leave()");
+        }
         if let Some(into) = into {
             self.pointer_from_c(&back, into);
         }

@@ -28,8 +28,9 @@ pub fn lower(program: &typed::Program, frees: &[Frees], types: &Types) -> Progra
         stops: shared.stops,
         constants: program.constants.clone(),
         exports: program.exports.iter().copied().map(function_of).collect(),
+        gives_functions: false,
     };
-    check_room(&mut lowered, used);
+    check_room(&mut lowered, used, types);
     lowered
 }
 
@@ -93,7 +94,7 @@ fn function(body: &Body, frees: &Frees, types: &Types, shared: &mut Shared) -> F
 }
 
 /// Finds a function in every cycle of calls and makes it check for room.
-fn check_room(program: &mut Program, bodies: &[Body]) {
+fn check_room(program: &mut Program, bodies: &[Body], types: &Types) {
     fn instructions(function: &Function) -> impl Iterator<Item = &Instruction> {
         function.blocks.iter().flat_map(|block| &block.instructions)
     }
@@ -104,6 +105,21 @@ fn check_room(program: &mut Program, bodies: &[Body]) {
             values.entry(*ty).or_default().push(function.0 as usize);
         }
     }
+    // C can call what it is given, right away or during a later call.
+    let given = |arguments: &[Argument]| -> Vec<usize> {
+        let given = arguments.iter().filter_map(|argument| match argument {
+            Argument::Value(_, ty) if types.get(*ty) == Type::Function => values.get(ty),
+            _ => None,
+        });
+        given.flatten().copied().collect()
+    };
+    let given_to_c: Vec<usize> = (program.functions.iter().flat_map(instructions))
+        .flat_map(|instruction| match instruction {
+            Instruction::CallC { arguments, .. } => given(arguments),
+            _ => Vec::new(),
+        })
+        .collect();
+    program.gives_functions = !given_to_c.is_empty();
     let calls: Vec<Vec<usize>> = program
         .functions
         .iter()
@@ -116,6 +132,8 @@ fn check_room(program: &mut Program, bodies: &[Body]) {
                     Instruction::CallValue { ty, .. } => {
                         values.get(ty).cloned().unwrap_or_default()
                     }
+                    Instruction::CallForeign { arguments, .. } => given(arguments),
+                    Instruction::CallC { .. } => given_to_c.clone(),
                     _ => Vec::new(),
                 })
                 .collect()
@@ -128,6 +146,15 @@ fn check_room(program: &mut Program, bodies: &[Body]) {
 
     // Walk the calls from the top level. A call to a function that is still
     // being walked closes a cycle, and every cycle has one.
+    //
+    // `earliest` is the first function of the walk that each one leads back to,
+    // as far as is known. One that only leads back to itself comes first in its
+    // cycle, and the rest of that are the `waiting` ones after it.
+    let mut number = vec![usize::MAX; calls.len()];
+    let mut earliest = vec![usize::MAX; calls.len()];
+    let mut waiting = vec![0];
+    let mut count = 1;
+    (number[0], earliest[0]) = (0, 0);
     #[derive(Clone, Copy, PartialEq)]
     enum Walk {
         New,
@@ -138,15 +165,31 @@ fn check_room(program: &mut Program, bodies: &[Body]) {
     let mut path = vec![(0, 0)];
     state[0] = Walk::Open;
     while let Some((function, next)) = path.last_mut() {
-        let Some(&called) = calls[*function].get(*next) else {
-            state[*function] = Walk::Done;
+        let function = *function;
+        let Some(&called) = calls[function].get(*next) else {
+            state[function] = Walk::Done;
             path.pop();
+            if let Some((caller, _)) = path.last() {
+                earliest[*caller] = earliest[*caller].min(earliest[function]);
+            }
+            if earliest[function] == number[function] {
+                let start = waiting.iter().rposition(|at| *at == function);
+                for at in waiting.split_off(start.expect("it still waits")) {
+                    program.functions[at].cycle = function as u32;
+                    // Calls to it from now on are not part of this cycle.
+                    number[at] = usize::MAX;
+                }
+            }
             continue;
         };
         *next += 1;
+        earliest[function] = earliest[function].min(number[called]);
         match state[called] {
             Walk::New => {
                 state[called] = Walk::Open;
+                (number[called], earliest[called]) = (count, count);
+                count += 1;
+                waiting.push(called);
                 path.push((called, 0));
             }
             Walk::Open if program.functions[called].checks_room.is_none() => {
@@ -293,6 +336,7 @@ impl<'a> Lowering<'a> {
                 })
                 .collect(),
             checks_room: None,
+            cycle: 0,
         }
     }
 

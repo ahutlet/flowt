@@ -20,12 +20,22 @@ pub struct Program {
     pub constants: Vec<TypeId>,
     /// In a library for C programs, the functions that they can call.
     pub exports: Vec<FunctionId>,
+    /// Whether it gives functions to C, which can call them on any thread.
+    pub gives_functions: bool,
 }
 
 impl Program {
     pub fn instructions(&self) -> impl Iterator<Item = &Instruction> {
         let blocks = self.functions.iter().flat_map(|function| &function.blocks);
         blocks.flat_map(|block| &block.instructions)
+    }
+
+    /// Whether it answers visitors of a web site, and goes on when an answer
+    /// stops.
+    pub fn is_guarded(&self) -> bool {
+        self.instructions().any(|instruction| {
+            matches!(instruction, Instruction::CallForeign { function, .. } if function.starts_with("flowt_net_guarded"))
+        })
     }
 
     /// Whether it has a parallel loop, and so more than one thread.
@@ -84,8 +94,11 @@ pub struct Function {
     pub values: u32,
     pub blocks: Vec<Block>,
     /// Set for a function in every cycle of calls. It checks how much room is
-    /// left before it runs, so endless recursion stops with an error.
+    /// left before a call that goes on with the cycle, so endless recursion
+    /// stops with an error.
     pub checks_room: Option<StopId>,
+    /// Functions have the same number if each of them can lead to the others.
+    pub cycle: u32,
 }
 
 #[derive(Clone, Copy)]

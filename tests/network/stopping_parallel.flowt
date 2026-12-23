@@ -1,0 +1,17 @@
+# Answers several visitors at the same time, and some of the answers stop, for
+# tests/network.rs.
+use input
+use network
+use text
+use time
+
+to respond to request: Request returns Response
+    words = parts of request.path by "-"
+    print "{request.path} starts"
+    if count of words > 1
+        pause_seconds 0.01
+        number = Int from words[1] otherwise 0
+        return plain_page of "{100 // number} {words[number]}" with 200
+    return plain_page of "hello" with 200
+
+serve at arguments[0] by respond otherwise fail

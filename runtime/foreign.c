@@ -14,7 +14,7 @@ const char *flowt_c_text_if_any(bool there, const Text *text) {
 }
 
 void flowt_c_free(const char *copy) {
-    free((void *)copy);
+    release((void *)copy);
 }
 
 /* C keeps its text, so this is a copy. */

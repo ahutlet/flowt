@@ -415,7 +415,7 @@ static struct addrinfo *look_up(const Text *address, const char *port, bool serv
             refuse(reason, "Nothing on the network is called ", host, ".");
         }
     }
-    free(name);
+    release(name);
     return found;
 }
 
@@ -463,7 +463,7 @@ bool flowt_net_listen(int64_t *result, Text *reason, const Text *address) {
     for (int at = 0; at < server->count; at++) {
         close(server->sockets[at]);
     }
-    free(server);
+    release(server);
     char shown[256];
     snprintf(shown, sizeof shown, "%.*s", address->length < 200 ? (int)address->length : 200,
              address->letters);
@@ -506,6 +506,77 @@ void flowt_net_next(Incoming *result, int64_t server_number) {
     result->connection = (int64_t)(intptr_t)visit;
 }
 
+#ifdef FLOWT_GUARDED
+/* The step of an answer, written in Flowt. It gets what the answers can change,
+ * if there is something, and the function of the program. */
+typedef void Step(void *result, const Incoming *incoming, const void *answer);
+typedef void StepWith(void *result, const Incoming *incoming, void *state, const void *answer);
+
+/* What a visitor asks for, such as "GET /animals", without letters that could
+ * do something to the screen that it is shown on. */
+static void describe(char *shown, size_t room, const Text *head) {
+    size_t length = 0;
+    int spaces = 0;
+    for (int64_t at = 0; at < head->length; at++) {
+        unsigned char letter = (unsigned char)head->letters[at];
+        spaces += letter == ' ';
+        if (letter == '\r' || letter == '\n' || spaces == 2) {
+            break;
+        }
+        /* It ends before a letter that doesn't fit, and not in the middle. */
+        if (length + 8 > room && (letter & 0xC0) != 0x80) {
+            break;
+        }
+        bool is_control = letter < 0x20 || letter == 0x7F;
+        if (letter == 0xC2 && at + 1 < head->length && (unsigned char)head->letters[at + 1] < 0xA0) {
+            is_control = true;
+            at++;
+        }
+        shown[length++] = is_control ? '?' : (char)letter;
+    }
+    shown[length] = '\0';
+}
+
+/* Works out an answer. If that stops, everything goes back that it had taken,
+ * and this fails. The step only changes what is its own, so nothing else can
+ * be left half done. */
+static __attribute__((noinline)) bool guarded(void *result, Text *reason, Step *step,
+                                              StepWith *step_with, const Incoming *incoming,
+                                              void *state, const void *answer) {
+    char shown[256];
+    describe(shown, sizeof shown, &incoming->head);
+    WayOut mine;
+    busy_with = shown;
+    way_out = &mine;
+    if (REMEMBER(mine) == 0) {
+        if (step != NULL) {
+            step(result, incoming, answer);
+        } else {
+            step_with(result, incoming, state, answer);
+        }
+        way_out = NULL;
+        clear(&taken, true);
+        return false;
+    }
+    way_out = NULL;
+    clear(&taken, false);
+    flowt_text_start(reason);
+    return true;
+}
+
+bool flowt_net_guarded(void *result, Text *reason, Step *step, const Incoming *incoming,
+                       const void *answer) {
+    return guarded(result, reason, step, NULL, incoming, NULL, answer);
+}
+
+bool flowt_net_guarded_with(void *result, Text *reason, StepWith *step, const Incoming *incoming,
+                            void *state, const void *answer, int64_t size, const void *functions) {
+    (void)size;
+    (void)functions;
+    return guarded(result, reason, NULL, step, incoming, state, answer);
+}
+#endif
+
 static const char *status_words(int64_t status) {
     switch (status) {
     case 200: return "OK";
@@ -534,7 +605,7 @@ void flowt_net_reply(int64_t visit_number, int64_t status, const Text *headers, 
     Visit *visit = (Visit *)(intptr_t)visit_number;
     Server *server = visit->server;
     Connection *connection = visit->connection;
-    free(visit);
+    release(visit);
     /* The thread waits until `answered`, so nobody else uses this now. */
     Bytes *answer = &connection->output;
     status = status < 200 || status > 599 ? 500 : status;
@@ -656,7 +727,7 @@ bool flowt_net_exchange(Answer *result, Text *reason, const Text *host, const Te
     name[host->length] = '\0';
     struct addrinfo *found = look_up(host, "80", false, reason);
     if (found == NULL) {
-        free(name);
+        release(name);
         return true;
     }
     int socket = connect_to(found);
@@ -729,7 +800,7 @@ done:
     }
     free(output_bytes.letters);
     free(input.letters);
-    free(name);
+    release(name);
     return failed;
 }
 
@@ -765,5 +836,5 @@ void flowt_net_decoded(Text *result, const Text *word) {
     } else {
         copy_letters(result, word->letters, word->length);
     }
-    free(letters);
+    release(letters);
 }

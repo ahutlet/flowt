@@ -948,6 +948,9 @@ serve at "localhost:8080" by respond otherwise fail
 - `"localhost:8080"` is only for this computer. `"0.0.0.0:8080"` is for everyone who can reach it.
 - A slow visitor never holds up the others. A request can be up to 16 MB, and has to be text.
 - Because `serve_with` gives its answers one after the other, nothing they change needs protection.
+- An answer that stops with an error, such as a position that isn't in its list, doesn't end the site. That visitor gets a page with the status 500, the program shows the error and what was asked for, and the others don't notice. With `serve_with`, the farm is then as it was before that visitor. What was already written to files or handed to C stays.
+- For that, each answer of `serve_with` works on a copy of the farm. With 10,000 animals that takes about half a millisecond.
+- Two things still end the site: C code that crashes, and an error in a function that C is calling.
 - Only `http://` works so far. A site that everyone can use needs a program in front of it that does `https://`.
 
 `pause_seconds 0.5`, in `time`, does nothing for that long.

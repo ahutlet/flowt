@@ -514,10 +514,10 @@ static bool refuse_new(Text *reason, const char *path, const char *done, int err
         folder[slash - path] = '\0';
         if (!is_folder(folder)) {
             refuse(reason, "There is no folder at ", folder, ".");
-            free(folder);
+            release(folder);
             return true;
         }
-        free(folder);
+        release(folder);
     }
     if (error == EEXIST) {
         return refuse_existing(reason, path);
@@ -554,7 +554,7 @@ static bool read_all(Text *result, const char *path, Text *reason) {
     int error = ferror(file) ? errno : 0;
     fclose(file);
     if (error != 0) {
-        free(letters);
+        release(letters);
         return refuse_system(reason, path, "read", error);
     }
     *result = (Text){letters, length, room};
@@ -571,7 +571,7 @@ bool flowt_file_contents(Text *result, Text *reason, const Text *path) {
         flowt_text_free(result);
         failed = refuse(reason, "What is in ", name, " isn't UTF-8 text.");
     }
-    free(name);
+    release(name);
     /* Some programs mark a file as UTF-8 with an invisible first letter. */
     if (!failed && result->length >= 3 && memcmp(result->letters, "\xEF\xBB\xBF", 3) == 0) {
         result->length -= 3;
@@ -599,7 +599,7 @@ static bool write_file(Text *reason, const Text *page, const Text *path, const c
     if (error != 0) {
         refuse_new(reason, name, "written", error);
     }
-    free(name);
+    release(name);
     return error != 0;
 }
 
@@ -634,7 +634,7 @@ static bool list_folder(List *result, Text *reason, const Text *path, bool folde
         } else {
             refuse_system(reason, name, "read", error);
         }
-        free(name);
+        release(name);
         return true;
     }
     start_list(result);
@@ -661,7 +661,7 @@ static bool list_folder(List *result, Text *reason, const Text *path, bool folde
         failed = refuse_system(reason, name, "read", errno);
     }
     closedir(folder);
-    free(name);
+    release(name);
     if (failed) {
         flowt_list_free(result, sizeof(Text), free_text);
     } else if (result->count > 1) {
@@ -689,7 +689,7 @@ static bool look_at(const Text *path, bool *folder) {
     struct stat about;
     bool found = stat(name, &about) == 0;
     *folder = found && S_ISDIR(about.st_mode);
-    free(name);
+    release(name);
     return found;
 }
 
@@ -715,7 +715,7 @@ bool flowt_file_size(int64_t *result, Text *reason, const Text *path) {
     } else {
         *result = (int64_t)about.st_size;
     }
-    free(name);
+    release(name);
     return error != 0;
 }
 
@@ -748,7 +748,7 @@ static bool copy_bytes(Text *reason, const char *old, const char *new) {
         write_error = errno;
     }
     fclose(from);
-    free(room);
+    release(room);
     if (read_error == 0 && write_error == 0) {
         return false;
     }
@@ -788,8 +788,8 @@ static bool with_two_paths(Text *reason, const Text *old, const Text *new,
     }
     char *to = system_path(new, reason);
     bool failed = to == NULL || change(reason, from, to);
-    free(from);
-    free(to);
+    release(from);
+    release(to);
     return failed;
 }
 
@@ -814,7 +814,7 @@ bool flowt_file_delete(Text *reason, const Text *path) {
     if (error != 0) {
         refuse_system(reason, name, "deleted", error);
     }
-    free(name);
+    release(name);
     return error != 0;
 }
 
@@ -836,7 +836,7 @@ bool flowt_folder_make(Text *reason, const Text *path) {
         }
         name[at] = end;
     }
-    free(name);
+    release(name);
     return failed;
 }
 
@@ -861,7 +861,7 @@ static bool read_line(MaybeText *result) {
         }
         copy_outside(&result->value, letters == NULL ? "" : letters, length);
     }
-    free(letters);
+    release(letters);
     return result->there;
 }
 
@@ -1026,7 +1026,7 @@ void flowt_list_shuffle(List *list, int64_t size, const void *unused) {
         memmove(items + last * size, items + other * size, (size_t)size);
         memcpy(items + other * size, room, (size_t)size);
     }
-    free(room);
+    release(room);
 }
 
 /* Lists */
@@ -1063,5 +1063,5 @@ void flowt_list_sort(List *list, int64_t size, OrderItems *order) {
     if (from == room) {
         memcpy(list->items, room, (size_t)(count * size));
     }
-    free(room);
+    release(room);
 }

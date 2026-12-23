@@ -1,0 +1,15 @@
+# error: E0905 line 7
+# C calls a function that calls the same one in C again, without end.
+foreign "../run/parts/helper.c"
+    to from_small by small: (function of Int32 returns Int8) with wide: Int32 returns Int
+    to turned of x: Bool returns Bool
+
+to deeper wide: Int32 returns Int8
+    unsafe
+        answer = from_small by again with wide
+    return Int8 of answer
+
+to again wide: Int32 returns Int8
+    return deeper wide
+
+print deeper 1

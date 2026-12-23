@@ -516,9 +516,20 @@ impl Compiler {
         // A library brings text to C too.
         let calls_c = calls_c || self.is_library;
         let uses_library = uses_library || self.is_library;
+        let is_guarded = program.is_guarded();
         let runtime = [
+            if is_guarded {
+                "#define FLOWT_GUARDED\n"
+            } else {
+                ""
+            },
             if self.is_library {
                 "#define FLOWT_LIBRARY\n"
+            } else {
+                ""
+            },
+            if program.gives_functions {
+                "#define FLOWT_GIVES_FUNCTIONS\n"
             } else {
                 ""
             },
@@ -537,7 +548,15 @@ impl Compiler {
         let Some(built) = &self.built_runtimes else {
             return self.clang(speed, &[&code_path, &runtime_path], output);
         };
-        let parts = (uses_library, is_parallel, uses_network, calls_c);
+        let gives = program.gives_functions;
+        let parts = (
+            uses_library,
+            is_parallel,
+            uses_network,
+            is_guarded,
+            calls_c,
+            gives,
+        );
         let kind = (speed, self.sanitize, parts);
         let mut name = format!("flowt-{kind:?}.o");
         name.retain(|letter| !matches!(letter, '(' | ')' | ' '));

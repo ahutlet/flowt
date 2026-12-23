@@ -61,24 +61,31 @@ public to form of request: Request returns Map of Text to Text
 # Answers everyone who asks, several at the same time. It only ends if it can't
 # start, for example because another program has the address. "localhost:8080" is
 # for this computer alone, and "0.0.0.0:8080" for everyone who can reach it.
+#
+# If an answer stops with an error, that visitor gets an error page, and the
+# others don't notice.
 public to serve at address: Text by answer: (function of Request returns Response) returns nothing or fails
     server = opened at address otherwise fail
     parallel for worker in 1 to 16
         show_lines_directly
         while true
             incoming = next_request of server
-            request = request_in incoming
-            send_response (answer of request) to incoming.connection
+            response = guarded answered of incoming by answer otherwise went_wrong
+            send_response response to incoming.connection
 
 # The same with something that the answers can change. They come one after the
-# other, so that each sees what the one before it did.
+# other, so that each sees what the one before it did. One that stops with an
+# error changes nothing: each works on a copy, which is only kept if all went well.
 public to serve_with changing state: any State at address: Text by answer: (function of Request with changing State returns Response) returns nothing or fails
     server = opened at address otherwise fail
     while true
         incoming = next_request of server
-        request = request_in incoming
-        response = answer of request with changing state
-        send_response response to incoming.connection
+        done = guarded_with answered_with of incoming with changing state by answer otherwise nothing
+        if done is nothing
+            send_response went_wrong to incoming.connection
+        else
+            send_response done.response to incoming.connection
+            state = give done.state
 
 # Asking
 
@@ -110,6 +117,30 @@ thing Incoming
 thing Answer
     head: Text
     body: Text
+
+# An answer, and what it made of the state.
+thing Done of any State
+    response: Response
+    state: State
+
+to answered incoming: Incoming by answer: (function of Request returns Response) returns Response
+    return answer of (request_in incoming)
+
+to answered_with incoming: Incoming with changing state: any State by answer: (function of Request with changing State returns Response) returns Done of State
+    new = copy of state
+    response = answer of (request_in incoming) with changing new
+    return Done(response: give response, state: give new)
+
+to went_wrong returns Response
+    return plain_page of "Something went wrong here." with 500
+
+# Does a step like the ones above. If it stops with an error, the program shows
+# that and goes on, and this fails.
+to guarded step: (function of Incoming by (function of Request returns Response) returns Response) of incoming: Incoming by answer: (function of Request returns Response) returns Response or fails
+    foreign flowt_net_guarded
+
+to guarded_with step: (function of Incoming with changing State by (function of Request with changing State returns Response) returns Done of State) of incoming: Incoming with changing state: any State by answer: (function of Request with changing State returns Response) returns Done of State or fails
+    foreign flowt_net_guarded_with
 
 to opened at address: Text returns Int or fails
     foreign flowt_net_listen
