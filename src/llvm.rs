@@ -674,9 +674,13 @@ impl Writer<'_> {
 
     /// A whole number of any size as 64 bits.
     fn widened(&mut self, value: &Operand, ty: TypeId) -> String {
+        if let Operand::Whole(n) = value {
+            // What the number is, and not how its own type writes it.
+            return (*n as i64).to_string();
+        }
         let written = self.operand(value, ty);
-        match (value, self.types.get(ty)) {
-            (Operand::Whole(_), _) | (_, Type::Whole { bits: 64, .. }) => written,
+        match self.types.get(ty) {
+            Type::Whole { bits: 64, .. } => written,
             _ => {
                 let to = self.extra();
                 let extend = if self.is_signed(ty) { "sext" } else { "zext" };

@@ -1,0 +1,12 @@
+# The largest numbers of each unsigned type, written straight into a line.
+print UInt8 of 241
+print "{UInt8 of 255} {UInt16 of 65535} {UInt32 of 4294967295} {UInt64 of 18446744073709551615}"
+print "{Int8 of 127} {Int8 of -128} {Int16 of -32768} {Int32 of -2147483648}"
+print "{UInt8 of 200 with 1 decimal}"
+print Float of (UInt8 of 200)
+print Int of (UInt16 of 40000)
+items: List of Int = []
+for i in 0 to 200
+    add i to changing items
+print items[UInt8 of 200]
+print [UInt8 of 255]
