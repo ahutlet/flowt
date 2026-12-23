@@ -11,7 +11,7 @@
   <a href="https://github.com/ahutlet/flowt/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/ahutlet/flowt/ci.yml?branch=main&style=for-the-badge&label=CI" alt="CI status"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/ahutlet/flowt?style=for-the-badge" alt="Licence"></a>
   <br>
-  <a href="SPEC.md"><img src="https://img.shields.io/badge/spec-v0.7-blue?style=for-the-badge" alt="Spec version"></a>
+  <a href="SPEC.md"><img src="https://img.shields.io/badge/spec-v0.8-blue?style=for-the-badge" alt="Spec version"></a>
   <a href="SPEC.md#14-milestones"><img src="https://img.shields.io/badge/milestone-4%20of%207-blue?style=for-the-badge" alt="Milestone 4 of 7"></a>
   <a href="https://github.com/ahutlet/flowt/commits/main"><img src="https://img.shields.io/github/last-commit/ahutlet/flowt?style=for-the-badge" alt="Last commit"></a>
 </p>

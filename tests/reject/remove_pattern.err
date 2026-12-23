@@ -1,0 +1,18 @@
+E0121 tests/reject/remove_pattern.flowt line 7
+    remove at 0 from numbers
+                     ^^^^^^^
+remove changes what comes here, and Flowt always says so with the word "changing".
+Fix: write "changing" before numbers.
+E0121 tests/reject/remove_pattern.flowt line 8
+    remove 0 from changing numbers
+           ^
+remove is written "remove at _ from changing _", so "at" should come here.
+E0124 tests/reject/remove_pattern.flowt line 9
+    remove at count of names - 1 from changing names
+              ^^^^^
+A call inside another call needs parentheses, so that it is clear what belongs together.
+Fix: put ( ) around the inner call, from "count" to its last value.
+E0121 tests/reject/remove_pattern.flowt line 10
+    remove at 0
+              ^
+remove is written "remove at _ from changing _", so "from" and a value should follow here.

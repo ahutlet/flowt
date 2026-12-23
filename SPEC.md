@@ -1,4 +1,4 @@
-# Flowt language spec, v0.7
+# Flowt language spec, v0.8
 
 Files end in `.flowt`.
 
@@ -159,7 +159,16 @@ print "That is ${cost with 2 decimals}."       # That is $1.40.
 
 It rounds the number as Flowt would print it, and a half goes away from zero, so 0.125 becomes 0.13. The count is written in the code, from 0 to 20. This works only inside `{}`, because it changes how a number looks and not the number itself.
 
-A list or thing can't be printed or inserted whole yet. Print its items or fields.
+**Lists and things in text.** They look the way they are written in code, with quotes around any text in them:
+
+```flowt
+temps = [21.5, 26.0]
+print temps                             # [21.5, 26.0]
+print Reading(temp: 21.5, time: 0)      # Reading(temp: 21.5, time: 0)
+print "Seen: {["hen", "cow"]}"          # Seen: ["hen", "cow"]
+```
+
+All of it is shown, however long it is.
 
 ## 7. Operators
 
@@ -260,9 +269,10 @@ print factorial of 20
 
 Recursion that never ends stops the program with an error.
 
-Built in for v0.1: `print`, `count of`, `sum of`, `average of`, `smallest of`, `largest of`, `root of` (square root), `add _ to changing _`, `copy of`. This set is always available and won't grow. Later library functions come in with `use`, so a new one never breaks an existing program.
+Built in for v0.1: `print`, `count of`, `sum of`, `average of`, `smallest of`, `largest of`, `root of` (square root), `add _ to changing _`, `remove at _ from changing _`, `copy of`. This set is always available and won't grow after v0.1. Later library functions come in with `use`, so a new one never breaks an existing program.
 
 - `count of` counts the items of a list. The four after it work on lists of numbers. `sum`, `smallest` and `largest` give the type of the items, and `average` always gives a decimal number.
+- `add` puts a value at the end of a list. `remove at 0 from changing jobs` takes out the item at that position, and the ones after it move up. It also returns the item: `job = remove at 0 from changing jobs`. It is the only function whose result can be left unused, because taking the item out is a reason to call it.
 - `average`, `smallest` and `largest` of an empty list stop the program with a clear error. The `sum of` one is 0.
 - If one of the numbers in a list is `nan`, all four give `nan`.
 - `root of` a negative number is `nan`.
@@ -321,18 +331,29 @@ Rules:
 
 - Numbers, `Bool` and things made only of those are copied freely. In a call they go in as a copy, unless it says `changing`.
 - For lists, text and things containing them, storing an existing value needs an explicit choice: `b = give a` or `b = copy of a`. Plain `b = a` is an error that offers both.
-- New values, such as call results and written lists, move automatically: `archive [21.5, 26.0]`. So does returning a local value.
+- New values, such as call results and written lists, move automatically: `archive [21.5, 26.0]`. So does returning a local value, or a field of one.
 - `give` only goes where something takes the value: a `take` parameter, `add`, a name, a field or an item of a list. Anywhere else it is an error.
 - A `take` parameter belongs to the function, so the function can change it, keep it, return it or give it on.
 - A borrowed value can't be returned, or stored in a thing, list or name.
 - While a value is being changed, nothing else can use it. One call can't receive the same value as `changing` and in any other way, except as a copy. Changing one field counts as changing the whole thing.
 - A call with `changing` is a whole line, or everything after `=`, `print` or `return`. In the middle of a line, a change would be easy to miss.
 - A list can't be changed while a `for` loop is going through it. This applies from milestone 3, because it keeps memory safe.
-- If a value is given away in one branch, it counts as given away afterwards. Giving away an outer value inside a loop is an error, and so is giving one away after `and` or `or`, which may not run.
-- Storing a new value in a name you gave away makes it usable again.
-- Part of a list or thing can't be given away. Use `copy of`.
+- What you gave away is empty until you store a new value in it. Then it is usable again.
+- A field can be given away like a name. Until it has a new value, nothing can use the whole thing.
+- Nothing can be left empty where someone still counts on it. A loop has to fill what it gave away before it goes round again, and a function has to fill what it got as `changing` before it ends.
+- If a value is given away in one branch, it counts as given away afterwards. Giving one away after `and` or `or`, which may not run, is an error.
+- An item of a list can't be given away, because a list has no empty places. Use `copy of`, or take it out with `remove at`.
 - `give` on something that is copied freely is an error, since there is nothing to give up. Inside a function without written types it is allowed, because the same code may also run with lists.
 - Values are freed at the end of their block. Plain memory may be freed earlier.
+
+So a function can hand over something the caller lent it, as long as it leaves something in its place:
+
+```flowt
+to emptied of changing log: List of Float returns List of Float
+    old = give log
+    log = []
+    return old
+```
 
 If the compiler can't prove something is safe, it rejects the program and suggests a fix. It never guesses.
 

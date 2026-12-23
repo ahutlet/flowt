@@ -1,0 +1,19 @@
+E0121 tests/reject/method_remove.flowt line 6
+    names.pop()
+          ^^^
+Functions aren't called with a dot. A dot only reads a field.
+Fix: write "remove at _ from changing names".
+E0121 tests/reject/method_remove.flowt line 7
+    names.remove(0)
+          ^^^^^^
+Functions aren't called with a dot. A dot only reads a field.
+Fix: write "remove at _ from changing names".
+E0111 tests/reject/method_remove.flowt line 8
+    del names[0]
+        ^^^^^
+names doesn't belong here: the line was already complete before it.
+E0121 tests/reject/method_remove.flowt line 9
+    names.append("c")
+          ^^^^^^
+Functions aren't called with a dot. A dot only reads a field.
+Fix: write "add _ to changing names".

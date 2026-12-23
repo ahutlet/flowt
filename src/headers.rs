@@ -25,6 +25,8 @@ pub enum Function {
     BuiltIn(BuiltIn),
     /// `add _ to changing _`
     Add,
+    /// `remove at _ from changing _`
+    Remove,
     /// Defined by the program.
     Defined(FunctionId),
     /// Defined by a header with an error in it, which is already reported.
@@ -221,6 +223,10 @@ pub fn collect(tokens: &[Token], sources: &Sources) -> (Headers, Vec<Diagnostic>
     add.parameters[0].mode = Mode::Take;
     add.parameters[1].mode = Mode::Change;
     headers.add(add);
+    let places = [Some(Word::At), Some(Word::From)];
+    let mut remove = Header::built_in("remove", &places, Function::Remove);
+    remove.parameters[1].mode = Mode::Change;
+    headers.add(remove);
 
     let mut reader = Reader {
         tokens,

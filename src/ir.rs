@@ -227,6 +227,11 @@ pub enum Instruction {
         to: Slot,
         list: Slot,
     },
+    /// Closes the gap that an item leaves when it moves out of its list.
+    ListClose {
+        list: Slot,
+        item: Slot,
+    },
     /// Copies a value and everything in it.
     Copy {
         to: Slot,
@@ -262,4 +267,6 @@ pub enum Piece {
     /// A decimal number shown with this many decimals.
     Rounded(Operand, TypeId, u8),
     Text(Slot),
+    /// A list or a thing, shown the way it is written in code.
+    Parts(Slot),
 }

@@ -9,10 +9,10 @@ E0303 tests/reject/return_part.flowt line 11
 names belongs to whoever called first, so first can't give part of it away.
 Fix: write "return copy of names[0]".
 E0304 tests/reject/return_part.flowt line 14
-        return cow.name
-               ^^^^^^^^
-cow.name is part of something larger, and only a whole value can be given away.
-Fix: write "return copy of cow.name".
+        return cows[0].name
+               ^^^^^^^^^^^^
+cows[0].name is part of a list, and part of a list can't be given away.
+Fix: write "return copy of cows[0].name".
 E0304 tests/reject/return_part.flowt line 17
             return name
                    ^^^^

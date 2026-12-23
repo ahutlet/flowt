@@ -1,0 +1,4 @@
+# error: E0302 line 3
+names = ["a"]
+names = give names
+print names[0]

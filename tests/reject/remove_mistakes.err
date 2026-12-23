@@ -1,0 +1,36 @@
+E0222 tests/reject/remove_mistakes.flowt line 10
+        remove at 0 from changing list
+                                  ^^^^
+list belongs to whoever called first_gone, so first_gone can look at it but not change it.
+Fix: write "changing list" where first_gone is defined and called, or change a copy: "new_list = copy of list".
+E0237 tests/reject/remove_mistakes.flowt line 15
+    remove at 1.5 from changing numbers
+              ^^^
+A position in a list is a whole number, but this is a Float (a decimal number).
+E0237 tests/reject/remove_mistakes.flowt line 16
+    remove at -1 from changing numbers
+              ^^
+Items are counted from 0 up, so there is no item -1.
+Fix: count back from the end with "remove at (count of numbers - 1) from changing numbers".
+E0223 tests/reject/remove_mistakes.flowt line 17
+    remove at 0 from changing size
+                              ^^^^
+"remove" takes an item out of a list, but this is an Int (a whole number).
+E0129 tests/reject/remove_mistakes.flowt line 18
+    remove at 0 from changing [1, 2]
+                              ^^^^^^
+This is a new value that nothing keeps, so changing it would do nothing.
+Fix: store it in a name first, and change that.
+E0237 tests/reject/remove_mistakes.flowt line 19
+    remove at "a" from changing names
+              ^^^
+A position in a list is a whole number, but this is Text.
+E0203 tests/reject/remove_mistakes.flowt line 20
+    word: Text = remove at 0 from changing numbers
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+word is written as Text, but this value is an Int (a whole number).
+Fix: write "word: Int", or store another kind of value.
+E0223 tests/reject/remove_mistakes.flowt line 22
+    add 1 to changing name
+                      ^^^^
+"add" puts a value at the end of a list, but this is Text.

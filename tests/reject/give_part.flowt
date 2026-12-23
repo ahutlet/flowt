@@ -1,17 +1,29 @@
-# error: E0304 line 13
-# error: E0304 line 14
-# error: E0304 line 15
-# error: E0304 line 17
+# error: E0304 line 21
+# error: E0304 line 22
+# error: E0304 line 24
+# error: E0304 line 26
+# error: E0304 line 28
+# error: E0304 line 29
 thing Farm
     names: List of Text
     size: Int
 
+thing Region
+    farms: List of Farm
+
 to keep take log
     print "kept"
 
+to made returns Farm
+    return Farm(names: ["a"], size: 1)
+
 farm = Farm(names: ["a"], size: 1)
-keep give farm.names
 keep give farm.names[0]
 name = give farm.names[0]
 for one in farm.names
     keep give one
+region = Region(farms: [give farm])
+keep give region.farms[0].names
+for each_farm in region.farms
+    keep give each_farm.names
+keep give (made).names

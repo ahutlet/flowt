@@ -24,10 +24,11 @@ to deliver to changing shed: Shed by bags: Int
     shed.bags = shed.bags + bags
 
     # Try the waiting orders again. The ones that still don't fit wait again.
-    orders = copy of shed.waiting
+    orders = give shed.waiting
     shed.waiting = []
-    for order in orders
-        fill (copy of order) from changing shed
+    while count of orders > 0
+        order = remove at 0 from changing orders
+        fill give order from changing shed
 
 shed = Shed(bags: 30, filled: [], waiting: [])
 fill Order(farm: "Hill", bags: 12) from changing shed

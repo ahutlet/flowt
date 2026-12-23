@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use crate::ast::{BuiltIn, Compare, Math, Mode};
 use crate::ir::*;
-use crate::ownership::Frees;
+use crate::ownership::{self, Frees};
 use crate::source::Span;
 use crate::typed::{self, Body, ExpressionKind, Local, StatementKind};
 use crate::types::{TypeId, Types};
@@ -269,7 +269,7 @@ impl Lowering<'_> {
         for statement in &block.statements {
             self.statement(&statement.kind);
         }
-        self.free_locals(&self.frees.at_end[&block.id]);
+        self.free_places(&self.frees.at_end[&block.id]);
     }
 
     fn free(&mut self, slot: Slot) {
@@ -278,9 +278,16 @@ impl Lowering<'_> {
         }
     }
 
-    fn free_locals(&mut self, locals: &[Local]) {
-        for local in locals {
-            self.free(self.slot_of(*local));
+    fn free_places(&mut self, places: &[ownership::Place]) {
+        for place in places {
+            let mut slot = self.slot_of(place.local);
+            for step in &place.steps {
+                let ownership::Step::Field(field) = step else {
+                    unreachable!("an item is only freed with its list");
+                };
+                slot = self.field(slot, *field);
+            }
+            self.free(slot);
         }
     }
 
@@ -296,12 +303,11 @@ impl Lowering<'_> {
                 id, local, value, ..
             } => {
                 let slot = self.slot_of(*local);
-                let has_value = !self.frees.into_empty.contains(id);
-                self.replace(value, has_value, |_| slot);
+                self.replace(*id, value, |_| slot);
             }
-            StatementKind::StoreInto { place, value } => {
+            StatementKind::StoreInto { id, place, value } => {
                 let (slot, steps) = self.steps(place);
-                self.replace(value, true, |lowering| lowering.reach(slot, steps));
+                self.replace(*id, value, |lowering| lowering.reach(slot, steps));
             }
             StatementKind::Add { list, value } => self.add(list, value),
             StatementKind::Print(pieces) => {
@@ -327,7 +333,7 @@ impl Lowering<'_> {
                 }
                 match otherwise {
                     Some(body) => self.block(body),
-                    None => self.free_locals(&self.frees.at_skip[&branches[0].1.id]),
+                    None => self.free_places(&self.frees.at_skip[&branches[0].1.id]),
                 }
                 self.end(End::Jump(after));
                 self.current = after;
@@ -356,13 +362,14 @@ impl Lowering<'_> {
                 let check = self.new_block();
                 let inside = self.new_block();
                 let after = self.new_block();
+                let done = self.new_block();
                 self.end(End::Jump(check));
                 self.current = check;
-                self.branch(condition, inside, after);
+                self.branch(condition, inside, done);
                 self.current = inside;
                 self.loop_body(body, check, after);
                 self.end(End::Jump(check));
-                self.current = after;
+                self.loop_done(body, done, after);
             }
             StatementKind::Break(id) => {
                 let target = self.loops.last().expect("inside a loop").after;
@@ -374,13 +381,20 @@ impl Lowering<'_> {
             }
             StatementKind::Return(id, value) => {
                 let result = value.as_ref().and_then(|value| self.returned(value));
-                self.free_locals(&self.frees.on_leave[id]);
+                self.free_places(&self.frees.on_leave[id]);
                 self.end(End::Return(result));
                 self.current = self.new_block();
             }
-            StatementKind::Call(call) => {
-                self.call(call, None);
-            }
+            StatementKind::Call(call) => match &call.kind {
+                ExpressionKind::Remove(item) => {
+                    let (list, item) = self.found(item);
+                    self.free(item);
+                    self.push(Instruction::ListClose { list, item });
+                }
+                _ => {
+                    self.call(call, None);
+                }
+            },
         }
     }
 
@@ -389,21 +403,42 @@ impl Lowering<'_> {
         let Some(to) = self.result_slot else {
             return Some(self.expression(value));
         };
-        match value.kind {
-            ExpressionKind::Local(local) if !self.types.copies_freely(value.ty) => {
-                let from = self.slot_of(local);
-                self.push(Instruction::Move { to, from });
-            }
-            _ => self.build(to, value),
+        match value.is_place() && !self.types.copies_freely(value.ty) {
+            true => self.move_out(to, value),
+            false => self.build(to, value),
         }
         None
     }
 
+    /// Moves a value out of a name, or a field of what a name holds.
+    fn move_out(&mut self, to: Slot, value: &typed::Expression) {
+        let from = self.given(value);
+        self.push(Instruction::Move { to, from });
+    }
+
+    fn given(&mut self, value: &typed::Expression) -> Slot {
+        let mut temporaries = Vec::new();
+        let slot = self.borrow(value, &mut temporaries);
+        assert!(
+            temporaries.is_empty(),
+            "only a name or a field can be given away"
+        );
+        slot
+    }
+
     fn leave(&mut self, id: typed::LeaveId, target: BlockId) {
-        self.free_locals(&self.frees.on_leave[&id]);
+        self.free_places(&self.frees.on_leave[&id]);
         self.end(End::Jump(target));
         // Anything after this can't run, but it still needs somewhere to go.
         self.current = self.new_block();
+    }
+
+    /// The way out of a loop that isn't a `break`.
+    fn loop_done(&mut self, body: &typed::Block, done: BlockId, after: BlockId) {
+        self.current = done;
+        self.free_places(&self.frees.at_done[&body.id]);
+        self.end(End::Jump(after));
+        self.current = after;
     }
 
     fn loop_body(&mut self, body: &typed::Block, next: BlockId, after: BlockId) {
@@ -427,6 +462,7 @@ impl Lowering<'_> {
         let inside = self.new_block();
         let next = self.new_block();
         let count = self.new_block();
+        let done = self.new_block();
         let after = self.new_block();
 
         self.push(Instruction::Store {
@@ -437,7 +473,7 @@ impl Lowering<'_> {
         self.end(End::Branch {
             condition,
             yes: inside,
-            no: after,
+            no: done,
         });
 
         self.current = inside;
@@ -449,14 +485,14 @@ impl Lowering<'_> {
         let condition = self.compare(Compare::Is, ty, now, last);
         self.end(End::Branch {
             condition,
-            yes: after,
+            yes: done,
             no: count,
         });
 
         self.current = count;
         self.count_up(counter, ty, now);
         self.end(End::Jump(inside));
-        self.current = after;
+        self.loop_done(body, done, after);
     }
 
     fn count_up(&mut self, counter: Slot, ty: TypeId, from: Operand) {
@@ -473,8 +509,9 @@ impl Lowering<'_> {
         let mut temporaries = Vec::new();
         let list = self.borrow(list, &mut temporaries);
         let next = self.new_block();
+        let done = self.new_block();
         let after = self.new_block();
-        self.each_item(list, 0, next, after, |lowering, item| {
+        self.each_item(list, 0, next, done, |lowering, item| {
             if lowering.types.is_single(lowering.slots[item.0 as usize].ty) {
                 let value = lowering.load(item);
                 let to = lowering.slot_of(local);
@@ -486,6 +523,7 @@ impl Lowering<'_> {
             }
             lowering.loop_body(body, next, after);
         });
+        self.loop_done(body, done, after);
         self.done(temporaries);
     }
 
@@ -531,13 +569,12 @@ impl Lowering<'_> {
         self.moved_out(counter);
     }
 
-    /// Puts a new value in a place that already `has_value`, or gave it away.
-    /// The new value may use the old one, so it is complete before the old one
-    /// goes.
+    /// Puts a new value in a place that may have an old one. The new value may
+    /// use it, so that is complete before the old one goes.
     fn replace(
         &mut self,
+        store: typed::StoreId,
         value: &typed::Expression,
-        has_value: bool,
         place: impl FnOnce(&mut Self) -> Slot,
     ) {
         if self.types.is_single(value.ty) {
@@ -549,8 +586,9 @@ impl Lowering<'_> {
         let from = self.temporary(value.ty);
         self.build(from, value);
         let to = place(self);
-        if has_value {
-            self.free(to);
+        match self.frees.before_store.get(&store) {
+            Some(left) => self.free_places(left),
+            None => self.free(to),
         }
         self.push(Instruction::Move { to, from });
         self.moved_out(from);
@@ -578,6 +616,15 @@ impl Lowering<'_> {
                 self.moved_out(from);
             }
         }
+    }
+
+    /// The list that an item is taken out of, and where the item is.
+    fn found(&mut self, item: &typed::Expression) -> (Slot, Slot) {
+        let (slot, mut steps) = self.steps(item);
+        let at = steps.pop();
+        let list = self.reach(slot, steps);
+        let item = self.reach(list, at.into_iter().collect());
+        (list, item)
     }
 
     // Places
@@ -789,6 +836,12 @@ impl Lowering<'_> {
                 self.done(temporaries);
                 result
             }
+            ExpressionKind::Remove(item) => {
+                let (list, item) = self.found(item);
+                let value = self.load(item);
+                self.push(Instruction::ListClose { list, item });
+                value
+            }
             ExpressionKind::Call(..) => self
                 .call(expression, None)
                 .expect("the type checker made sure there is a result"),
@@ -845,9 +898,7 @@ impl Lowering<'_> {
                 continue;
             }
             lowered.push(Argument::Place(match (mode, &value.kind) {
-                (Mode::Take, ExpressionKind::Give(given)) => {
-                    self.slot_of(root(given).expect("only a name can be given away"))
-                }
+                (Mode::Take, ExpressionKind::Give(given)) => self.given(given),
                 (Mode::Take, _) => {
                     let slot = self.temporary(value.ty);
                     self.build(slot, value);
@@ -1066,10 +1117,7 @@ impl Lowering<'_> {
             ExpressionKind::Text(pieces) => self.text(to, pieces),
             // A new value needs no copy.
             ExpressionKind::Copy(value) => self.build(to, value),
-            ExpressionKind::Give(given) => {
-                let from = self.slot_of(root(given).expect("only a name can be given away"));
-                self.push(Instruction::Move { to, from });
-            }
+            ExpressionKind::Give(given) => self.move_out(to, given),
             ExpressionKind::Local(_) | ExpressionKind::Field(..) | ExpressionKind::Item(..) => {
                 let mut temporaries = Vec::new();
                 let from = self.borrow(value, &mut temporaries);
@@ -1078,6 +1126,11 @@ impl Lowering<'_> {
             }
             ExpressionKind::Call(..) => {
                 self.call(value, Some(to));
+            }
+            ExpressionKind::Remove(item) => {
+                let (list, from) = self.found(item);
+                self.push(Instruction::Move { to, from });
+                self.push(Instruction::ListClose { list, item: from });
             }
             ExpressionKind::List(items) => {
                 let count = items.len();
@@ -1135,7 +1188,17 @@ impl Lowering<'_> {
                 typed::Piece::Value(value) if self.types.is_single(value.ty) => {
                     Piece::Value(self.expression(value), value.ty)
                 }
-                typed::Piece::Value(value) => Piece::Text(self.borrow(value, temporaries)),
+                typed::Piece::Value(value) if value.ty == Types::TEXT => {
+                    Piece::Text(self.borrow(value, temporaries))
+                }
+                typed::Piece::Value(value) => {
+                    let parts = Piece::Parts(self.borrow(value, temporaries));
+                    let to = self.temporary(Types::TEXT);
+                    let pieces = vec![parts];
+                    self.push(Instruction::TextBuild { to, pieces });
+                    temporaries.push(to);
+                    Piece::Text(to)
+                }
             };
             lowered.push(last);
         }

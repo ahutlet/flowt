@@ -1,0 +1,23 @@
+# error: E0301 line 14
+# error: E0301 line 21
+thing Farm
+    owner: Text
+    cows: List of Text
+
+to keep take list: List of Text
+    print "kept"
+
+to test of n: Int
+    farm = Farm(owner: "Ann", cows: ["Bess"])
+    if n is 1, keep give farm.cows
+    print farm.owner
+    print count of farm.cows
+    farm = Farm(owner: "Ann", cows: ["Bess"])
+    if n is 1
+        keep give farm.cows
+    else
+        other = give farm
+        print other.owner
+    print farm.owner
+
+test of 1

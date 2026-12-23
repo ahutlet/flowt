@@ -495,7 +495,7 @@ impl<'a> Parser<'a> {
         let is_call = matches!(
             value.kind,
             ExpressionKind::Call {
-                function: Function::Defined(_) | Function::Add,
+                function: Function::Defined(_) | Function::Add | Function::Remove,
                 ..
             }
         );
@@ -1390,6 +1390,9 @@ impl<'a> Parser<'a> {
             return self.error(match &text[..] {
                 "append" | "push" | "add" | "insert" => {
                     error.fix(format!("write \"add _ to changing {source}\"."))
+                }
+                "pop" | "remove" | "delete" => {
+                    error.fix(format!("write \"remove at _ from changing {source}\"."))
                 }
                 "count" | "len" | "length" | "size" => {
                     error.fix(format!("write \"count of {source}\"."))

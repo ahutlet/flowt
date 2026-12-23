@@ -1,0 +1,8 @@
+to emptied of changing log: List of Float returns List of Float
+    old = give log
+    log = []
+    return old
+
+log = [21.5, 26.0]
+old = emptied of changing log
+print "{count of old} {count of log}"

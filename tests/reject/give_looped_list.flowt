@@ -1,0 +1,28 @@
+# error: E0305 line 14
+# error: E0305 line 19
+# error: E0305 line 22
+# A list has to stay while a loop goes through it.
+thing Box
+    label: Text
+    items: List of Text
+
+to keep take list: List of Text
+    print "kept"
+
+list = ["a"]
+for name in list
+    keep give list
+    break
+box = Box(label: "a", items: ["a"])
+for name in box.items
+    print name
+    keep give box.items
+    break
+for name in box.items
+    other = give box
+    print name
+    break
+for name in box.items
+    label = give box.label
+    print name
+    box.label = give label

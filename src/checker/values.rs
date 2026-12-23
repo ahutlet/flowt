@@ -90,6 +90,7 @@ impl<'a> Checker<'a> {
                     );
                     return self.unknown(span);
                 }
+                Function::Remove => return self.remove(span, arguments),
                 Function::Defined(id) => return self.call(span, *id, arguments, true),
                 Function::Broken => unreachable!("the parser rejects these calls"),
             },
@@ -351,20 +352,58 @@ impl<'a> Checker<'a> {
     ) -> Expression {
         let list = self.expression(list);
         let position = self.expression(position);
+        if !matches!(self.types.get(list.ty), Type::List(_) | Type::Unknown) {
+            let described = self.types.described(list.ty);
+            self.error(Diagnostic::new(
+                Code::E0236,
+                list.span,
+                format!("Only a list has numbered items, but this is {described}."),
+            ));
+            return self.unknown(span);
+        }
         let source = self.sources.text(list.span);
-        let item = match self.types.get(list.ty) {
-            Type::List(item) => item,
-            Type::Unknown => Types::UNKNOWN,
-            _ => {
-                let described = self.types.described(list.ty);
-                self.error(Diagnostic::new(
-                    Code::E0236,
-                    list.span,
-                    format!("Only a list has numbered items, but this is {described}."),
-                ));
-                return self.unknown(span);
-            }
+        let last = |back| format!("{source}[count of {source} - {back}]");
+        self.item_at(span, list, position, last)
+    }
+
+    /// `remove at 0 from changing jobs`
+    pub(super) fn remove(&mut self, span: Span, arguments: &[ast::Expression]) -> Expression {
+        let position = self.expression(&arguments[0]);
+        let Some(list) = self.place(&arguments[1]) else {
+            return self.unknown(span);
         };
+        if !matches!(self.types.get(list.ty), Type::List(_) | Type::Unknown) {
+            let described = self.types.described(list.ty);
+            self.error(Diagnostic::new(
+                Code::E0223,
+                list.span,
+                format!("\"remove\" takes an item out of a list, but this is {described}."),
+            ));
+            return self.unknown(span);
+        }
+        let source = self.sources.text(list.span);
+        let last = |back| format!("remove at (count of {source} - {back}) from changing {source}");
+        let item = self.item_at(span, list, position, last);
+        Expression {
+            ty: item.ty,
+            span,
+            kind: match item.kind {
+                ExpressionKind::Item(..) => ExpressionKind::Remove(Box::new(item)),
+                other => other,
+            },
+        }
+    }
+
+    /// An item of a list. `from_end` is how to write the last one, or the ones
+    /// before it.
+    fn item_at(
+        &mut self,
+        span: Span,
+        list: Expression,
+        position: Expression,
+        from_end: impl Fn(i128) -> String,
+    ) -> Expression {
+        let item = self.types.item(list.ty).unwrap_or(Types::UNKNOWN);
         if !self.types.is_whole(position.ty) && position.ty != Types::UNKNOWN {
             self.error(Diagnostic::new(
                 Code::E0237,
@@ -385,8 +424,8 @@ impl<'a> Checker<'a> {
                 format!("Items are counted from 0 up, so there is no item {n}."),
             );
             self.error(error.fix(format!(
-                "count back from the end with \"{source}[count of {source} - {}]\".",
-                -n
+                "count back from the end with \"{}\".",
+                from_end(-n)
             )));
         }
         Expression {
@@ -679,9 +718,7 @@ impl<'a> Checker<'a> {
     /// The parts of a text, or of any value on its way into one.
     pub(super) fn pieces_of(&mut self, value: &ast::Expression) -> Vec<Piece> {
         let ast::ExpressionKind::Text(written) = &value.kind else {
-            let value = self.expression(value);
-            self.check_shown(&value);
-            return vec![Piece::Value(value)];
+            return vec![Piece::Value(self.expression(value))];
         };
         let mut pieces = Vec::new();
         for piece in written {
@@ -697,27 +734,6 @@ impl<'a> Checker<'a> {
             }
         }
         pieces
-    }
-
-    fn check_shown(&mut self, value: &Expression) {
-        let source = self.sources.text(value.span);
-        let fix = match self.types.get(value.ty) {
-            Type::List(_) => {
-                format!("go through it with \"for item in {source}\", and print each item.")
-            }
-            Type::Thing => {
-                let first = &self.types.fields(value.ty)[0].name;
-                format!("show its fields one by one, such as {source}.{first}.")
-            }
-            _ => return,
-        };
-        let what = self.types.with_article(value.ty);
-        let error = Diagnostic::new(
-            Code::E0243,
-            value.span,
-            format!("This is {what}, and Flowt can't show all of it at once yet."),
-        );
-        self.error(error.fix(fix));
     }
 
     // Operators

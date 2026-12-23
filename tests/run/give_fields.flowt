@@ -1,0 +1,58 @@
+# A field can be given away, and then it needs a new value.
+thing Barn
+    name: Text
+    cows: List of Text
+
+thing Farm
+    owner: Text
+    barn: Barn
+    notes: List of Text
+    size: Int
+
+to keep take list: List of Text
+    print "kept {count of list}: {list[0]}"
+
+to moved with changing farm: Farm returns List of Text
+    old = give farm.barn.cows
+    farm.barn.cows = ["new"]
+    return old
+
+to only_name of take farm: Farm returns Text
+    return farm.barn.name
+
+to only_barn returns Barn
+    farm = Farm(owner: "Kim", barn: Barn(name: "South", cows: ["x"]), notes: ["n"], size: 3)
+    keep give farm.notes
+    return farm.barn
+
+farm = Farm(owner: "Ann", barn: Barn(name: "North", cows: ["Bess", "Daisy"]), notes: ["dry"], size: 5)
+keep give farm.notes
+print "{farm.owner} {farm.barn.name} {farm.size}"
+farm.notes = ["wet", "cold"]
+print farm.notes[1]
+
+# The other fields can be used and changed while one is empty.
+cows = give farm.barn.cows
+add "still dry" to changing farm.notes
+farm.barn.name = "West {farm.barn.name}"
+farm.size = farm.size + 1
+print "{farm.barn.name} {farm.size} {count of farm.notes} {cows[1]}"
+farm.barn.cows = give cows
+
+# A new value for the whole thing fills its fields too.
+keep give farm.notes
+farm.barn = Barn(name: "East", cows: give farm.barn.cows)
+farm = Farm(owner: give farm.owner, barn: give farm.barn, notes: ["again"], size: farm.size)
+print "{farm.owner} {farm.barn.name} {farm.barn.cows[0]} {farm.notes[0]} {farm.size}"
+
+old = moved with changing farm
+print "{old[0]} {farm.barn.cows[0]}"
+
+# What is left is freed, with or without a new value.
+barn = give farm.barn
+print barn.name
+other = Farm(owner: "Lee", barn: give barn, notes: [], size: 1)
+if other.size is 1, keep give other.barn.cows
+print only_name of Farm(owner: "Ola", barn: Barn(name: "Hill", cows: []), notes: ["z"], size: 2)
+south = only_barn
+print "{south.name} {south.cows[0]}"

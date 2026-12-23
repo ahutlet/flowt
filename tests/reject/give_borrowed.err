@@ -1,19 +1,14 @@
-E0303 tests/reject/give_borrowed.flowt line 9
+E0303 tests/reject/give_borrowed.flowt line 11
         keep give names
              ^^^^^^^^^^
 names belongs to whoever called hand, so hand can't give it away.
 Fix: write "(copy of names)", or "take names" in the first line of hand.
-E0303 tests/reject/give_borrowed.flowt line 12
-        keep give names
-             ^^^^^^^^^^
-names belongs to whoever called pass, so pass can't give it away.
-Fix: write "(copy of names)".
-E0303 tests/reject/give_borrowed.flowt line 13
-        other = give names
-                ^^^^^^^^^^
-names belongs to whoever called pass, so pass can't give it away.
-Fix: write "copy of names".
 E0303 tests/reject/give_borrowed.flowt line 14
+        keep give farm.names
+             ^^^^^^^^^^^^^^^
+farm belongs to whoever called hand_part, so hand_part can't give part of it away.
+Fix: write "(copy of farm.names)", or "take farm" in the first line of hand_part.
+E0303 tests/reject/give_borrowed.flowt line 17
         return names
                ^^^^^
 names belongs to whoever called pass, so pass can't give it away.

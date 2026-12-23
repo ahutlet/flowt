@@ -5,8 +5,13 @@
 //! that uses a value after giving it away, gives away what it doesn't own, or
 //! changes something that is still in use, and it works out where each value is
 //! freed.
+//!
+//! What gives its value away is empty until something new is stored there. That
+//! is allowed anywhere, as long as nothing can come across the empty place: a
+//! loop fills it before going round again, and a function fills what belongs to
+//! its caller before it ends.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 
 use crate::ast::Mode;
 use crate::diagnostic::{Code, Diagnostic};
@@ -16,21 +21,23 @@ use crate::types::{Type, TypeId, Types};
 
 /// Which values to free in one body.
 ///
-/// Whether a name still has its value is always known here, so a running
+/// Whether a place still has its value is always known here, so a running
 /// program never has to keep track: where two paths meet and only one of them
 /// gave a value away, the other one frees it.
 #[derive(Default)]
 pub struct Frees {
     /// When a block reaches its end.
-    pub at_end: HashMap<BlockId, Vec<Local>>,
+    pub at_end: HashMap<BlockId, Vec<Place>>,
     /// When an `if` without `else` runs none of its branches. This goes by the
     /// first branch.
-    pub at_skip: HashMap<BlockId, Vec<Local>>,
+    pub at_skip: HashMap<BlockId, Vec<Place>>,
+    /// When a loop ends without `break`. This goes by its body.
+    pub at_done: HashMap<BlockId, Vec<Place>>,
     /// When `break`, `continue` or `return` leaves the blocks it is in.
-    pub on_leave: HashMap<LeaveId, Vec<Local>>,
-    /// Stores into a name that gave its value away, so there is nothing to
-    /// free before them.
-    pub into_empty: HashSet<StoreId>,
+    pub on_leave: HashMap<LeaveId, Vec<Place>>,
+    /// What a store replaces, for a place that gave away all or some of it.
+    /// Every other store frees the whole old value.
+    pub before_store: HashMap<StoreId, Vec<Place>>,
 }
 
 /// Checks one function, or the top level.
@@ -54,6 +61,7 @@ pub fn check(body: &Body, types: &Types, sources: &Sources) -> (Frees, Vec<Diagn
         ..OpenBlock::default()
     };
     checker.block(&body.block, open, &[]);
+    checker.check_filled();
     (checker.frees, checker.errors)
 }
 
@@ -61,16 +69,26 @@ pub fn check(body: &Body, types: &Types, sources: &Sources) -> (Frees, Vec<Diagn
 struct OpenBlock {
     /// The names created in it.
     locals: Vec<Local>,
-    is_loop: bool,
-    /// For a loop, the names that had given their value away when it started.
-    empty_before: Vec<Local>,
+    /// For the body of a loop.
+    going_round: Option<Round>,
 }
+
+/// What a loop needs to go round again, and what it knows when it ends.
+#[derive(Default)]
+struct Round {
+    /// What was empty when it started.
+    before: Empty,
+    /// Every `break`, and what is empty there.
+    breaks: Vec<(LeaveId, Empty)>,
+}
+
+/// The places that gave their value away. None of them is inside another.
+type Empty = BTreeMap<Place, Given>;
 
 /// What is known at one point of a path through the body.
 #[derive(Clone, Default)]
 struct State {
-    /// The names that gave their value away.
-    given: BTreeMap<Local, Given>,
+    given: Empty,
     /// Nothing after this point runs.
     ended: bool,
 }
@@ -79,6 +97,8 @@ struct State {
 struct Given {
     /// `give temps`
     span: Span,
+    /// `temps`
+    value: Span,
     /// The call or line it is in.
     around: Span,
 }
@@ -109,21 +129,28 @@ enum Into<'a> {
 }
 
 /// A name, or a part of what it holds.
-#[derive(Clone)]
-struct Place {
-    local: Local,
-    steps: Vec<Step>,
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Place {
+    pub local: Local,
+    pub steps: Vec<Step>,
 }
 
 /// One step into a value. Which item it is can't be known here, so every item
 /// of a list counts as the same one.
-#[derive(Clone, Copy, PartialEq)]
-enum Step {
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Step {
     Field(u32),
     Item,
 }
 
 impl Place {
+    fn all_of(local: Local) -> Place {
+        Place {
+            local,
+            steps: Vec::new(),
+        }
+    }
+
     /// Nothing if the value isn't in a name.
     fn of(value: &Expression) -> Option<Place> {
         let mut steps = Vec::new();
@@ -154,6 +181,23 @@ impl Place {
     fn overlaps(&self, other: &Place) -> bool {
         self.local == other.local && self.steps.iter().zip(&other.steps).all(|(a, b)| a == b)
     }
+
+    /// Whether `other` is this place, or part of it.
+    fn contains(&self, other: &Place) -> bool {
+        self.local == other.local && other.steps.starts_with(&self.steps)
+    }
+
+    fn is_in_list(&self) -> bool {
+        self.steps.contains(&Step::Item)
+    }
+}
+
+/// Adds a place to those that are empty.
+fn add_empty(empty: &mut Empty, place: &Place, given: Given) {
+    if !empty.keys().any(|other| other.contains(place)) {
+        empty.retain(|other, _| !place.contains(other));
+        empty.insert(place.clone(), given);
+    }
 }
 
 struct Checker<'a> {
@@ -183,66 +227,200 @@ impl<'a> Checker<'a> {
         }
         let open = self.open.last_mut().expect("pushed above");
         open.locals.retain(|local| !keeps.contains(local));
-        let frees = self.owned(true);
-        let open = self.open.pop().expect("pushed above");
-        // Only a loop also frees what is outside its block.
-        let frees = match open.is_loop {
-            true => frees,
-            false => self.with_values(open.locals.iter().rev()),
+        let locals: Vec<Local> = open.locals.iter().rev().copied().collect();
+        let is_loop = open.going_round.is_some();
+        let frees = match is_loop {
+            true => {
+                self.check_round();
+                self.before_next_round()
+            }
+            false => self.full_locals(&locals),
         };
-        for local in &open.locals {
-            self.state.given.remove(local);
-        }
         self.frees.at_end.insert(block.id, frees);
+        if !is_loop {
+            self.open.pop();
+            self.forget(&locals);
+        }
     }
 
-    /// The body of a loop. It may not run at all, or run again, so a name that
-    /// was empty before it is empty again at its end.
+    /// Names that end can't be empty any more.
+    fn forget(&mut self, locals: &[Local]) {
+        let given = &mut self.state.given;
+        given.retain(|place, _| !locals.contains(&place.local));
+    }
+
+    /// The body of a loop. It may not run at all, or run again, so each time
+    /// round it starts with the same places empty.
     fn loop_body(&mut self, body: &Block) {
         let before = self.state.clone();
-        let open = self.open_loop();
+        let open = OpenBlock {
+            locals: Vec::new(),
+            going_round: Some(Round {
+                before: before.given.clone(),
+                breaks: Vec::new(),
+            }),
+        };
         self.block(body, open, &[]);
-        self.state = before;
-    }
+        let open = self.open.pop().expect("a loop leaves its block open");
+        let round = open.going_round.expect("set above");
 
-    fn open_loop(&self) -> OpenBlock {
-        OpenBlock {
-            is_loop: true,
-            empty_before: self.state.given.keys().copied().collect(),
-            ..OpenBlock::default()
+        // What is empty after it on one of the ways out is empty on all.
+        let mut after = before.given.clone();
+        for (_, empty) in &round.breaks {
+            for (place, given) in empty {
+                add_empty(&mut after, place, *given);
+            }
         }
+        for (id, empty) in &round.breaks {
+            let frees = self.full_parts(after.keys(), empty);
+            let on_leave = self.frees.on_leave.get_mut(id);
+            on_leave.expect("the loop was checked").extend(frees);
+        }
+        let frees = self.full_parts(after.keys(), &before.given);
+        self.frees.at_done.insert(body.id, frees);
+        self.state = State {
+            given: after,
+            ..before
+        };
     }
 
     fn create(&mut self, local: Local) {
-        self.state.given.remove(&local);
+        self.forget(&[local]);
         let block = self.open.last_mut().expect("a block is open");
         block.locals.push(local);
     }
 
-    fn copies_freely(&self, local: Local) -> bool {
-        self.types.copies_freely(self.body.local(local).ty)
+    /// What there is to free in these places when others are empty.
+    fn full_parts<'p>(
+        &self,
+        places: impl IntoIterator<Item = &'p Place>,
+        empty: &Empty,
+    ) -> Vec<Place> {
+        let mut full = Vec::new();
+        for place in places {
+            let mut ty = self.body.local(place.local).ty;
+            for step in &place.steps {
+                let Step::Field(field) = step else {
+                    unreachable!("an item of a list is never empty");
+                };
+                ty = self.types.fields(ty)[*field as usize].ty;
+            }
+            self.add_full(place.clone(), ty, empty, &mut full);
+        }
+        full
     }
 
-    /// Those of these names that hold something to free.
-    fn with_values<'l>(&self, locals: impl Iterator<Item = &'l Local>) -> Vec<Local> {
-        locals
-            .copied()
-            .filter(|local| !self.copies_freely(*local) && !self.state.given.contains_key(local))
-            .collect()
+    fn add_full(&self, place: Place, ty: TypeId, empty: &Empty, full: &mut Vec<Place>) {
+        if self.types.copies_freely(ty) || empty.keys().any(|other| other.contains(&place)) {
+            return;
+        }
+        if !empty.keys().any(|other| place.contains(other)) {
+            full.push(place);
+            return;
+        }
+        for (field, info) in (0..).zip(self.types.fields(ty)) {
+            let mut part = place.clone();
+            part.steps.push(Step::Field(field));
+            self.add_full(part, info.ty, empty, full);
+        }
+    }
+
+    fn full_locals(&self, locals: &[Local]) -> Vec<Place> {
+        let places: Vec<Place> = locals.iter().copied().map(Place::all_of).collect();
+        self.full_parts(&places, &self.state.given)
     }
 
     /// Everything to free when all open blocks end, or only those inside the
     /// innermost loop.
-    fn owned(&self, only_loop: bool) -> Vec<Local> {
-        let mut owned = Vec::new();
+    fn owned(&self, only_loop: bool) -> Vec<Place> {
+        let mut locals = Vec::new();
         for block in self.open.iter().rev() {
-            owned.extend(self.with_values(block.locals.iter().rev()));
-            if block.is_loop && only_loop {
-                owned.extend(self.with_values(block.empty_before.iter()));
+            locals.extend(block.locals.iter().rev());
+            if block.going_round.is_some() && only_loop {
                 break;
             }
         }
-        owned
+        self.full_locals(&locals)
+    }
+
+    fn round(&mut self) -> &mut Round {
+        let mut blocks = self.open.iter_mut().rev();
+        let round = blocks.find_map(|block| block.going_round.as_mut());
+        round.expect("inside a loop")
+    }
+
+    /// Everything to free before the innermost loop goes round again.
+    fn before_next_round(&mut self) -> Vec<Place> {
+        let round = std::mem::take(self.round());
+        let mut frees = self.owned(true);
+        frees.extend(self.full_parts(round.before.keys(), &self.state.given));
+        *self.round() = round;
+        frees
+    }
+
+    /// What was full when the loop started has to be full again before the next
+    /// time round.
+    fn check_round(&mut self) {
+        if self.state.ended {
+            return;
+        }
+        let round = std::mem::take(self.round());
+        for (place, given) in &self.state.given {
+            let was_empty = round.before.keys().any(|empty| empty.contains(place));
+            if self.is_outside_loop(place.local) && !was_empty && !self.reported(given.span) {
+                let what = self.sources.text(given.value);
+                let error = Diagnostic::new(
+                    Code::E0309,
+                    given.span,
+                    format!(
+                        "{what} is from before this loop, so the next time round there is nothing left to give away."
+                    ),
+                );
+                let copy = self.copy_instead(given);
+                let error = error.fix(format!(
+                    "write \"{copy}\", or store a new value in {what} after this."
+                ));
+                self.errors.push(error);
+            }
+        }
+        *self.round() = round;
+    }
+
+    /// Whether this is already an error on another path.
+    fn reported(&self, span: Span) -> bool {
+        self.errors.iter().any(|error| error.span == span)
+    }
+
+    /// A function only borrows what it may change, so the caller has to find a
+    /// value there when the function ends.
+    fn check_filled(&mut self) {
+        if self.state.ended {
+            return;
+        }
+        for (place, given) in &self.state.given {
+            if self.mode(place.local) != Some(Mode::Change) || self.reported(given.span) {
+                continue;
+            }
+            let source = self.sources.text(given.value);
+            let what = match place.steps.is_empty() {
+                true => "it",
+                false => source,
+            };
+            let name = self.name(place.local);
+            let function = &self.body.name_text;
+            let error = Diagnostic::new(
+                Code::E0311,
+                given.span,
+                format!(
+                    "{name} belongs to whoever called {function}, so {what} needs a new value before {function} ends."
+                ),
+            );
+            let copy = self.copy_instead(given);
+            let error = error.fix(format!(
+                "store a new value in {source} after this, or write \"{copy}\"."
+            ));
+            self.errors.push(error);
+        }
     }
 
     /// Brings the paths of an `if` together. A value given away on one of them
@@ -252,19 +430,16 @@ impl<'a> Checker<'a> {
             ended: paths.iter().all(|(_, path)| path.ended),
             ..State::default()
         };
-        for (_, path) in &paths {
-            if !path.ended {
-                for (local, given) in &path.given {
-                    joined.given.entry(*local).or_insert(*given);
-                }
+        for (_, path) in paths.iter().filter(|(_, path)| !path.ended) {
+            for (place, given) in &path.given {
+                add_empty(&mut joined.given, place, *given);
             }
         }
         for (block, path) in paths {
-            let mut frees = Vec::new();
-            if !path.ended {
-                self.state = path;
-                frees = self.with_values(joined.given.keys());
-            }
+            let frees = match path.ended {
+                true => Vec::new(),
+                false => self.full_parts(joined.given.keys(), &path.given),
+            };
             match block {
                 Some(block) => {
                     let at_end = self.frees.at_end.get_mut(&block);
@@ -293,19 +468,20 @@ impl<'a> Checker<'a> {
                     self.create(*local);
                     return;
                 }
-                let place = Place {
-                    local: *local,
-                    steps: Vec::new(),
-                };
+                let place = Place::all_of(*local);
                 self.check_change(&place, statement.span);
-                if self.state.given.remove(local).is_some() {
-                    self.frees.into_empty.insert(*id);
-                }
+                self.fill(*id, &place);
             }
-            StatementKind::StoreInto { place, value } => {
+            StatementKind::StoreInto { id, place, value } => {
                 self.positions(place);
                 self.keep_whole(value, Into::Part);
-                self.change(place);
+                if let Some(stored) = Place::of(place) {
+                    // Only what is around it has to be there.
+                    let around = |empty: &Place| !stored.contains(empty);
+                    self.check_full(place, &stored, around);
+                    self.check_change(&stored, place.span);
+                    self.fill(*id, &stored);
+                }
             }
             StatementKind::Add { list, value } => {
                 self.keep(value, Into::Call);
@@ -369,28 +545,44 @@ impl<'a> Checker<'a> {
             }
             StatementKind::While { condition, body } => {
                 self.around = Some(condition.span);
-                let open = self.open_loop();
-                self.open.push(open);
+                let before = self.state.clone();
+                self.open.push(OpenBlock {
+                    locals: Vec::new(),
+                    going_round: Some(Round {
+                        before: before.given.clone(),
+                        breaks: Vec::new(),
+                    }),
+                });
                 self.look(condition);
+                self.check_round();
                 self.open.pop();
+                self.state = before;
                 self.loop_body(body);
             }
-            StatementKind::Break(id) | StatementKind::Continue(id) => {
-                self.frees.on_leave.insert(*id, self.owned(true));
+            StatementKind::Break(id) => {
+                let frees = self.owned(true);
+                self.frees.on_leave.insert(*id, frees);
+                let given = self.state.given.iter();
+                let outside = given
+                    .filter(|(place, _)| self.is_outside_loop(place.local))
+                    .map(|(place, given)| (place.clone(), *given))
+                    .collect();
+                self.round().breaks.push((*id, outside));
+                self.state.ended = true;
+            }
+            StatementKind::Continue(id) => {
+                self.check_round();
+                let frees = self.before_next_round();
+                self.frees.on_leave.insert(*id, frees);
                 self.state.ended = true;
             }
             StatementKind::Return(id, value) => {
                 if let Some(value) = value {
                     self.check_return(value);
                 }
-                let mut owned = self.owned(false);
-                if let Some(value) = value
-                    && let ExpressionKind::Local(local) = value.kind
-                {
-                    // A returned value moves to the caller.
-                    owned.retain(|other| *other != local);
-                }
-                self.frees.on_leave.insert(*id, owned);
+                self.check_filled();
+                let frees = self.owned(false);
+                self.frees.on_leave.insert(*id, frees);
                 self.state.ended = true;
             }
         }
@@ -411,18 +603,44 @@ impl<'a> Checker<'a> {
     fn whole(&mut self, value: &Expression) {
         match &value.kind {
             ExpressionKind::Call(_, arguments) => self.call(value.span, arguments),
+            ExpressionKind::Remove(item) => self.remove(item),
             _ => self.look(value),
         }
     }
 
+    /// The error for a call that changes something in the middle of a line.
+    fn hidden_change(&mut self, call: &Expression) {
+        let source = self.source(call).trim_matches(['(', ')']);
+        let error = Diagnostic::new(
+            Code::E0310,
+            call.span,
+            "This call changes something, so it can't be in the middle of a line, where that is easy to miss.",
+        );
+        self.errors.push(error.fix(format!(
+            "store what it returns first, on a line like \"result = {source}\"."
+        )));
+    }
+
     /// Checks a value that is only looked at.
     fn look(&mut self, value: &Expression) {
+        if let Some(place) = Place::of(value) {
+            self.check_full(value, &place, |_| true);
+            let start = self.in_use.len();
+            self.in_use.push(InUse {
+                place,
+                span: value.span,
+                is_change: false,
+            });
+            self.positions(value);
+            self.in_use.truncate(start);
+            return;
+        }
         match &value.kind {
             ExpressionKind::Whole(_)
             | ExpressionKind::Decimal(_)
             | ExpressionKind::Bool(_)
+            | ExpressionKind::Local(_)
             | ExpressionKind::Unknown => {}
-            ExpressionKind::Local(local) => self.use_name(*local, value.span),
             ExpressionKind::Text(pieces) => self.pieces(pieces),
             ExpressionKind::Convert(inner)
             | ExpressionKind::Negate(inner)
@@ -458,17 +676,13 @@ impl<'a> Checker<'a> {
             ExpressionKind::Or(left, right) => self.either_side(left, right, "or"),
             ExpressionKind::Call(_, arguments) => {
                 if arguments.iter().any(|a| a.mode == Mode::Change) {
-                    let source = self.source(value).trim_matches(['(', ')']);
-                    let error = Diagnostic::new(
-                        Code::E0310,
-                        value.span,
-                        "This call changes something, so it can't be in the middle of a line, where that is easy to miss.",
-                    );
-                    self.errors.push(error.fix(format!(
-                        "store what it returns first, on a line like \"result = {source}\"."
-                    )));
+                    self.hidden_change(value);
                 }
                 self.call(value.span, arguments);
+            }
+            ExpressionKind::Remove(item) => {
+                self.hidden_change(value);
+                self.remove(item);
             }
             ExpressionKind::List(items) => {
                 for item in items {
@@ -522,20 +736,34 @@ impl<'a> Checker<'a> {
         let around = self.around.replace(span);
         for Argument { mode, value } in arguments {
             let before = self.in_use.len();
-            match mode {
-                Mode::Look => self.borrow(value),
-                Mode::Take => self.keep(value, Into::Call),
-                Mode::Change => {
+            let errors = self.errors.len();
+            let used = match (mode, &value.kind) {
+                (Mode::Look, _) => {
+                    self.borrow(value);
+                    None
+                }
+                (Mode::Take, ExpressionKind::Give(inner)) => {
+                    self.give(value.span, inner);
+                    Some(&**inner)
+                }
+                (Mode::Take, _) => {
+                    self.keep(value, Into::Call);
+                    None
+                }
+                (Mode::Change, _) => {
                     self.positions(value);
                     self.change(value);
-                    self.in_use.extend(Place::of(value).map(|place| InUse {
-                        place,
-                        span: value.span,
-                        is_change: true,
-                    }));
+                    Some(value)
                 }
-            }
-            if self.in_use.len() > before {
+            };
+            self.in_use.extend(used.and_then(|used| {
+                Some(InUse {
+                    place: Place::of(used)?,
+                    span: used.span,
+                    is_change: *mode == Mode::Change,
+                })
+            }));
+            if self.in_use.len() > before && self.errors.len() == errors {
                 self.check_together(start);
             }
         }
@@ -581,21 +809,38 @@ impl<'a> Checker<'a> {
         });
     }
 
-    fn use_name(&mut self, local: Local, span: Span) {
-        // One error for each time it was given away is enough.
-        let Some(given) = self.state.given.remove(&local) else {
+    /// Everything in a place that is used has to be there, or at least what
+    /// `matters`.
+    fn check_full(&mut self, value: &Expression, place: &Place, matters: impl Fn(&Place) -> bool) {
+        let mut empty = self.state.given.keys();
+        let Some(empty) = empty.find(|empty| empty.overlaps(place) && matters(empty)) else {
             return;
         };
-        let name = self.name(local);
+        let empty = empty.clone();
+        // One error for each time it was given away is enough.
+        let given = self.state.given.remove(&empty).expect("found above");
+
+        // Mark the name that is empty, and not the item or field after it.
+        let mut value = value;
+        for _ in empty.steps.len()..place.steps.len() {
+            if let ExpressionKind::Field(inner, _) | ExpressionKind::Item(inner, _) = &value.kind {
+                value = inner;
+            }
+        }
+        let what = self.sources.text(given.value);
         let line = self.sources.line(given.span);
-        let place = match line == self.sources.line(span) {
+        let earlier = match line == self.sources.line(value.span) {
             true => "earlier on this line".to_string(),
             false => format!("on line {line}"),
         };
+        let used = match empty.contains(place) {
+            true => "it".to_string(),
+            false => format!("all of {}", self.source(value)),
+        };
         let error = Diagnostic::new(
             Code::E0301,
-            span,
-            format!("You gave {name} away {place}, so you can't use it here."),
+            value.span,
+            format!("You gave {what} away {earlier}, so you can't use {used} here."),
         );
         let around = self.sources.text(given.around);
         let around = around
@@ -603,11 +848,7 @@ impl<'a> Checker<'a> {
             .and_then(|around| around.strip_suffix(')'))
             .unwrap_or(around);
         let give = self.sources.text(given.span);
-        let is_call = !around.contains(['=', '[']) && given.around != given.span;
-        let copy = match is_call {
-            true => format!("(copy of {name})"),
-            false => format!("copy of {name}"),
-        };
+        let copy = self.copy_instead(&given);
         self.errors
             .push(match around.len() <= 60 && !around.contains('\n') {
                 true => error.fix(format!(
@@ -620,30 +861,59 @@ impl<'a> Checker<'a> {
             });
     }
 
+    /// `copy of temps`, in parentheses where a call needs them.
+    fn copy_instead(&self, given: &Given) -> String {
+        let copy = format!("copy of {}", self.sources.text(given.value));
+        let before = Span {
+            end: given.span.start,
+            ..given.around
+        };
+        match self.sources.text(before).trim_end().chars().last() {
+            None | Some('=' | '[' | '(' | ',' | ':') => copy,
+            Some(_) => format!("({copy})"),
+        }
+    }
+
+    /// A new value goes in a place. What is left of the old one is freed first.
+    fn fill(&mut self, store: StoreId, place: &Place) {
+        if self.state.given.keys().any(|empty| place.contains(empty)) {
+            let frees = self.full_parts([place], &self.state.given);
+            self.frees.before_store.insert(store, frees);
+            self.state.given.retain(|empty, _| !place.contains(empty));
+        }
+    }
+
     // Values that get a new owner
 
     /// Like [`Self::keep`], for everything after an `=`.
     fn keep_whole(&mut self, value: &Expression, into: Into) {
         match value.kind {
-            ExpressionKind::Call(..) => self.whole(value),
+            ExpressionKind::Call(..) | ExpressionKind::Remove(_) => self.whole(value),
             _ => self.keep(value, into),
         }
     }
 
     /// Checks a value that is stored somewhere, which then owns it.
     fn keep(&mut self, value: &Expression, into: Into) {
-        if let ExpressionKind::Give(inner) = &value.kind {
+        let given = match &value.kind {
+            ExpressionKind::Give(inner) => Some(inner),
+            _ => None,
+        };
+        let source = self.source(given.map_or(value, |inner| inner));
+        let is_same = matches!(into, Into::Name(name) if name == source);
+        if let Some(inner) = given
+            && !is_same
+        {
             self.give(value.span, inner);
             return;
         }
-        self.look(value);
-        if !value.is_place() || self.types.copies_freely(value.ty) {
+        self.look(given.map_or(value, |inner| inner));
+        if given.is_none() && (!value.is_place() || self.types.copies_freely(value.ty)) {
             return;
         }
-        let source = self.source(value);
         let place = Place::of(value);
         if let Into::Name(name) = into
-            && source == name
+            && is_same
         {
             let error = Diagnostic::new(
                 Code::E0302,
@@ -691,12 +961,14 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// Whether giving it away is worth suggesting.
     fn can_give(&self, place: &Place) -> bool {
-        place.steps.is_empty()
+        !place.is_in_list()
             && self.after.is_none()
             && self.is_own(place.local)
             && !self.is_outside_loop(place.local)
-            && !self.is_in_use(place.local)
+            && !self.is_in_use(place)
+            && self.loop_through(place).is_none()
     }
 
     /// Whether this function owns the value in a name.
@@ -705,8 +977,8 @@ impl<'a> Checker<'a> {
     }
 
     /// Whether an unfinished part of this line still needs it.
-    fn is_in_use(&self, local: Local) -> bool {
-        self.in_use.iter().any(|used| used.place.local == local)
+    fn is_in_use(&self, place: &Place) -> bool {
+        self.in_use.iter().any(|used| used.place.overlaps(place))
     }
 
     /// Whether the name is from before the innermost loop.
@@ -715,7 +987,7 @@ impl<'a> Checker<'a> {
             if open.locals.contains(&local) {
                 return false;
             }
-            if open.is_loop {
+            if open.going_round.is_some() {
                 return true;
             }
         }
@@ -728,35 +1000,40 @@ impl<'a> Checker<'a> {
         Some(parameter.mode)
     }
 
-    /// The error for giving away what this function doesn't own all of, if
+    /// The error for giving or returning what isn't this function's own, if
     /// `value` is something like that.
-    fn not_own(&self, value: &Expression, span: Span) -> Option<Diagnostic> {
+    fn not_own(&self, value: &Expression, span: Span, is_return: bool) -> Option<Diagnostic> {
         let source = self.source(value);
-        let part = || {
+        let Some(place) = Place::of(value) else {
             let message = format!(
                 "{source} is part of something larger, and only a whole value can be given away."
             );
-            Some(Diagnostic::new(Code::E0304, span, message))
+            return Some(Diagnostic::new(Code::E0304, span, message));
         };
-        let Some(place) = Place::of(value) else {
-            return part();
+        let is_borrowed = match self.mode(place.local) {
+            Some(Mode::Look) => true,
+            // It can be given away, if it gets a new value before the end.
+            Some(Mode::Change) => is_return,
+            Some(Mode::Take) | None => false,
         };
-        let name = self.name(place.local);
-        let is_whole = place.steps.is_empty();
-        if let Some(Mode::Look | Mode::Change) = self.mode(place.local) {
+        if is_borrowed {
+            let name = self.name(place.local);
             let function = &self.body.name_text;
-            let what = if is_whole { "it" } else { "part of it" };
+            let what = match place.steps.is_empty() {
+                true => "it",
+                false => "part of it",
+            };
             let message = format!(
                 "{name} belongs to whoever called {function}, so {function} can't give {what} away."
             );
             return Some(Diagnostic::new(Code::E0303, span, message));
         }
-        if self.is_item(place.local) {
+        if place.is_in_list() || self.is_item(place.local) {
             let message =
-                format!("{name} is part of a list, and part of a list can't be given away.");
+                format!("{source} is part of a list, and part of a list can't be given away.");
             return Some(Diagnostic::new(Code::E0304, span, message));
         }
-        if is_whole { None } else { part() }
+        None
     }
 
     /// Whether it is the variable of a loop over a list.
@@ -764,24 +1041,25 @@ impl<'a> Checker<'a> {
         self.loops.iter().any(|list| list.variable == local)
     }
 
-    /// Why a name can't give its value away at this point, if it can't.
-    fn not_here(&self, local: Local, span: Span) -> Option<Diagnostic> {
-        let name = self.name(local);
-        let (code, message) = if self.is_in_use(local) {
-            let message = format!("This line is still using {name}, so it can't give {name} away.");
+    /// Why a place can't give its value away at this point, if it can't.
+    fn not_here(&self, place: &Place, source: &str, span: Span) -> Option<Diagnostic> {
+        let (code, message) = if self.is_in_use(place) {
+            let message =
+                format!("This line is still using {source}, so it can't give {source} away.");
             (Code::E0306, message)
         } else if let Some(word) = self.after {
             let message = format!(
-                "What comes after \"{word}\" may not run, so {name} can't be given away there."
-            );
-            (Code::E0309, message)
-        } else if self.is_outside_loop(local) {
-            let message = format!(
-                "{name} is from before this loop, and a loop can't give the same value away every time."
+                "What comes after \"{word}\" may not run, so {source} can't be given away there."
             );
             (Code::E0309, message)
         } else {
-            return None;
+            let list = self.loop_through(place)?;
+            let message = format!(
+                "The loop on line {} is still going through {}, so {source} can't be given away here.",
+                self.sources.line(list.span),
+                self.sources.text(list.span),
+            );
+            (Code::E0305, message)
         };
         Some(Diagnostic::new(code, span, message))
     }
@@ -817,32 +1095,47 @@ impl<'a> Checker<'a> {
             self.errors.push(error.fix("leave out \"give\"."));
             return;
         }
-        let around = self.around.unwrap_or(span);
+        let given = Given {
+            span,
+            value: value.span,
+            around: self.around.unwrap_or(span),
+        };
+        let place = Place::of(value);
         let error = self
-            .not_own(value, span)
-            .or_else(|| self.not_here(local?, span));
+            .not_own(value, span, false)
+            .or_else(|| self.not_here(place.as_ref()?, source, span));
         let Some(error) = error else {
-            let local = local.expect("a value of its own has a name");
-            self.state.given.insert(local, Given { span, around });
+            let place = place.expect("a value of its own has a name");
+            add_empty(&mut self.state.given, &place, given);
             return;
         };
-        let copy = match around != span && !self.sources.text(around).contains('=') {
-            true => format!("(copy of {source})"),
-            false => format!("copy of {source}"),
-        };
-        let is_looked_at = local.and_then(|local| self.mode(local)) == Some(Mode::Look);
-        self.errors.push(
-            match is_looked_at && matches!(value.kind, ExpressionKind::Local(_)) {
-                true => error.fix(format!(
-                    "write \"{copy}\", or \"take {source}\" in the first line of {}.",
-                    self.body.name_text
-                )),
-                false => error.fix(format!("write \"{copy}\".")),
-            },
-        );
+        let copy = self.copy_instead(&given);
+        if let ExpressionKind::Item(list, position) = &value.kind
+            && error.code == Code::E0304
+        {
+            let position = match position.kind {
+                ExpressionKind::Whole(_) | ExpressionKind::Local(_) => self.source(position).into(),
+                _ => format!("({})", self.source(position)),
+            };
+            self.errors.push(error.fix(format!(
+                "write \"{copy}\", or take it out of the list with \"remove at {position} from changing {}\".",
+                self.source(list)
+            )));
+            return;
+        }
+        let looked_at = place
+            .filter(|place| !place.is_in_list() && self.mode(place.local) == Some(Mode::Look))
+            .map(|place| self.name(place.local));
+        self.errors.push(match looked_at {
+            Some(name) => error.fix(format!(
+                "write \"{copy}\", or \"take {name}\" in the first line of {}.",
+                self.body.name_text
+            )),
+            None => error.fix(format!("write \"{copy}\".")),
+        });
     }
 
-    /// A function can only return what is completely its own.
+    /// A function can only return what is its own. It moves to the caller.
     fn check_return(&mut self, value: &Expression) {
         if let ExpressionKind::Give(inner) = &value.kind {
             self.look(inner);
@@ -857,13 +1150,20 @@ impl<'a> Checker<'a> {
             return;
         }
         self.whole(value);
-        if value.is_place()
-            && !self.types.copies_freely(value.ty)
-            && let Some(error) = self.not_own(value, value.span)
-        {
+        if !value.is_place() || self.types.copies_freely(value.ty) {
+            return;
+        }
+        if let Some(error) = self.not_own(value, value.span, true) {
             let source = self.source(value);
             self.errors
                 .push(error.fix(format!("write \"return copy of {source}\".")));
+        } else if let Some(place) = Place::of(value) {
+            let given = Given {
+                span: value.span,
+                value: value.span,
+                around: value.span,
+            };
+            add_empty(&mut self.state.given, &place, given);
         }
     }
 
@@ -882,24 +1182,43 @@ impl<'a> Checker<'a> {
     }
 
     /// A place that changes, after its positions.
-    fn change(&mut self, place: &Expression) {
-        let mut root = place;
-        while let ExpressionKind::Field(inner, _) | ExpressionKind::Item(inner, _) = &root.kind {
-            root = inner;
+    fn change(&mut self, value: &Expression) {
+        if let Some(place) = Place::of(value) {
+            self.check_full(value, &place, |_| true);
+            self.check_change(&place, value.span);
         }
-        self.look(root);
-        if let Some(changed) = Place::of(place) {
-            self.check_change(&changed, place.span);
+    }
+
+    /// `remove at 0 from changing jobs`
+    fn remove(&mut self, item: &Expression) {
+        let ExpressionKind::Item(list, position) = &item.kind else {
+            unreachable!("only items are taken out");
+        };
+        self.look(position);
+        self.positions(list);
+        let errors = self.errors.len();
+        self.change(list);
+        // The positions change too, so counting through them wouldn't work.
+        if let [error] = &mut self.errors[errors..]
+            && error.code == Code::E0305
+        {
+            let fix =
+                "add the items to keep to a new list, or go through the positions with \"while\".";
+            error.fix = Some(fix.into());
         }
+    }
+
+    /// The loop that is going through a list in this place, or around it.
+    fn loop_through(&self, place: &Place) -> Option<&ListLoop> {
+        self.loops.iter().find(|open| {
+            let list = open.list.as_ref();
+            list.is_some_and(|list| list.overlaps(place))
+        })
     }
 
     /// A list has to stay as it is while a loop goes through it.
     fn check_change(&mut self, place: &Place, span: Span) {
-        let is_changed = |open: &&ListLoop| {
-            let list = open.list.as_ref();
-            list.is_some_and(|list| list.overlaps(place))
-        };
-        let Some(list) = self.loops.iter().find(is_changed) else {
+        let Some(list) = self.loop_through(place) else {
             return;
         };
         let source = self.sources.text(list.span);

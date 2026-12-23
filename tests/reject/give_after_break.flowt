@@ -1,0 +1,24 @@
+# error: E0301 line 13
+# error: E0301 line 22
+to keep take list: List of Int
+    print "kept"
+
+to test of n: Int
+    list = [1]
+    for i in 1 to n
+        if i is 3
+            keep give list
+            break
+        print count of list
+    print count of list
+    list = [2]
+    for i in 1 to n
+        keep give list
+        list = [3]
+        if i is 4
+            keep give list
+            break
+        if i is 5, break
+    keep give list
+
+test of 1

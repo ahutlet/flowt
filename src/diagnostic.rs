@@ -177,8 +177,7 @@ codes! {
     E0241,
     /// A conversion that isn't from a number to a number.
     E0242,
-    /// Showing a whole list or thing.
-    E0243,
+    // E0243 was for showing a whole list or thing, before Flowt could.
     /// `-` on a type without negative numbers.
     E0244,
     /// A thing that holds too much directly.
@@ -191,7 +190,7 @@ codes! {
     E0302,
     /// Returning or giving away a value that belongs to the caller.
     E0303,
-    /// Returning or giving away part of a list or thing.
+    /// Returning or giving away part of a list, or of a new value.
     E0304,
     /// Changing a list while a `for` goes through it.
     E0305,
@@ -205,6 +204,9 @@ codes! {
     E0309,
     /// A call that changes something in the middle of a line.
     E0310,
+    /// Giving away what a function only borrowed to change, without a new value
+    /// in its place when the function ends.
+    E0311,
 
     // Errors that stop a running program.
     /// A whole number grew too large or too small.

@@ -1,0 +1,8 @@
+thing Reading
+    temp: Float
+    time: Int
+
+temps = [21.5, 26.0]
+print temps                             # [21.5, 26.0]
+print Reading(temp: 21.5, time: 0)      # Reading(temp: 21.5, time: 0)
+print "Seen: {["hen", "cow"]}"          # Seen: ["hen", "cow"]

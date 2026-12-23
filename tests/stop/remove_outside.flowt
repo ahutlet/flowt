@@ -1,0 +1,5 @@
+# error: E0906 line 5
+numbers = [1, 2]
+remove at 0 from changing numbers
+print numbers
+remove at (count of numbers) from changing numbers

@@ -1,0 +1,25 @@
+E0311 tests/reject/changing_not_filled.flowt line 15
+        keep give list
+             ^^^^^^^^^
+list belongs to whoever called empty, so it needs a new value before empty ends.
+Fix: store a new value in list after this, or write "(copy of list)".
+E0311 tests/reject/changing_not_filled.flowt line 18
+        old = give list
+              ^^^^^^^^^
+list belongs to whoever called sometimes, so it needs a new value before sometimes ends.
+Fix: store a new value in list after this, or write "copy of list".
+E0311 tests/reject/changing_not_filled.flowt line 23
+        old = give shed.waiting
+              ^^^^^^^^^^^^^^^^^
+shed belongs to whoever called part, so shed.waiting needs a new value before part ends.
+Fix: store a new value in shed.waiting after this, or write "copy of shed.waiting".
+E0303 tests/reject/changing_not_filled.flowt line 29
+        return shed.waiting
+               ^^^^^^^^^^^^
+shed belongs to whoever called hand, so hand can't give part of it away.
+Fix: write "return copy of shed.waiting".
+E0311 tests/reject/changing_not_filled.flowt line 34
+                keep give shed.waiting
+                     ^^^^^^^^^^^^^^^^^
+shed belongs to whoever called loops, so shed.waiting needs a new value before loops ends.
+Fix: store a new value in shed.waiting after this, or write "(copy of shed.waiting)".

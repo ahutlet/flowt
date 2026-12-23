@@ -1,0 +1,46 @@
+# error: E0309 line 21
+# error: E0309 line 25
+# error: E0309 line 30
+# error: E0309 line 35
+# error: E0309 line 37
+# error: E0309 line 40
+# Each of these would give away the same value again.
+thing Box
+    label: Text
+    items: List of Int
+
+to keep take list: List of Int
+    print "kept"
+
+to emptied take list: List of Int returns Bool
+    return true
+
+to test of n: Int
+    list = [1]
+    for i in 1 to n
+        keep give list
+        if i is 2, list = [2]
+    for i in 1 to n
+        if i is 3
+            keep give list
+            continue
+        list = [3]
+    box = Box(label: "a", items: [1])
+    while n > 1
+        keep give box.items
+        box.label = "b"
+    while n > 1
+        keep give box.items
+        box.items = []
+        other = give box
+        other.label = "c"
+    while emptied give box.items
+        box.items = []
+    for a in 1 to n
+        keep give list
+        # The loop inside leaves it empty again.
+        for b in 1 to n
+            list = [4]
+            keep give list
+
+test of 1

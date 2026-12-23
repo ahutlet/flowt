@@ -218,7 +218,6 @@ impl<'a> Checker<'a> {
                 | Code::E0238
                 | Code::E0241
                 | Code::E0242
-                | Code::E0243
                 | Code::E0244
         );
         if depends_on_types
@@ -1012,7 +1011,8 @@ impl<'a> Checker<'a> {
         };
         let value = self.next_to(value, place.ty);
         self.check_field(source, place.ty, &value);
-        Some(StatementKind::StoreInto { place, value })
+        let id = self.store_id();
+        Some(StatementKind::StoreInto { id, place, value })
     }
 
     /// `add 21.5 to changing temps`

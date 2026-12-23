@@ -1,0 +1,50 @@
+E0301 tests/reject/give_field_then_use.flowt line 26
+    print count of farm.cows
+                   ^^^^^^^^^
+You gave farm.cows away on line 25, so you can't use it here.
+Fix: use "keep (copy of farm.cows)" on line 25.
+E0301 tests/reject/give_field_then_use.flowt line 28
+    print farm.cows[0]
+          ^^^^^^^^^
+You gave farm.cows away on line 27, so you can't use it here.
+Fix: use "keep (copy of farm.cows)" on line 27.
+E0301 tests/reject/give_field_then_use.flowt line 30
+    add "Moo" to changing farm.cows
+                          ^^^^^^^^^
+You gave farm.cows away on line 29, so you can't use it here.
+Fix: use "keep (copy of farm.cows)" on line 29.
+E0301 tests/reject/give_field_then_use.flowt line 32
+    farm.cows[0] = "Moo"
+    ^^^^^^^^^
+You gave farm.cows away on line 31, so you can't use it here.
+Fix: use "keep (copy of farm.cows)" on line 31.
+E0301 tests/reject/give_field_then_use.flowt line 34
+    show farm
+         ^^^^
+You gave farm.cows away on line 33, so you can't use all of farm here.
+Fix: use "keep (copy of farm.cows)" on line 33.
+E0301 tests/reject/give_field_then_use.flowt line 36
+    grow with changing farm
+                       ^^^^
+You gave farm.cows away on line 35, so you can't use all of farm here.
+Fix: use "keep (copy of farm.cows)" on line 35.
+E0301 tests/reject/give_field_then_use.flowt line 38
+    other = copy of farm
+                    ^^^^
+You gave farm.cows away on line 37, so you can't use all of farm here.
+Fix: use "keep (copy of farm.cows)" on line 37.
+E0301 tests/reject/give_field_then_use.flowt line 40
+    other = give farm
+                 ^^^^
+You gave farm.cows away on line 39, so you can't use all of farm here.
+Fix: use "keep (copy of farm.cows)" on line 39.
+E0301 tests/reject/give_field_then_use.flowt line 44
+    print thanks.owner
+          ^^^^^^
+You gave thanks away on line 43, so you can't use it here.
+Fix: use "last = copy of thanks" on line 43.
+E0301 tests/reject/give_field_then_use.flowt line 46
+    thanks.owner = "Cy"
+    ^^^^^^
+You gave thanks away on line 45, so you can't use it here.
+Fix: use "last = copy of thanks" on line 45.

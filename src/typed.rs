@@ -78,6 +78,7 @@ pub enum StatementKind {
     },
     /// Stores into a field, or an item of a list.
     StoreInto {
+        id: StoreId,
         place: Expression,
         value: Expression,
     },
@@ -146,6 +147,8 @@ pub enum ExpressionKind {
     /// `give temps`
     Give(Box<Expression>),
     BuiltIn(BuiltIn, Box<Expression>),
+    /// Takes this item out of its list.
+    Remove(Box<Expression>),
     Call(Instance, Vec<Argument>),
     List(Vec<Expression>),
     /// The number of each field with its value, in the order they are written.

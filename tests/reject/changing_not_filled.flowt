@@ -1,0 +1,43 @@
+# error: E0311 line 15
+# error: E0311 line 18
+# error: E0311 line 23
+# error: E0303 line 29
+# error: E0311 line 34
+# The caller gets its value back when the function ends.
+thing Shed
+    bags: Int
+    waiting: List of Text
+
+to keep take list: List of Text
+    print "kept"
+
+to empty with changing list: List of Text
+    keep give list
+
+to sometimes with changing list: List of Text at n: Int
+    old = give list
+    if n is 1, return
+    list = give old
+
+to part of changing shed: Shed returns Int
+    old = give shed.waiting
+    if count of old > 3
+        shed.waiting = []
+    return shed.bags
+
+to hand of changing shed: Shed returns List of Text
+    return shed.waiting
+
+to loops with changing shed: Shed
+    for n in 1 to 3
+        if n is 2
+            keep give shed.waiting
+            break
+
+list = ["a"]
+empty with changing list
+sometimes with changing list at 1
+shed = Shed(bags: 1, waiting: [])
+print part of changing shed
+taken = hand of changing shed
+loops with changing shed

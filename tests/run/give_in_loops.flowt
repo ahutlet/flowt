@@ -1,0 +1,84 @@
+# A loop can give away a value from before it, if it stores a new one in time.
+thing Batch
+    label: Text
+    items: List of Int
+
+to keep take list: List of Int
+    print "kept {count of list}, sum {sum of list}"
+
+to ship take batch: Batch
+    print "shipped {batch.label} with {count of batch.items}"
+
+batch: List of Int = []
+for n in 1 to 7
+    add n to changing batch
+    if count of batch is 3
+        keep give batch
+        batch = []
+print "left {count of batch}"
+
+# A field of something from before the loop.
+box = Batch(label: "box", items: [])
+for n in 1 to 5
+    add (n * 10) to changing box.items
+    if n % 2 is 1, continue
+    keep give box.items
+    box.items = [n]
+print "{box.label} {box.items[0]}"
+
+# On every path around the loop, also through "continue".
+word = "start"
+words: List of Text = []
+step = 0
+while step < 5
+    step = step + 1
+    add give word to changing words
+    if step is 2
+        word = "two"
+        continue
+    word = "word {step}"
+print "{word} {count of words} {words[2]}"
+
+# After "break" and "return" the loop doesn't go round again.
+last = ["last"]
+for n in 1 to 3
+    if n is 2
+        letters = give last
+        print letters[0]
+        break
+    print last[0]
+last = ["never empty"]
+print last[0]
+
+to found in names: List of Text at wanted: Int returns List of Text
+    result = ["result"]
+    for n in 0 to count of names - 1
+        if n is wanted, return result
+        add (copy of names[n]) to changing result
+    return ["nothing"]
+
+for wanted in [0, 2, 9]
+    list = found in ["a", "b", "c"] at wanted
+    print "{count of list} {list[0]}"
+
+# A "break" that gives some of it away, and a loop that ends without it.
+for stop in 1 to 3
+    gift = Batch(label: "gift {stop}", items: [1, 2])
+    for n in 1 to 2
+        if n is stop
+            keep give gift.items
+            break
+        if stop is 3 and n is 2
+            ship give gift
+            break
+print "done"
+
+# One loop inside another.
+row = ["r"]
+rows: List of List of Text = []
+for a in 1 to 2
+    for b in 1 to 2
+        add give row to changing rows
+        row = ["r{a}{b}"]
+    if a is 1, row = ["x"]
+print "{count of rows} {rows[1][0]} {rows[2][0]} {rows[3][0]} {row[0]}"

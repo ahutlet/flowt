@@ -1,0 +1,17 @@
+[1, 2]
+Reading(temp: 21.5, is_new: true)
+all: [1, 2], Reading(temp: 21.5, is_new: true)
+[Reading(temp: 21.5, is_new: true), Reading(temp: -0.0, is_new: false)]
+[]
+[[1], [], [2, 3]]
+[Day(name: "Monday", readings: [], next: []), Day(name: "", readings: [Reading(temp: 1.0, is_new: false)], next: [])]
+Day(name: "Sunday", readings: [Reading(temp: 21.5, is_new: true)], next: [Day(name: "Monday", readings: [], next: []), Day(name: "", readings: [Reading(temp: 1.0, is_new: false)], next: [])])
+[Reading(temp: 1.0, is_new: false)]
+[]
+[Reading(temp: 1.0, is_new: false)]
+["plain", "a \"quote\"", "two\nlines", "tab\t", "back\\slash", "{{braces}}", "", "été"]
+["a"] and b
+[-128, 127] [18446744073709551615, 0] [0.1, 1.5e30]
+[0.1, 1.0e300, infinity, -infinity]
+[true, false]
+true

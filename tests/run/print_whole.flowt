@@ -1,0 +1,40 @@
+thing Reading
+    temp: Float
+    is_new: Bool
+
+thing Day
+    name: Text
+    readings: List of Reading
+    next: List of Day
+
+to days returns List of Day
+    return [Day(name: "Monday", readings: [], next: []), Day(name: "", readings: [Reading(temp: 1.0, is_new: false)], next: [])]
+
+temps = [1, 2]
+print temps
+reading = Reading(temp: 21.5, is_new: true)
+print "{reading}"
+label = "all: {temps}, {reading}"
+print label
+print [reading, Reading(temp: -0.0, is_new: false)]
+none: List of Text = []
+print none
+print [[1], [], [2, 3]]
+print days
+day = Day(name: "Sunday", readings: [copy of reading], next: days)
+print "{day}"
+print day.next[1].readings
+for one in day.next
+    print one.readings
+
+# Text looks the way it is written in code.
+print ["plain", "a \"quote\"", "two\nlines", "tab\t", "back\\slash", "{{braces}}", "", "été"]
+print "{["a"]} and {"b"}"
+
+small: List of Int8 = [-128, 127]
+large: List of UInt64 = [18446744073709551615, 0]
+thirds: List of Float32 = [0.1, 1.5e30]
+print "{small} {large} {thirds}"
+print [0.1, 1.0e300, 1 / 0, -1 / 0]
+print [true, 1 > 2]
+print days is days

@@ -1,0 +1,47 @@
+# error: E0301 line 26
+# error: E0301 line 28
+# error: E0301 line 30
+# error: E0301 line 32
+# error: E0301 line 34
+# error: E0301 line 36
+# error: E0301 line 38
+# error: E0301 line 40
+# error: E0301 line 44
+# error: E0301 line 46
+thing Farm
+    owner: Text
+    cows: List of Text
+
+to keep take list: List of Text
+    print "kept"
+
+to show farm: Farm
+    print farm.owner
+
+to grow with changing farm: Farm
+    farm.owner = "grown"
+
+farm = Farm(owner: "Ann", cows: ["Bess"])
+keep give farm.cows
+print count of farm.cows
+keep give farm.cows
+print farm.cows[0]
+keep give farm.cows
+add "Moo" to changing farm.cows
+keep give farm.cows
+farm.cows[0] = "Moo"
+keep give farm.cows
+show farm
+keep give farm.cows
+grow with changing farm
+keep give farm.cows
+other = copy of farm
+keep give farm.cows
+other = give farm
+print other.owner
+thanks = Farm(owner: "Bo", cows: [])
+last = give thanks
+print thanks.owner
+last = give thanks
+thanks.owner = "Cy"
+print last.owner

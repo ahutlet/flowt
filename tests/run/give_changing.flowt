@@ -1,0 +1,52 @@
+# A function can hand over what a caller lets it change, and leaves a new value.
+thing Shed
+    bags: Int
+    waiting: List of Text
+
+to emptied of changing list: List of Text returns List of Text
+    old = give list
+    list = []
+    return old
+
+to swap changing a: Text with changing b: Text
+    old = give a
+    a = give b
+    b = give old
+
+to retry with changing shed: Shed
+    orders = give shed.waiting
+    shed.waiting = []
+    for order in orders
+        if shed.bags > 0
+            shed.bags = shed.bags - 1
+            print "{order} is done"
+        else
+            add (copy of order) to changing shed.waiting
+
+to renamed with changing shed: Shed by step: Int returns Int
+    old = give shed
+    if step is 1
+        shed = Shed(bags: 1, waiting: ["one"])
+        return old.bags
+    if step is 2
+        shed = Shed(bags: old.bags * 2, waiting: give old.waiting)
+    else
+        shed = give old
+    return 0
+
+names = ["a", "b"]
+old = emptied of changing names
+add "c" to changing names
+print "{count of old} {count of names} {names[0]}"
+
+left = "left"
+right = "right {1 + 1}"
+swap changing left with changing right
+print "{left}, {right}"
+
+shed = Shed(bags: 2, waiting: ["Hill", "Creek", "Pine"])
+retry with changing shed
+print "{shed.bags} {count of shed.waiting} {shed.waiting[0]}"
+for step in 1 to 3
+    before = renamed with changing shed by step
+    print "{before} {shed.bags} {shed.waiting[0]}"

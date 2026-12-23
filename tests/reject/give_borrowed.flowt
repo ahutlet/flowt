@@ -1,16 +1,19 @@
-# error: E0303 line 9
-# error: E0303 line 12
-# error: E0303 line 13
+# error: E0303 line 11
 # error: E0303 line 14
+# error: E0303 line 17
+thing Farm
+    names: List of Text
+
 to keep take log
     print count of log
 
 to hand of names: List of Text
     keep give names
 
-to pass with changing names: List of Text
-    keep give names
-    other = give names
+to hand_part of farm: Farm
+    keep give farm.names
+
+to pass with changing names: List of Text returns List of Text
     return names
 
 names = ["a"]

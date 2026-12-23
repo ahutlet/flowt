@@ -45,11 +45,14 @@ declare void @flowt_text_add_bool(ptr, i1 zeroext) nounwind
 declare void @flowt_text_copy(ptr, ptr) nounwind
 declare void @flowt_text_free(ptr) nounwind
 declare zeroext i1 @flowt_text_equal(ptr, ptr) nounwind
+declare void @flowt_text_show(ptr, ptr) nounwind
 declare void @flowt_list_make(ptr, i64, i64) nounwind
 declare void @flowt_list_grow(ptr, i64) nounwind
 declare void @flowt_list_copy(ptr, ptr, i64, ptr) nounwind
 declare void @flowt_list_free(ptr, i64, ptr) nounwind
 declare zeroext i1 @flowt_list_equal(ptr, ptr, i64, ptr) nounwind
+declare void @flowt_list_show(ptr, ptr, i64, ptr) nounwind
+declare void @flowt_list_close(ptr, ptr, i64) nounwind
 declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1 immarg)
 ";
 
@@ -239,6 +242,8 @@ enum Action {
     Copy,
     Free,
     Equal,
+    /// Adds it to a text, the way it is written in code.
+    Show,
 }
 
 impl Action {
@@ -247,6 +252,7 @@ impl Action {
             Action::Copy => "copy",
             Action::Free => "free",
             Action::Equal => "equal",
+            Action::Show => "show",
         }
     }
 }
@@ -277,7 +283,8 @@ fn action(
         Type::Text => format!("call {result} @flowt_text_{name}({values})"),
         Type::List(item) => {
             // Without a function for its items, a list is one piece of memory.
-            let for_items = match action != Action::Equal && types.copies_freely(item) {
+            let is_memory = matches!(action, Action::Copy | Action::Free);
+            let for_items = match is_memory && types.copies_freely(item) {
                 true => "null".to_string(),
                 false => helper(action, item, helpers),
             };
@@ -306,7 +313,7 @@ fn write_helpers(mut waiting: Helpers, types: &Types, options: &Options, out: &m
         let sanitize = sanitize(options);
         let (result, parameters, pointers) = match what {
             Action::Free => ("void", "ptr %a", "ptr %a"),
-            Action::Copy => ("void", "ptr %a, ptr %b", "ptr %a, ptr %b"),
+            Action::Copy | Action::Show => ("void", "ptr %a, ptr %b", "ptr %a, ptr %b"),
             Action::Equal => ("zeroext i1", "ptr %a, ptr %b", "ptr %a, ptr %b"),
         };
         let _ = writeln!(
@@ -316,6 +323,10 @@ fn write_helpers(mut waiting: Helpers, types: &Types, options: &Options, out: &m
             ty.number()
         );
         let name = type_name(types, ty);
+        if what == Action::Show && (types.is_single(ty) || types.get(ty) == Type::Thing) {
+            show(ty, types, &mut waiting, out);
+            continue;
+        }
         if types.is_single(ty) {
             let _ = writeln!(out, "  %left = load {name}, ptr %a");
             let _ = writeln!(out, "  %right = load {name}, ptr %b");
@@ -386,6 +397,64 @@ fn write_helpers(mut waiting: Helpers, types: &Types, options: &Options, out: &m
             _ => writeln!(out, "  ret void\n}}"),
         };
     }
+}
+
+/// The rest of a helper that adds a number, a `Bool` or a thing at `%b` to the
+/// text at `%a`.
+fn show(ty: TypeId, types: &Types, helpers: &mut Helpers, out: &mut String) {
+    if types.is_single(ty) {
+        let name = type_name(types, ty);
+        let _ = writeln!(out, "  %value = load {name}, ptr %b");
+        let wide = match types.get(ty) {
+            Type::Whole { bits: 64, .. } | Type::Decimal { bits: 64 } | Type::Bool => "%value",
+            Type::Whole { signed, .. } => {
+                let extend = if signed { "sext" } else { "zext" };
+                let _ = writeln!(out, "  %wide = {extend} {name} %value to i64");
+                "%wide"
+            }
+            _ => {
+                let _ = writeln!(out, "  %wide = fpext {name} %value to double");
+                "%wide"
+            }
+        };
+        let call = match types.get(ty) {
+            Type::Whole { signed, .. } => format!("whole(ptr %a, i64 {wide}, i1 zeroext {signed})"),
+            Type::Decimal { bits } => {
+                format!("decimal(ptr %a, double {wide}, i1 zeroext {})", bits == 32)
+            }
+            _ => format!("bool(ptr %a, i1 zeroext {wide})"),
+        };
+        let _ = writeln!(out, "  call void @flowt_text_add_{call}\n  ret void\n}}");
+        return;
+    }
+    let name = type_name(types, ty);
+    let mut letters = Vec::new();
+    let mut before = format!("{}(", types.name(ty));
+    let mut add = |shown: String, out: &mut String| {
+        let at = format!("@show.{}.{}", ty.number(), letters.len());
+        let _ = writeln!(
+            out,
+            "  call void @flowt_text_add_letters(ptr %a, ptr {at}, i64 {})",
+            shown.len()
+        );
+        letters.push(format!(
+            "{at} = private unnamed_addr constant {}",
+            bytes(&shown)
+        ));
+    };
+    for (at, field) in types.fields(ty).iter().enumerate() {
+        add(format!("{before}{}: ", field.name), out);
+        before = ", ".into();
+        let _ = writeln!(
+            out,
+            "  %b{at} = getelementptr inbounds {name}, ptr %b, i32 0, i32 {at}"
+        );
+        let values = format!("ptr %a, ptr %b{at}");
+        let call = action(Action::Show, field.ty, &values, types, helpers);
+        let _ = writeln!(out, "  {call}");
+    }
+    add(")".into(), out);
+    let _ = writeln!(out, "  ret void\n}}\n{}", letters.join("\n"));
 }
 
 fn sanitize(options: &Options) -> &'static str {
@@ -828,6 +897,13 @@ impl Writer<'_> {
                 line!(self, "  %v{} = load i64, ptr {place}", to.0);
             }
             Instruction::ListAdd { to, list } => self.list_add(*to, *list),
+            Instruction::ListClose { list, item } => line!(
+                self,
+                "  call void @flowt_list_close(ptr %s{}, ptr %s{}, {})",
+                list.0,
+                item.0,
+                self.item_size(*list)
+            ),
             Instruction::Copy { to, from } => {
                 let values = format!("ptr %s{}, ptr %s{}", to.0, from.0);
                 let call = self.action(Action::Copy, *to, &values);
@@ -1146,6 +1222,12 @@ impl Writer<'_> {
     fn pieces(&mut self, pieces: &[Piece], action: &str, first: &str) {
         for piece in pieces {
             let (kind, value) = match piece {
+                Piece::Parts(slot) => {
+                    let values = format!("{first}ptr %s{}", slot.0);
+                    let call = self.action(Action::Show, *slot, &values);
+                    line!(self, "  {call}");
+                    continue;
+                }
                 Piece::Letters(letters) => {
                     let length = self.program.letters[letters.0 as usize].len();
                     (

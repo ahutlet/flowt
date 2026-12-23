@@ -1,20 +1,30 @@
-E0304 tests/reject/give_part.flowt line 13
-    keep give farm.names
-         ^^^^^^^^^^^^^^^
-farm.names is part of something larger, and only a whole value can be given away.
-Fix: write "(copy of farm.names)".
-E0304 tests/reject/give_part.flowt line 14
+E0304 tests/reject/give_part.flowt line 21
     keep give farm.names[0]
          ^^^^^^^^^^^^^^^^^^
-farm.names[0] is part of something larger, and only a whole value can be given away.
-Fix: write "(copy of farm.names[0])".
-E0304 tests/reject/give_part.flowt line 15
+farm.names[0] is part of a list, and part of a list can't be given away.
+Fix: write "(copy of farm.names[0])", or take it out of the list with "remove at 0 from changing farm.names".
+E0304 tests/reject/give_part.flowt line 22
     name = give farm.names[0]
            ^^^^^^^^^^^^^^^^^^
-farm.names[0] is part of something larger, and only a whole value can be given away.
-Fix: write "copy of farm.names[0]".
-E0304 tests/reject/give_part.flowt line 17
+farm.names[0] is part of a list, and part of a list can't be given away.
+Fix: write "copy of farm.names[0]", or take it out of the list with "remove at 0 from changing farm.names".
+E0304 tests/reject/give_part.flowt line 24
         keep give one
              ^^^^^^^^
 one is part of a list, and part of a list can't be given away.
 Fix: write "(copy of one)".
+E0304 tests/reject/give_part.flowt line 26
+    keep give region.farms[0].names
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^
+region.farms[0].names is part of a list, and part of a list can't be given away.
+Fix: write "(copy of region.farms[0].names)".
+E0304 tests/reject/give_part.flowt line 28
+        keep give each_farm.names
+             ^^^^^^^^^^^^^^^^^^^^
+each_farm.names is part of a list, and part of a list can't be given away.
+Fix: write "(copy of each_farm.names)".
+E0304 tests/reject/give_part.flowt line 29
+    keep give (made).names
+         ^^^^^^^^^^^^^^^^^
+(made).names is part of something larger, and only a whole value can be given away.
+Fix: write "(copy of (made).names)".

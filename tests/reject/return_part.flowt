@@ -10,8 +10,8 @@ to name_of cow
 to first of names
     return names[0]
 to made
-    cow = Cow(name: "Daisy")
-    return cow.name
+    cows = [Cow(name: "Daisy")]
+    return cows[0].name
 to found in names
     for name in names
         return name

@@ -1,0 +1,19 @@
+# error: E0305 line 12
+# error: E0301 line 14
+# error: E0310 line 16
+# error: E0310 line 17
+# error: E0310 line 18
+# error: E0304 line 19
+to keep take list: List of Text
+    print "kept"
+
+names = ["a", "b"]
+for name in names
+    remove at 0 from changing names
+keep give names
+remove at 0 from changing names
+numbers = [1, 2, 3]
+if (remove at 0 from changing numbers) is 1, print "one"
+print "{remove at 0 from changing numbers}!"
+add (remove at 0 from changing numbers) to changing numbers
+name = give names[0]

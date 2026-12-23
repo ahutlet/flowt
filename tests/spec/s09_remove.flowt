@@ -1,0 +1,4 @@
+jobs = ["plough", "sow", "water"]
+remove at 0 from changing jobs
+job = remove at 0 from changing jobs
+print "{job} {jobs}"

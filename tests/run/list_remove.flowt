@@ -1,0 +1,70 @@
+thing Job
+    name: Text
+    hours: Int
+
+thing Farm
+    owner: Text
+    jobs: List of Job
+
+to next_of changing list: List of Job returns Job
+    return remove at 0 from changing list
+
+to drop_short from changing jobs by hours: Int
+    i = 0
+    while i < count of jobs
+        if jobs[i].hours < hours
+            remove at i from changing jobs
+        else
+            i = i + 1
+
+numbers = [10, 20, 30, 40]
+remove at 0 from changing numbers
+last = remove at (count of numbers - 1) from changing numbers
+print "{last} {numbers}"
+add 50 to changing numbers
+remove at 1 from changing numbers
+print numbers
+
+names = ["a{1}", "b{2}", "c{3}", "d{4}"]
+remove at 2 from changing names
+name = remove at 1 from changing names
+print "{name} {names}"
+names[0] = remove at 1 from changing names
+print names
+print remove at 0 from changing names
+print names
+add "e" to changing names
+print names
+
+# Any type of whole number is a position.
+at_byte: UInt8 = 1
+bytes: List of UInt8 = [7, 8, 9]
+remove at at_byte from changing bytes
+print bytes
+
+# From the end, a list is a stack.
+stack = [[1], [2, 3], [4]]
+while count of stack > 0
+    top = remove at (count of stack - 1) from changing stack
+    print top
+print count of stack
+
+farm = Farm(owner: "Ann", jobs: [
+    Job(name: "plough", hours: 5),
+    Job(name: "sow", hours: 2),
+    Job(name: "water", hours: 1),
+    Job(name: "weed", hours: 4),
+])
+job = next_of changing farm.jobs
+print "{job.name} {count of farm.jobs}"
+drop_short from changing farm.jobs by 3
+print farm
+done: List of Job = [give job]
+job = remove at 0 from changing farm.jobs
+add give job to changing done
+print "{done[1].name} {count of farm.jobs}"
+
+grid = [[1, 2], [3, 4]]
+remove at 0 from changing grid[1]
+remove at grid[0][0] from changing grid[0]
+print grid

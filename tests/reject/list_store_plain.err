@@ -32,7 +32,7 @@ E0302 tests/reject/list_store_plain.flowt line 24
     calves = cow.calves
              ^^^^^^^^^^
 Flowt doesn't copy lists unless you ask for it, so this can't store cow.calves in calves.
-Fix: write "calves = copy of cow.calves".
+Fix: write "calves = give cow.calves" to hand it over, or "calves = copy of cow.calves" to keep both.
 E0302 tests/reject/list_store_plain.flowt line 25
     other = cow
             ^^^

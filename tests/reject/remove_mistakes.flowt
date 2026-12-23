@@ -1,0 +1,22 @@
+# error: E0222 line 10
+# error: E0237 line 15
+# error: E0237 line 16
+# error: E0223 line 17
+# error: E0129 line 18
+# error: E0237 line 19
+# error: E0203 line 20
+# error: E0223 line 22
+to first_gone from list: List of Int
+    remove at 0 from changing list
+
+numbers = [1, 2, 3]
+names = ["a", "b"]
+size = 3
+remove at 1.5 from changing numbers
+remove at -1 from changing numbers
+remove at 0 from changing size
+remove at 0 from changing [1, 2]
+remove at "a" from changing names
+word: Text = remove at 0 from changing numbers
+name = remove at 0 from changing names
+add 1 to changing name

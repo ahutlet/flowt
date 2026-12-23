@@ -1,19 +1,4 @@
-E0243 tests/reject/print_whole.flowt line 9
-    print temps
-          ^^^^^
-This is a List of Int, and Flowt can't show all of it at once yet.
-Fix: go through it with "for item in temps", and print each item.
-E0243 tests/reject/print_whole.flowt line 10
-    print "{reading}"
-            ^^^^^^^
-This is a Reading, and Flowt can't show all of it at once yet.
-Fix: show its fields one by one, such as reading.temp.
-E0243 tests/reject/print_whole.flowt line 11
-    label = "all: {temps}"
-                   ^^^^^
-This is a List of Int, and Flowt can't show all of it at once yet.
-Fix: go through it with "for item in temps", and print each item.
-E0206 tests/reject/print_whole.flowt line 12
+E0206 tests/reject/print_whole.flowt line 3
     print "{temps with 2 decimals}"
             ^^^^^
 "with decimals" works on numbers, but this is a List of Int.

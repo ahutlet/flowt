@@ -34,6 +34,7 @@ typedef struct {
 typedef void CopyItem(void *to, const void *from);
 typedef void FreeItem(void *item);
 typedef bool EqualItems(const void *a, const void *b);
+typedef void ShowItem(Text *text, const void *item);
 
 /* Written by the compiler. */
 void flowt_main(void);
@@ -578,6 +579,29 @@ bool flowt_text_equal(const Text *a, const Text *b) {
            memcmp(a->letters, b->letters, (size_t)a->length) == 0;
 }
 
+/* Adds a text the way it is written in code, with its quotes. */
+void flowt_text_show(Text *text, const Text *shown) {
+    flowt_text_add_letters(text, "\"", 1);
+    int64_t start = 0;
+    for (int64_t at = 0; at < shown->length; at++) {
+        const char *written;
+        switch (shown->letters[at]) {
+        case '\n': written = "\\n"; break;
+        case '\t': written = "\\t"; break;
+        case '"': written = "\\\""; break;
+        case '\\': written = "\\\\"; break;
+        case '{': written = "{{"; break;
+        case '}': written = "}}"; break;
+        default: continue;
+        }
+        flowt_text_add_letters(text, shown->letters + start, at - start);
+        flowt_text_add_letters(text, written, 2);
+        start = at + 1;
+    }
+    flowt_text_add_letters(text, shown->letters + start, shown->length - start);
+    flowt_text_add_letters(text, "\"", 1);
+}
+
 /* Lists
  *
  * `size` is how many bytes one item takes. The functions for items are missing
@@ -656,6 +680,28 @@ bool flowt_list_equal(const List *a, const List *b, int64_t size, EqualItems *eq
         }
     }
     return true;
+}
+
+/* Adds a list to a text the way it is written in code. */
+void flowt_list_show(Text *text, const List *list, int64_t size, ShowItem *show_item) {
+    check_depth();
+    flowt_text_add_letters(text, "[", 1);
+    for (int64_t at = 0; at < list->count; at++) {
+        if (at != 0) {
+            flowt_text_add_letters(text, ", ", 2);
+        }
+        show_item(text, (const char *)list->items + at * size);
+    }
+    flowt_text_add_letters(text, "]", 1);
+}
+
+/* Moves the items after a gap up by one. The item that was there has already
+ * been moved out or freed. */
+void flowt_list_close(List *list, void *gap, int64_t size) {
+    char *next = (char *)gap + size;
+    char *end = (char *)list->items + list->count * size;
+    memmove(gap, next, (size_t)(end - next));
+    list->count--;
 }
 
 /* Stops because a list has no item at `position`. The message has places for

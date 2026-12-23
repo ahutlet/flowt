@@ -145,8 +145,13 @@ impl<'a> Checker<'a> {
         else {
             unreachable!("the parser allows only calls here");
         };
-        let Function::Defined(id) = function else {
-            return self.add(arguments);
+        let id = match function {
+            Function::Defined(id) => id,
+            Function::Remove => {
+                let value = self.remove(call.span, arguments);
+                return Some(StatementKind::Call(value));
+            }
+            _ => return self.add(arguments),
         };
         let value = self.call(call.span, *id, arguments, false);
         let ExpressionKind::Call(instance, _) = value.kind else {
