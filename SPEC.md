@@ -467,3 +467,70 @@ Not part of milestones 1 to 14. Don't build these early, but don't make choices 
 - Each test is a `.flowt` file with its expected output or expected error code.
 - Every bug gets a test before it gets a fix.
 - Never weaken a test or a safety rule to make something pass.
+
+## 17. Missing values and failures
+
+Arrives with milestone 6.
+
+Two different things can go wrong, and they look different:
+
+- A value **may be missing**. That is normal: a name isn't in a list, a form has an empty line. Its type says `or nothing`.
+- A function **can fail**. Something went wrong, and there is a reason: a file can't be read, an order is too large. Its header says `or fails`.
+
+**Missing values.** `nothing` is what is there when no value is:
+
+```flowt
+to place of word: Text in words: List of Text returns Int or nothing
+    for i in 0 to count of words - 1
+        if words[i] is word, return i
+    return nothing
+
+animals = ["cow", "hen", "pig"]
+found = place of "hen" in animals
+if found is nothing
+    print "There is no hen."
+else
+    print "The hen is at {found}."
+```
+
+- A value that may be missing can be stored, passed on and compared with `is`. Everything else needs a check first, such as math, `{}` or `<`.
+- After a check with `is nothing` or `is not nothing`, the compiler knows which one it is. That holds for a name, or a field of one, until something is stored in it. It also works after `if found is nothing, return` and on the right of `and` and `or`.
+- An `Int` can go wherever an `Int or nothing` is expected.
+- `or nothing` belongs to everything before it. A list with gaps in it is a `List of (Int or nothing)`.
+- Checking a value that can't be missing is an error.
+
+**Functions that can fail.** `fail` ends the function with a reason, written for a person:
+
+```flowt
+to share of total: Int by people: Int returns Int or fails
+    if people is 0, fail "There is nobody to share with."
+    return total // people
+```
+
+- A function with `fail` in it has to say `or fails`. If it returns no value, it says `returns nothing or fails`.
+- A function says `or nothing` or `or fails`, not both.
+- The line that calls it has to say what happens on failure. Without that, it is an error.
+- A reason is a text for now. Reasons a program can tell apart come with choice types.
+
+**`otherwise`** says what happens instead. It works the same way for a missing value and for a failure:
+
+```flowt
+seat = place of "goat" in animals otherwise 0       # use another value
+half = share of 10 by 2 otherwise fail              # fail too, for the same reason
+for people in 0 to 2
+    each = share of 12 by people otherwise          # do something else
+        print "Skipped: {problem}"
+        continue
+    print "{people} get {each} each."
+```
+
+- After it comes a value, or an action that leaves: `return`, `break`, `continue` or `fail`. A block after it has to end by leaving.
+- What comes after it only runs when it is needed.
+- `problem` is the reason of the failure. It only exists after an `otherwise`.
+- `otherwise fail` passes on the same reason. A missing value has none, so there it needs one: `otherwise fail "There is no goat."`
+- It is worked out after everything else in the line, so it needs no parentheses before it.
+- `fail` at the top level stops the program and shows the reason.
+
+A number that is too large or a list position that isn't there still stops the program. Those are mistakes in the program, and not something to plan for.
+
+`fails`, `otherwise` and `problem` are reserved words from now on.

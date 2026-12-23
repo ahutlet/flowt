@@ -1,0 +1,44 @@
+# milestone: 6
+# Works out what the orders of a day cost. One that can't be filled is skipped.
+
+thing Product
+    name: Text
+    price: Float
+    left: Int or nothing        # nothing if we never run out
+
+thing Order
+    product: Text
+    amount: Int
+
+to place of name: Text in products: List of Product returns Int or nothing
+    for i in 0 to count of products - 1
+        if products[i].name is name, return i
+    return nothing
+
+to cost of order: Order in products: List of Product returns Float or fails
+    place = place of order.product in products
+    if place is nothing, fail "We don't sell {order.product}."
+    left = products[place].left
+    if left is not nothing and order.amount > left
+        fail "There are only {left} {order.product} left."
+    return products[place].price * order.amount
+
+products = [
+    Product(name: "eggs", price: 0.4, left: 30),
+    Product(name: "milk", price: 1.5, left: nothing),
+]
+orders = [
+    Order(product: "eggs", amount: 12),
+    Order(product: "hay", amount: 3),
+    Order(product: "eggs", amount: 40),
+    Order(product: "milk", amount: 2),
+]
+
+total = 0.0
+for order in orders
+    cost = cost of order in products otherwise
+        print "Skipped: {problem}"
+        continue
+    print "{order.amount} {order.product}: ${cost with 2 decimals}"
+    total = total + cost
+print "Total: ${total with 2 decimals}"

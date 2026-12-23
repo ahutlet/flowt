@@ -1,0 +1,12 @@
+# milestone: 6
+to place of word: Text in words: List of Text returns Int or nothing
+    for i in 0 to count of words - 1
+        if words[i] is word, return i
+    return nothing
+
+animals = ["cow", "hen", "pig"]
+found = place of "hen" in animals
+if found is nothing
+    print "There is no hen."
+else
+    print "The hen is at {found}."
