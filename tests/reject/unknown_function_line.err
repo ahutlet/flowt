@@ -1,0 +1,12 @@
+E0218 tests/reject/unknown_function_line.flowt line 5
+        return page_file "index.html"
+               ^^^^^^^^^
+There is no function called page_file.
+E0218 tests/reject/unknown_function_line.flowt line 9
+    print shout name
+          ^^^^^
+There is no function called shout.
+E0111 tests/reject/unknown_function_line.flowt line 10
+    print name "b"
+               ^^^
+"b" doesn't belong here: the line was already complete before it.

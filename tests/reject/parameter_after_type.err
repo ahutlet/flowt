@@ -1,0 +1,10 @@
+E0122 tests/reject/parameter_after_type.flowt line 4
+    to is_near square: Int of king: Int returns Bool
+                           ^^
+After a type, "of" says what is in it, so it can't come before a parameter here.
+Fix: use another word before king, such as "with", "to" or "from".
+E0122 tests/reject/parameter_after_type.flowt line 6
+    to first in list: List of place: Int returns Int
+                           ^^
+After a type, "of" says what is in it, so it can't come before a parameter here.
+Fix: use another word before place, such as "with", "to" or "from".

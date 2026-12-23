@@ -110,6 +110,12 @@ impl<'a> Checker<'a> {
                 _ => self.signatures[id.0 as usize].parameters[at],
             };
             let mode = header.parameters[at].mode;
+            // What a function changes it may look at too.
+            if mode == Mode::Change
+                && let ast::ExpressionKind::Name(name) = &argument.kind
+            {
+                self.frame.used.insert(name.clone());
+            }
             let mut argument = match written {
                 _ if mode == Mode::Change => match self.place(argument) {
                     // It gets the whole place if it may store nothing there.

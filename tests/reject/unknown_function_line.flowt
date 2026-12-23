@@ -1,0 +1,10 @@
+# error: E0218 line 5
+# error: E0218 line 9
+# error: E0111 line 10
+to show returns Text
+    return page_file "index.html"
+
+print show
+name = "Bella"
+print shout name
+print name "b"

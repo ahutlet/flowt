@@ -1,0 +1,10 @@
+# error: E0264 line 3
+# error: E0264 line 4
+constant prices = ["hay": 7.5, "milk": 1.5]
+constant start = today of 5
+
+to today of n: Int returns Int
+    return n
+
+print prices["hay"] otherwise 0.0
+print start

@@ -1,0 +1,15 @@
+# error: E0121 line 13
+# error: E0111 line 14
+# error: E0121 line 15
+# Values that need ( ) around them in a call, and what to write.
+to choose with is_first: Bool at depth: Int returns Int
+    if is_first, return depth
+    return 0
+to page of side: Int returns Int
+    return side + 1
+
+side = 1
+tried = 1
+print choose with tried is 1 at 5
+print page of -side
+print choose with tried > 1 at 5

@@ -1227,6 +1227,10 @@ impl<'a> Parser<'a> {
             _ if self.unknown_before().is_some() => self.unknown_before().expect("just checked"),
             _ => match self.function_before() {
                 Some(header) => self.wrong_connector(header, header.first_connector()),
+                None if self.calls_unknown() => {
+                    let before = self.before();
+                    self.unknown_function(self.sources.text(before), before)
+                }
                 None => Diagnostic::new(
                     Code::E0111,
                     span,
@@ -1238,6 +1242,24 @@ impl<'a> Parser<'a> {
             },
         };
         self.error(error)
+    }
+
+    /// Whether this is a value after a name that nothing has, as in
+    /// `page_file "index.html"`.
+    fn calls_unknown(&self) -> bool {
+        let is_value = matches!(
+            self.kind(),
+            TokenKind::Name(_)
+                | TokenKind::TypeName(_)
+                | TokenKind::Text(_)
+                | TokenKind::Whole(_)
+                | TokenKind::Decimal(_)
+                | TokenKind::Word(Word::True | Word::False | Word::Changing | Word::Give)
+        );
+        let before = self.at.checked_sub(1).map(|at| &self.tokens[at].kind);
+        let is_unknown =
+            matches!(before, Some(TokenKind::Name(name)) if !self.stored.contains(name));
+        is_value && is_unknown
     }
 
     /// The error for a library function without its `use`, if that is what the
@@ -1365,8 +1387,15 @@ impl<'a> Parser<'a> {
                 | Symbol::Star
                 | Symbol::Slash
                 | Symbol::SlashSlash
-                | Symbol::Percent,
-            ) => error.fix("put ( ) around a value that has to be worked out first."),
+                | Symbol::Percent
+                | Symbol::Less
+                | Symbol::LessEqual
+                | Symbol::Greater
+                | Symbol::GreaterEqual,
+            )
+            | TokenKind::Word(Word::Is | Word::And | Word::Or) => {
+                error.fix("put ( ) around a value that has to be worked out first.")
+            }
             TokenKind::Word(Word::Otherwise) => {
                 error.fix("put ( ) around the value together with its \"otherwise\".")
             }
@@ -2326,6 +2355,14 @@ impl<'a> Parser<'a> {
                     before,
                     format!("A value is missing after {text}."),
                 ))
+            }
+            // `page of -side`
+            TokenKind::Symbol(Symbol::Minus) if matches!(self.next_kind(), TokenKind::Name(_)) => {
+                let name = self.sources.text(self.tokens[self.at + 1].span);
+                self.error(
+                    Diagnostic::new(Code::E0111, span, "A value should come here, not -.")
+                        .fix(format!("put ( ) around it: \"(-{name})\".")),
+                )
             }
             _ => {
                 let text = match self.sources.text(span) {

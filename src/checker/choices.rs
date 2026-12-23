@@ -541,6 +541,10 @@ impl<'a> Checker<'a> {
                     ),
                 }
             }
+            Ast::Map { .. } => (
+                "A constant can't be a map.".into(),
+                "store it in a name when the program runs, or write a function that returns it.".into(),
+            ),
             _ => (
                 "A constant is known before the program runs, so its value can't come from a function.".into(),
                 "write the value here, or store it in a name when the program runs.".into(),

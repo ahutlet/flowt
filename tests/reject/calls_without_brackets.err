@@ -1,0 +1,15 @@
+E0121 tests/reject/calls_without_brackets.flowt line 13
+    print choose with tried is 1 at 5
+                            ^^
+choose is written "choose with _ at _", so "at" should come here.
+Fix: put ( ) around a value that has to be worked out first.
+E0111 tests/reject/calls_without_brackets.flowt line 14
+    print page of -side
+                  ^
+A value should come here, not -.
+Fix: put ( ) around it: "(-side)".
+E0121 tests/reject/calls_without_brackets.flowt line 15
+    print choose with tried > 1 at 5
+                            ^
+choose is written "choose with _ at _", so "at" should come here.
+Fix: put ( ) around a value that has to be worked out first.

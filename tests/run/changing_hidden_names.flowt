@@ -1,0 +1,23 @@
+# A name inside a function that something outside has too. Changing it with a
+# function that looks at it is a use.
+to grow changing list: List of Int returns Int
+    add 1 to changing list
+    return count of list
+
+to show_and_clear changing list: List of Int
+    print list
+    list = []
+
+to tried returns Int
+    notes: List of Int = []
+    size = grow changing notes
+    return size
+
+to shown
+    notes = [7]
+    show_and_clear changing notes
+
+notes = [1, 2]
+print tried
+shown
+print notes

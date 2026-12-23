@@ -1,6 +1,6 @@
 # error: E0121 line 6
 # error: E0121 line 7
-# error: E0111 line 8
+# error: E0218 line 8
 # error: E0121 line 9
 names = ["a", "b"]
 names.pop()

@@ -374,6 +374,7 @@ impl Headers {
             "max" | "maximum" => "largest of _",
             "sqrt" => "root of _",
             "append" | "push" | "insert" => "add _ to changing _",
+            "del" | "delete" | "pop" => "remove at _ from changing _",
             _ => {
                 let functions = self.scope(span.file).functions.keys();
                 return match similar(name, functions.map(String::as_str)) {
@@ -1925,6 +1926,18 @@ fn read_lists(
                 "This type is nested too deeply to follow.",
             )
             .fix("put the inner lists in a thing."));
+        }
+        // In `square: Int of king: Int` the "of" was meant for a parameter.
+        if let [_, of, next, colon, ..] = &tokens[*at..]
+            && of.kind == TokenKind::Word(Word::Of)
+            && let TokenKind::Name(next) = &next.kind
+            && colon.kind == TokenKind::Symbol(Symbol::Colon)
+        {
+            let message = "After a type, \"of\" says what is in it, so it can't come before a parameter here.";
+            let error = Diagnostic::new(code, of.span, message);
+            return Err(error.fix(format!(
+                "use another word before {next}, such as \"with\", \"to\" or \"from\"."
+            )));
         }
         let ty = match &tokens[*at].kind {
             TokenKind::TypeName(name) if name == "List" => {

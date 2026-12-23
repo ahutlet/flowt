@@ -1,0 +1,5 @@
+E0310 tests/reject/changing_call_then_math.flowt line 9
+    size = longer changing numbers with i + 1
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+This call changes something, so it can't be in the middle of a line. The math comes after the whole call.
+Fix: write "(i + 1)" if that belongs together. If not, store what the call returns first: "result = longer changing numbers with i".

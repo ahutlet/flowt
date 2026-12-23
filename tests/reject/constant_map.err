@@ -1,0 +1,10 @@
+E0264 tests/reject/constant_map.flowt line 3
+    constant prices = ["hay": 7.5, "milk": 1.5]
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^
+A constant can't be a map.
+Fix: store it in a name when the program runs, or write a function that returns it.
+E0264 tests/reject/constant_map.flowt line 4
+    constant start = today of 5
+                     ^^^^^^^^^^
+A constant is known before the program runs, so its value can't come from a function.
+Fix: write the value here, or store it in a name when the program runs.

@@ -1,0 +1,9 @@
+# error: E0122 line 4
+# error: E0122 line 6
+# After a type, "of" belongs to the type.
+to is_near square: Int of king: Int returns Bool
+    return square is king + 1
+to first in list: List of place: Int returns Int
+    return 0
+
+print is_near 2 of 1

@@ -704,6 +704,32 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// In `longer changing list with i + 1` the call comes first, but `i + 1`
+    /// may have been meant.
+    fn change_before_math(&self, left: &Expression, right: &Expression) -> Option<Diagnostic> {
+        let ExpressionKind::Call(_, arguments) = &left.kind else {
+            return None;
+        };
+        let is_last = |argument: &&Argument| {
+            argument.value.span.end == left.span.end && self.types.is_number(argument.value.ty)
+        };
+        let last = &arguments.iter().rfind(is_last)?.value;
+        let is_change = |argument: &Argument| argument.mode == Mode::Change;
+        if !arguments.iter().any(is_change) {
+            return None;
+        }
+        let (call, math) = (self.source(left), last.span.to(right.span));
+        let math = self.sources.text(math);
+        let error = Diagnostic::new(
+            Code::E0310,
+            left.span,
+            "This call changes something, so it can't be in the middle of a line. The math comes after the whole call.",
+        );
+        Some(error.fix(format!(
+            "write \"({math})\" if that belongs together. If not, store what the call returns first: \"result = {call}\"."
+        )))
+    }
+
     /// The error for a call that changes something in the middle of a line.
     fn hidden_change(&mut self, call: &Expression) {
         let source = self.source(call).trim_matches(['(', ')']);
@@ -776,6 +802,10 @@ impl<'a> Checker<'a> {
                 );
             }
             ExpressionKind::Math(_, left, right) => {
+                if let Some(error) = self.change_before_math(left, right) {
+                    self.errors.push(error);
+                    return;
+                }
                 self.look(left);
                 self.look(right);
             }
