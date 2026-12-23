@@ -1,0 +1,5 @@
+E0121 tests/reject/an_before_int.flowt line 2
+    number = Int(3.5)
+             ^^^
+Turning something into an Int needs no parentheses.
+Fix: write "Int of" before the value.

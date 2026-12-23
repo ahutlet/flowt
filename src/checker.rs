@@ -14,7 +14,7 @@ use crate::parser;
 use crate::similar::similar;
 use crate::source::{FileId, Sources, Span};
 use crate::typed::*;
-use crate::types::{Type, TypeId, Types};
+use crate::types::{Type, TypeId, Types, an};
 use facts::{Facts, Losses, meet};
 
 mod any;

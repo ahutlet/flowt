@@ -1,0 +1,2 @@
+# error: E0121 line 2
+number = Int(3.5)

@@ -250,7 +250,7 @@ impl Format<'_> {
         match (self.kind(at), next) {
             // Together these would be a decimal number.
             (TokenKind::Whole(_), TokenKind::Symbol(Dot))
-            | (TokenKind::Symbol(Dot), TokenKind::Whole(_)) => is_apart,
+            | (TokenKind::Symbol(Dot), TokenKind::Whole(_) | TokenKind::Decimal(_)) => is_apart,
             (_, TokenKind::Symbol(Comma | Colon | Close | CloseList | Dot))
             | (TokenKind::Symbol(Open | OpenList | Dot), _)
             | (TokenKind::TypeName(_), TokenKind::Symbol(Open)) => false,

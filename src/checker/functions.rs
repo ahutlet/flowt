@@ -148,7 +148,7 @@ impl<'a> Checker<'a> {
                             header.shown(),
                             match self.sources.text(written.span) {
                                 name if name.starts_with("any ") => name.to_string(),
-                                name => format!("a {name}"),
+                                name => an(name),
                             },
                             header.parameters[at].name,
                             self.types.described(argument.ty)

@@ -169,7 +169,10 @@ impl<'a> Checker<'a> {
             let error = Diagnostic::new(
                 Code::E0118,
                 span,
-                format!("{base} needs a {base} of something larger each time, which never ends."),
+                format!(
+                    "{base} needs {} of something larger each time, which never ends.",
+                    an(base)
+                ),
             );
             self.error(error.fix(format!("use the same types for the {base} inside it.")));
             self.making_depth -= 1;

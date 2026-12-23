@@ -1,0 +1,30 @@
+# error: E0234 line 20
+# error: E0233 line 23
+# error: E0223 line 30
+# "an" and not "a" before names that start with the sound of a vowel.
+choice Box
+    Empty
+    Open
+        amount: Int
+        owner: Text
+
+thing Envelope of any Item
+    inside: Item
+
+to opened envelope: Envelope of any Item
+    print "It is open."
+
+box: Box = Empty
+if box is Empty
+    # It needs an owner.
+    box = Open(amount: 3)
+match box
+    Empty
+        print box.amount
+    Open
+        print box.amount
+
+letter = Envelope(inside: 5)
+opened letter
+# This isn't an envelope.
+opened 5

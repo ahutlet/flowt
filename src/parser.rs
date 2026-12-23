@@ -2015,8 +2015,8 @@ impl<'a> Parser<'a> {
                 Code::E0121,
                 thing.span,
                 format!(
-                    "Turning something into a {} needs no parentheses.",
-                    thing.text
+                    "Turning something into {} needs no parentheses.",
+                    types::an(&thing.text)
                 ),
             );
             return self.error(error.fix(format!("write \"{} of\" before the value.", thing.text)));

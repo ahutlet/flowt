@@ -53,11 +53,12 @@ impl<'a> Checker<'a> {
                 Code::E0234,
                 name.span,
                 format!(
-                    "A {} needs a value for every field, and this leaves out {}.",
-                    name.text,
+                    "{} needs a value for every field, and this leaves out {}.",
+                    an(&name.text),
                     joined(&names)
                 ),
             );
+            let error = capitalized(error);
             self.error(error.fix(format!("write \"{}({})\".", name.text, written.join(", "))));
         }
         Expression {
@@ -176,8 +177,8 @@ impl<'a> Checker<'a> {
                 let shape = &shapes[shape as usize];
                 let names = fields[shape.fields_range()].iter();
                 let names: Vec<&str> = names.map(|field| &field.name[..]).collect();
-                let message = format!("A {} has no field called {}.", shape.name, name.text);
-                let error = Diagnostic::new(Code::E0233, name.span, message);
+                let message = format!("{} has no field called {}.", an(&shape.name), name.text);
+                let error = capitalized(Diagnostic::new(Code::E0233, name.span, message));
                 self.error(match similar(&name.text, names.iter().copied()) {
                     Some(similar) => error.fix(format!("did you mean {similar}?")),
                     None if names.is_empty() => error,

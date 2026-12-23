@@ -491,9 +491,7 @@ impl Types {
             Type::Maybe(inner) => format!("{} or nothing", self.with_article(inner)),
             Type::Text | Type::Nothing => name.to_string(),
             Type::Unknown => "something with an error in it".to_string(),
-            // "a UInt8", because it is said "you int".
-            _ if name.starts_with(['A', 'E', 'I', 'O']) => format!("an {name}"),
-            _ => format!("a {name}"),
+            _ => an(name),
         }
     }
 
@@ -686,5 +684,36 @@ fn whole_range(bits: u32, signed: bool) -> (i128, i128) {
     match signed {
         true => (-(1 << (bits - 1)), (1 << (bits - 1)) - 1),
         false => (0, (1 << bits) - 1),
+    }
+}
+
+/// A name with "a" or "an" before it, by how it sounds.
+pub fn an(name: &str) -> String {
+    let is_vowel = |at: usize| {
+        let letter = name.as_bytes().get(at);
+        letter.is_some_and(|letter| b"aeiou".contains(&letter.to_ascii_lowercase()))
+    };
+    let sounds_like_vowel = match name.as_bytes().first() {
+        // "a Unit" and "a UInt8" are said with "you", and "an Umbrella" isn't.
+        Some(b'U') => !is_vowel(1) && !is_vowel(2),
+        Some(_) => is_vowel(0) && !name.starts_with("One") || name.starts_with("Hour"),
+        None => false,
+    };
+    match sounds_like_vowel {
+        true => format!("an {name}"),
+        false => format!("a {name}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn names_get_the_right_word_before_them() {
+        for name in ["Empty", "Int", "Animal", "Umbrella", "Up", "Hour", "Orange"] {
+            assert_eq!(super::an(name), format!("an {name}"));
+        }
+        for name in ["Full", "UInt8", "Unit", "User", "OneOrMore", "Horse", "X"] {
+            assert_eq!(super::an(name), format!("a {name}"));
+        }
     }
 }

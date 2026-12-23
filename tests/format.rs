@@ -53,6 +53,14 @@ fn spaces_are_even() {
     );
 }
 
+/// It isn't right either way, but it may not turn into another mistake.
+#[test]
+fn a_dot_before_a_number_stays_apart() {
+    for line in ["a = b(c:. 2.0)\n", "a = b(c:. 2)\n"] {
+        check(line, line);
+    }
+}
+
 /// `keep -3` calls a function with a number, and only its header says so.
 #[test]
 fn a_minus_keeps_its_meaning() {

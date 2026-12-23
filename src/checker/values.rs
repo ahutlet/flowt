@@ -605,7 +605,7 @@ impl<'a> Checker<'a> {
         let (range, what) = match shape {
             Some((_, shape)) => (
                 self.types.shapes(ty)[shape as usize].fields_range(),
-                format!("a {}", name.text),
+                an(&name.text),
             ),
             None => (0..self.types.fields(ty).len(), self.types.with_article(ty)),
         };
