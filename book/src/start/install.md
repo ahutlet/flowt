@@ -25,7 +25,8 @@ On Windows, do all of this inside
 ## Play chess against it
 
 ```sh
-flowt run ~/.flowt/examples/chess/chess.flowt
+cd ~/.flowt
+flowt run examples/chess/chess.flowt
 ```
 
 Open http://localhost:8090. Ctrl+C in the terminal ends the game.
