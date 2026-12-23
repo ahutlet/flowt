@@ -1849,7 +1849,17 @@ impl<'a> Parser<'a> {
         };
         let error = Diagnostic::new(Code::E0121, span, message).fix(fix);
         self.error(match parameter.mode {
-            Mode::Change if !self.is_word(Word::Give) => error.insert(self.span(), "changing "),
+            // "add" can't surprise anyone, but with other functions it may be
+            // news that they change something.
+            Mode::Change
+                if !self.is_word(Word::Give)
+                    && matches!(
+                        header.function,
+                        Function::Add | Function::Remove | Function::RemoveValue
+                    ) =>
+            {
+                error.insert(self.span(), "changing ")
+            }
             _ => error,
         })
     }

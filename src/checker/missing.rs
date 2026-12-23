@@ -327,14 +327,7 @@ impl<'a> Checker<'a> {
                 span,
                 format!("{name} can fail, so this line has to say what happens then."),
             )
-            .fix("write \"otherwise\" after the call, and then a value or an action such as \"fail\".")
-            .edit(Edit::Write(
-                Span {
-                    start: span.end,
-                    ..span
-                },
-                " otherwise fail".into(),
-            )),
+            .fix("write \"otherwise\" after the call, and then a value or an action such as \"fail\"."),
         };
         self.error(error);
     }

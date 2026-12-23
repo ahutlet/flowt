@@ -460,10 +460,6 @@ fn fix_writes_what_the_errors_say() {
             "list = [1]\nadd 5 to list\nprint list\n",
             "list = [1]\nadd 5 to changing list\nprint list\n",
         ),
-        (
-            "use files\n\nsave \"a\" to \"new.txt\"\nprint contents of \"new.txt\"\n",
-            "use files\n\nsave \"a\" to \"new.txt\" otherwise fail\nprint contents of \"new.txt\" otherwise fail\n",
-        ),
         // One mistake behind the other.
         (
             "bits = [\"a\", \"b\"]\nprint joined from reversed of bits with \"\"\n",
@@ -504,6 +500,49 @@ fn fix_writes_what_the_errors_say() {
         let (again, same) = fixed(&format!("again{at}"), after);
         assert_eq!(text(&again.stdout), "Nothing to fix.\n");
         assert_eq!(same, *after);
+    }
+}
+
+/// Some errors can mean that whoever wrote the program is wrong about what it
+/// does. Those stay, even if it is clear what to write.
+#[test]
+fn fix_leaves_decisions_to_you() {
+    let cases = [
+        // In many languages this changes the cow in the list too.
+        (
+            "E0302",
+            "thing Cow\n    name: Text\n    age: Int\n\ncows = [Cow(name: \"Bella\", age: 3)]\ncow = cows[0]\ncow.age = 4\nprint cows[0].age\n",
+        ),
+        (
+            "E0302",
+            "grid = [[1, 2], [3, 4]]\nrow = grid[0]\nrow[1] = 5\nprint \"{row} {grid}\"\n",
+        ),
+        (
+            "E0303",
+            "to oldest of herds: List of List of Text returns List of Text\n    return herds[0]\n\nprint oldest of [[\"Bella\"]]\n",
+        ),
+        // Handing it over isn't right, and neither is copying it unasked.
+        (
+            "E0302",
+            "row = [1]\nrows = [[2]]\nadd row to changing rows\nadd 5 to changing row\nprint \"{row} {rows}\"\n",
+        ),
+        // It uses up hay, which its name doesn't say.
+        (
+            "E0121",
+            "thing Farm\n    hay: Int\n    cows: Int\n\nto days_left of changing farm: Farm returns Int\n    farm.hay = farm.hay - farm.cows\n    return farm.hay // farm.cows\n\nfarm = Farm(hay: 30, cows: 5)\ndays = days_left of farm\nprint days\n",
+        ),
+        // What should happen without the file?
+        (
+            "E0249",
+            "use files\n\npage = contents of \"page.txt\"\nprint page\n",
+        ),
+    ];
+    for (at, (code, before)) in cases.iter().enumerate() {
+        let (output, new) = fixed(&format!("decide{at}"), before);
+        assert_eq!(output.status.code(), Some(1), "{new}");
+        assert_eq!(new, *before);
+        let errors = text(&output.stderr);
+        assert!(errors.starts_with(code), "{errors}");
     }
 }
 

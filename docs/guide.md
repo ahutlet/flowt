@@ -1,6 +1,6 @@
 # Flowt in short
 
-Flowt is compiled. Run `flowt fix` on a new program first: it adds missing `use` lines, `copy of`, `give`, and ( ) around calls in calls. So leave those out and don't think about them. For other errors, the `Fix:` line usually says what to write.
+Flowt is compiled. Run `flowt fix` on a new program first: it adds missing `use` lines, ( ) around calls in calls, and `copy of` for texts. So leave those out and don't think about them. For other errors, the `Fix:` line usually says what to write.
 
 ```
 constant tax = 0.13    # functions see constants, not other outside names
@@ -36,7 +36,7 @@ print "Total: {total of items with tax with 2 decimals}"
 
 **Changing.** A function that changes something says `changing` in its first line and in the call, which stands alone on its line or after `=`: `to double changing list: List of Int`, `double changing numbers`.
 
-**Owners.** `b = copy of a` keeps both, `b = give a` hands a over.
+**Owners.** Things, lists and maps have one owner, and no second name for the same one. `b = copy of a` makes another one, so changing b doesn't change a. `b = give a` hands a over. To change an item, change it in its place: `cows[0].age = 4`.
 
 **Missing.** `found: Text or nothing = nothing`. Check before use: `if x is nothing, return`, or `x otherwise 0`.
 

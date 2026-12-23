@@ -103,6 +103,8 @@ struct Given {
     value: Span,
     /// The call or line it is in.
     around: Span,
+    /// Whether it is a text. A copy of anything else can be a surprise.
+    is_text: bool,
 }
 
 /// A loop over a list or a text that is going on.
@@ -743,6 +745,7 @@ impl<'a> Checker<'a> {
                     span: value.span,
                     value: value.span,
                     around: value.span,
+                    is_text: false,
                 };
                 add_empty(&mut self.state.given, &Place::all_of(*local), given);
             }
@@ -992,7 +995,10 @@ impl<'a> Checker<'a> {
             .unwrap_or(around);
         let give = self.sources.text(given.span);
         let copy = format!("copy of {}", self.sources.text(given.value));
-        let error = error.edit(Edit::Write(given.span, copy.clone()));
+        let error = match given.is_text {
+            true => error.edit(Edit::Write(given.span, copy.clone())),
+            false => error,
+        };
         self.errors
             .push(match around.len() <= 60 && !around.contains('\n') {
                 true => error.fix(format!(
@@ -1089,15 +1095,29 @@ impl<'a> Checker<'a> {
             Into::Call | Into::Part => (format!("give {source}"), format!("copy of {source}")),
         };
         let can_give = place.is_some_and(|place| self.can_give(&place));
+        let is_text = self.is_text(value);
         let error = match can_give {
             true => error
                 .fix(format!(
                     "write \"{give}\" to hand it over, or \"{copy}\" to keep both."
                 ))
                 .insert(value.span, "give "),
-            false => error.fix(format!("write \"{copy}\".")),
+            false if is_text => error.fix(format!("write \"{copy}\".")),
+            false => error.fix(format!(
+                "write \"{copy}\". Then there are two, and changing one doesn't change the other."
+            )),
         };
-        self.errors.push(error.insert(value.span, "copy of "));
+        self.errors.push(match is_text {
+            true => error.insert(value.span, "copy of "),
+            false => error,
+        });
+    }
+
+    /// Whether `flowt fix` can write `copy of` before this. In many languages
+    /// `cow = cows[0]` is the same cow under another name, and whoever thinks
+    /// that has to hear that it isn't. Texts have no parts to change.
+    fn is_text(&self, value: &Expression) -> bool {
+        self.types.present(value.ty) == Types::TEXT
     }
 
     /// What a value is called in a sentence about all values like it.
@@ -1286,6 +1306,7 @@ impl<'a> Checker<'a> {
             span,
             value: value.span,
             around: self.around.unwrap_or(span),
+            is_text: self.is_text(value),
         };
         let place = Place::of(value);
         let error = self
@@ -1297,7 +1318,10 @@ impl<'a> Checker<'a> {
             return;
         };
         let copy = format!("copy of {}", self.sources.text(given.value));
-        let error = error.edit(Edit::Write(given.span, copy.clone()));
+        let error = match given.is_text {
+            true => error.edit(Edit::Write(given.span, copy.clone())),
+            false => error,
+        };
         if let ExpressionKind::Item(list, position) = &value.kind
             && error.code == Code::E0304
         {
@@ -1340,16 +1364,17 @@ impl<'a> Checker<'a> {
         }
         if let Some(error) = self.not_own(value, value.span, true) {
             let source = self.source(value);
-            self.errors.push(
-                error
-                    .fix(format!("write \"{} copy of {source}\".", self.leaving))
-                    .insert(value.span, "copy of "),
-            );
+            let error = error.fix(format!("write \"{} copy of {source}\".", self.leaving));
+            self.errors.push(match self.is_text(value) {
+                true => error.insert(value.span, "copy of "),
+                false => error,
+            });
         } else if let Some(place) = Place::of(value) {
             let given = Given {
                 span: value.span,
                 value: value.span,
                 around: value.span,
+                is_text: self.is_text(value),
             };
             add_empty(&mut self.state.given, &place, given);
         }

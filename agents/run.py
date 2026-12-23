@@ -171,6 +171,12 @@ def main():
     options = parser.parse_args()
     if options.report:
         return report()
+    if "flowt" in options.languages:
+        # Before anything costs money. The closed folder hides what is in /tmp.
+        with tempfile.TemporaryDirectory() as folder:
+            status, _, errors = start(folder, [str(ROOT / "target/release/flowt"), "--version"])
+        if status != 0:
+            return print(f"The compiler doesn't run in the closed folder: {errors.strip()}")
     # What the command itself adds to every question.
     overhead = ask(options.model, "x", "x")[1] - 2
     tasks = [task for task in (FRESH if options.fresh else TASKS) if options.only in (None, task[0])]

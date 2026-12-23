@@ -102,7 +102,7 @@ where the rest of the time goes. Run them with `cargo bench`.
 
 Flowt is meant to be written by agents, so [50 small tasks](agents) measure how
 well that goes. With only a short [guide](docs/guide.md) and `flowt fix`, Claude
-Haiku solved all 50 in Flowt, 47 of them at the first try. That took 3,566
+Haiku solved all 50 in Flowt, 47 of them at the first try. That took 3,590
 tokens a task, and about half of them are the guide. C took 1,031 and Python
 353, but the model already knows those.
 
@@ -128,7 +128,7 @@ cargo build --release
 | `flowt build file.flowt` | makes an optimized program in the current folder. With `--library` it makes a library for C programs |
 | `flowt check file.flowt` | looks for mistakes without building |
 | `flowt fmt file.flowt` | puts a file, or every file in a folder, into the one official format |
-| `flowt fix file.flowt` | writes missing words such as `copy of` or a `use` line into a file |
+| `flowt fix file.flowt` | writes what is only forgotten into a file, such as a `use` line or parentheses |
 | `flowt outline file.flowt` | shows what is in a file, without the bodies of its functions |
 
 `--json` writes each error as one JSON object per line, for agents and

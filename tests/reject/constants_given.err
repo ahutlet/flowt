@@ -7,7 +7,7 @@ E0302 tests/reject/constants_given.flowt line 10
     other = days
             ^^^^
 Flowt doesn't copy lists unless you ask for it, so this can't store days in other.
-Fix: write "other = copy of days".
+Fix: write "other = copy of days". Then there are two, and changing one doesn't change the other.
 E0302 tests/reject/constants_given.flowt line 11
     word = name
            ^^^^
