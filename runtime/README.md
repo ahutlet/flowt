@@ -14,5 +14,7 @@ becomes a part of the programs that need it.
 | `database.c` | `use database`, together with [SQLite](sqlite) |
 | `foreign.c` | programs that call C, or are called from it |
 
-Some of it has to talk to the operating system, or is what Flowt itself stands on. The
-rest can move to `library/` and be Flowt.
+Some of it could be Flowt already, such as sorting, dates and most work with text. The
+rest needs things that Flowt doesn't have yet: looking at the bytes of a text without
+copying them, working with single bits, and memory of its own under `unsafe`. Section 15 of
+the [spec](../SPEC.md) plans the last two.
