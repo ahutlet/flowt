@@ -6,12 +6,15 @@ use text
 use "build.flowt"
 use "checker.flowt"
 use "errors.flowt"
+use "inline.flowt"
 use "llvm.flowt"
 use "llvm_types.flowt"
 use "load.flowt"
 use "lower.flowt"
 use "ownership.flowt"
 use "parallel.flowt"
+use "ranges.flowt"
+use "small_loops.flowt"
 use "source.flowt"
 use "system.flowt"
 use "tree.flowt"
@@ -109,7 +112,13 @@ to do_command of words: List of Text returns Int or fails
     name = part of name from 0 to (length of name - 7)
     if request.is_library, options.library = copy of name
     lowered = lower_program give meaning.program with give meaning.frees in give meaning.types
-    machine = new_machine give lowered.program with give lowered.types in give world.sources by give options
+    types = give lowered.types
+    steps = give lowered.program
+    remove_checks in changing steps with types
+    has_changed = put_functions_in_loops in changing steps with types
+    if has_changed, remove_checks in changing steps with types
+    split_loops in changing steps with types
+    machine = new_machine give steps with give types in give world.sources by give options
     page = llvm_text machine
     if request.command is "llvm"
         if count of request.paths is not 2, fail "{usage}"

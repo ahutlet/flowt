@@ -1,0 +1,922 @@
+# Works out how low and how high each whole number of a program can be, and removes the
+# checks that can't fail.
+#
+# It follows the whole program: through calls, around loops, and into the sides of an "if",
+# where the condition says more about a number. First the ranges only grow, until nothing
+# changes. Around a loop they would grow one step at a time, so there they jump to the limit
+# of the type. After that, a few more passes make them as small as the program shows they
+# are.
+
+use lists
+use "step_names.flowt"
+use "steps.flowt"
+use "tree.flowt"
+use "types.flowt"
+use "wide.flowt"
+
+# A program that takes more rounds than this keeps all its checks. The deepest calls and
+# loops need a few.
+constant most_rounds = 200
+# Arguments and results can grow step by step until a function has been visited this many
+# times.
+constant patient_visits = 4
+# How often ranges are made smaller again. Each pass carries what is known one call or one
+# loop further.
+constant passes = 8
+# In a function with more places than this to remember, numbers are only followed within a
+# block.
+constant most_places = 524288
+# The runtime stops before a list gets more items than this. No machine has the memory for
+# it, and math with positions stays far from overflowing.
+constant most_items = 1152921504606846976
+
+# Every number from the low one to the high one.
+thing Range
+    low: Wide
+    high: Wide
+
+constant wide_least = Wide(high: -9223372036854775808, low: 0)
+
+# For what isn't a whole number.
+constant anything = Range(low: wide_least, high: wide_most)
+
+to range_of_type type: Int in types: Types returns Range
+    limits = limits_of type in types
+    if limits is nothing, return anything
+    return Range(low: limits.low, high: limits.high)
+
+to is_anything range: Range returns Bool
+    return range.low is wide_least and range.high is wide_most
+
+to range_to low: Int by high: Int returns Range
+    return Range(low: wide_of low, high: wide_of high)
+
+to is_inside range: Range by other: Range returns Bool
+    return not (is_wide_less range.low by other.low) and not (is_wide_less other.high by range.high)
+
+# The numbers in both, if there are any.
+to overlap of one: Range with other: Range returns Range or nothing
+    low = wide_larger of one.low with other.low
+    high = wide_smaller of one.high with other.high
+    if is_wide_less high by low, return nothing
+    return Range(low: low, high: high)
+
+to range_around one: Range with other: Range returns Range
+    return Range(low: wide_smaller of one.low with other.low, high: wide_larger of one.high with other.high)
+
+to range_with number: Wide or nothing by so_far: Range or nothing returns Range or nothing
+    if number is nothing, return so_far
+    if so_far is nothing, return Range(low: number, high: number)
+    return range_around so_far with Range(low: number, high: number)
+
+# The product, or the end of all numbers on that side.
+to largest_product of left: Wide with right: Wide returns Wide
+    product = wide_product of left with right
+    if product is not nothing, return product
+    if (is_below_zero left) is (is_below_zero right), return wide_most
+    return wide_least
+
+# Every answer this math can have, also the ones that don't fit in the type. Nothing if it
+# always divides by zero.
+to range_after math: Math from left: Range to right: Range returns Range or nothing
+    match math
+        Plus, return Range(low: wide_sum of left.low with right.low, high: wide_sum of left.high with right.high)
+        Minus, return Range(low: wide_difference of left.low with right.high, high: wide_difference of left.high with right.low)
+        Times
+            answer: Range or nothing = nothing
+            answer = range_with (largest_product of left.low with right.low) by answer
+            answer = range_with (largest_product of left.low with right.high) by answer
+            answer = range_with (largest_product of left.high with right.low) by answer
+            return range_with (largest_product of left.high with right.high) by answer
+        WholeDivided
+            answer: Range or nothing = nothing
+            below = overlap of right with Range(low: wide_least, high: wide_of -1)
+            above = overlap of right with Range(low: wide_of 1, high: wide_most)
+            for by_range in [below, above]
+                if by_range is nothing, continue
+                for number in [left.low, left.high]
+                    answer = range_with (wide_quotient of number with by_range.low) by answer
+                    answer = range_with (wide_quotient of number with by_range.high) by answer
+            return answer
+        Remainder
+            # It has the sign of the left side, and is closer to zero than both sides are.
+            size = wide_larger of (wide_size of right.low) with (wide_size of right.high)
+            if is_wide_zero size, return nothing
+            one = wide_of 1
+            low = wide_larger of left.low with (wide_difference of one with size)
+            high = wide_smaller of left.high with (wide_difference of size with one)
+            return Range(low: wide_smaller of low with wide_zero, high: wide_larger of high with wide_zero)
+        Divided, return anything
+
+thing Sides
+    left: Range
+    right: Range
+
+# What a comparison found out about its two sides. Nothing if it can't be so.
+to compared compare: Compare from left: Range to right: Range returns Sides or nothing
+    match compare
+        Is
+            both = overlap of left with right
+            if both is nothing, return nothing
+            return Sides(left: both, right: both)
+        IsNot
+            new_left = without left by right
+            new_right = without right by left
+            if new_left is nothing or new_right is nothing, return nothing
+            return Sides(left: new_left, right: new_right)
+        Less
+            one = wide_of 1
+            new_left = overlap of left with Range(low: wide_least, high: wide_difference of right.high with one)
+            new_right = overlap of right with Range(low: wide_sum of left.low with one, high: wide_most)
+            if new_left is nothing or new_right is nothing, return nothing
+            return Sides(left: new_left, right: new_right)
+        LessEqual
+            new_left = overlap of left with Range(low: wide_least, high: right.high)
+            new_right = overlap of right with Range(low: left.low, high: wide_most)
+            if new_left is nothing or new_right is nothing, return nothing
+            return Sides(left: new_left, right: new_right)
+        Greater, return turned_sides (compared Less from right to left)
+        GreaterEqual, return turned_sides (compared LessEqual from right to left)
+
+to turned_sides sides: Sides or nothing returns Sides or nothing
+    if sides is nothing, return nothing
+    return Sides(left: sides.right, right: sides.left)
+
+# The range when it isn't this one number. A number in the middle makes no difference.
+to without range: Range by other: Range returns Range or nothing
+    if other.low is not other.high, return range
+    low = range.low
+    high = range.high
+    if low is other.low, low = wide_sum of low with (wide_of 1)
+    if high is other.low, high = wide_difference of high with (wide_of 1)
+    if is_wide_less high by low, return nothing
+    return Range(low: low, high: high)
+
+to opposite of compare: Compare returns Compare
+    match compare
+        Is, return IsNot
+        IsNot, return Is
+        Less, return GreaterEqual
+        GreaterEqual, return Less
+        Greater, return LessEqual
+        LessEqual, return Greater
+
+# What is known about several places at one point. Nothing gets there if it isn't known.
+thing Known
+    is_known: Bool = false
+    ranges: List of Range = []
+
+# What doesn't change about a function while its numbers are worked out.
+thing Shape
+    # Its blocks, each one after those that lead to it. Only a loop also leads back.
+    order: List of Int
+    # For each block that starts a loop, whether the loop changes each place in a state.
+    loops: List of LoopChanges
+    # Where a state has each slot and value, or -1. It has the slots with whole numbers, and
+    # the values used outside the block they come from.
+    slots: List of Int
+    values: List of Int
+    # The range of the type of each slot and value.
+    slot_types: List of Range
+    widest: List of Range
+    # The range of the type of each place in a state.
+    start: List of Range = []
+    # The same for its parameters and its result.
+    parameters: List of Range = []
+    parameter_slots: List of Int = []
+    result: Range
+
+thing LoopChanges
+    is_loop: Bool = false
+    changes: List of Bool = []
+
+# Everything that is known so far.
+thing Facts
+    # The ranges of the arguments of each function, over all its calls.
+    parameters: List of Known
+    results: List of KnownRange
+    # The state at the start of each block.
+    blocks: List of List of Known
+
+thing KnownRange
+    is_known: Bool = false
+    range: Range = anything
+
+# Which functions call which.
+thing Calls
+    # The functions the program can reach. Each one comes after those that call it, unless
+    # they call each other in a circle.
+    order: List of Int
+    callers: List of List of Int
+    # Whether it does come after everything that calls it.
+    is_after_callers: List of Bool
+
+# The program starts with the first function. C calls the exports, with any number.
+to no_facts program: LowProgram returns Facts
+    parameters: List of Known = []
+    results: List of KnownRange = []
+    blocks: List of List of Known = []
+    for function in program.functions
+        add Known() to changing parameters
+        add KnownRange() to changing results
+        add (unknown_blocks (count of function.blocks)) to changing blocks
+    parameters[0] = Known(is_known: true)
+    for export in program.exports
+        all = filled with anything by (count of program.functions[export].parameters)
+        parameters[export] = Known(is_known: true, ranges: give all)
+    return Facts(parameters: give parameters, results: give results, blocks: give blocks)
+
+to unknown_blocks size: Int returns List of Known
+    blocks: List of Known = []
+    for i in 1 to size
+        add Known() to changing blocks
+    return blocks
+
+# The blocks a block can lead to.
+public to next_blocks of block: LowBlock returns List of Int
+    end = block.end
+    if end is nothing, return []
+    match end
+        GoesTo, return [end.block]
+        GoesEither, return [end.yes, end.no]
+        GivesBack or NeverEnds, return []
+
+# Where each block of a function leads.
+public to ways_through function: LowFunction returns List of List of Int
+    ways: List of List of Int = []
+    for block in function.blocks
+        add (next_blocks of block) to changing ways
+    return ways
+
+thing OpenWay
+    place: Int
+    left: List of Int
+
+# Everything that can be reached from 0 by going on. Each one comes after those that lead to
+# it, unless they lead to each other.
+public to in_walk_order next: List of List of Int returns List of Int
+    order: List of Int = []
+    seen = filled with false by (count of next)
+    open = [OpenWay(place: 0, left: copy of next[0])]
+    seen[0] = true
+    while count of open > 0
+        last = count of open - 1
+        size = count of open[last].left
+        if size is 0
+            add open[last].place to changing order
+            remove at last from changing open
+            continue
+        place = remove at (size - 1) from changing open[last].left
+        if seen[place], continue
+        seen[place] = true
+        add OpenWay(place: place, left: copy of next[place]) to changing open
+    return reversed of order
+
+to calls_in program: LowProgram returns Calls
+    called: List of List of Int = []
+    for function in program.functions
+        found: Set of Int = []
+        for block in function.blocks
+            for step in block.steps
+                # Something may call a function that is a value.
+                match step
+                    CallFunction, add step.function to changing found
+                    RunRounds, add step.function to changing found
+                    FunctionValue, add step.function to changing found
+                    else, continue
+        numbers: List of Int = []
+        for number in found
+            add number to changing numbers
+        add (sorted of numbers) to changing called
+    for export in program.exports
+        add export to changing called[0]
+    order = in_walk_order called
+    size = count of program.functions
+    callers: List of List of Int = []
+    for function in program.functions
+        add [] to changing callers
+    is_after = filled with true by size
+    seen = filled with false by size
+    for place in order
+        seen[place] = true
+        for function in called[place]
+            add place to changing callers[function]
+            if seen[function], is_after[function] = false
+    return Calls(order: give order, callers: give callers, is_after_callers: give is_after)
+
+public thing MadeValue
+    value: Int
+    type: Int
+
+# The value a step makes, and its type.
+public to made_by step: Step in function: LowFunction with program: LowProgram returns MadeValue or nothing
+    match step
+        LoadValue, return MadeValue(value: step.made, type: function.slots[step.source].type)
+        WholeMath, return MadeValue(value: step.made, type: step.type)
+        DecimalMath, return MadeValue(value: step.made, type: step.type)
+        CountUp, return MadeValue(value: step.made, type: step.type)
+        NegateValue, return MadeValue(value: step.made, type: step.type)
+        ConvertValue, return MadeValue(value: step.made, type: step.type)
+        TakeRoot, return MadeValue(value: step.made, type: step.type)
+        FunctionValue, return MadeValue(value: step.made, type: step.type)
+        NotValue, return MadeValue(value: step.made, type: bool_type)
+        CompareValues, return MadeValue(value: step.made, type: bool_type)
+        IsSmallNumber, return MadeValue(value: step.made, type: bool_type)
+        AskShape, return MadeValue(value: step.made, type: bool_type)
+        AskThere, return MadeValue(value: step.made, type: bool_type)
+        AreEqual, return MadeValue(value: step.made, type: bool_type)
+        AskIn, return MadeValue(value: step.made, type: bool_type)
+        NextLetter, return MadeValue(value: step.made, type: bool_type)
+        NextEntry, return MadeValue(value: step.made, type: bool_type)
+        CountItems, return MadeValue(value: step.made, type: int_type)
+        OrderTexts, return MadeValue(value: step.made, type: int_type)
+        CallRuntime
+            if step.made is not nothing
+                return MadeValue(value: step.made, type: step.type)
+            return nothing
+        CallC
+            if step.made is not nothing
+                return MadeValue(value: step.made, type: step.type)
+            return nothing
+        CallFunction
+            if step.made is not nothing
+                return MadeValue(value: step.made, type: program.functions[step.function].result)
+            return nothing
+        CallValue
+            if step.made is not nothing
+                return MadeValue(value: step.made, type: step.result)
+            return nothing
+        else, return nothing
+
+to argument_places arguments: List of LowArgument with results: List of Int returns List of Int
+    places: List of Int = []
+    for argument in arguments
+        if argument is PassPlace, add argument.slot to changing places
+    for slot in results
+        add slot to changing places
+    return places
+
+# The slots of a function that a step can write to. The others only write to slots with
+# text, lists and things.
+to stored_by step: Step returns List of Int
+    match step
+        StoreValue, return [step.place]
+        CopyValue, return [step.place]
+        MoveValue, return [step.place]
+        CallFunction, return argument_places step.arguments with step.results
+        CallValue, return argument_places step.arguments with step.results
+        CallC, return argument_places step.arguments with []
+        NextLetter, return [step.position]
+        NextEntry, return [step.position]
+        RunRounds, return copy of step.added
+        else, return []
+
+to shape_of function: LowFunction in program: LowProgram with types: Types returns Shape
+    widest = filled with anything by function.values
+    home = filled with -1 by function.values
+    for i, block in function.blocks
+        for step in block.steps
+            made = made_by step in function with program
+            if made is nothing, continue
+            widest[made.value] = range_of_type made.type in types
+            home[made.value] = i
+    ways = ways_through function
+    loops: List of LoopChanges = []
+    for block in function.blocks
+        add LoopChanges() to changing loops
+    slot_types: List of Range = []
+    slots: List of Int = []
+    start: List of Range = []
+    for slot in function.slots
+        range = range_of_type slot.type in types
+        add range to changing slot_types
+        if not slot.is_view and is_whole slot.type in types
+            add (count of start) to changing slots
+            add range to changing start
+        else
+            add -1 to changing slots
+    values = filled with -1 by function.values
+    for i, block in function.blocks
+        used: List of Operand = []
+        for step in block.steps
+            names = names_in step
+            for operand in names.used
+                add operand to changing used
+        if block.end is not nothing
+            if block.end is GoesEither, add block.end.condition to changing used
+            if block.end is GivesBack
+                if block.end.value is not nothing
+                    add block.end.value to changing used
+        for operand in used
+            if operand is not ValueOf, continue
+            value = operand.value
+            if is_anything widest[value] or home[value] is i or values[value] >= 0
+                continue
+            values[value] = count of start
+            add widest[value] to changing start
+    if count of start * count of function.blocks > most_places
+        slots = filled with -1 by (count of function.slots)
+        values = filled with -1 by function.values
+        start = []
+    parameters: List of Range = []
+    parameter_slots: List of Int = []
+    for parameter in function.parameters
+        add slot_types[parameter.slot] to changing parameters
+        add parameter.slot to changing parameter_slots
+    shape = Shape(order: in_walk_order ways, loops: give loops, slots: give slots, values: give values, slot_types: give slot_types, widest: give widest, start: give start, parameters: give parameters, parameter_slots: give parameter_slots, result: range_of_type function.result in types)
+    find_loop_changes function about ways in changing shape with program
+    return shape
+
+to find_loop_changes function: LowFunction about ways: List of List of Int in changing shape: Shape with program: LowProgram
+    size = count of function.blocks
+    position = filled with -1 by size
+    for i, block in shape.order
+        position[block] = i
+    before: List of List of Int = []
+    changed: List of List of Int = []
+    for block in function.blocks
+        add [] to changing before
+        add [] to changing changed
+    for block in shape.order
+        for next in ways[block]
+            add block to changing before[next]
+        for step in function.blocks[block].steps
+            for slot in stored_by step
+                if shape.slots[slot] >= 0
+                    add shape.slots[slot] to changing changed[block]
+            made = made_by step in function with program
+            if made is not nothing
+                if shape.values[made.value] >= 0
+                    add shape.values[made.value] to changing changed[block]
+    places = count of shape.start
+    for i in 0 to count of shape.order - 1
+        start = shape.order[i]
+        open: List of Int = []
+        for block in before[start]
+            if position[block] >= position[start], add block to changing open
+        if count of open is 0, continue
+        # Everything that leads back to the start is in the loop.
+        inside = filled with false by size
+        changes = filled with false by places
+        add start to changing open
+        while count of open > 0
+            block = remove at (count of open - 1) from changing open
+            if inside[block], continue
+            inside[block] = true
+            for place in changed[block]
+                changes[place] = true
+            if block is start, continue
+            for one in before[block]
+                add one to changing open
+        shape.loops[start] = LoopChanges(is_loop: true, changes: give changes)
+
+# Goes through one block, and knows the ranges at each step.
+thing BlockWalk
+    state: List of Range
+    # Values that only this block uses.
+    here: Map of Int to Range = []
+    # Slots that still hold the same number as a value.
+    same: List of SameNumber = []
+    # What the conditions of this block compare.
+    conditions: Map of Int to Condition = []
+    # The numbers that it asks about with "IsSmallNumber".
+    small: Map of Int to Operand = []
+    calls: List of CallRanges = []
+
+thing SameNumber
+    value: Int
+    slot: Int
+
+thing Condition
+    compare: Compare
+    left: Operand
+    right: Operand
+
+thing CallRanges
+    function: Int
+    ranges: List of Range
+
+to range_now operand: Operand in walk: BlockWalk with shape: Shape returns Range
+    match operand
+        WholeOf, return Range(low: operand.number, high: operand.number)
+        ValueOf
+            place = shape.values[operand.value]
+            if place >= 0, return walk.state[place]
+            return walk.here[operand.value] otherwise shape.widest[operand.value]
+        else, return anything
+
+to set_value value: Int to range: Range in changing walk: BlockWalk with shape: Shape
+    place = shape.values[value]
+    if place >= 0
+        walk.state[place] = range
+    else
+        walk.here[value] = range
+
+# Sets a new value, if any of these numbers fits in its type.
+to make_value value: Int from range: Range or nothing in changing walk: BlockWalk with shape: Shape returns Bool
+    if range is nothing, return false
+    both = overlap of range with shape.widest[value]
+    if both is nothing, return false
+    set_value value to both in changing walk with shape
+    return true
+
+to store_range range: Range to slot: Int in changing walk: BlockWalk with shape: Shape
+    place = count of walk.same
+    while place > 0
+        place = place - 1
+        if walk.same[place].slot is slot
+            remove at place from changing walk.same
+    place = shape.slots[slot]
+    if place < 0, return
+    # Anything outside the type can't have been stored.
+    walk.state[place] = overlap of range with shape.start[place] otherwise shape.start[place]
+
+# The number turned out to be in this range. So are the slots with the same number. Returns
+# whether that is possible.
+to learn_range operand: Operand from range: Range in changing walk: BlockWalk with shape: Shape returns Bool
+    both = overlap of (range_now operand in walk with shape) with range
+    if both is nothing, return false
+    if operand is not ValueOf, return true
+    set_value operand.value to both in changing walk with shape
+    for i in 0 to count of walk.same - 1
+        if walk.same[i].value is not operand.value, continue
+        place = shape.slots[walk.same[i].slot]
+        if place < 0, continue
+        less = overlap of walk.state[place] with both
+        if less is nothing, return false
+        walk.state[place] = less
+    return true
+
+# Goes on with what is known when a condition has this answer. Returns whether it can be.
+to learn_answer condition: Operand by answer: Bool in changing walk: BlockWalk with shape: Shape returns Bool
+    if condition is BoolOf, return condition.value is answer
+    if condition is not ValueOf, return true
+    # A no says nothing, so that the loop that comes after it works for every number. That
+    # way it can also run when all of them are small.
+    number = walk.small[condition.value]
+    if number is not nothing and answer
+        can_be = learn_range number from (range_to -small_most by small_most) in changing walk with shape
+        return can_be
+    known = walk.conditions[condition.value]
+    if known is nothing, return true
+    compare = known.compare
+    if not answer, compare = opposite of compare
+    sides = compared compare from (range_now known.left in walk with shape) to (range_now known.right in walk with shape)
+    if sides is nothing, return false
+    can_be = learn_range known.left from sides.left in changing walk with shape
+    if not can_be, return false
+    can_be = learn_range known.right from sides.right in changing walk with shape
+    return can_be
+
+# The state at the end of the block if the condition has this answer.
+to state_when condition: Operand by answer: Bool in changing walk: BlockWalk with shape: Shape returns Known
+    state = copy of walk.state
+    here = copy of walk.here
+    can_be = learn_answer condition by answer in changing walk with shape
+    walk.here = give here
+    learned = give walk.state
+    walk.state = give state
+    if can_be, return Known(is_known: true, ranges: give learned)
+    return Known()
+
+to argument_ranges arguments: List of LowArgument in walk: BlockWalk with shape: Shape returns List of Range
+    ranges: List of Range = []
+    for argument in arguments
+        if argument is PassValue
+            add (range_now argument.value in walk with shape) to changing ranges
+        else
+            add anything to changing ranges
+    return ranges
+
+# Something else wrote to these slots.
+to forget_stored step: Step in changing walk: BlockWalk with shape: Shape
+    for slot in stored_by step
+        store_range anything to slot in changing walk with shape
+
+# Follows one step. Returns whether the program can go on after it.
+to follow_step step: Step in changing walk: BlockWalk with shape: Shape by types: Types about results: List of KnownRange returns Bool
+    match step
+        LoadValue
+            place = shape.slots[step.source]
+            range = shape.slot_types[step.source]
+            if place >= 0, range = walk.state[place]
+            set_value step.made to range in changing walk with shape
+            if place >= 0
+                add SameNumber(value: step.made, slot: step.source) to changing walk.same
+            return true
+        StoreValue
+            store_range (range_now step.value in walk with shape) to step.place in changing walk with shape
+            if step.value is ValueOf
+                add SameNumber(value: step.value.value, slot: step.place) to changing walk.same
+            return true
+        WholeMath
+            range = range_after step.math from (range_now step.left in walk with shape) to (range_now step.right in walk with shape)
+            goes_on = make_value step.made from range in changing walk with shape
+            return goes_on
+        CountUp
+            range = range_after Plus from (range_now step.source in walk with shape) to (range_to 1 by 1)
+            goes_on = make_value step.made from range in changing walk with shape
+            return goes_on
+        ConvertValue
+            # A decimal number can be rounded past the end of a range, so this only holds
+            # between whole numbers.
+            range = anything
+            if not (is_anything shape.widest[step.made])
+                range = range_now step.source in walk with shape
+            goes_on = make_value step.made from range in changing walk with shape
+            return goes_on
+        CompareValues
+            if is_whole step.type in types
+                walk.conditions[step.made] = Condition(compare: step.compare, left: step.left, right: step.right)
+            return true
+        IsSmallNumber
+            walk.small[step.made] = step.number
+            return true
+        NotValue
+            if step.source is ValueOf
+                known = walk.conditions[step.source.value]
+                if known is not nothing
+                    walk.conditions[step.made] = Condition(compare: opposite of known.compare, left: known.left, right: known.right)
+            return true
+        StopIf
+            goes_on = learn_answer step.condition by false in changing walk with shape
+            return goes_on
+        StopWith, return false
+        FindItem
+            goes_on = learn_range step.position from (range_to 0 by (most_items - 1)) in changing walk with shape
+            return goes_on
+        CountItems
+            goes_on = make_value step.made from (range_to 0 by most_items) in changing walk with shape
+            return goes_on
+        CallFunction
+            ranges = argument_ranges step.arguments in walk with shape
+            add CallRanges(function: step.function, ranges: give ranges) to changing walk.calls
+            forget_stored step in changing walk with shape
+            if step.made is nothing, return true
+            # Nothing if it never returned so far.
+            if not results[step.function].is_known, return false
+            goes_on = make_value step.made from results[step.function].range in changing walk with shape
+            return goes_on
+        RunRounds
+            first = range_now step.first in walk with shape
+            last = range_now step.last in walk with shape
+            ranges = argument_ranges step.arguments in walk with shape
+            for list in step.added
+                add anything to changing ranges
+            # Without a round nothing calls it.
+            if not (is_wide_less last.high by first.low)
+                add Range(low: first.low, high: last.high) to changing ranges
+                add CallRanges(function: step.function, ranges: give ranges) to changing walk.calls
+            forget_stored step in changing walk with shape
+            return true
+        FunctionValue
+            # Nothing is known about the calls to it.
+            size = 0
+            signature = signature_of step.type in types
+            if signature is not nothing, size = count of signature.parameters
+            add CallRanges(function: step.function, ranges: filled with anything by size) to changing walk.calls
+            goes_on = make_value step.made from anything in changing walk with shape
+            return goes_on
+        CallValue
+            forget_stored step in changing walk with shape
+            if step.made is nothing, return true
+            goes_on = make_value step.made from (range_of_type step.result in types) in changing walk with shape
+            return goes_on
+        CallC
+            forget_stored step in changing walk with shape
+            if step.made is nothing, return true
+            goes_on = make_value step.made from (range_of_type step.type in types) in changing walk with shape
+            return goes_on
+        CallRuntime
+            if step.made is nothing, return true
+            goes_on = make_value step.made from (range_of_type step.type in types) in changing walk with shape
+            return goes_on
+        CopyValue or MoveValue or NextLetter or NextEntry
+            forget_stored step in changing walk with shape
+            return true
+        else, return true
+
+# What running a block leads to.
+thing Outcome
+    calls: List of CallRanges
+    next: List of NextState = []
+    result: KnownRange = KnownRange()
+
+thing NextState
+    block: Int
+    ranges: List of Range
+
+# Runs one block from this state.
+to run_block block: LowBlock from take state: List of Range with shape: Shape by types: Types about results: List of KnownRange returns Outcome
+    walk = BlockWalk(state: give state)
+    goes_on = true
+    for step in block.steps
+        goes_on = follow_step step in changing walk with shape by types about results
+        if not goes_on, break
+    next: List of NextState = []
+    result = KnownRange()
+    if goes_on and block.end is not nothing
+        match block.end
+            GoesTo, add NextState(block: block.end.block, ranges: copy of walk.state) to changing next
+            GoesEither
+                when_yes = state_when block.end.condition by true in changing walk with shape
+                if when_yes.is_known
+                    add NextState(block: block.end.yes, ranges: give when_yes.ranges) to changing next
+                when_no = state_when block.end.condition by false in changing walk with shape
+                if when_no.is_known
+                    add NextState(block: block.end.no, ranges: give when_no.ranges) to changing next
+            GivesBack
+                if block.end.value is not nothing
+                    result = KnownRange(is_known: true, range: range_now block.end.value in walk with shape)
+            NeverEnds, next = []
+    return Outcome(calls: give walk.calls, next: give next, result: result)
+
+# The state a function starts in with these arguments.
+to entry_state arguments: List of Range with shape: Shape returns List of Range
+    state = copy of shape.start
+    for i, range in arguments
+        if i >= count of shape.parameter_slots, break
+        place = shape.slots[shape.parameter_slots[i]]
+        if place >= 0
+            state[place] = overlap of range with shape.start[place] otherwise shape.start[place]
+    return state
+
+# The range with these numbers added. If it jumps, a side that has to move goes to zero or
+# to the limit of the type.
+to grown range: Range with more: Range in widest: Range by jumps: Bool returns Range
+    both = range_around range with more
+    if jumps
+        if is_wide_less both.low by range.low
+            if is_below_zero both.low
+                both.low = widest.low
+            else
+                both.low = wide_zero
+        if is_wide_less range.high by both.high, both.high = widest.high
+    return both
+
+# Adds these ranges to the known ones, and returns whether that changed any.
+to grow_all changing known: Known with more: List of Range in widest: List of Range by jumps: Bool returns Bool
+    if not known.is_known
+        known.is_known = true
+        known.ranges = copy of more
+        return true
+    changed = false
+    for i, range in more
+        if i >= count of known.ranges or i >= count of widest, break
+        old = known.ranges[i]
+        if is_inside range by old, continue
+        both = grown old with range in widest[i] by jumps
+        if both is not old
+            changed = true
+            known.ranges[i] = both
+    return changed
+
+to join_all changing known: Known with more: List of Range
+    ignored = grow_all changing known with more in more by false
+
+thing Analysis
+    shapes: List of Shape
+    calls: Calls
+    facts: Facts
+    visits: List of Int
+    # Whether something a function depends on has changed since its last visit.
+    stale: List of Bool
+
+# Lets the ranges grow until they hold everything that can happen. Returns whether that
+# worked out.
+to grow in changing analysis: Analysis with program: LowProgram by types: Types returns Bool
+    for round in 0 to most_rounds - 1
+        # Arguments travel down the calls, and results travel up.
+        order = copy of analysis.calls.order
+        if round % 2 is 1, order = reversed of order
+        for place in order
+            if not analysis.facts.parameters[place].is_known or not analysis.stale[place]
+                continue
+            entry = entry_state analysis.facts.parameters[place].ranges with analysis.shapes[place]
+            analysis.stale[place] = false
+            analysis.visits[place] = analysis.visits[place] + 1
+            is_fine = grow_function place from entry in changing analysis with program by types
+            if not is_fine, return false
+        is_done = true
+        for place in analysis.calls.order
+            if analysis.stale[place] and analysis.facts.parameters[place].is_known
+                is_done = false
+        if is_done, return true
+    return false
+
+to grow_function place: Int from entry: List of Range in changing analysis: Analysis with program: LowProgram by types: Types returns Bool
+    is_late = analysis.visits[place] >= patient_visits
+    blocks = give_blocks place from changing analysis
+    ignored = grow_all changing blocks[0] with entry in analysis.shapes[place].start by is_late
+    is_settled = false
+    for round in 0 to most_rounds - 1
+        changed = false
+        for block in analysis.shapes[place].order
+            if not blocks[block].is_known, continue
+            outcome = run_block program.functions[place].blocks[block] from (copy of blocks[block].ranges) with analysis.shapes[place] by types about analysis.facts.results
+            for next in outcome.next
+                jumps = analysis.shapes[place].loops[next.block].is_loop and (round > 0 or analysis.visits[place] > 1)
+                has_grown = grow_all changing blocks[next.block] with next.ranges in analysis.shapes[place].start by jumps
+                if has_grown, changed = true
+            for call in outcome.calls
+                jumps = analysis.visits[call.function] >= patient_visits
+                has_grown = grow_all changing analysis.facts.parameters[call.function] with call.ranges in (copy of analysis.shapes[call.function].parameters) by jumps
+                if has_grown, analysis.stale[call.function] = true
+            if outcome.result.is_known
+                known = analysis.facts.results[place]
+                more = outcome.result.range
+                if known.is_known
+                    more = grown known.range with more in analysis.shapes[place].result by is_late
+                if not known.is_known or known.range is not more
+                    analysis.facts.results[place] = KnownRange(is_known: true, range: more)
+                    for i in 0 to count of analysis.calls.callers[place] - 1
+                        analysis.stale[analysis.calls.callers[place][i]] = true
+        if not changed
+            is_settled = true
+            break
+    analysis.facts.blocks[place] = give blocks
+    return is_settled
+
+# Takes what is known about the blocks of a function out of the rest, to change it.
+to give_blocks place: Int from changing analysis: Analysis returns List of Known
+    blocks = copy of analysis.facts.blocks[place]
+    return blocks
+
+# Works everything out again from what is known. That holds everything that can happen, so
+# the answer does too, and it can be smaller.
+to shrink in changing analysis: Analysis with program: LowProgram by types: Types
+    for pass_number in 1 to passes
+        next = no_facts program
+        for place in analysis.calls.order
+            # After all of its callers, the new arguments are complete.
+            arguments = copy of analysis.facts.parameters[place]
+            if analysis.calls.is_after_callers[place]
+                arguments = copy of next.parameters[place]
+            if not arguments.is_known, continue
+            entry = entry_state arguments.ranges with analysis.shapes[place]
+            blocks = unknown_blocks (count of program.functions[place].blocks)
+            join_all changing blocks[0] with entry
+            for block in analysis.shapes[place].order
+                if not blocks[block].is_known, continue
+                state = copy of blocks[block].ranges
+                if analysis.shapes[place].loops[block].is_loop
+                    # The way back from the end of the loop hasn't been followed yet. It
+                    # matters for what the loop changes.
+                    if not analysis.facts.blocks[place][block].is_known
+                        continue
+                    for i, changes in analysis.shapes[place].loops[block].changes
+                        if changes
+                            state[i] = analysis.facts.blocks[place][block].ranges[i]
+                outcome = run_block program.functions[place].blocks[block] from give state with analysis.shapes[place] by types about analysis.facts.results
+                for one in outcome.next
+                    join_all changing blocks[one.block] with one.ranges
+                for call in outcome.calls
+                    join_all changing next.parameters[call.function] with call.ranges
+                if outcome.result.is_known
+                    range = outcome.result.range
+                    if next.results[place].is_known
+                        range = range_around next.results[place].range with range
+                    next.results[place] = KnownRange(is_known: true, range: range)
+            next.blocks[place] = give blocks
+        is_same = next.blocks is analysis.facts.blocks and next.parameters is analysis.facts.parameters and next.results is analysis.facts.results
+        analysis.facts = give next
+        if is_same, return
+
+# Removes every check that can't fail.
+public to remove_checks in changing program: LowProgram with types: Types
+    shapes: List of Shape = []
+    for function in program.functions
+        add (shape_of function in program with types) to changing shapes
+    size = count of program.functions
+    analysis = Analysis(shapes: give shapes, calls: calls_in program, facts: no_facts program, visits: filled with 0 by size, stale: filled with true by size)
+    is_settled = grow in changing analysis with program by types
+    if not is_settled, return
+    shrink in changing analysis with program by types
+    for place in 0 to size - 1
+        for block in 0 to count of program.functions[place].blocks - 1
+            # A block without a state never runs.
+            if not analysis.facts.blocks[place][block].is_known, continue
+            walk = BlockWalk(state: copy of analysis.facts.blocks[place][block].ranges)
+            for i in 0 to count of program.functions[place].blocks[block].steps - 1
+                remove_check changing program.functions[place].blocks[block].steps[i] in walk with analysis.shapes[place] by types
+                goes_on = follow_step program.functions[place].blocks[block].steps[i] in changing walk with analysis.shapes[place] by types about analysis.facts.results
+                if not goes_on, break
+
+# Removes the checks that can't fail with what is known before this step.
+to remove_check changing step: Step in walk: BlockWalk with shape: Shape by types: Types
+    if step is WholeMath
+        left = range_now step.left in walk with shape
+        right = range_now step.right in walk with shape
+        answer = range_after step.math from left to right
+        if answer is not nothing
+            if is_inside answer by (range_of_type step.type in types)
+                step.overflow = nothing
+        # Whether the right side can't be zero.
+        if not (is_below_zero right.low) and not (is_wide_zero right.low)
+            step.zero = nothing
+        if is_below_zero right.high, step.zero = nothing
+        step.never_negative = not (is_below_zero left.low) and not (is_below_zero right.low)
+    if step is ConvertValue
+        if is_whole step.type in types and is_whole step.source_type in types
+            if is_inside (range_now step.source in walk with shape) by (range_of_type step.type in types)
+                step.too_large = nothing

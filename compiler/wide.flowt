@@ -68,6 +68,8 @@ to from_halves parts: List of UInt64 returns Wide
 
 # The product, or nothing if it needs more than 128 bits.
 public to wide_product of left: Wide with right: Wide returns Wide or nothing
+    if is_small_wide left and is_small_wide right
+        return wide_of ((narrow left otherwise 0) * (narrow right otherwise 0))
     is_negative = left.high < 0
     if right.high < 0, is_negative = not is_negative
     a = halves_of (wide_size of left)
@@ -95,6 +97,11 @@ public to wide_size of number: Wide returns Wide
     if number.high < -9223372036854775807 and number.low is 0, return wide_most
     return wide_negative of number
 
+# Whether two of these can be multiplied as numbers of 64 bits.
+to is_small_wide number: Wide returns Bool
+    if number.high is 0, return number.low <= 2147483647
+    return number.high is -1 and number.low >= 18446744071562067969
+
 # What is left after dividing a number without a sign by a small one, and the answer.
 thing Divided
     answer: Wide
@@ -111,6 +118,8 @@ to divided number: Wide by small: UInt64 returns Divided
 
 # The answer of a division, without what is left over.
 public to wide_quotient of left: Wide with right: Wide returns Wide
+    if is_small_wide left and is_small_wide right
+        return wide_of ((narrow left otherwise 0) // (narrow right otherwise 1))
     is_negative = left.high < 0
     if right.high < 0, is_negative = not is_negative
     size = wide_size of left
@@ -174,6 +183,12 @@ public to narrow number: Wide returns Int or nothing
     if number.high is -1 and number.low >= 9223372036854775808
         return -(Int of (low_most - number.low)) - 1
     return nothing
+
+test "wide numbers that are small"
+    check wide_product of (wide_of -2147483647) with (wide_of 2147483647) is wide_of -4611686014132420609
+    check wide_product of (wide_of -2147483648) with (wide_of 2147483648) is wide_of -4611686018427387904
+    check wide_quotient of (wide_of -7) with (wide_of 2) is wide_of -3
+    check wide_quotient of (wide_of -7000000000) with (wide_of 2) is wide_of -3500000000
 
 test "wide numbers"
     check wide_text of (wide_from "170141183460469231731687303715884105727") is "170141183460469231731687303715884105727"

@@ -52,7 +52,6 @@ fn compiler() -> &'static Path {
 /// What the compiler in Rust says: the text for LLVM, or its errors.
 fn expected(path: &str) -> Result<String, String> {
     let mut compiler = Compiler::new(Format::Person);
-    compiler.is_plain = true;
     let result = compiler.llvm(path);
     result.map_err(|failure| match failure {
         Failure::Mistakes(mistakes) => mistakes

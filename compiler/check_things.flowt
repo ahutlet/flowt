@@ -192,7 +192,7 @@ public to check_usual_values with world: World in changing checker: Checker
             if count of checker.errors > errors, continue
             value = usual_value of n in i to type with world by changing checker
             is_kept = value.kind is TypedLocal or value.kind is TypedFieldOf or value.kind is TypedItem
-            if is_kept and not (is_single value.type in checker.types)
+            if is_kept and not (copies_freely value.type in checker.types)
                 source = source_of value.span in world.sources
                 add_error Report(code: "E0302", span: value.span, message: "Flowt doesn't copy {kind_words value.type in checker.types} unless you ask for it, and each {definition.name.text} needs one of its own.", fix: "write \"copy of {source}\".", edits: [insert_edit of "copy of " at value.span]) in changing checker
     checker.frame = give outer

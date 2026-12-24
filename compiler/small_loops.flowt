@@ -1,0 +1,642 @@
+# Gives loops a second version for small numbers.
+#
+# "row * width + column" could be too large, so the program checks it in every round. But if
+# "row", "width" and "column" are all below a billion it can't be. So this copies the loop,
+# and looks at the numbers once before it: the copy runs when all of them are small, and the
+# loop as it was runs when one of them isn't. The range analysis then removes checks from
+# the copy. A copy that doesn't lose any goes away again.
+#
+# Both versions do the same, so nobody has to know about this.
+
+use lists
+use "ranges.flowt"
+use "step_names.flowt"
+use "steps.flowt"
+use "tree.flowt"
+use "types.flowt"
+use "wide.flowt"
+
+# Loops with more steps than this aren't copied.
+constant most_in_loop = 400
+# How many steps a program can get from this.
+constant most_in_program = 20000
+# How many numbers are looked at before a loop.
+constant most_numbers = 8
+# First come the outermost loops, and then the ones inside those that didn't get any better.
+constant most_rounds = 3
+
+thing Split
+    function: Int
+    # Where the program looks at the numbers.
+    tests: List of Int
+    # The loop, and its copy in the same order. The first block is where it starts.
+    blocks: List of Int
+    copies: List of Int
+
+thing BlockPlace
+    function: Int
+    block: Int
+
+# Removes checks from the loops of a program, after those that can never fail.
+public to split_loops in changing program: LowProgram with types: Types
+    room = most_in_program
+    # Where the loops start that had their turn, and the blocks of the copies and of the
+    # loops that they are for.
+    tried: Set of BlockPlace = []
+    settled: Set of BlockPlace = []
+    for round in 1 to most_rounds
+        has_check = functions_with_checks program with types
+        splits: List of Split = []
+        for function in 0 to count of has_check - 1
+            if not has_check[function], continue
+            loops: List of List of Int = []
+            for found in loops_of program.functions[function]
+                place = BlockPlace(function: function, block: found[0])
+                if place is not in tried and place is not in settled
+                    add copy of found to changing loops
+            for i, found in loops
+                is_inside = false
+                for other in loops
+                    if found[0] is not other[0] and found[0] is in other
+                        is_inside = true
+                if is_inside, continue
+                add BlockPlace(function: function, block: found[0]) to changing tried
+                size = size_of_blocks found in program.functions[function]
+                if size > most_in_loop or size > room, continue
+                split = split_loop found about function in changing program with types
+                if split is nothing, continue
+                room = room - size
+                add give split to changing splits
+        if count of splits is 0, continue
+        remove_checks in changing program with types
+        for split in splits
+            is_better = checks_in split.copies in program.functions[split.function] with types < checks_in split.blocks in program.functions[split.function] with types
+            if not is_better, undo_split split in changing program
+            for block in split.copies
+                add BlockPlace(function: split.function, block: block) to changing settled
+            if is_better
+                for block in split.blocks
+                    add BlockPlace(function: split.function, block: block) to changing settled
+
+# Whether each function, or one that it calls, has a check that could go.
+public to functions_with_checks program: LowProgram with types: Types returns List of Bool
+    has: List of Bool = []
+    called: List of List of Int = []
+    for function in program.functions
+        found = false
+        calls: List of Int = []
+        for block in function.blocks
+            for step in block.steps
+                if is_check step with types, found = true
+                if step is CallFunction, add step.function to changing calls
+        add found to changing has
+        add give calls to changing called
+    changed = true
+    while changed
+        changed = false
+        for i, calls in called
+            if has[i], continue
+            for function in calls
+                if has[function]
+                    has[i] = true
+                    changed = true
+                    break
+    return has
+
+# Whether it can stop the program because a whole number is too large.
+to is_check step: Step with types: Types returns Bool
+    if step is WholeMath, return step.overflow is not nothing
+    if step is ConvertValue
+        return step.too_large is not nothing and is_whole step.source_type in types
+    return false
+
+# A parallel loop has things of its own in the code that it becomes.
+public to can_be_copied step: Step returns Bool
+    return step is not RunRounds
+
+public to size_of_blocks blocks: List of Int in function: LowFunction returns Int
+    size = 0
+    for block in blocks
+        size = size + count of function.blocks[block].steps
+    return size
+
+# The blocks that lead to each block, which can really be reached.
+to ways_back order: List of Int from ways: List of List of Int returns List of List of Int
+    before: List of List of Int = []
+    for block in ways
+        add [] to changing before
+    for block in order
+        for next in ways[block]
+            add block to changing before[next]
+    return before
+
+# Every loop of a function, each with the block that it starts with first. One can be inside
+# another.
+public to loops_of function: LowFunction returns List of List of Int
+    ways = ways_through function
+    order = in_walk_order ways
+    position = filled with -1 by (count of ways)
+    for i, block in order
+        position[block] = i
+    before = ways_back order from ways
+    loops: List of List of Int = []
+    for start in order
+        open: List of Int = []
+        for block in before[start]
+            if position[block] >= position[start], add block to changing open
+        if count of open is 0, continue
+        found = [start]
+        inside = filled with false by (count of ways)
+        inside[start] = true
+        while count of open > 0
+            block = remove at (count of open - 1) from changing open
+            if inside[block], continue
+            inside[block] = true
+            add block to changing found
+            for one in before[block]
+                add one to changing open
+        # Only a loop that is entered at its start can have something before it.
+        is_whole_loop = true
+        for block in found
+            if block is start, continue
+            for one in before[block]
+                if not inside[one], is_whole_loop = false
+        if is_whole_loop, add give found to changing loops
+    return loops
+
+# A number that a loop starts with.
+choice LoopNumber
+    InValue
+        value: Int
+        type: Int
+    InSlot
+        slot: Int
+        type: Int
+    # A field of a thing, or how many items a list has, if the loop doesn't change that.
+    IsKept
+        # How to get there, each one a field, and then what reads it.
+        way: List of Step
+        # All the values in the loop that it is read into.
+        values: List of Int
+        type: Int
+
+to type_of_number number: LoopNumber returns Int
+    match number
+        InValue, return number.type
+        InSlot, return number.type
+        IsKept, return number.type
+
+# Puts a copy of a loop beside it, if there are numbers to look at first.
+to split_loop blocks: List of Int about place: Int in changing program: LowProgram with types: Types returns Split or nothing
+    # Blocks that lead to the first one of a function don't show up here.
+    if 0 is in blocks, return nothing
+    for block in blocks
+        for step in program.functions[place].blocks[block].steps
+            if not (can_be_copied step), return nothing
+    values_inside = made_only_inside blocks in program.functions[place]
+    if values_inside is nothing, return nothing
+    numbers = numbers_before blocks about values_inside in program at place with types
+    if count of numbers is 0 or count of numbers > most_numbers, return nothing
+
+    # The copy doesn't read again what was looked at.
+    names = NewNames()
+    is_read: Set of Int = []
+    looked_at: List of Int = []
+    for number in numbers
+        if number is InValue
+            add number.value to changing looked_at
+            continue
+        new = program.functions[place].values
+        program.functions[place].values = new + 1
+        add new to changing looked_at
+        if number is IsKept
+            for value in number.values
+                names.values[value] = new
+                add value to changing is_read
+    first_copy = count of program.functions[place].blocks
+    copies: List of LowBlock = []
+    for block in blocks
+        copied = LowBlock()
+        for step in program.functions[place].blocks[block].steps
+            if step is LoadValue
+                if step.made is in is_read, continue
+            if step is CountItems
+                if step.made is in is_read, continue
+            add copy of step to changing copied.steps
+        copied.end = program.functions[place].blocks[block].end
+        for step in copied.steps
+            new_names_for step in changing names at place with changing program
+        add give copied to changing copies
+    # Only now all the new names are there. A block can come before the one that it gets a
+    # value from.
+    for i in 0 to count of copies - 1
+        for n in 0 to count of copies[i].steps - 1
+            rename_step changing copies[i].steps[n] in names
+        end = copies[i].end
+        if end is not nothing
+            copies[i].end = end_of_copy end about blocks from first_copy in names
+    while count of copies > 0
+        one = remove at 0 from changing copies
+        add give one to changing program.functions[place].blocks
+
+    first_test = count of program.functions[place].blocks
+    size = count of numbers
+    for i, number in numbers
+        test_block = LowBlock()
+        if number is InSlot
+            add LoadValue(made: looked_at[i], source: number.slot) to changing test_block.steps
+        if number is IsKept
+            way_names = NewNames()
+            for step in number.way
+                found = names_in step
+                for slot in found.found
+                    way_names.slots[slot] = count of program.functions[place].slots
+                    info = program.functions[place].slots[slot]
+                    add info to changing program.functions[place].slots
+                if found.made is not nothing
+                    way_names.values[found.made] = looked_at[i]
+                new = copy of step
+                rename_step changing new in way_names
+                add give new to changing test_block.steps
+        made = program.functions[place].values
+        program.functions[place].values = made + 1
+        add IsSmallNumber(made: made, type: type_of_number number, number: ValueOf(value: looked_at[i])) to changing test_block.steps
+        yes = first_test + i + 1
+        if i + 1 is size, yes = first_copy
+        test_block.end = GoesEither(condition: ValueOf(value: made), yes: yes, no: blocks[0])
+        add give test_block to changing program.functions[place].blocks
+    for i in 0 to first_copy - 1
+        if i is in blocks, continue
+        end = program.functions[place].blocks[i].end
+        if end is nothing, continue
+        match end
+            GoesTo
+                if end.block is blocks[0], end.block = first_test
+            GoesEither
+                if end.yes is blocks[0], end.yes = first_test
+                if end.no is blocks[0], end.no = first_test
+            GivesBack or NeverEnds, continue
+        program.functions[place].blocks[i].end = end
+    return Split(function: place, tests: numbers_from first_test to (first_test + size - 1), blocks: copy of blocks, copies: numbers_from first_copy to (first_test - 1))
+
+to numbers_from first: Int to last: Int returns List of Int
+    numbers: List of Int = []
+    for i in first to last
+        add i to changing numbers
+    return numbers
+
+# Gives what a step makes and finds new names. Each function writes the message of a stop
+# itself, so none can share one.
+to new_names_for step: Step in changing names: NewNames at place: Int with changing program: LowProgram
+    found = names_in step
+    if found.made is not nothing
+        new = program.functions[place].values
+        program.functions[place].values = new + 1
+        names.values[found.made] = new
+    for slot in found.found
+        info = program.functions[place].slots[slot]
+        names.slots[slot] = count of program.functions[place].slots
+        add info to changing program.functions[place].slots
+    for stop in found.stops
+        new_stop = copy_of_stop stop in changing program
+        names.stops[stop] = new_stop
+
+public to copy_of_stop stop: Int in changing program: LowProgram returns Int
+    same = program.stops[stop]
+    add same to changing program.stops
+    return count of program.stops - 1
+
+# The end of a block in the copy. What stays in the loop goes to the copy of that block.
+to end_of_copy end: End about blocks: List of Int from first_copy: Int in names: NewNames returns End
+    match end
+        GoesTo, return GoesTo(block: copied_block end.block about blocks from first_copy)
+        GoesEither, return GoesEither(condition: renamed end.condition in names, yes: copied_block end.yes about blocks from first_copy, no: copied_block end.no about blocks from first_copy)
+        GivesBack
+            if end.value is nothing, return end
+            return GivesBack(value: renamed end.value in names)
+        NeverEnds, return end
+
+to copied_block block: Int about blocks: List of Int from first_copy: Int returns Int
+    place = position of block in blocks
+    if place is nothing, return block
+    return first_copy + place
+
+# The values that the blocks of a loop make. Nothing if something after the loop uses what
+# only one of the two versions would have made.
+to made_only_inside blocks: List of Int in function: LowFunction returns Set of Int or nothing
+    values: Set of Int = []
+    views: Set of Int = []
+    for block in blocks
+        for step in function.blocks[block].steps
+            names = names_in step
+            if names.made is not nothing, add names.made to changing values
+            for slot in names.found
+                add slot to changing views
+    for i, block in function.blocks
+        if i is in blocks, continue
+        for step in block.steps
+            names = names_in step
+            for operand in names.used
+                if operand is ValueOf
+                    if operand.value is in values, return nothing
+            for slot in names.places
+                if slot is in views, return nothing
+        end = block.end
+        if end is nothing, continue
+        if end is GoesEither
+            if end.condition is ValueOf
+                if end.condition.value is in values, return nothing
+        if end is GivesBack
+            if end.value is not nothing
+                if end.value is ValueOf
+                    if end.value.value is in values, return nothing
+    return values
+
+# The numbers that decide how large the ones in some checks can get.
+thing Needed
+    values: Set of Int = []
+    slots: Set of Int = []
+
+to is_needed operand: Operand in needed: Needed returns Bool
+    if operand is not ValueOf, return false
+    return operand.value is in needed.values
+
+to need operand: Operand in changing needed: Needed
+    if operand is ValueOf, add operand.value to changing needed.values
+
+# Adds what one step says about them. A number is needed if it goes into a check, into
+# another number that is needed, or if one is compared with it.
+to look_at_step step: Step in changing needed: Needed with types: Types
+    match step
+        WholeMath
+            if step.overflow is nothing and step.made is not in needed.values
+                return
+            need step.left in changing needed
+            need step.right in changing needed
+        ConvertValue
+            if not (is_check step with types) and step.made is not in needed.values
+                return
+            need step.source in changing needed
+        CountUp
+            if step.made is in needed.values
+                need step.source in changing needed
+        LoadValue
+            if step.made is in needed.values
+                add step.source to changing needed.slots
+        StoreValue
+            if step.place is in needed.slots, need step.value in changing needed
+        CompareValues
+            if not (is_needed step.left in needed) and not (is_needed step.right in needed)
+                return
+            need step.left in changing needed
+            need step.right in changing needed
+        CallFunction
+            if step.made is nothing, return
+            if step.made is not in needed.values, return
+            for argument in step.arguments
+                if argument is PassValue, need argument.value in changing needed
+        else, return
+
+# Smaller types have checks of their own that this wouldn't help.
+to is_large type: Int in types: Types returns Bool
+    limits = limits_of type in types
+    if limits is nothing, return false
+    return not (is_wide_less limits.high by (wide_of 9223372036854775807))
+
+# The numbers to look at before a loop.
+to numbers_before blocks: List of Int about inside: Set of Int in program: LowProgram at place: Int with types: Types returns List of LoopNumber
+    needed = Needed()
+    before = -1
+    while count of needed.values + count of needed.slots > before
+        before = count of needed.values + count of needed.slots
+        for block in blocks
+            for step in program.functions[place].blocks[block].steps
+                look_at_step step in changing needed with types
+    numbers: List of LoopNumber = []
+    for block in program.functions[place].blocks
+        for step in block.steps
+            made = made_by step in program.functions[place] with program
+            if made is nothing, continue
+            if made.value is in needed.values and made.value is not in inside and is_large made.type in types
+                add InValue(value: made.value, type: made.type) to changing numbers
+    for slot, info in program.functions[place].slots
+        if info.is_view or slot is not in needed.slots, continue
+        if not (is_large info.type in types), continue
+        if not (is_read_after blocks[0] about slot in program.functions[place])
+            continue
+        if not (has_value slot from blocks in program.functions[place] with false)
+            continue
+        add InSlot(slot: slot, type: info.type) to changing numbers
+    for kept in kept_numbers blocks about needed in program at place with types
+        if is_large kept.type in types
+            add IsKept(way: copy of kept.way, values: copy of kept.values, type: kept.type) to changing numbers
+    return numbers
+
+to is_named slot: Int in step: Step returns Bool
+    names = names_in step
+    return slot is in names.places
+
+# What a step does with a slot.
+choice Effect
+    HasNoPart
+    # The slot surely has a number after it.
+    GivesNumber
+    MayTakeNumber
+
+to effect_of step: Step about slot: Int returns Effect
+    match step
+        StoreValue
+            if step.place is slot, return GivesNumber
+        CopyValue
+            if step.place is slot, return GivesNumber
+        MoveValue
+            if step.place is slot, return GivesNumber
+        LoadValue
+            if step.source is slot, return GivesNumber
+        else
+            is_other = true
+    # A call that fails leaves no result.
+    if is_named slot in step, return MayTakeNumber
+    return HasNoPart
+
+# Whether a slot has a value on every way to the start of a loop. Any step that names it
+# may be enough for that.
+to has_value slot: Int from blocks: List of Int in function: LowFunction with any_step: Bool returns Bool
+    is_given = function.slots[slot].is_view
+    for parameter in function.parameters
+        if parameter.slot is slot, is_given = true
+    ways = ways_through function
+    before = ways_back (numbers_from 0 to (count of ways - 1)) from ways
+    open: List of Int = []
+    for block in before[blocks[0]]
+        if block is not in blocks, add block to changing open
+    seen: Set of Int = []
+    while count of open > 0
+        block = remove at (count of open - 1) from changing open
+        if block is in seen, continue
+        add block to changing seen
+        effect = HasNoPart
+        size = count of function.blocks[block].steps
+        for i in 1 to size
+            if any_step
+                if is_named slot in function.blocks[block].steps[size - i]
+                    effect = GivesNumber
+            else
+                effect = effect_of function.blocks[block].steps[size - i] about slot
+            if effect is not HasNoPart, break
+        if effect is GivesNumber, continue
+        if effect is MayTakeNumber, return false
+        if block is 0 and not is_given, return false
+        for one in before[block]
+            add one to changing open
+    return true
+
+# Whether something can read what is in a slot when this block starts.
+to is_read_after start: Int about slot: Int in function: LowFunction returns Bool
+    open = [start]
+    seen: Set of Int = []
+    while count of open > 0
+        block = remove at (count of open - 1) from changing open
+        if block is in seen, continue
+        add block to changing seen
+        is_new = false
+        for step in function.blocks[block].steps
+            if step is LoadValue
+                if step.source is slot, return true
+            else if step is StoreValue
+                is_new = step.place is slot
+            else
+                # Something may get its first number here.
+                is_new = is_named slot in step
+            if is_new, break
+        if is_new, continue
+        for next in next_blocks of function.blocks[block]
+            add next to changing open
+    return false
+
+# How a place is found.
+thing FoundPlace
+    step: Step
+    # The place that has this one in it.
+    whole: Int
+
+# Something that a loop reads again and again, and that stays the same.
+thing Kept
+    # The name it is in, and the fields on the way from there.
+    name: Int
+    path: List of Int
+    is_count: Bool
+    way: List of Step
+    values: List of Int
+    type: Int
+
+# The name that a place is a part of.
+to name_of_place slot: Int in found: Map of Int to FoundPlace returns Int
+    place = slot
+    while true
+        if found[place] is nothing, return place
+        whole = found[place].whole
+        if whole is place, return place
+        place = whole
+
+# The fields and the counts of lists that are needed in a loop and that it doesn't change.
+to kept_numbers blocks: List of Int about needed: Needed in program: LowProgram at place: Int with types: Types returns List of Kept
+    # What is found in each place, and how.
+    found: Map of Int to FoundPlace = []
+    for block in program.functions[place].blocks
+        for step in block.steps
+            names = names_in step
+            for view in names.found
+                # The place that has the others in it comes first.
+                whole = view
+                if count of names.places > 0, whole = names.places[0]
+                found[view] = FoundPlace(step: copy of step, whole: whole)
+    changed: Set of Int = []
+    for block in blocks
+        for step in program.functions[place].blocks[block].steps
+            for slot in changed_by step in program
+                add (name_of_place slot in found) to changing changed
+    kept: List of Kept = []
+    for block in blocks
+        for step in program.functions[place].blocks[block].steps
+            value = -1
+            slot = 0
+            is_count = false
+            if step is LoadValue
+                value = step.made
+                slot = step.source
+            if step is CountItems
+                value = step.made
+                slot = step.list
+                is_count = true
+            if value is not in needed.values, continue
+            type = int_type
+            if not is_count, type = program.functions[place].slots[slot].type
+            # Only fields of things lead there, because an item of a list may not be there,
+            # or a value that can be missing.
+            path: List of Int = []
+            way = [copy of step]
+            name = slot
+            while true
+                if found[name] is nothing, break
+                if found[name].step is not FindField, break
+                kind = kind_of program.functions[place].slots[found[name].whole].type in types
+                if kind is not ThingKind, break
+                add found[name].step.field to changing path
+                add copy of found[name].step to changing way
+                name = found[name].whole
+            is_name = found[name] is nothing
+            # Numbers in names are looked at as they are.
+            if not is_name or name is in changed or (count of path is 0 and not is_count)
+                continue
+            if not (has_value name from blocks in program.functions[place] with true)
+                continue
+            known: Int or nothing = nothing
+            for i, one in kept
+                if one.name is name and one.path is path and one.is_count is is_count
+                    known = i
+            if known is not nothing
+                add value to changing kept[known].values
+                continue
+            add Kept(name: name, path: give path, is_count: is_count, way: reversed of way, values: [value], type: type) to changing kept
+    return kept
+
+# The places that a step can change, or move something out of.
+to changed_by step: Step in program: LowProgram returns List of Int
+    match step
+        LoadValue or FindField or FindInside or AskThere or AskShape or FindItem or CountItems or AreEqual or OrderTexts or AskIn or FindEntry or PrintOut, return []
+        StoreValue, return [step.place]
+        CopyValue, return [step.place]
+        BuildText, return [step.place]
+        AddToText, return [step.place]
+        NextLetter, return [step.position, step.letter]
+        NextEntry, return [step.position]
+        CallFunction
+            places: List of Int = []
+            for i, argument in step.arguments
+                if argument is not PassPlace, continue
+                if program.functions[step.function].parameters[i].mode is not Look
+                    add argument.slot to changing places
+            for slot in step.results
+                add slot to changing places
+            return places
+        else
+            names = names_in step
+            return names.places
+
+# How many checks these blocks have.
+to checks_in blocks: List of Int in function: LowFunction with types: Types returns Int
+    size = 0
+    for block in blocks
+        for step in function.blocks[block].steps
+            if is_check step with types, size = size + 1
+    return size
+
+# Goes back to only the loop as it was. Its checks are right without the copy, because it
+# counts on nothing that the tests found out.
+to undo_split split: Split in changing program: LowProgram
+    for block in split.tests
+        program.functions[split.function].blocks[block] = LowBlock()
+    for block in split.copies
+        program.functions[split.function].blocks[block] = LowBlock()
+    program.functions[split.function].blocks[split.tests[0]].end = GoesTo(block: split.blocks[0])

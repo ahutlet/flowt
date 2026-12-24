@@ -226,7 +226,7 @@ impl<'a> Checker<'a> {
                     value.kind,
                     ExpressionKind::Local(_) | ExpressionKind::Field(..) | ExpressionKind::Item(..)
                 );
-                if is_kept && !self.types.is_single(value.ty) {
+                if is_kept && !self.types.copies_freely(value.ty) {
                     let message = format!(
                         "Flowt doesn't copy {} unless you ask for it, and each {} needs one of its own.",
                         self.types.kind_of(value.ty),

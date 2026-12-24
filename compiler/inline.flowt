@@ -1,0 +1,139 @@
+# Puts small functions into the loops that call them, if they have checks for numbers that
+# are too large. There the compiler knows more about their numbers, and small_loops.flowt can
+# remove the checks.
+
+use lists
+use "small_loops.flowt"
+use "step_names.flowt"
+use "steps.flowt"
+use "types.flowt"
+
+# Functions with more steps than this stay functions.
+constant most_in_function = 60
+# How many steps a program can get from this.
+constant most_in_program = 20000
+# A function that is now in a loop can call another one, and so on.
+constant most_depth = 4
+
+# Returns whether that changed anything.
+public to put_functions_in_loops in changing program: LowProgram with types: Types returns Bool
+    room = most_in_program
+    changed = false
+    for depth in 1 to most_depth
+        has_check = functions_with_checks program with types
+        # Each small function as it was before this round.
+        small: Map of Int to LowFunction = []
+        for i, function in program.functions
+            if has_check[i] and is_small function, small[i] = copy of function
+        is_done = true
+        for place in 0 to count of program.functions - 1
+            open_blocks: Set of Int = []
+            for found in loops_of program.functions[place]
+                for block in found
+                    add block to changing open_blocks
+            open: List of Int = []
+            for block in open_blocks
+                add block to changing open
+            sort changing open
+            while count of open > 0
+                block = remove at (count of open - 1) from changing open
+                call: Int or nothing = nothing
+                called = 0
+                for i, step in program.functions[place].blocks[block].steps
+                    if step is not CallFunction, continue
+                    if step.function is place or small[step.function] is nothing
+                        continue
+                    call = i
+                    called = step.function
+                    break
+                if call is nothing or small[called] is nothing, continue
+                size = size_of_function small[called]
+                if size > room, return changed
+                room = room - size
+                after = put_function small[called] at call into block about place in changing program
+                add after to changing open
+                changed = true
+                is_done = false
+        if is_done, return changed
+    return changed
+
+to size_of_function function: LowFunction returns Int
+    size = 0
+    for block in function.blocks
+        size = size + count of block.steps
+    return size
+
+to is_small function: LowFunction returns Bool
+    if function.checks_room is not nothing or size_of_function function > most_in_function
+        return false
+    for block in function.blocks
+        for step in block.steps
+            if not (can_be_copied step), return false
+    return count of (loops_of function) is 0
+
+# Replaces a call by the function itself. Returns the block that has what came after the
+# call.
+to put_function called: LowFunction at step_number: Int into block: Int about place: Int in changing program: LowProgram returns Int
+    after = count of program.functions[place].blocks
+    first = after + 1
+    rest: List of Step = []
+    before: List of Step = []
+    all = give_steps block from changing program at place
+    for i, step in all
+        if i < step_number, add copy of step to changing before
+        if i > step_number, add copy of step to changing rest
+    call = copy of all[step_number]
+    if call is not CallFunction, return after
+
+    names = NewNames()
+    for i, info in called.slots
+        names.slots[i] = count of program.functions[place].slots
+        add info to changing program.functions[place].slots
+    for i, slot in called.result_slots
+        names.slots[slot] = call.results[i]
+    for i, parameter in called.parameters
+        argument = call.arguments[i]
+        if argument is PassValue
+            add StoreValue(place: names.slots[parameter.slot] otherwise 0, value: argument.value) to changing before
+        if argument is PassPlace, names.slots[parameter.slot] = argument.slot
+    result: Int or nothing = nothing
+    after_steps: List of Step = []
+    if call.made is not nothing
+        slot = count of program.functions[place].slots
+        result = slot
+        add SlotInfo(type: called.result, is_view: false) to changing program.functions[place].slots
+        add LoadValue(made: call.made, source: slot) to changing after_steps
+    for step in rest
+        add copy of step to changing after_steps
+    end = program.functions[place].blocks[block].end
+    program.functions[place].blocks[block] = LowBlock(steps: give before, end: GoesTo(block: first))
+    add LowBlock(steps: give after_steps, end: end) to changing program.functions[place].blocks
+
+    values = program.functions[place].values
+    program.functions[place].values = values + called.values
+    for value in 0 to called.values - 1
+        names.values[value] = values + value
+    for one in called.blocks
+        new = LowBlock(end: NeverEnds)
+        for step in one.steps
+            found = names_in step
+            for stop in found.stops
+                new_stop = copy_of_stop stop in changing program
+                names.stops[stop] = new_stop
+            moved = copy of step
+            rename_step changing moved in names
+            add give moved to changing new.steps
+        if one.end is not nothing
+            match one.end
+                GoesTo, new.end = GoesTo(block: first + one.end.block)
+                GoesEither, new.end = GoesEither(condition: renamed one.end.condition in names, yes: first + one.end.yes, no: first + one.end.no)
+                GivesBack
+                    if result is not nothing and one.end.value is not nothing
+                        add StoreValue(place: result, value: renamed one.end.value in names) to changing new.steps
+                    new.end = GoesTo(block: after)
+                NeverEnds, new.end = NeverEnds
+        add give new to changing program.functions[place].blocks
+    return after
+
+to give_steps block: Int from changing program: LowProgram at place: Int returns List of Step
+    return copy of program.functions[place].blocks[block].steps

@@ -101,9 +101,6 @@ pub struct Compiler {
     /// Whether loops get a second version for small numbers. The tests compare
     /// programs with it and without it.
     pub splits_loops: bool,
-    /// Leaves out every stage that only makes programs faster, to compare this
-    /// compiler with the one in `compiler/`, which doesn't have them.
-    pub is_plain: bool,
     /// A folder that keeps the built runtime for the next program. The tests
     /// build hundreds of them.
     pub built_runtimes: Option<PathBuf>,
@@ -187,7 +184,6 @@ impl Compiler {
             format,
             sanitize: None,
             splits_loops: true,
-            is_plain: false,
             built_runtimes: None,
             unsaved: HashMap::new(),
             sources: Sources::default(),
@@ -541,9 +537,6 @@ impl Compiler {
             return Err(mistakes);
         }
         let mut program = lower::lower(&program, &frees, &self.types);
-        if self.is_plain {
-            return Ok(program);
-        }
         ranges::remove_checks(&mut program, &self.types);
         if self.splits_loops {
             if inline::inline(&mut program, &self.types) {

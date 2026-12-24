@@ -1,0 +1,338 @@
+# What each step names: values, slots and places to stop. The stages that copy steps give
+# them new names with this.
+
+use "steps.flowt"
+use "types.flowt"
+
+public thing StepNames
+    # The value that it makes.
+    made: Int or nothing = nothing
+    # The views that it sets.
+    found: List of Int = []
+    used: List of Operand = []
+    # The slots that it reads or writes, or both.
+    places: List of Int = []
+    stops: List of Int = []
+
+# New names for some of the old ones. The others stay as they are.
+public thing NewNames
+    values: Map of Int to Int = []
+    slots: Map of Int to Int = []
+    stops: Map of Int to Int = []
+
+to with_stops first: Int or nothing by second: Int or nothing returns List of Int
+    stops: List of Int = []
+    if first is not nothing, add first to changing stops
+    if second is not nothing, add second to changing stops
+    return stops
+
+# The names in the values of a call.
+to argument_names arguments: List of LowArgument with results: List of Int by made: Int or nothing returns StepNames
+    names = StepNames(made: made)
+    for argument in arguments
+        if argument is PassValue, add argument.value to changing names.used
+        if argument is PassPlace, add argument.slot to changing names.places
+    for slot in results
+        add slot to changing names.places
+    return names
+
+to piece_names pieces: List of LowPiece returns StepNames
+    names = StepNames()
+    for piece in pieces
+        match piece
+            ShowValue, add piece.value to changing names.used
+            ShowRounded, add piece.value to changing names.used
+            ShowText, add piece.slot to changing names.places
+            ShowParts, add piece.slot to changing names.places
+            ShowLetters, continue
+    return names
+
+# Everything that a step names, apart from functions, types and letters.
+public to names_in step: Step returns StepNames
+    match step
+        LoadValue, return StepNames(made: step.made, places: [step.source])
+        StoreValue, return StepNames(used: [step.value], places: [step.place])
+        WholeMath, return StepNames(made: step.made, used: [step.left, step.right], stops: with_stops step.overflow by step.zero)
+        DecimalMath, return StepNames(made: step.made, used: [step.left, step.right])
+        CompareValues, return StepNames(made: step.made, used: [step.left, step.right])
+        CountUp, return StepNames(made: step.made, used: [step.source])
+        NegateValue, return StepNames(made: step.made, used: [step.source])
+        NotValue, return StepNames(made: step.made, used: [step.source])
+        TakeRoot, return StepNames(made: step.made, used: [step.source])
+        IsSmallNumber, return StepNames(made: step.made, used: [step.number])
+        ConvertValue, return StepNames(made: step.made, used: [step.source], stops: with_stops step.too_large by nothing)
+        StopIf, return StepNames(used: [step.condition], stops: [step.stop])
+        StopWith, return StepNames(places: [step.reason], stops: [step.stop])
+        AskThere, return StepNames(made: step.made, places: [step.maybe])
+        AskShape, return StepNames(made: step.made, places: [step.choice_slot])
+        SetThere, return StepNames(places: [step.maybe])
+        SetShape, return StepNames(places: [step.choice_slot])
+        MakeMap, return StepNames(places: [step.place])
+        PointAtLetters, return StepNames(places: [step.place])
+        MakeList, return StepNames(places: [step.place])
+        FreeValue, return StepNames(places: [step.slot])
+        FreeApart, return StepNames(places: [step.slot])
+        FindInside, return StepNames(found: [step.place], places: [step.maybe])
+        FindApart, return StepNames(found: [step.place], places: [step.source])
+        FindField, return StepNames(found: [step.place], places: [step.whole])
+        FindEntry, return StepNames(found: [step.place], places: [step.map, step.key])
+        StoreInMap, return StepNames(places: [step.map, step.key, step.value])
+        AddToSet, return StepNames(places: [step.set, step.item])
+        TakeFromSet, return StepNames(places: [step.set, step.item])
+        CloseGap, return StepNames(places: [step.list, step.item])
+        CopyValue, return StepNames(places: [step.place, step.source])
+        MoveValue, return StepNames(places: [step.place, step.source])
+        NextEntry
+            names = StepNames(made: step.made, found: [step.key], places: [step.map, step.position])
+            if step.value is not nothing, add step.value to changing names.found
+            return names
+        FindConstant, return StepNames(found: [step.place])
+        AreEqual, return StepNames(made: step.made, places: [step.left, step.right])
+        OrderTexts, return StepNames(made: step.made, places: [step.left, step.right])
+        AskIn, return StepNames(made: step.made, places: [step.wanted, step.within])
+        NextLetter, return StepNames(made: step.made, places: [step.page, step.position, step.letter])
+        CallRuntime, return argument_names step.arguments with step.results by step.made
+        CallC
+            names = argument_names step.arguments with [] by step.made
+            if step.result is not nothing
+                add step.result to changing names.places
+            return names
+        CallFunction, return argument_names step.arguments with step.results by step.made
+        CallValue
+            names = argument_names step.arguments with step.results by step.made
+            add step.function to changing names.used
+            return names
+        FunctionValue, return StepNames(made: step.made)
+        RunRounds
+            names = argument_names step.arguments with step.added by nothing
+            add step.first to changing names.used
+            add step.last to changing names.used
+            return names
+        BuildText
+            names = piece_names step.pieces
+            add step.place to changing names.places
+            return names
+        AddToText
+            names = piece_names step.pieces
+            add step.place to changing names.places
+            return names
+        PrintOut, return piece_names step.pieces
+        FindItem, return StepNames(found: [step.place], used: [step.position], places: [step.list], stops: with_stops step.outside by nothing)
+        CountItems, return StepNames(made: step.made, places: [step.list])
+        AddItem, return StepNames(found: [step.place], places: [step.list])
+
+# New names
+
+to new_value_name old: Int in names: NewNames returns Int
+    return names.values[old] otherwise old
+
+to new_slot_name old: Int in names: NewNames returns Int
+    return names.slots[old] otherwise old
+
+to new_stop_name old: Int or nothing in names: NewNames returns Int or nothing
+    if old is nothing, return nothing
+    return names.stops[old] otherwise old
+
+public to renamed operand: Operand in names: NewNames returns Operand
+    if operand is ValueOf
+        return ValueOf(value: new_value_name operand.value in names)
+    return operand
+
+to rename_all changing slots: List of Int in names: NewNames
+    for i in 0 to count of slots - 1
+        slots[i] = new_slot_name slots[i] in names
+
+to rename_arguments changing arguments: List of LowArgument in names: NewNames
+    for i in 0 to count of arguments - 1
+        argument = arguments[i]
+        if argument is PassValue
+            argument.value = renamed argument.value in names
+        if argument is PassPlace
+            argument.slot = new_slot_name argument.slot in names
+        arguments[i] = argument
+
+to rename_pieces changing pieces: List of LowPiece in names: NewNames
+    for i in 0 to count of pieces - 1
+        piece = pieces[i]
+        match piece
+            ShowValue, piece.value = renamed piece.value in names
+            ShowRounded, piece.value = renamed piece.value in names
+            ShowText, piece.slot = new_slot_name piece.slot in names
+            ShowParts, piece.slot = new_slot_name piece.slot in names
+            ShowLetters, continue
+        pieces[i] = piece
+
+# Gives a step new names.
+public to rename_step changing step: Step in names: NewNames
+    match step
+        LoadValue
+            step.made = new_value_name step.made in names
+            step.source = new_slot_name step.source in names
+        StoreValue
+            step.place = new_slot_name step.place in names
+            step.value = renamed step.value in names
+        WholeMath
+            step.made = new_value_name step.made in names
+            step.left = renamed step.left in names
+            step.right = renamed step.right in names
+            step.overflow = new_stop_name step.overflow in names
+            step.zero = new_stop_name step.zero in names
+        DecimalMath
+            step.made = new_value_name step.made in names
+            step.left = renamed step.left in names
+            step.right = renamed step.right in names
+        CountUp
+            step.made = new_value_name step.made in names
+            step.source = renamed step.source in names
+        NegateValue
+            step.made = new_value_name step.made in names
+            step.source = renamed step.source in names
+        NotValue
+            step.made = new_value_name step.made in names
+            step.source = renamed step.source in names
+        ConvertValue
+            step.made = new_value_name step.made in names
+            step.source = renamed step.source in names
+            step.too_large = new_stop_name step.too_large in names
+        TakeRoot
+            step.made = new_value_name step.made in names
+            step.source = renamed step.source in names
+        CompareValues
+            step.made = new_value_name step.made in names
+            step.left = renamed step.left in names
+            step.right = renamed step.right in names
+        IsSmallNumber
+            step.made = new_value_name step.made in names
+            step.number = renamed step.number in names
+        StopIf
+            step.condition = renamed step.condition in names
+            step.stop = names.stops[step.stop] otherwise step.stop
+        StopWith
+            step.stop = names.stops[step.stop] otherwise step.stop
+            step.reason = new_slot_name step.reason in names
+        AskThere
+            step.made = new_value_name step.made in names
+            step.maybe = new_slot_name step.maybe in names
+        SetThere
+            step.maybe = new_slot_name step.maybe in names
+        FindInside
+            step.place = new_slot_name step.place in names
+            step.maybe = new_slot_name step.maybe in names
+        FindApart
+            step.place = new_slot_name step.place in names
+            step.source = new_slot_name step.source in names
+        FreeApart
+            step.slot = new_slot_name step.slot in names
+        AskShape
+            step.made = new_value_name step.made in names
+            step.choice_slot = new_slot_name step.choice_slot in names
+        MakeMap
+            step.place = new_slot_name step.place in names
+        FindEntry
+            step.place = new_slot_name step.place in names
+            step.map = new_slot_name step.map in names
+            step.key = new_slot_name step.key in names
+        StoreInMap
+            step.map = new_slot_name step.map in names
+            step.key = new_slot_name step.key in names
+            step.value = new_slot_name step.value in names
+        AddToSet
+            step.set = new_slot_name step.set in names
+            step.item = new_slot_name step.item in names
+        TakeFromSet
+            step.set = new_slot_name step.set in names
+            step.item = new_slot_name step.item in names
+        NextEntry
+            step.made = new_value_name step.made in names
+            step.map = new_slot_name step.map in names
+            step.position = new_slot_name step.position in names
+            step.key = new_slot_name step.key in names
+            if step.value is not nothing
+                step.value = new_slot_name step.value in names
+        SetShape
+            step.choice_slot = new_slot_name step.choice_slot in names
+        FindConstant
+            step.place = new_slot_name step.place in names
+        AreEqual
+            step.made = new_value_name step.made in names
+            step.left = new_slot_name step.left in names
+            step.right = new_slot_name step.right in names
+        AskIn
+            step.made = new_value_name step.made in names
+            step.wanted = new_slot_name step.wanted in names
+            step.within = new_slot_name step.within in names
+        NextLetter
+            step.made = new_value_name step.made in names
+            step.page = new_slot_name step.page in names
+            step.position = new_slot_name step.position in names
+            step.letter = new_slot_name step.letter in names
+        CallRuntime
+            if step.made is not nothing
+                step.made = new_value_name step.made in names
+            rename_all changing step.results in names
+            rename_arguments changing step.arguments in names
+        CallC
+            if step.made is not nothing
+                step.made = new_value_name step.made in names
+            if step.result is not nothing
+                step.result = new_slot_name step.result in names
+            rename_arguments changing step.arguments in names
+        OrderTexts
+            step.made = new_value_name step.made in names
+            step.left = new_slot_name step.left in names
+            step.right = new_slot_name step.right in names
+        CallFunction
+            if step.made is not nothing
+                step.made = new_value_name step.made in names
+            rename_all changing step.results in names
+            rename_arguments changing step.arguments in names
+        FunctionValue
+            step.made = new_value_name step.made in names
+        CallValue
+            if step.made is not nothing
+                step.made = new_value_name step.made in names
+            rename_all changing step.results in names
+            step.function = renamed step.function in names
+            rename_arguments changing step.arguments in names
+        RunRounds
+            step.first = renamed step.first in names
+            step.last = renamed step.last in names
+            rename_arguments changing step.arguments in names
+            rename_all changing step.added in names
+        PointAtLetters
+            step.place = new_slot_name step.place in names
+        BuildText
+            step.place = new_slot_name step.place in names
+            rename_pieces changing step.pieces in names
+        AddToText
+            step.place = new_slot_name step.place in names
+            rename_pieces changing step.pieces in names
+        FindField
+            step.place = new_slot_name step.place in names
+            step.whole = new_slot_name step.whole in names
+        FindItem
+            step.place = new_slot_name step.place in names
+            step.list = new_slot_name step.list in names
+            step.position = renamed step.position in names
+            step.outside = new_stop_name step.outside in names
+        MakeList
+            step.place = new_slot_name step.place in names
+        CountItems
+            step.made = new_value_name step.made in names
+            step.list = new_slot_name step.list in names
+        AddItem
+            step.place = new_slot_name step.place in names
+            step.list = new_slot_name step.list in names
+        CloseGap
+            step.list = new_slot_name step.list in names
+            step.item = new_slot_name step.item in names
+        CopyValue
+            step.place = new_slot_name step.place in names
+            step.source = new_slot_name step.source in names
+        MoveValue
+            step.place = new_slot_name step.place in names
+            step.source = new_slot_name step.source in names
+        FreeValue
+            step.slot = new_slot_name step.slot in names
+        PrintOut
+            rename_pieces changing step.pieces in names

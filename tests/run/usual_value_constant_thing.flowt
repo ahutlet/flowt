@@ -1,0 +1,16 @@
+# A thing with only numbers copies freely, so a usual value can be a constant like that.
+
+thing Range
+    low: Int
+    high: Int
+
+constant anything = Range(low: 0, high: 9)
+
+thing Known
+    is_known: Bool = false
+    range: Range = anything
+
+known = Known()
+print known.range
+known.range.high = 5
+print "{known.range.high} {Known().range.high} {anything.high}"
