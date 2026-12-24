@@ -1,4 +1,4 @@
-# Talks to a server in lines and in bytes, for tests/network.rs.
+# Talks to a server in lines and in bytes, for tests/harness/network.rs.
 use input
 use network
 

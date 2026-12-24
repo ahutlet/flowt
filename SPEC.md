@@ -469,7 +469,7 @@ Written in Flowt, in `compiler/`. Until 0.4.0 it was in Rust. The stages are lex
 - Emit textual LLVM IR and pass it to `clang`. Don't bind to the LLVM libraries yet.
 - Borrowed parameters should carry `readonly` and `changing` ones `noalias`, but only where the ownership checker guarantees it. A wrong attribute is a miscompile.
 - The library is written in Flowt, in files that come with the compiler. What needs the system, or would be slow in Flowt, is a function in C behind it, which knows how Flowt keeps its values.
-- The runtime is a small amount of C that comes with the compiler, and is built by the same `clang` as the program. Everything that stops a program goes through one function in it, which a system without an OS can replace.
+- The runtime is about 7,000 lines of C that come with the compiler, and are built by the same `clang` as the program. Everything that stops a program goes through one function in it, which a system without an OS can replace.
 
 Commands:
 
@@ -499,13 +499,13 @@ Finish each one before starting the next.
 2. **Functions:** headers, connectors, inference, recursion.
 3. **Data:** lists, things, sized types, conversions, built-ins. The section 1 program runs.
 4. **Memory:** all of section 11. Every rule has a passing test and a rejected test. Tests run clean under AddressSanitizer.
-5. **Speed:** n-body, spectral norm and a sort, and since then a matrix, a map and a picture, against C built with `clang -O3`. Publish the results even when Flowt loses. Target: within 10%.
+5. **Speed:** n-body, spectral norm and a sort, and since then seven more programs, against C built with `clang -O3`. Publish the results even when Flowt loses. Target: within 10%.
 6. **Missing values and errors:** a value that may not be there, and functions that can fail. Neither can be ignored by accident.
 7. **Text, input and files:** the letters of a text, taking text apart and joining it, numbers from text, input, files, the clock, and what the program was started with. These are the first library functions, so this includes `use` for the library. Built with it: a file tool.
 8. **Choice types:** a value that is one of several shapes, `match`, and constants that every function can see. Built with it: a small game in the terminal.
 9. **Maps and any type:** things and functions that work with any type and say what they need from it, and maps and sets, which are built in like lists so that a value in a map can be used where it is. Built with it: a small database.
 10. **Agent benchmark:** 50 small tasks in Flowt, Python and C, including tasks with input, text and files. Count total tokens to a working program, including the language guide and retries. Record which mistakes agents make most, and use that to improve the syntax. The Flowt guide must stay under about 2,000 tokens. What only some programs need, such as databases, is on a second page. Also give ten of the Flowt programs to someone who doesn't program and ask what each one does; what they get wrong counts as much as the token count.
-11. **Larger programs:** functions as values, with their connectors written in their type so the parser knows the pattern, code in several files, and libraries. Built with it: the first stage of the Flowt compiler, the lexer, checked against the one in Rust on every test program.
+11. **Larger programs:** functions as values, with their connectors written in their type so the parser knows the pattern, code in several files, and libraries. Built with it: the first stage of the Flowt compiler, the lexer, checked on every test program against the one that was in Rust then.
 12. **Tools:** formatter, outline, VS Code highlighting and inline errors. The formatter decides when a one-action `if` goes on one line.
 13. **Doing several things at once:** threads, `parallel` loops, waiting for slow things, and the network, with data races rejected by the compiler. Built with it: a web server.
 14. **Calling C:** using C libraries, and being called from C, inside `unsafe` blocks where the compiler can't check. Built with it: a game with a window.

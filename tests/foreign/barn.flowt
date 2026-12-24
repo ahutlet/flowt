@@ -1,4 +1,4 @@
-# A library for C programs, for tests/foreign.rs.
+# A library for C programs, for tests/harness/foreign.rs.
 use text
 
 constant names = ["hen", "cow"]

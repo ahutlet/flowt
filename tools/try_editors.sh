@@ -3,7 +3,7 @@
 # Neovim, and the grammar on every Flowt file here. For Linux on x86-64, with node,
 # clang, curl and xvfb. The editors go into a folder that can be used again.
 #
-#     tools/try_editors.sh target/release/flowt target/editors
+#     tools/try_editors.sh build/flowt build/editors
 set -eu
 flowt=$(realpath "$1")
 mkdir -p "$2"

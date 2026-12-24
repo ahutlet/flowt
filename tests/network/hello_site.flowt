@@ -1,4 +1,4 @@
-# The example in section 22 of SPEC.md, for tests/network.rs.
+# The example in section 22 of SPEC.md, for tests/harness/network.rs.
 use network
 
 to respond to request: Request returns Response

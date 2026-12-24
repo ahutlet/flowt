@@ -5,9 +5,9 @@
 //! careless ones break a rule now and then. The compiler may reject those, but
 //! what it accepts has to run without touching an empty place.
 //!
-//! `FLOWT_RANDOM=2000 cargo test --release --test random` tries more of them,
-//! and `FLOWT_RANDOM_SEED` starts somewhere else. With `FLOWT_RANDOM_KEEP` the
-//! programs stay in `target/tmp/random`, for tests/parallel.rs.
+//! `FLOWT_RANDOM=2000 ./test.sh --test random` tries more of them, and
+//! `FLOWT_RANDOM_SEED` starts somewhere else. With `FLOWT_RANDOM_KEEP` the
+//! programs stay in `build/tests/tmp/random`, for parallel.rs.
 
 use std::collections::HashMap;
 use std::fmt::Write;

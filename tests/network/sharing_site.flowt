@@ -1,4 +1,4 @@
-# All of its answers look at the same tables, for tests/network.rs.
+# All of its answers look at the same tables, for tests/harness/network.rs.
 use input
 use network
 use text

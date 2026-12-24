@@ -16,7 +16,7 @@ public to area of box: Box returns Float
 ```
 
 A file that is brought in only has definitions. It never does anything by itself, and two
-files can't get in each other's way with the same names. The
+files can't get in each other's way with the same names. Two files can also use each other. The
 [chess example](https://github.com/ahutlet/flowt/tree/main/examples/chess) has a dozen
 files, each with one clear job.
 
@@ -45,7 +45,8 @@ print count of primes
 ```
 
 The result is the same as without `parallel`, only sooner. Rounds that would get in each
-other's way are an error when the program is built.
+other's way are an error when the program is built. Only random numbers are others than without
+it, and the same ones each time if you choose where they start.
 
 ## For any type
 
@@ -61,6 +62,21 @@ print last_of ["a", "b"] otherwise ""
 ```text
 3
 b
+```
+
+A function that has to know which of two is larger says so at the end of its first line. Then
+it takes numbers and texts:
+
+```flowt
+to larger_of first: any Item with second: Item returns Item needs Item to compare
+    if first > second, return copy of first
+    return copy of second
+
+print larger_of 3 with 8
+```
+
+```text
+8
 ```
 
 ## Functions as values

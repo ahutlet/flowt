@@ -1,7 +1,7 @@
 /* The Flowt runtime: output, text, lists, and stopping.
  *
  * The compiler builds this file into every program, with the same clang. The
- * functions here are called from src/llvm.rs, which must agree with them on
+ * functions here are called from compiler/llvm.flowt, which must agree with them on
  * names, arguments and the layout of Text and List.
  *
  * Only the parts under "The system" need an operating system. Everything that

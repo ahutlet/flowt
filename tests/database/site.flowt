@@ -1,5 +1,5 @@
 # A site whose visitors change a database, some of them badly, for
-# tests/database.rs.
+# tests/harness/database.rs.
 use database
 use input
 use network

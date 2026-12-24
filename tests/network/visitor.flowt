@@ -1,4 +1,4 @@
-# Asks for the pages it is started with, for tests/network.rs.
+# Asks for the pages it is started with, for tests/harness/network.rs.
 use input
 use network
 

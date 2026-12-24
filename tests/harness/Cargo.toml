@@ -77,6 +77,10 @@ name = "random"
 path = "random.rs"
 
 [[test]]
+name = "ranges"
+path = "ranges.rs"
+
+[[test]]
 name = "runtime"
 path = "runtime.rs"
 

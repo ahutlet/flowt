@@ -39,6 +39,30 @@ Booking(name: "Ola", people: 1, wishes: [])
 Booking(name: "Kim", people: 3, wishes: ["a quiet room"])
 ```
 
+## Things inside themselves
+
+A thing can have another one of its own kind in it, if that one may be missing. That is how
+a family tree is written, or folders in folders:
+
+```flowt
+thing Person
+    name: Text
+    mother: Person or nothing = nothing
+
+to line_of person: Person returns Text
+    if person.mother is nothing, return copy of person.name
+    return "{person.name}, child of {line_of person.mother}"
+
+rosa = Person(name: "Rosa")
+ines = Person(name: "Ines", mother: give rosa)
+mia = Person(name: "Mia", mother: give ines)
+print line_of mia
+```
+
+```text
+Mia, child of Ines, child of Rosa
+```
+
 ## Choices
 
 A choice is a value that has one of several shapes. Each shape can have fields of its

@@ -1,4 +1,4 @@
-# Asks a site with "https://", for tests/network.rs.
+# Asks a site with "https://", for tests/harness/network.rs.
 use input
 use network
 

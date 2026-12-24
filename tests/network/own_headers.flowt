@@ -1,4 +1,4 @@
-# Its answers have headers that say how long they are, for tests/network.rs.
+# Its answers have headers that say how long they are, for tests/harness/network.rs.
 use input
 use network
 

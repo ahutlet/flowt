@@ -1,5 +1,5 @@
 # Answers several visitors at the same time, and some of the answers stop, for
-# tests/network.rs.
+# tests/harness/network.rs.
 use input
 use network
 use text

@@ -14,7 +14,8 @@ person would understand it.
 ./test.sh                                    # every test, with build/flowt
 ./test.sh --test programs                    # only the .flowt programs in tests/
 FLOWT_TEST=for_ ./test.sh --test programs    # only programs whose path contains "for_"
-FLOWT_RANDOM=1500 ./test.sh --test random    # more random programs
+FLOWT_RANDOM=1500 ./test.sh --test random    # more random programs about owners
+FLOWT_RANDOM=1500 ./test.sh --test ranges    # the same for math and positions
 cd tests/harness && cargo bench              # speed against C, on a quiet machine
 build/flowt fmt examples library compiler
 build/flowt fix my_program.flowt             # writes what its errors say to write
@@ -45,7 +46,7 @@ Write the tests for a feature first, including programs that must be rejected.
 - Keep the reserved words reserved.
 - The compiler can only use what the starter knows. For something new in the
   language: add it, build, and only then use it in `compiler/`. After that
-  `./build.sh --renew` makes a new starter. Do that rarely, it is 1.3 MB.
+  `./build.sh --renew` makes a new starter. Do that rarely, it is 1.6 MB.
 - A new error code goes into `compiler/codes.txt` too.
 - The only Rust is `tests/harness`, the tool that runs the tests, and
   `editors/zed`, because Zed wants its extensions in it.

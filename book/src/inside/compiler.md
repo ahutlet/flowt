@@ -1,7 +1,7 @@
 # How the compiler works
 
 The compiler is [written in Flowt](https://github.com/ahutlet/flowt/tree/main/compiler)
-itself, with about 23,000 lines. It turns a Flowt program into
+itself, with about 26,000 lines. It turns a Flowt program into
 the language of LLVM, and `clang` makes a program for your computer out of that. C and Rust
 get their speed from the same LLVM.
 
@@ -27,7 +27,7 @@ version without those checks, and picks one of the two each time.
 
 ## The library
 
-About half of the functions in the library are
+Of the 123 functions in the library 59 are
 [written in Flowt](https://github.com/ahutlet/flowt/tree/main/library). The others go straight
 to [C](https://github.com/ahutlet/flowt/tree/main/runtime), because they need the system, like
 files and the network, or would be slow in Flowt, like sorting and JSON. For databases Flowt
@@ -36,7 +36,9 @@ brings [SQLite](https://sqlite.org) along, and builds it once on each computer.
 ## Tested on itself
 
 Random programs run in the compiled version and in a separate interpreter, and both have to
-agree. Every example in this book and in the spec is a test as well.
+agree. Many of them do math at the edge of what fits, and look at positions that aren't there. So
+if the compiler left out a check that was needed, that would show. Every example in this book
+and in the spec is a test as well.
 
 The compiler is the largest program in Flowt, and it builds itself. What comes out has to
 build itself again to the same program. Something has to build the first one, so the source

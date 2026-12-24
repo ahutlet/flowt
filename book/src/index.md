@@ -27,7 +27,7 @@ Look at Creek: from 31 eggs down to 12.
 
 Underneath, it is a real systems language. Programs are compiled to fast native
 code, there is no garbage collector, and mistakes with memory are found before
-the program runs. In half of our [speed tests](/inside/speed) it is as fast as C.
+the program runs. In half of our [speed tests](/inside/speed) it is within 10% of C.
 
 ![A chess game in the browser](/images/chess.png)
 

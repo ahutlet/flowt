@@ -1,4 +1,4 @@
-# Reads each line of a file as JSON in every way, for tests/json.rs. It says
+# Reads each line of a file as JSON in every way, for tests/harness/json.rs. It says
 # whether that line is right, and stops if what it wrote reads differently.
 use files
 use input

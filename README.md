@@ -67,7 +67,7 @@ that is enough for:
 
 <p align="center"><img src="docs/chess.png" width="720" alt="A chess game in the browser, with what the engine thinks of each side"></p>
 
-The largest program in Flowt is [its own compiler](compiler), with about 23,000
+The largest program in Flowt is [its own compiler](compiler), with about 26,000
 lines. It builds itself.
 
 | Milestone | Adds | |
@@ -161,7 +161,7 @@ To build Flowt itself you need only clang:
 | `flowt build file.flowt` | makes an optimized program in the current folder. With `--library` it makes a library for C programs |
 | `flowt check file.flowt` | looks for mistakes without building |
 | `flowt fmt file.flowt` | puts a file, or every file in a folder, into the one official format |
-| `flowt fix file.flowt` | writes what is only forgotten into a file, such as a `use` line or parentheses |
+| `flowt fix file.flowt` | writes what is only forgotten into a file, such as a `use` line or parentheses, and much of what [other languages](https://ahutlet.github.io/flowt/start/other-languages) write differently |
 | `flowt test` | does the tests in a file, or in every file of a folder |
 | `flowt outline file.flowt` | shows what is in a file, without the bodies of its functions |
 | `flowt lsp` | helps an editor, which starts it by itself |
@@ -202,19 +202,22 @@ Each stage has its own files and its own data:
 
 | Stage | In `compiler/` |
 |---|---|
-| Lexer | `lexer.flowt` |
+| Lexer | `lexer.flowt`, and `braces.flowt` for other languages |
 | Header pass | `headers.flowt` |
 | Parser | `parser.flowt`, `tree.flowt` |
 | Type checker | `checker.flowt`, `check_*.flowt`, `types.flowt` |
 | Ownership checker | `ownership.flowt`, `parallel.flowt` |
 | Small steps | `lower.flowt`, `steps.flowt` |
-| Range analysis and other optimizations | `ranges.flowt`, `inline.flowt`, `small_loops.flowt` |
+| Range analysis and other optimizations | `ranges.flowt`, `inline.flowt`, `reuse.flowt`, `small_loops.flowt`, `positions.flowt` |
 | LLVM IR | `llvm.flowt`, `llvm_*.flowt` |
 | Formatter and outline | `format.flowt` |
+| `flowt fix` | `fix.flowt`, and `habits.flowt` for what other languages write |
 | Language server for editors | `language_server.flowt` |
 | `flowt test` | `check_tests.flowt`, `testing.flowt` |
 
-The library is in `library/`, and what is written in C is in `runtime/`.
+The library is in `library/`. Of its 123 functions 59 are written in Flowt. Behind
+the others, and under every program, are about 7,000 lines of C in `runtime/`: memory,
+lists, maps, threads, files, the network, JSON and the like.
 
 ## Tests
 

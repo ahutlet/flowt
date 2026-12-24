@@ -78,7 +78,23 @@ milk: 2.0
 0.0
 ```
 
-There may be nothing under a key, so a lookup needs an answer for that: `otherwise`.
+There may be nothing under a key, so a lookup needs an answer for that: `otherwise`. Or ask
+first, and Flowt knows that it is there:
+
+```flowt
+counts: Map of Text to Int = []
+for word in ["hen", "cow", "hen"]
+    if word is in counts
+        counts[word] = counts[word] + 1
+    else
+        counts[word] = 1
+print counts
+```
+
+```text
+["hen": 2, "cow": 1]
+```
+
 Storing `nothing` takes a key out. The order is the one in which they came.
 
 A **set** only knows what is in it: `seen: Set of Text = []`.

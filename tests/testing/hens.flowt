@@ -1,4 +1,4 @@
-# A program with tests of every kind, for tests/testing.rs.
+# A program with tests of every kind, for tests/harness/testing.rs.
 use files
 use text
 

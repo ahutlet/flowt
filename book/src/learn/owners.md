@@ -65,6 +65,27 @@ print hay
 So you can tell from a single line whether a value may be different after it. A call
 with `changing` stands alone on its line, or after `=`.
 
+While something is being changed, nothing else can use it. But one call can change one part of
+a thing and look at another:
+
+```flowt
+thing Farm
+    hens: List of Int
+    corn: Int
+
+to feed changing hens: List of Int with corn: Int
+    for i in 0 to count of hens - 1
+        hens[i] = hens[i] + corn
+
+farm = Farm(hens: [3, 5], corn: 2)
+feed changing farm.hens with farm.corn
+print farm.hens
+```
+
+```text
+[5, 7]
+```
+
 ## Why it is like this
 
 Flowt has no garbage collector. Because every value has one owner, the compiler knows

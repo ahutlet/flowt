@@ -1,6 +1,5 @@
-# The first stage of the Flowt compiler, written in Flowt: it turns source code
-# into tokens, including the ones that mark blocks. src/lexer.rs does the same
-# in Rust, and tests/lexer.rs checks that both agree on every test program.
+# The lexer: turns the letters of a file into tokens, including the ones that mark blocks. It
+# also explains what can't be a token, such as the symbols of other languages.
 
 use text
 use "braces.flowt"

@@ -1,4 +1,4 @@
-# Sends requests of its own, for tests/network.rs.
+# Sends requests of its own, for tests/harness/network.rs.
 use input
 use network
 

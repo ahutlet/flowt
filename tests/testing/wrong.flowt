@@ -1,4 +1,4 @@
-# Each of these tests stops at a check that isn't true, for tests/testing.rs.
+# Each of these tests stops at a check that isn't true, for tests/harness/testing.rs.
 use text
 
 thing Hen

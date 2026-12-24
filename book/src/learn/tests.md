@@ -49,6 +49,9 @@ Then either the program is wrong or the example is. Only you can say which.
 | `check price of -1 at 45 fails` | the call fails |
 | `check price of -1 at 45 fails with "There are no -1 eggs."` | it fails with this reason |
 
+`check a and b` checks both, and says which of them isn't true. A call that can fail needs no
+`otherwise` in a check: if it fails, the test does too.
+
 The lines of a test can do anything else that a program does, such as storing something
 first. A test only sees functions, constants and what it stores itself. Each one starts
 fresh, so they can't get in each other's way.

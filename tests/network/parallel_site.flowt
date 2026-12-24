@@ -1,4 +1,4 @@
-# Answers several visitors at the same time, for tests/network.rs.
+# Answers several visitors at the same time, for tests/harness/network.rs.
 use input
 use network
 use text

@@ -1,4 +1,4 @@
-# A site with files that aren't text, for tests/network.rs.
+# A site with files that aren't text, for tests/harness/network.rs.
 use files
 use input
 use network

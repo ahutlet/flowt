@@ -53,7 +53,7 @@ first day 36, and now 47. The tokens fell from 5,096 to 3,590.
 
 ## Running it
 
-It needs the `claude` command, `bwrap`, `clang` and a release build of Flowt.
+It needs the `claude` command, `bwrap`, `clang` and Flowt itself, built with `./build.sh`.
 Each program runs in a closed folder without the network.
 
 ```sh

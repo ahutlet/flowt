@@ -69,7 +69,7 @@ def tidied(language, program):
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / FILES[language]
         path.write_text(program)
-        start(folder, [str(ROOT / "target/release/flowt"), "fix", path.name])
+        start(folder, [str(ROOT / "build/flowt"), "fix", path.name])
         return path.read_text()
 
 
@@ -77,7 +77,7 @@ def judge(language, program, cases, solve):
     """Nothing if the program is right, or what is wrong with it."""
     with tempfile.TemporaryDirectory() as build:
         (Path(build) / FILES[language]).write_text(program)
-        flowt = str(ROOT / "target/release/flowt")
+        flowt = str(ROOT / "build/flowt")
         command = {
             "flowt": [flowt, "build", "program.flowt"],
             "python": ["python3", "-c", "compile(open('program.py').read(), 'program.py', 'exec')"],
@@ -174,7 +174,7 @@ def main():
     if "flowt" in options.languages:
         # Before anything costs money. The closed folder hides what is in /tmp.
         with tempfile.TemporaryDirectory() as folder:
-            status, _, errors = start(folder, [str(ROOT / "target/release/flowt"), "--version"])
+            status, _, errors = start(folder, [str(ROOT / "build/flowt"), "--version"])
         if status != 0:
             return print(f"The compiler doesn't run in the closed folder: {errors.strip()}")
     # What the command itself adds to every question.

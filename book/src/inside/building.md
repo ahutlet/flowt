@@ -11,7 +11,7 @@ cd flowt
 
 The compiler is written in Flowt, so something has to build the first one. That is in
 `compiler/starter.tar.gz`: an earlier compiler, already translated for clang. It builds the
-compiler here, which then builds itself. That takes less than a minute.
+compiler here, which then builds itself. That takes about a minute.
 
 | Command | Does |
 |---|---|

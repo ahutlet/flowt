@@ -1,5 +1,5 @@
 # Some of its answers stop with an error, in the middle of changing something,
-# for tests/network.rs.
+# for tests/harness/network.rs.
 use input
 use network
 use text

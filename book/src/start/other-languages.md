@@ -68,7 +68,7 @@ These look right in both, so nothing tells you about them:
 
 | | Elsewhere | In Flowt |
 |---|---|---|
-| `b = a` with a thing | Python and JavaScript have one thing with two names | there are two, and changing one leaves the other. For lists Flowt asks you to say `copy of` or `give` |
+| `b = a` with a thing | Python and JavaScript have one thing with two names | there are two, and changing one leaves the other. That goes by itself if a thing only has numbers in it. For lists, texts and things with those, Flowt asks you to say `copy of` or `give` |
 | `-7 // 2` and `-7 % 3` | -4 and 2 in Python | -3 and -1, as in C |
 | `prices.sort()` | JavaScript sorts numbers as if they were words: 10, 100, 9 | by size: 9, 10, 100 |
 | `"Dear {name}"` | only a value with an `f` before it, or `${name}` | always the value. Write `{{` and `}}` to show braces |
