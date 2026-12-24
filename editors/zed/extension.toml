@@ -1,0 +1,16 @@
+id = "flowt"
+name = "Flowt"
+description = "Flowt: colours, mistakes while you type, fixes, formatting and explanations."
+version = "0.4.0"
+schema_version = 1
+authors = ["Alexander Hutlet"]
+repository = "https://github.com/ahutlet/flowt"
+
+[language_servers.flowt]
+name = "Flowt"
+languages = ["Flowt"]
+
+[grammars.flowt]
+repository = "https://github.com/ahutlet/flowt"
+rev = "REVISION"
+path = "editors/tree-sitter-flowt"

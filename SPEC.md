@@ -421,6 +421,7 @@ Commands:
 | `flowt fix file` | writes into the file what its errors say to write, where they say it exactly |
 | `flowt test` | does the tests in a file with the ones that it uses, or in a folder (section 24) |
 | `flowt outline file` | headers, constants and things only, no bodies |
+| `flowt lsp` | a language server for editors: mistakes, fixes, formatting, the outline, and what a word means |
 | `flowt skills` | puts skills about Flowt where Claude Code, Codex, Cursor and other agents find them |
 
 **`flowt fix`** is for what an agent forgets and the compiler knows: a `use` line, parentheses around a call inside a call, `copy of` before a text, `give` for what isn't needed any more, a name with a capital letter, or `x += 1`. It tries each change, keeps it only if the error is gone and nothing worse comes of it, and formats the file. The words are then in the program like any others, so whoever reads it still sees them. It says which lines it changed, and shows the errors that are left.

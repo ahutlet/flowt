@@ -1,5 +1,6 @@
 //! Runs the stages in order, from a source file to a native program.
 
+use std::collections::HashMap;
 use std::collections::hash_map::DefaultHasher;
 use std::ffi::OsString;
 use std::fs;
@@ -102,6 +103,8 @@ pub struct Compiler {
     /// A folder that keeps the built runtime for the next program. The tests
     /// build hundreds of them.
     pub built_runtimes: Option<PathBuf>,
+    /// What an editor has for these files, in place of what is saved.
+    pub unsaved: HashMap<PathBuf, String>,
     pub sources: Sources,
     types: Types,
     /// The parts of the library that were needed so far.
@@ -175,6 +178,7 @@ impl Compiler {
             sanitize: None,
             splits_loops: true,
             built_runtimes: None,
+            unsaved: HashMap::new(),
             sources: Sources::default(),
             types: Types::built_in(),
             parts: Vec::new(),
@@ -849,6 +853,14 @@ impl Compiler {
     }
 
     fn read(&mut self, path: &str) -> Result<FileId, Failure> {
+        if !self.unsaved.is_empty() {
+            // A new file may not be there at all yet.
+            let whole = fs::canonicalize(path).unwrap_or_else(|_| path.into());
+            if let Some(text) = self.unsaved.get(&whole) {
+                let file = SourceFile::new(path.into(), text.clone());
+                return Ok(self.sources.add(file));
+            }
+        }
         let bytes = fs::read(path).map_err(|error| {
             Failure::Other(match error.kind() {
                 io::ErrorKind::NotFound => format!("There is no file called {path}."),

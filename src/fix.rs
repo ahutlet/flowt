@@ -97,7 +97,7 @@ pub fn fix(path: &str, text: &str) -> Fixed {
 }
 
 /// The text after a change, if that is in this file.
-fn changed(text: &str, edit: &Edit, file: FileId) -> Option<String> {
+pub(crate) fn changed(text: &str, edit: &Edit, file: FileId) -> Option<String> {
     match edit {
         Edit::Write(span, new) => {
             let mut text = text.to_string();

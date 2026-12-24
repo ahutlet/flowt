@@ -160,11 +160,12 @@ cargo build --release
 | `flowt fix file.flowt` | writes what is only forgotten into a file, such as a `use` line or parentheses |
 | `flowt test` | does the tests in a file, or in every file of a folder |
 | `flowt outline file.flowt` | shows what is in a file, without the bodies of its functions |
+| `flowt lsp` | helps an editor, which starts it by itself |
 | `flowt skills` | teaches your agents Flowt |
 
 `--json` writes each error as one JSON object per line, for agents and
-editors. [editors/vscode](editors/vscode) has an extension for VS Code, with
-colours, errors, formatting and an outline.
+editors. There are extensions for [Zed](editors/zed) and
+[VS Code](editors/vscode), and `flowt lsp` is a language server for other editors.
 
 ## Errors
 
@@ -199,6 +200,7 @@ own data:
 | LLVM IR | `src/llvm.rs` |
 | Runtime, in C | `runtime/` |
 | Formatter and outline | `src/format.rs` |
+| Language server for editors | `src/language_server.rs` |
 | `flowt test` | `src/checker/tests.rs`, `src/testing.rs` |
 
 ## Tests

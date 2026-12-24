@@ -65,6 +65,7 @@ export default defineConfig({
           { text: "Install it", link: "/start/install" },
           { text: "Your first program", link: "/start/first-program" },
           { text: "Reading Flowt", link: "/read/reading" },
+          { text: "Your editor", link: "/start/editor" },
         ],
       },
       {

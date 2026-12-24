@@ -1,0 +1,16 @@
+name = "Flowt"
+grammar = "flowt"
+path_suffixes = ["flowt"]
+line_comments = ["# "]
+tab_size = 4
+hard_tabs = false
+autoclose_before = ",:.)]}\" \n\t"
+brackets = [
+  { start = "(", end = ")", close = true, newline = true, not_in = ["string", "comment"] },
+  { start = "[", end = "]", close = true, newline = true, not_in = ["string", "comment"] },
+  { start = "{", end = "}", close = true, newline = false, not_in = ["comment"] },
+  { start = "\"", end = "\"", close = true, newline = false, not_in = ["string", "comment"] },
+]
+# What starts a block has its lines indented under it.
+increase_indent_pattern = '''^\s*((public\s+)?(to|thing|choice)\b.*|(if|else|for|while|match|parallel|unsafe|foreign)\b[^,]*|test\s+".*"|.*\botherwise)\s*(#.*)?$'''
+decrease_indent_pattern = '''^\s*else\b'''

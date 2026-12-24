@@ -2576,6 +2576,14 @@ impl<'a> Parser<'a> {
         if *self.kind() == TokenKind::End {
             return Ok(piece);
         }
+        if let Some(error) = self.library_call_before() {
+            return self.error(error);
+        }
+        if self.calls_unknown() {
+            let before = self.before();
+            let error = self.unknown_function(self.sources.text(before), before);
+            return self.error(error);
+        }
         let span = self.span();
         self.error(
             Diagnostic::new(Code::E0107, span, "Only one value fits between { and }.")

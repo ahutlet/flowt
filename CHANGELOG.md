@@ -6,6 +6,9 @@
   puts a thing or a list of them in, and `read_rows` fills a list from a table. SQLite
   comes with Flowt and goes into your program, so nothing has to be installed. The
   first program with a database takes about 20 seconds longer to build.
+- **Editors:** an [extension for Zed](https://ahutlet.github.io/flowt/start/editor), with
+  mistakes while you type and an explanation of the word you point at. `flowt lsp` is a
+  language server that other editors can use too.
 - **Settings:** `setting "FARM_PASSWORD"` reads an environment variable.
 - **`encoded of`** makes a text ready for a web address.
 - Ending `flowt run` ends the program too. Before, the program could go on alone.

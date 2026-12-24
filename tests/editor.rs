@@ -1,4 +1,4 @@
-//! What the VS Code extension says about the language has to stay true.
+//! What the extensions for editors say about the language has to stay true.
 
 use std::path::Path;
 
@@ -32,5 +32,29 @@ fn every_operator_has_a_colour() {
             continue;
         }
         assert!(line.contains(text), "{text} is missing");
+    }
+}
+
+fn read(path: &str) -> String {
+    std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(path)).unwrap()
+}
+
+/// The grammar for tree-sitter, and the colours in Zed that go with it.
+#[test]
+fn the_grammar_knows_every_word_and_sign() {
+    let grammar = read("editors/tree-sitter-flowt/grammar.js");
+    let made = read("editors/tree-sitter-flowt/src/grammar.json");
+    let colours = read("editors/zed/languages/flowt/highlights.scm");
+    for word in Word::ALL {
+        let quoted = format!("\"{}\"", word.text());
+        assert!(grammar.contains(&quoted), "{quoted} is missing");
+        assert!(made.contains(&quoted), "run: tree-sitter generate");
+        let named = format!("({})", word.text());
+        let has_colour = colours.contains(&quoted) || colours.contains(&named);
+        assert!(has_colour, "{quoted} has no colour");
+    }
+    for symbol in Symbol::ALL {
+        let quoted = format!("\"{}\"", symbol.text());
+        assert!(grammar.contains(&quoted), "{quoted} is missing");
     }
 }

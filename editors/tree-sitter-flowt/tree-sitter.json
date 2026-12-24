@@ -1,0 +1,19 @@
+{
+  "grammars": [
+    {
+      "name": "flowt",
+      "camelcase": "Flowt",
+      "scope": "source.flowt",
+      "path": ".",
+      "file-types": ["flowt"],
+      "highlights": "../zed/languages/flowt/highlights.scm"
+    }
+  ],
+  "metadata": {
+    "version": "0.4.0",
+    "license": "MIT",
+    "description": "Flowt grammar for tree-sitter",
+    "links": { "repository": "https://github.com/ahutlet/flowt" }
+  },
+  "bindings": { "c": false, "go": false, "node": false, "python": false, "rust": false, "swift": false }
+}

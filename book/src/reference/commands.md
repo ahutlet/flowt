@@ -9,6 +9,7 @@
 | `flowt fmt file.flowt` | puts a file, or every file in a folder, into the one official format |
 | `flowt test file.flowt` | [does the tests](/learn/tests) in a program and the files that it uses. Without a file it does all of them in this folder |
 | `flowt outline file.flowt` | shows what is in a file, without the bodies of its functions |
+| `flowt lsp` | helps [your editor](/start/editor), which starts it by itself |
 | `flowt skills` | [teaches your agents Flowt](/agents/skills) |
 | `flowt --version` | says which version this is |
 
@@ -32,6 +33,4 @@ if the program stopped with an error while it ran.
 | `FLOWT_CACHE=folder` | where Flowt keeps SQLite once it is built. Without this it is `~/.cache/flowt` |
 | `FLOWT_TEST_SECONDS=5` | how long a test can take. Without this it is 60 seconds |
 
-There is an extension for VS Code in
-[editors/vscode](https://github.com/ahutlet/flowt/tree/main/editors/vscode), with colours,
-errors, formatting and an outline.
+[Your editor](/start/editor) has the extensions for Zed and VS Code.

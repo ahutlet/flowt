@@ -63,11 +63,11 @@ An unknown escape in text.
 `{}` used wrongly in text.
 
 ```text
-E0107 brace_in_quotes.flowt line 4
-    openers = ["(", "[", "{"]
-                          ^
-This { is never closed.
-Fix: add } after the value, or write {{ to show a brace.
+E0107 misleading_words.flowt line 21
+    print "{1 2}"
+              ^
+Only one value fits between { and }.
+Fix: give each value its own braces: "{a} {b}".
 ```
 
 ### E0108
@@ -661,10 +661,10 @@ Fix: pick another name.
 An unknown function.
 
 ```text
-E0218 unknown_function_line.flowt line 9
-    print shout name
-          ^^^^^
-There is no function called shout.
+E0218 misleading_words.flowt line 20
+    print "{boxes 30}"
+            ^^^^^
+There is no function called boxes.
 ```
 
 ### E0219

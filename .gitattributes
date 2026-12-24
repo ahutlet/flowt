@@ -7,3 +7,8 @@ tests/files/** -text
 
 # SQLite isn't ours.
 runtime/sqlite/sqlite3.c linguist-vendored -diff
+
+# Made by "tree-sitter generate".
+editors/tree-sitter-flowt/src/parser.c linguist-generated -diff
+editors/tree-sitter-flowt/src/*.json linguist-generated
+editors/tree-sitter-flowt/src/tree_sitter/** linguist-vendored

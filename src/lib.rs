@@ -25,6 +25,8 @@ pub mod format;
 pub mod headers;
 pub mod inline;
 pub mod ir;
+pub mod json;
+pub mod language_server;
 pub mod lexer;
 pub mod library;
 pub mod llvm;

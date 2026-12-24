@@ -1,0 +1,15 @@
+[
+  {
+    "label": "flowt run $ZED_FILENAME",
+    "command": "flowt",
+    "args": ["run", "\"$ZED_FILE\""],
+    "cwd": "$ZED_DIRNAME"
+  },
+  {
+    "label": "flowt test $ZED_FILENAME",
+    "command": "flowt",
+    "args": ["test", "\"$ZED_FILE\""],
+    "cwd": "$ZED_DIRNAME",
+    "tags": ["flowt-test"]
+  }
+]

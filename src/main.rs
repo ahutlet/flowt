@@ -24,6 +24,7 @@ Usage: flowt <command> [--json] <file.flowt>
   fix      write into a file what its errors say to write, where they say it
            exactly, such as a missing copy or \"use\" line, and format it
   outline  show what is in a file, without the bodies of its functions
+  lsp      help an editor: a language server, for Zed, Neovim and others
   skills   teach your agents Flowt: puts skills where Claude Code, Codex, Cursor
            and others find them. A folder after it is for that project alone
 
@@ -90,6 +91,13 @@ fn command() -> ExitCode {
         && folder.len() < 2
     {
         return tools::skills(folder.first().map(String::as_str));
+    }
+    if words == ["lsp"] {
+        let input = std::io::BufReader::new(std::io::stdin());
+        return match flowt::language_server::serve(input, std::io::stdout().lock()) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => wrong(&format!("The editor went away: {error}.")),
+        };
     }
     let [command, path] = &words[..] else {
         return wrong(USAGE.trim_end());
