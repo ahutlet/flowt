@@ -1,0 +1,10 @@
+E0131 tests/reject/function_types_too_much.flowt line 4
+    to walk tree: Int by visit: (function of changing Int or nothing)
+                                                          ^^
+It isn't clear whether "or nothing" belongs to the function or to what it gets.
+Fix: put ( ) around the type before it, like "function of (Int or nothing)".
+E0131 tests/reject/function_types_too_much.flowt line 7
+    to apply visit: (function of Int returns nothing) with n: Int
+                                             ^^^^^^^
+A function that returns nothing doesn't say so.
+Fix: leave out "returns nothing".

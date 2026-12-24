@@ -185,6 +185,9 @@ public to thing_number of name: Text in headers: Headers from file: Int returns 
 public to thing_names of headers: Headers from file: Int returns List of Text
     return names_in headers.scopes[file].things
 
+public to shape_names_of headers: Headers from file: Int returns List of Text
+    return names_in headers.scopes[file].shapes
+
 # The choice that has a shape with this name.
 public to choice_with name: Text in headers: Headers from file: Int returns Int or nothing
     return headers.scopes[file].shapes[name]

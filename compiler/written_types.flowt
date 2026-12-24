@@ -104,6 +104,9 @@ to read_function by code: Text at depth: Int in changing reader: Reader returns 
     if has_result
         if is_word "nothing" in reader and is_or "fails" at (reader.place + 1) in reader
             reader.place = reader.place + 1
+        else if is_word "nothing" in reader
+            note Report(code: "E0131", span: span_here reader, message: "A function that returns nothing doesn't say so.", fix: "leave out \"returns nothing\".") in changing reader
+            fail "reported"
         else
             written = read_maybe about "\"returns\"" by code at (depth + 1) in changing reader otherwise fail
             result = give written
@@ -211,6 +214,10 @@ to read_in_parentheses by code: Text at depth: Int in changing reader: Reader re
         written = give inner
     refuse_fails in changing reader otherwise fail
     whole = join of open to (span_here reader)
+    if written is not nothing and is_or "nothing" at reader.place in reader
+        # "(function of changing Tree or nothing)"
+        note Report(code: "E0131", span: span_here reader, message: "It isn't clear whether \"or nothing\" belongs to the function or to what it gets.", fix: "put ( ) around the type before it, like \"function of (Int or nothing)\".") in changing reader
+        fail "reported"
     is_closed = eat_symbol ")" in changing reader
     if not is_closed
         note Report(code: "E0131", span: open, message: "This ( is never closed.", fix: "add ) after the type.") in changing reader

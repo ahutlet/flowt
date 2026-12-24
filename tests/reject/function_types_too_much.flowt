@@ -1,0 +1,8 @@
+# error: E0131 line 4
+# error: E0131 line 7
+# Types of functions that say too much.
+to walk tree: Int by visit: (function of changing Int or nothing)
+    print 1
+
+to apply visit: (function of Int returns nothing) with n: Int
+    visit n

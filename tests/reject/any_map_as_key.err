@@ -1,0 +1,4 @@
+E0267 tests/reject/any_map_as_key.flowt line 4
+        seen: Map of Item to Int = []
+              ^^^^^^^^^^^^^^^^^^
+A Map of Int to Int can't be a key or be in a set, because it is a map or a set, or has one inside. This comes from the call on line 10, where Item is Map of Int to Int.

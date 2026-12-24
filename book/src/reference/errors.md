@@ -657,11 +657,11 @@ A range that isn't made of whole numbers.
 An unknown type.
 
 ```text
-E0214 choice_making.flowt line 26
-    g: Cash = Cash(amount: 1.0)
-       ^^^^
-Cash is a shape of Payment, and not a type by itself.
-Fix: write Payment.
+E0214 shape_almost.flowt line 8
+    payment = Chash(amount: 1.0)
+              ^^^^^
+There is no type called Chash.
+Fix: write Cash.
 ```
 
 ### E0215

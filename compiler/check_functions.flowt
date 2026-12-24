@@ -340,6 +340,11 @@ public to instance_of id: Int about types: List of Int at call: Span or nothing 
     origin: Text or nothing = nothing
     if call is not nothing
         origin = origin_of header about types at call with world in checker
+        if is_any and origin is nothing
+            said: List of Text = []
+            for name, type in names
+                add "{name} is {name_of_type type in checker.types}" to changing said
+            origin = " This comes from the call on line {line_of call in world.sources}, where {joined from said with " and "}."
     outer = give checker.frame
     checker.frame = Frame(function: CurrentFunction(header: header, instance: number, origin: give origin), type_names: give names)
     waiting = give checker.waiting

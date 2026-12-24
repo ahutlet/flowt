@@ -1,0 +1,5 @@
+E0214 tests/reject/shape_almost.flowt line 8
+    payment = Chash(amount: 1.0)
+              ^^^^^
+There is no type called Chash.
+Fix: write Cash.

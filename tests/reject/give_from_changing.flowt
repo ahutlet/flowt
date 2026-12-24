@@ -1,0 +1,11 @@
+# error: E0307 line 7
+# What a function only changes still belongs to its caller.
+thing Box
+    value: Text
+
+to opened changing box: Box returns Text
+    return give box.value
+
+box = Box(value: "a")
+opened_value = opened changing box
+print opened_value

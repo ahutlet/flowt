@@ -1,0 +1,9 @@
+# error: E0214 line 8
+# A shape that is nearly written right.
+choice Payment
+    Cash
+        amount: Float
+    Unpaid
+
+payment = Chash(amount: 1.0)
+print payment

@@ -6,7 +6,7 @@ Fix: write "copy of items". Then there are two, and changing one doesn't change 
 E0307 tests/reject/fix_says_how_to_keep.flowt line 13
         return give list
                ^^^^^^^^^
-"return" already hands the value over.
+list belongs to whoever called this function, so it can't give that away.
 Fix: write "return copy of list".
 E0311 tests/reject/fix_says_how_to_keep.flowt line 23
         heap = give machine.heap

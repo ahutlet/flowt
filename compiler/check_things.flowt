@@ -491,6 +491,9 @@ public to find_type name: Text at span: Span with world: World in changing check
         for other in thing_names of world.headers from span.file
             add copy of other to changing names
         meant = similar_to name in names
+        # "Chash(amount: 1.0)" makes a shape.
+        if meant is nothing
+            meant = similar_to name in (shape_names_of world.headers from span.file)
     if meant is not nothing
         report.fix = "write {meant}."
         if not (starts meant with "a ")

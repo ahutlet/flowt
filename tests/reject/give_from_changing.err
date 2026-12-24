@@ -1,0 +1,5 @@
+E0307 tests/reject/give_from_changing.flowt line 7
+        return give box.value
+               ^^^^^^^^^^^^^^
+box.value belongs to whoever called this function, so it can't give that away.
+Fix: write "return copy of box.value".

@@ -1122,10 +1122,12 @@ to check_returned value: Typed in view: View by changing owner: Owner
             source = source_of value.kind.inner.span in view.sources
             # What isn't its own can't be handed over with this word either.
             copy_words = ""
+            message = "\"{word}\" already hands the value over."
             if not (copies_freely value.kind.inner.type in view.types)
                 if (not_own value.kind.inner at value.kind.inner.span with true in view by owner) is not nothing
                     copy_words = "copy of "
-            add Report(code: "E0307", span: value.span, message: "\"{word}\" already hands the value over.", fix: "write \"{word} {copy_words}{source}\".") to changing owner.errors
+                    message = "{source} belongs to whoever called this function, so it can't give that away."
+            add Report(code: "E0307", span: value.span, message: give message, fix: "write \"{word} {copy_words}{source}\".") to changing owner.errors
             return
         TypedOtherwise
             follow_otherwise value to Returns with true in view by changing owner

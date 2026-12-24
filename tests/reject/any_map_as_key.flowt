@@ -1,0 +1,11 @@
+# error: E0267 line 4
+# A function for any type says which call it can't work for.
+to counts of list: List of any Item returns Int
+    seen: Map of Item to Int = []
+    for item in list
+        seen[item] = 1
+    return count of seen
+
+maps: List of Map of Int to Int = [[1: 2]]
+print counts of maps
+print counts of [1, 2]

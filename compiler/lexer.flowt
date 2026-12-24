@@ -68,7 +68,7 @@ constant symbols = [
 constant quotes = "\"\"\""
 
 # From other languages, each with a mistake of its own.
-constant updates = ["++", "+=", "-=", "*=", "/="]
+constant updates = ["++", "+=", "-=", "*=", "//=", "/=", "%="]
 constant foreign_symbols = ["&&", "||", "!", ";", "'", "`", "“", "”", "{{", "}}"]
 
 # What to write in place of each of these symbols.
@@ -506,27 +506,28 @@ to braced_from start: Int in lexer: Lexer returns Text or nothing
 # "total += 5" and the like, which Flowt writes out in full.
 to explain_update symbol: Text in changing lexer: Lexer returns nothing or fails
     start = lexer.position
-    lexer.position = start + 2
+    after = start + (length of symbol)
+    lexer.position = after
     message = "Flowt doesn't use {symbol} here."
-    end = start + 2
+    end = after
     while not (is_line_end at end in lexer) and lexer.letters[end] is not "#"
         end = end + 1
-    while end > start + 2 and is_space lexer.letters[end - 1]
+    while end > after and is_space lexer.letters[end - 1]
         end = end - 1
-    amount = trimmed of (source from (start + 2) to end in lexer)
+    amount = trimmed of (source from after to end in lexer)
     if symbol is "++"
         amount = "1"
-        end = start + 2
+        end = after
     name = stored_into lexer from start
     if name is nothing or amount is ""
-        report "E0101" from start to (start + 2) with message in changing lexer otherwise fail
+        report "E0101" from start to after with message in changing lexer otherwise fail
         return
-    math = part of symbol from 0 to 0
+    math = part of symbol from 0 to (length of symbol - 2)
     # All of the amount goes, not only the first part of it.
     new = "= {name} {math} {amount}"
     if math is not "+" and (place of " " in amount) is not nothing
         new = "= {name} {math} ({amount})"
-    explain "E0101" from start to (start + 2) with message by "write \"{name} {new}\"." in changing lexer otherwise
+    explain "E0101" from start to after with message by "write \"{name} {new}\"." in changing lexer otherwise
         span = Span(file: lexer.file, start: start, end: end)
         add_edit WriteEdit(span: span, words: copy of new) to changing lexer
         fail "reported"
