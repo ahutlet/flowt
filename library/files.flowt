@@ -1,5 +1,8 @@
 # Files and folders. A path is a text, such as "photos/2026/hen.jpg".
 
+use lists
+use text
+
 # Where the program itself is, for files that belong to it. With "flowt run" that
 # is the folder of its ".flowt" file, wherever it was started from.
 public to program_folder returns Text
@@ -7,56 +10,336 @@ public to program_folder returns Text
 
 # All the text in a file. It fails if that isn't text.
 public to contents of path: Text returns Text or fails
-    foreign flowt_file_contents
+    data = file_bytes of path otherwise fail
+    # Some programs mark a file as UTF-8 with an invisible first letter.
+    if count of data >= 3 and data[0] is 239 and data[1] is 187 and data[2] is 191
+        data = items of data from 3 to (count of data - 1)
+    return text_from data otherwise fail "What is in {path} isn't UTF-8 text."
 
 # Replaces what is in the file, if there is one. That happens in one step, so
 # nobody ever sees half of it.
 public to save page: Text to path: Text returns nothing or fails
-    foreign flowt_file_save
+    saving = start_saving at path otherwise fail
+    error = write page to saving.file
+    finish saving with error at path otherwise fail
 
 # What is in a file that isn't text, such as a picture. Each byte is a number from
 # 0 to 255.
 public to file_bytes of path: Text returns List of UInt8 or fails
-    foreign flowt_file_bytes
+    check_path path otherwise fail
+    found = look at path with true
+    if found.is_folder, fail refusal of is_a_folder about path with "read"
+    file = open_file at path to reading
+    if file < 0, fail refusal of -file about path with "read"
+    data: List of UInt8 = []
+    # One more than there should be, to see the end at once.
+    got = read_into changing data from file by (found.size + 1)
+    while got > 0
+        got = read_into changing data from file by 65536
+    ignored = close_file file
+    if got < 0, fail refusal of -got about path with "read"
+    return data
 
 public to save_bytes data: List of UInt8 to path: Text returns nothing or fails
-    foreign flowt_file_save_bytes
+    saving = start_saving at path otherwise fail
+    error = write_bytes data to saving.file
+    finish saving with error at path otherwise fail
 
 # Adds to the end of a file, and makes it if there is none.
 public to append line: Text to path: Text returns nothing or fails
-    foreign flowt_file_append
+    check_path path otherwise fail
+    file = open_file at path to adding
+    if file < 0, fail refusal_of_new path by -file with "written"
+    error = write line to file
+    closed = close_file file
+    if error is 0, error = closed
+    if error is not 0, fail refusal_of_new path by error with "written"
 
 # The names are in order, and don't have the folder in them.
 public to files in folder: Text returns List of Text or fails
-    foreign flowt_folder_files
+    return names_in folder with false otherwise fail
 
 # The same for the folders in a folder.
 public to folders in folder: Text returns List of Text or fails
-    foreign flowt_folder_folders
+    return names_in folder with true otherwise fail
 
-# Whether there is a file here.
+# Whether there is a file here. A pipe with a name is none, because reading it would
+# wait for somebody who writes.
 public to is_file at path: Text returns Bool
-    foreign flowt_is_file
+    found = look at path with true
+    return found.is_file
 
 # Whether there is a folder here.
 public to is_folder at path: Text returns Bool
-    foreign flowt_is_folder
+    found = look at path with true
+    return found.is_folder
 
 # In bytes.
 public to file_size of path: Text returns Int or fails
-    foreign flowt_file_size
+    found = look_for_file at path with "read" otherwise fail
+    return found.size
 
 # These two never replace anything.
 public to copy_file from old: Text to new: Text returns nothing or fails
-    foreign flowt_file_copy
+    check_path new otherwise fail
+    found = look_for_file at old with "read" otherwise fail
+    from_file = open_file at old to reading
+    if from_file < 0, fail refusal of -from_file about old with "read"
+    to_file = open_file at new to making
+    if to_file < 0
+        ignored = close_file from_file
+        fail refusal_of_new new by -to_file with "written"
+    copied = copy_all from from_file to to_file
+    # Who may do what with it stays the same, where the disk knows about that.
+    ignored = allow to_file by (found.rights % 512) to -1
+    ignored = close_file from_file
+    closed = close_file to_file
+    if copied.write_error is 0, copied.write_error = closed
+    if copied.read_error is 0 and copied.write_error is 0, return
+    ignored = delete_at new
+    if copied.read_error is not 0
+        fail refusal of copied.read_error about old with "read"
+    fail refusal of copied.write_error about new with "written"
 
 public to move_file from old: Text to new: Text returns nothing or fails
-    foreign flowt_file_move
+    check_path old otherwise fail
+    check_path new otherwise fail
+    if is_folder at old, fail refusal of is_a_folder about old with "moved"
+    found = look at old with false
+    if found.error is not 0, fail refusal of not_there about old with "moved"
+    there = look at new with false
+    if there.error is 0, fail refusal_of_new new by already_there with "written"
+    error = rename_file from old to new
+    if error is 0, return
+    if error is not another_disk
+        fail refusal_of_new new by error with "written"
+    copy_file from old to new otherwise fail
+    error = delete_at old
+    if error is not 0, fail refusal of error about old with "deleted"
 
 # Deletes a file for good.
 public to delete_file at path: Text returns nothing or fails
-    foreign flowt_file_delete
+    check_path path otherwise fail
+    # A link goes, and not what it leads to.
+    found = look at path with false
+    error = found.error
+    if found.is_folder, error = is_a_folder
+    if error is 0, error = delete_at path
+    if error is not 0, fail refusal of error about path with "deleted"
 
 # Also makes the folders it is in. It is fine if the folder is already there.
 public to make_folder at path: Text returns nothing or fails
-    foreign flowt_folder_make
+    check_path path otherwise fail
+    folder = ""
+    for i, name in parts of path by "/"
+        if i > 0, folder = "{folder}/"
+        folder = "{folder}{name}"
+        if folder is "", continue
+        error = make_one at folder
+        if error is not 0 and not (is_folder at folder)
+            fail refusal_of_new folder by error with "made"
+
+# Saving
+
+# A file that is being written.
+thing Saving
+    file: Int
+    # Where it is written first, and the place that it takes in the end.
+    beside: Text or nothing
+    target: Text
+
+# Writes beside the real file where it can. So the old one stays if there is no room
+# for the new one.
+to start_saving at path: Text returns Saving or fails
+    check_path path otherwise fail
+    target = copy of path
+    found = look at path with false
+    is_new = found.error is not_there
+    if found.error is 0
+        # The place that a link leads to.
+        target = real_path of path otherwise ""
+        found = look at target with true
+    # Devices are written as they are, and so are files that would lose their owner or
+    # another name.
+    if is_new or (found.is_file and found.is_ours)
+        for number in 1 to 1000
+            beside = "{target}.{number}.new"
+            file = open_file at beside to making
+            # Somebody else may be saving it too.
+            if file is -already_there, continue
+            if file < 0, break
+            error = 0
+            if not is_new, error = allow file by found.rights to found.group
+            if error is 0
+                return Saving(file: file, beside: give beside, target: give target)
+            ignored = close_file file
+            ignored = delete_at beside
+            break
+    file = open_file at path to writing
+    if file < 0, fail refusal_of_new path by -file with "written"
+    return Saving(file: file, beside: nothing, target: copy of path)
+
+to finish saving: Saving with error: Int at path: Text returns nothing or fails
+    closed = close_file saving.file
+    wrong = error
+    if wrong is 0, wrong = closed
+    if saving.beside is not nothing
+        if wrong is 0
+            if (rename_file from saving.beside to saving.target) is 0, return
+            # Some places keep their file, whatever happens beside them.
+            wrong = write_over path from saving.beside
+        ignored = delete_at saving.beside
+    if wrong is not 0, fail refusal_of_new path by wrong with "written"
+
+# Puts what is in one file into another that is there already.
+to write_over path: Text from beside: Text returns Int
+    from_file = open_file at beside to reading
+    if from_file < 0, return -from_file
+    to_file = open_file at path to writing
+    if to_file < 0
+        ignored = close_file from_file
+        return -to_file
+    copied = copy_all from from_file to to_file
+    ignored = close_file from_file
+    closed = close_file to_file
+    if copied.read_error is not 0, return copied.read_error
+    if copied.write_error is not 0, return copied.write_error
+    return closed
+
+thing Copied
+    read_error: Int = 0
+    write_error: Int = 0
+
+to copy_all from from_file: Int to to_file: Int returns Copied
+    while true
+        data: List of UInt8 = []
+        got = read_into changing data from from_file by 65536
+        if got < 0, return Copied(read_error: -got)
+        if got is 0, return Copied()
+        error = write_bytes data to to_file
+        if error is not 0, return Copied(write_error: error)
+
+# Reasons
+
+# The numbers that every system has for these errors.
+constant not_allowed = 1
+constant not_there = 2
+constant no_access = 13
+constant already_there = 17
+constant another_disk = 18
+constant not_a_folder = 20
+constant is_a_folder = 21
+constant disk_is_full = 28
+constant only_for_reading = 30
+
+to refusal of error: Int about path: Text with done: Text returns Text
+    if error is in [not_there, not_a_folder]
+        return "There is no file at {path}."
+    if error is is_a_folder, return "{path} is a folder, not a file."
+    if error is in [not_allowed, no_access, only_for_reading]
+        return "This program isn't allowed to use {path}."
+    if error is disk_is_full, return "The disk has no room left for {path}."
+    return "{path} couldn't be {done}: {words_of error}."
+
+# Why a file can't be made here. If that is because of its folder, it says so.
+to refusal_of_new path: Text by error: Int with done: Text returns Text
+    if error is not_there
+        parts = parts of path by "/"
+        folder = joined from (items of parts from 0 to (count of parts - 2)) with "/"
+        if folder is not "" and not (is_folder at folder)
+            return "There is no folder at {folder}."
+    if error is already_there
+        if is_folder at path, return "There is already a folder at {path}."
+        return "There is already a file at {path}."
+    return refusal of error about path with done
+
+to check_path path: Text returns nothing or fails
+    if path is "", fail "The path is empty."
+    zero = letter from 0 otherwise ""
+    if place of zero in path is not nothing
+        fail "A path can't have the letter with number 0 in it."
+
+to look_for_file at path: Text with done: Text returns Found or fails
+    check_path path otherwise fail
+    found = look at path with true
+    if found.is_folder, fail refusal of is_a_folder about path with done
+    if found.error is not 0, fail refusal of found.error about path with done
+    return found
+
+to names_in folder: Text with only_folders: Bool returns List of Text or fails
+    check_path folder otherwise fail
+    names: List of Text = []
+    error = add_names of folder with only_folders to changing names
+    if error is not_there, fail "There is no folder at {folder}."
+    if error is not_a_folder, fail "{folder} is a file, not a folder."
+    if error < 0, fail "A name in {folder} isn't UTF-8 text."
+    if error is not 0, fail refusal of error about folder with "read"
+    wanted: List of Text = []
+    for name in names
+        # Every folder has these two, for itself and for the one it is in.
+        if not (name is in [".", ".."]), add copy of name to changing wanted
+    sort changing wanted
+    return wanted
+
+# The system
+
+# What is at a path.
+thing Found
+    error: Int
+    is_file: Bool
+    is_folder: Bool
+    size: Int
+    rights: Int
+    group: Int
+    # Whether this program may change it, and nobody else calls it theirs.
+    is_ours: Bool
+
+# Ways to open a file.
+constant reading = 0
+constant writing = 1
+constant adding = 2
+constant making = 3
+
+# With true, a link counts as the place that it leads to.
+to look at path: Text with follow: Bool returns Found
+    foreign flowt_system_look
+
+# The number of the open file, or an error below zero.
+to open_file at path: Text to way: Int returns Int
+    foreign flowt_system_open
+
+to close_file file: Int returns Int
+    foreign flowt_system_close
+
+# Adds up to so many bytes, and returns how many came. Zero is the end of the file, and
+# an error is below zero.
+to read_into changing data: List of UInt8 from file: Int by most: Int returns Int
+    foreign flowt_system_read
+
+to write page: Text to file: Int returns Int
+    foreign flowt_system_write
+
+to write_bytes data: List of UInt8 to file: Int returns Int
+    foreign flowt_system_write_bytes
+
+# Who may do what with it, and which group it belongs to, or -1 to leave that.
+to allow file: Int by rights: Int to group: Int returns Int
+    foreign flowt_system_allow
+
+to rename_file from old: Text to new: Text returns Int
+    foreign flowt_system_rename
+
+to delete_at path: Text returns Int
+    foreign flowt_system_delete
+
+to make_one at path: Text returns Int
+    foreign flowt_system_make_folder
+
+to real_path of path: Text returns Text or nothing
+    foreign flowt_system_real_path
+
+to add_names of folder: Text with only_folders: Bool to changing names: List of Text returns Int
+    foreign flowt_system_names
+
+to words_of error: Int returns Text
+    foreign flowt_system_words

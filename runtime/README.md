@@ -1,13 +1,14 @@
 # What is under a Flowt program
 
-The compiler and more than half of the library are written in Flowt. What is here is in
+The compiler and almost two thirds of the library are written in Flowt. What is here is in
 C, and becomes a part of the programs that need it. It is only here for a reason:
 
 | File | For | Why it is in C |
 |---|---|---|
 | `flowt.c` | every program: memory, text, numbers, lists, maps, `print`, and stopping with an error | Flowt itself stands on this |
 | `parallel.c` | loops with `parallel` | starts threads, and moves values between them |
-| `library.c` | files, input and the clock | asks the operating system |
+| `library.c` | files and the clock | asks the operating system, one function for each question. Its answers look different on each system. What to do with them is in Flowt |
+| | input | what came in and wasn't read yet has to stay somewhere between two calls |
 | | work with text, and numbers in it | looks at a text where it is. Flowt would have to copy it first |
 | | sorting and shuffling | moves items without copying them. Sorting in Flowt took 1.5 times as long |
 | | random numbers | works with single bits |

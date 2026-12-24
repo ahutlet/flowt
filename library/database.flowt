@@ -8,6 +8,7 @@ public thing Database
 # Opens a file, or makes it if there is none. ":memory:" is a database that is gone
 # when the program ends, which is good for tests.
 public to open_database at path: Text returns Database or fails
+    if path is "", fail "The path is empty."
     number = opened at path otherwise fail
     return Database(number: number)
 

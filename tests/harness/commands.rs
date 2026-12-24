@@ -962,6 +962,110 @@ save "shown\n" to "/dev/stdout" otherwise fail
     assert_eq!(names, expected);
 }
 
+/// Links, files without rights and devices: nothing gets lost, and the reasons fit.
+#[cfg(unix)]
+#[test]
+fn unusual_files_stay_what_they_are() {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
+    let folder = folder("unusual");
+    let source = r#"use files
+
+save "new" to "hard.txt" otherwise fail
+save "new" to "to_missing.txt" otherwise fail
+save "new" to "/dev/null" otherwise fail
+save "new" to "closed.txt" otherwise
+    print problem
+save "new" to "loop" otherwise
+    print problem
+save "new" to "full/new.txt" otherwise
+    print problem
+append "more" to "full/old.txt" otherwise fail
+save "all" to "full/old.txt" otherwise fail
+print contents of "closed.txt" otherwise problem
+print contents of "loop" otherwise problem
+print contents of "/dev/null" otherwise problem
+print files in "." otherwise [copy of problem]
+print folders in "." otherwise [copy of problem]
+print folders in "odd" otherwise [copy of problem]
+print files in "odd" otherwise [copy of problem]
+make_folder at "nowhere" otherwise
+    print problem
+make_folder at "loop" otherwise
+    print problem
+make_folder at "to_folder/deep/er" otherwise fail
+copy_file from "script.sh" to "copy.sh" otherwise fail
+move_file from "to_folder" to "moved" otherwise
+    print problem
+move_file from "nowhere" to "moved" otherwise fail
+delete_file at "moved" otherwise fail
+delete_file at "to_folder" otherwise
+    print problem
+"#;
+    fs::write(folder.join("unusual.flowt"), source).unwrap();
+    let mode = |name: &str, mode| {
+        fs::set_permissions(folder.join(name), fs::Permissions::from_mode(mode)).unwrap();
+    };
+    for name in ["hard.txt", "closed.txt", "script.sh"] {
+        fs::write(folder.join(name), "old").unwrap();
+    }
+    fs::hard_link(folder.join("hard.txt"), folder.join("hard2.txt")).unwrap();
+    symlink("made.txt", folder.join("to_missing.txt")).unwrap();
+    symlink("nothing", folder.join("nowhere")).unwrap();
+    symlink("loop", folder.join("loop")).unwrap();
+    fs::create_dir(folder.join("full")).unwrap();
+    fs::write(folder.join("full/old.txt"), "old").unwrap();
+    fs::create_dir(folder.join("free")).unwrap();
+    symlink("free", folder.join("to_folder")).unwrap();
+    fs::create_dir_all(folder.join("odd/fine")).unwrap();
+    // A Mac takes no such names.
+    let is_odd = cfg!(target_os = "linux");
+    if is_odd {
+        use std::os::unix::ffi::OsStrExt;
+        let name = std::ffi::OsStr::from_bytes(b"odd\xff");
+        fs::write(folder.join("odd").join(name), "").unwrap();
+    }
+    mode("closed.txt", 0o000);
+    mode("script.sh", 0o755);
+    mode("full", 0o555);
+    let built = flowt(&["build", "unusual.flowt"], &folder);
+    assert_eq!(text(&built.stderr), "");
+    let output = Command::new(folder.join("unusual"))
+        .current_dir(&folder)
+        .output()
+        .unwrap();
+    mode("full", 0o755);
+    mode("closed.txt", 0o644);
+    assert_eq!(text(&output.stderr), "");
+    let odd = match is_odd {
+        true => r#"["A name in odd isn't UTF-8 text."]"#,
+        false => "[]",
+    };
+    let expected = r#"This program isn't allowed to use closed.txt.
+loop couldn't be written: Too many levels of symbolic links.
+This program isn't allowed to use full/new.txt.
+This program isn't allowed to use closed.txt.
+loop couldn't be read: Too many levels of symbolic links.
+
+["closed.txt", "hard.txt", "hard2.txt", "loop", "made.txt", "nowhere", "script.sh", "to_missing.txt", "unusual", "unusual.flowt"]
+["free", "full", "odd", "to_folder"]
+["fine"]
+ODD
+There is already a file at nowhere.
+There is already a file at loop.
+to_folder is a folder, not a file.
+"#;
+    assert_eq!(text(&output.stdout), expected.replace("ODD", odd));
+    let read = |name: &str| fs::read_to_string(folder.join(name)).unwrap();
+    // Both names are still the same file.
+    assert_eq!(read("hard2.txt"), "new");
+    assert_eq!(fs::metadata(folder.join("hard.txt")).unwrap().nlink(), 2);
+    assert_eq!(read("made.txt"), "new");
+    assert_eq!(read("closed.txt"), "old");
+    assert_eq!(read("full/old.txt"), "all");
+    let copy = fs::metadata(folder.join("copy.sh")).unwrap().permissions();
+    assert_eq!(copy.mode() & 0o777, 0o755);
+}
+
 /// Whoever ends `flowt run` ends the program, and nothing stays behind.
 #[cfg(unix)]
 #[test]

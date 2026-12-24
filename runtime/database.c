@@ -172,9 +172,10 @@ static bool refuse_sql(Text *reason, sqlite3 *file) {
 }
 
 bool flowt_database_open(int64_t *result, Text *reason, const Text *path) {
-    char *name = system_path(path, reason);
-    if (name == NULL) {
-        return true;
+    char name[PATH_MAX + 1];
+    int error = system_path(name, path);
+    if (error != 0) {
+        return refuse(reason, "The database can't be opened: ", strerror(error), ".");
     }
     sqlite3 *file = NULL;
     bool works = sqlite3_open_v2(name, &file, SQL_OPEN, NULL) == SQL_OK;
@@ -191,10 +192,8 @@ bool flowt_database_open(int64_t *result, Text *reason, const Text *path) {
         add_words(reason, file == NULL ? "out of memory" : sqlite3_errmsg(file));
         add_words(reason, ".");
         sqlite3_close_v2(file);
-        release(name);
         return true;
     }
-    release(name);
     pthread_mutex_lock(&databases_lock);
     int at = 0;
     while (at < MOST_DATABASES && databases[at].file != NULL) {

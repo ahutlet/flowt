@@ -59,6 +59,10 @@ static void add_to_list(List *list, const char *letters, int64_t length) {
     list->count++;
 }
 
+static void free_text(void *text) {
+    flowt_text_free(text);
+}
+
 /* Reading numbers */
 
 static bool is_digit(char letter) {
@@ -405,466 +409,197 @@ static void copy_outside(Text *result, const char *letters, int64_t length) {
     }
 }
 
-/* Files */
+/* Files
+ *
+ * Each of these asks the system for one thing, and says how that went.
+ * library/files.flowt decides what to do about it. They are in C because every system
+ * writes its answers down in another way. An error is a number, and 0 is none. */
 
-/* The reason for an error from the system. */
-static bool refuse_system(Text *reason, const char *path, const char *done, int error) {
-    switch (error) {
-    case ENOENT:
-    case ENOTDIR: return refuse(reason, "There is no file at ", path, ".");
-    case EISDIR: return refuse(reason, "", path, " is a folder, not a file.");
-    case EACCES:
-    case EPERM:
-    case EROFS: return refuse(reason, "This program isn't allowed to use ", path, ".");
-    case ENOSPC: return refuse(reason, "The disk has no room left for ", path, ".");
-    default:
-        refuse(reason, "", path, " couldn't be ");
-        add_words(reason, done);
-        add_words(reason, ": ");
-        add_words(reason, strerror(error));
-        add_words(reason, ".");
-        return true;
-    }
-}
-
-/* The path the way the system wants it, or nothing and the reason. */
-static char *system_path(const Text *path, Text *reason) {
-    if (path->length == 0) {
-        flowt_text_start(reason);
-        add_words(reason, "The path is empty.");
-        return NULL;
+/* A path the way the system wants it. */
+static int system_path(char *to, const Text *path) {
+    if (path->length > PATH_MAX) {
+        return ENAMETOOLONG;
     }
     if (memchr(path->letters, 0, (size_t)path->length) != NULL) {
-        flowt_text_start(reason);
-        add_words(reason, "A path can't have the letter with number 0 in it.");
-        return NULL;
+        return EINVAL;
     }
-    char *name = resize(NULL, path->length + 1);
-    memcpy(name, path->letters, (size_t)path->length);
-    name[path->length] = '\0';
-    return name;
+    memcpy(to, path->letters, (size_t)path->length);
+    to[path->length] = '\0';
+    return 0;
 }
 
-static bool is_folder(const char *path) {
+/* In the order of Found in library/files.flowt. */
+typedef struct {
+    int64_t error;
+    bool is_file;
+    bool is_folder;
+    int64_t size;
+    int64_t rights;
+    int64_t group;
+    bool is_ours;
+} Found;
+
+/* What is at a path. If that is a link, this is about the place that it leads to, or
+ * about the link itself. */
+void flowt_system_look(Found *result, const Text *path, bool follow) {
+    char name[PATH_MAX + 1];
     struct stat about;
-    return stat(path, &about) == 0 && S_ISDIR(about.st_mode);
+    *result = (Found){.error = system_path(name, path)};
+    if (result->error == 0 && (follow ? stat(name, &about) : lstat(name, &about)) != 0) {
+        result->error = errno;
+    }
+    if (result->error == 0) {
+        result->is_file = S_ISREG(about.st_mode);
+        result->is_folder = S_ISDIR(about.st_mode);
+        result->size = (int64_t)about.st_size;
+        result->rights = about.st_mode & 07777;
+        result->group = (int64_t)about.st_gid;
+        /* Nobody else owns it, it has no second name, and this program may change it. */
+        result->is_ours =
+            about.st_uid == geteuid() && about.st_nlink == 1 && access(name, W_OK) == 0;
+    }
 }
 
-static bool is_there(const char *path) {
-    struct stat about;
-    return lstat(path, &about) == 0;
-}
+/* In the order of the constants in library/files.flowt. */
+static const int ways_to_open[] = {
+    O_RDONLY,
+    O_WRONLY | O_CREAT | O_TRUNC,
+    O_WRONLY | O_CREAT | O_APPEND,
+    O_WRONLY | O_CREAT | O_EXCL,
+};
 
-static bool refuse_existing(Text *reason, const char *path) {
-    const char *what = is_folder(path) ? "There is already a folder at " : "There is already a file at ";
-    return refuse(reason, what, path, ".");
-}
-
-/* The reason why a file can't be made here. If it is because of the folder,
- * that is what the reason is about. */
-static bool refuse_new(Text *reason, const char *path, const char *done, int error) {
-    const char *slash = strrchr(path, '/');
-    if (error == ENOENT && slash != NULL && slash != path) {
-        char *folder = resize(NULL, slash - path + 1);
-        memcpy(folder, path, (size_t)(slash - path));
-        folder[slash - path] = '\0';
-        if (!is_folder(folder)) {
-            refuse(reason, "There is no folder at ", folder, ".");
-            release(folder);
-            return true;
-        }
-        release(folder);
-    }
-    if (error == EEXIST) {
-        return refuse_existing(reason, path);
-    }
-    return refuse_system(reason, path, done, error);
-}
-
-static bool read_all(Text *result, const char *path, Text *reason) {
-    if (is_folder(path)) {
-        return refuse_system(reason, path, "read", EISDIR);
-    }
-    FILE *file = fopen(path, "rb");
-    if (file == NULL) {
-        return refuse_system(reason, path, "read", errno);
-    }
-    char *letters = NULL;
-    int64_t length = 0;
-    int64_t room = 0;
-    struct stat about;
-    if (fstat(fileno(file), &about) == 0 && about.st_size > 0) {
-        /* One more, to see the end without growing. */
-        room = (int64_t)about.st_size + 1;
-        letters = resize(NULL, room);
-    }
-    size_t got;
-    do {
-        if (length == room) {
-            room = room < 4096 ? 4096 : room * 2;
-            letters = resize(letters, room);
-        }
-        got = fread(letters + length, 1, (size_t)(room - length), file);
-        length += (int64_t)got;
-    } while (got > 0);
-    int error = ferror(file) ? errno : 0;
-    fclose(file);
+/* The number of the open file, or an error below zero. */
+int64_t flowt_system_open(const Text *path, int64_t way) {
+    char name[PATH_MAX + 1];
+    int error = system_path(name, path);
     if (error != 0) {
-        release(letters);
-        return refuse_system(reason, path, "read", error);
+        return -error;
     }
-    *result = (Text){letters, length, room};
-    return false;
+    int file;
+    do {
+        file = open(name, ways_to_open[way] | O_CLOEXEC, 0666);
+    } while (file < 0 && errno == EINTR);
+    return file < 0 ? -errno : file;
 }
 
-bool flowt_file_contents(Text *result, Text *reason, const Text *path) {
-    char *name = system_path(path, reason);
-    if (name == NULL) {
-        return true;
-    }
-    bool failed = read_all(result, name, reason);
-    if (!failed && !is_text(result->letters, result->length)) {
-        flowt_text_free(result);
-        failed = refuse(reason, "What is in ", name, " isn't UTF-8 text.");
-    }
-    release(name);
-    /* Some programs mark a file as UTF-8 with an invisible first letter. */
-    if (!failed && result->length >= 3 && memcmp(result->letters, "\xEF\xBB\xBF", 3) == 0) {
-        result->length -= 3;
-        memmove((char *)result->letters, result->letters + 3, (size_t)result->length);
-    }
-    return failed;
+int64_t flowt_system_close(int64_t file) {
+    /* It is closed after this even if a signal came. */
+    return close((int)file) == 0 || errno == EINTR ? 0 : errno;
 }
 
-/* The same for a file with anything in it, such as a picture. */
-bool flowt_file_bytes(List *result, Text *reason, const Text *path) {
-    char *name = system_path(path, reason);
-    Text page;
-    bool failed = name == NULL || read_all(&page, name, reason);
-    if (!failed) {
-        start_list(result);
-        if (page.length > 0) {
-            *result = (List){(void *)page.letters, page.length, page.room};
+/* Adds up to this many bytes to a list. How many came, or an error below zero. */
+int64_t flowt_system_read(List *data, int64_t file, int64_t most) {
+    settle(data, 1);
+    if (data->room - data->count < most) {
+        int64_t room = data->count + most;
+        room = room < data->room * 2 ? data->room * 2 : room;
+        data->items = list_memory(data->items, room, 1);
+        data->room = room;
+    }
+    ssize_t got;
+    do {
+        got = read((int)file, (char *)data->items + data->count, (size_t)most);
+    } while (got < 0 && errno == EINTR);
+    if (got < 0) {
+        return -errno;
+    }
+    data->count += got;
+    return got;
+}
+
+static int64_t write_all(int64_t file, const char *letters, int64_t length) {
+    while (length > 0) {
+        /* Some systems take no more than this at once. */
+        ssize_t gone = write((int)file, letters, (size_t)(length < 1 << 30 ? length : 1 << 30));
+        if (gone < 0 && errno != EINTR) {
+            return errno;
+        }
+        gone = gone < 0 ? 0 : gone;
+        letters += gone;
+        length -= gone;
+    }
+    return 0;
+}
+
+int64_t flowt_system_write(const Text *page, int64_t file) {
+    return write_all(file, page->letters, page->length);
+}
+
+int64_t flowt_system_write_bytes(const List *data, int64_t file) {
+    return write_all(file, data->items, data->count);
+}
+
+/* Lets the same people use an open file as another one. */
+int64_t flowt_system_allow(int64_t file, int64_t rights, int64_t group) {
+    bool works = fchmod((int)file, (mode_t)rights) == 0 &&
+                 (group < 0 || fchown((int)file, (uid_t)-1, (gid_t)group) == 0);
+    return works ? 0 : errno;
+}
+
+int64_t flowt_system_rename(const Text *old, const Text *new) {
+    char from[PATH_MAX + 1];
+    char to[PATH_MAX + 1];
+    int error = system_path(from, old);
+    error = error != 0 ? error : system_path(to, new);
+    return error != 0 ? error : rename(from, to) == 0 ? 0 : errno;
+}
+
+int64_t flowt_system_delete(const Text *path) {
+    char name[PATH_MAX + 1];
+    int error = system_path(name, path);
+    return error != 0 ? error : unlink(name) == 0 ? 0 : errno;
+}
+
+int64_t flowt_system_make_folder(const Text *path) {
+    char name[PATH_MAX + 1];
+    int error = system_path(name, path);
+    return error != 0 ? error : mkdir(name, 0777) == 0 ? 0 : errno;
+}
+
+/* The place that a path leads to, through every link. */
+void flowt_system_real_path(MaybeText *result, const Text *path) {
+    char name[PATH_MAX + 1];
+    char *real = system_path(name, path) == 0 ? realpath(name, NULL) : NULL;
+    result->there = real != NULL && is_text(real, (int64_t)strlen(real));
+    if (result->there) {
+        copy_letters(&result->value, real, (int64_t)strlen(real));
+    }
+    free(real);
+}
+
+/* Adds the names of the files in a folder, or of the folders. A link that leads nowhere
+ * counts as a file. A name that isn't text is an error below zero. */
+int64_t flowt_system_names(const Text *path, bool folders, List *names) {
+    char name[PATH_MAX + 1];
+    int64_t error = system_path(name, path);
+    DIR *folder = error == 0 ? opendir(name) : NULL;
+    if (folder == NULL) {
+        return error != 0 ? error : errno;
+    }
+    struct dirent *entry;
+    while (error == 0 && (errno = 0, entry = readdir(folder)) != NULL) {
+        struct stat about;
+        bool is_folder =
+            fstatat(dirfd(folder), entry->d_name, &about, 0) == 0 && S_ISDIR(about.st_mode);
+        int64_t length = (int64_t)strlen(entry->d_name);
+        if (is_folder != folders) {
+            continue;
+        }
+        if (is_text(entry->d_name, length)) {
+            add_to_list(names, entry->d_name, length);
         } else {
-            flowt_text_free(&page);
-        }
-    }
-    release(name);
-    return failed;
-}
-
-/* These two return the number of an error, or 0. */
-static int write_and_close(FILE *file, const char *letters, int64_t count) {
-    size_t length = (size_t)count;
-    int error = length > 0 && fwrite(letters, 1, length, file) != length ? errno : 0;
-    if (fclose(file) != 0 && error == 0) {
-        error = errno;
-    }
-    return error;
-}
-
-/* Writes a file beside the real one, which then takes its place in one step. So
- * nobody ever sees half a file, and the old one stays if there is no room for
- * the new one. -1 if this isn't possible here, for example because the folder
- * takes no new files. */
-static int replace_file(const char *path, const char *letters, int64_t count) {
-    static int64_t number;
-    struct stat old;
-    bool is_new = lstat(path, &old) != 0 && errno == ENOENT;
-    char *real = NULL;
-    if (!is_new) {
-        /* The place that a link leads to. Devices are written as they are, and
-         * so are files that would lose their owner or another name. */
-        real = realpath(path, NULL);
-        if (real == NULL || stat(real, &old) != 0 || !S_ISREG(old.st_mode) ||
-            old.st_nlink != 1 || old.st_uid != geteuid() || access(real, W_OK) != 0) {
-            free(real);
-            return -1;
-        }
-    }
-    const char *target = is_new ? path : real;
-    int64_t room = (int64_t)strlen(target) + 64;
-    char *beside = resize(NULL, room);
-    snprintf(beside, (size_t)room, "%s.%lld-%lld.new", target, (long long)getpid(),
-             (long long)__atomic_add_fetch(&number, 1, __ATOMIC_RELAXED));
-    int error = -1;
-    int opened = open(beside, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
-    FILE *file = opened < 0 ? NULL : fdopen(opened, "wb");
-    if (file != NULL) {
-        bool is_like_old = is_new || (fchmod(opened, old.st_mode & 07777) == 0 &&
-                                      (fchown(opened, (uid_t)-1, old.st_gid) == 0));
-        error = write_and_close(file, letters, count);
-        if (error == 0 && (!is_like_old || rename(beside, target) != 0)) {
             error = -1;
         }
-        if (error != 0) {
-            unlink(beside);
-        }
-    } else if (opened >= 0) {
-        close(opened);
-        unlink(beside);
     }
-    release(beside);
-    free(real);
+    error = error == 0 ? errno : error;
+    closedir(folder);
     return error;
 }
 
-static bool write_file(Text *reason, const char *letters, int64_t count, const Text *path,
-                       const char *how) {
-    char *name = system_path(path, reason);
-    if (name == NULL) {
-        return true;
-    }
-    int error = *how == 'w' ? replace_file(name, letters, count) : -1;
-    if (error == -1) {
-        FILE *file = fopen(name, how);
-        error = file == NULL ? errno : write_and_close(file, letters, count);
-    }
-    if (error != 0) {
-        refuse_new(reason, name, "written", error);
-    }
-    release(name);
-    return error != 0;
-}
-
-bool flowt_file_save(Text *reason, const Text *page, const Text *path) {
-    return write_file(reason, page->letters, page->length, path, "wb");
-}
-
-bool flowt_file_save_bytes(Text *reason, const List *data, const Text *path) {
-    return write_file(reason, (const char *)data->items, data->count, path, "wb");
-}
-
-bool flowt_file_append(Text *reason, const Text *line, const Text *path) {
-    return write_file(reason, line->letters, line->length, path, "ab");
-}
-
-static int compare_texts(const void *a, const void *b) {
-    return (int)flowt_text_order(a, b);
-}
-
-static void free_text(void *text) {
-    flowt_text_free(text);
-}
-
-static bool list_folder(List *result, Text *reason, const Text *path, bool folders) {
-    char *name = system_path(path, reason);
-    if (name == NULL) {
-        return true;
-    }
-    DIR *folder = opendir(name);
-    if (folder == NULL) {
-        int error = errno;
-        if (error == ENOENT) {
-            refuse(reason, "There is no folder at ", name, ".");
-        } else if (error == ENOTDIR) {
-            refuse(reason, "", name, " is a file, not a folder.");
-        } else {
-            refuse_system(reason, name, "read", error);
-        }
-        release(name);
-        return true;
-    }
-    start_list(result);
-    bool failed = false;
-    struct dirent *entry;
-    while (!failed && (errno = 0, entry = readdir(folder)) != NULL) {
-        const char *found = entry->d_name;
-        struct stat about;
-        if (strcmp(found, ".") == 0 || strcmp(found, "..") == 0) {
-            continue;
-        }
-        /* A link that leads nowhere counts as a file. */
-        bool is_one = fstatat(dirfd(folder), found, &about, 0) == 0 && S_ISDIR(about.st_mode);
-        if (is_one != folders) {
-            continue;
-        }
-        if (!is_text(found, (int64_t)strlen(found))) {
-            failed = refuse(reason, "A name in ", name, " isn't UTF-8 text.");
-            break;
-        }
-        add_to_list(result, found, (int64_t)strlen(found));
-    }
-    if (!failed && errno != 0) {
-        failed = refuse_system(reason, name, "read", errno);
-    }
-    closedir(folder);
-    release(name);
-    if (failed) {
-        flowt_list_free(result, sizeof(Text), free_text);
-    } else if (result->count > 1) {
-        qsort(result->items, (size_t)result->count, sizeof(Text), compare_texts);
-    }
-    return failed;
-}
-
-bool flowt_folder_files(List *result, Text *reason, const Text *folder) {
-    return list_folder(result, reason, folder, false);
-}
-
-bool flowt_folder_folders(List *result, Text *reason, const Text *folder) {
-    return list_folder(result, reason, folder, true);
-}
-
-/* What is at this path, in the way of S_IFMT. Zero if there is nothing. */
-static mode_t kind_at(const Text *path) {
-    Text reason;
-    char *name = system_path(path, &reason);
-    if (name == NULL) {
-        flowt_text_free(&reason);
-        return 0;
-    }
-    struct stat about;
-    mode_t kind = stat(name, &about) == 0 ? about.st_mode & S_IFMT : 0;
-    release(name);
-    return kind;
-}
-
-/* Reading from a pipe with a name would wait for somebody who writes, so that is
- * no file. */
-bool flowt_is_file(const Text *path) {
-    return kind_at(path) == S_IFREG;
-}
-
-bool flowt_is_folder(const Text *path) {
-    return kind_at(path) == S_IFDIR;
-}
-
-bool flowt_file_size(int64_t *result, Text *reason, const Text *path) {
-    char *name = system_path(path, reason);
-    if (name == NULL) {
-        return true;
-    }
-    struct stat about;
-    int error = stat(name, &about) != 0 ? errno : S_ISDIR(about.st_mode) ? EISDIR : 0;
-    if (error != 0) {
-        refuse_system(reason, name, "read", error);
-    } else {
-        *result = (int64_t)about.st_size;
-    }
-    release(name);
-    return error != 0;
-}
-
-/* Makes a copy, and leaves nothing behind if that fails. */
-static bool copy_bytes(Text *reason, const char *old, const char *new) {
-    struct stat about;
-    int error = stat(old, &about) != 0 ? errno : S_ISDIR(about.st_mode) ? EISDIR : 0;
-    FILE *from = error != 0 ? NULL : fopen(old, "rb");
-    if (from == NULL) {
-        return refuse_system(reason, old, "read", error != 0 ? error : errno);
-    }
-    /* The x makes sure that this is a new file. */
-    FILE *to = fopen(new, "wbx");
-    if (to == NULL) {
-        error = errno;
-        fclose(from);
-        return refuse_new(reason, new, "written", error);
-    }
-    char *room = resize(NULL, 1 << 16);
-    size_t got;
-    while ((got = fread(room, 1, 1 << 16, from)) > 0) {
-        if (fwrite(room, 1, got, to) != got) {
-            break;
-        }
-    }
-    int read_error = ferror(from) ? errno : 0;
-    int write_error = ferror(to) ? errno : 0;
-    fchmod(fileno(to), about.st_mode & 0777);
-    if (fclose(to) != 0 && write_error == 0) {
-        write_error = errno;
-    }
-    fclose(from);
-    release(room);
-    if (read_error == 0 && write_error == 0) {
-        return false;
-    }
-    unlink(new);
-    return read_error != 0 ? refuse_system(reason, old, "read", read_error)
-                           : refuse_system(reason, new, "written", write_error);
-}
-
-static bool move_bytes(Text *reason, const char *old, const char *new) {
-    if (is_folder(old)) {
-        return refuse_system(reason, old, "moved", EISDIR);
-    }
-    if (!is_there(old)) {
-        return refuse_system(reason, old, "moved", ENOENT);
-    }
-    if (is_there(new)) {
-        return refuse_existing(reason, new);
-    }
-    if (rename(old, new) == 0) {
-        return false;
-    }
-    if (errno != EXDEV) {
-        return refuse_new(reason, new, "written", errno);
-    }
-    /* The new place is on another disk. */
-    if (copy_bytes(reason, old, new)) {
-        return true;
-    }
-    return unlink(old) != 0 && refuse_system(reason, old, "deleted", errno);
-}
-
-static bool with_two_paths(Text *reason, const Text *old, const Text *new,
-                           bool change(Text *, const char *, const char *)) {
-    char *from = system_path(old, reason);
-    if (from == NULL) {
-        return true;
-    }
-    char *to = system_path(new, reason);
-    bool failed = to == NULL || change(reason, from, to);
-    release(from);
-    release(to);
-    return failed;
-}
-
-bool flowt_file_copy(Text *reason, const Text *old, const Text *new) {
-    return with_two_paths(reason, old, new, copy_bytes);
-}
-
-bool flowt_file_move(Text *reason, const Text *old, const Text *new) {
-    return with_two_paths(reason, old, new, move_bytes);
-}
-
-bool flowt_file_delete(Text *reason, const Text *path) {
-    char *name = system_path(path, reason);
-    if (name == NULL) {
-        return true;
-    }
-    struct stat about;
-    int error = lstat(name, &about) != 0 ? errno : S_ISDIR(about.st_mode) ? EISDIR : 0;
-    if (error == 0 && unlink(name) != 0) {
-        error = errno;
-    }
-    if (error != 0) {
-        refuse_system(reason, name, "deleted", error);
-    }
-    release(name);
-    return error != 0;
-}
-
-bool flowt_folder_make(Text *reason, const Text *path) {
-    char *name = system_path(path, reason);
-    if (name == NULL) {
-        return true;
-    }
-    bool failed = false;
-    /* Each folder on the way, from the outside in. */
-    for (int64_t at = 1; at <= path->length && !failed; at++) {
-        if (name[at] != '/' && name[at] != '\0') {
-            continue;
-        }
-        char end = name[at];
-        name[at] = '\0';
-        if (mkdir(name, 0777) != 0 && !is_folder(name)) {
-            failed = refuse_new(reason, name, "made", errno);
-        }
-        name[at] = end;
-    }
-    release(name);
-    return failed;
+/* What the system says about an error. */
+void flowt_system_words(Text *result, int64_t error) {
+    flowt_text_start(result);
+    add_words(result, strerror((int)error));
 }
 
 /* Input */

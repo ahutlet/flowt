@@ -74,7 +74,7 @@ Files and folders. A path is a text, such as `"photos/2026/hen.jpg"`.
 | `append line to path` | or fails | Adds to the end of a file, and makes it if there is none. |
 | `files in folder` | List of Text or fails | The names are in order, and don't have the folder in them. |
 | `folders in folder` | List of Text or fails | The same for the folders in a folder. |
-| `is_file at path` | Bool | Whether there is a file here. |
+| `is_file at path` | Bool | Whether there is a file here. A pipe with a name is none, because reading it would wait for somebody who writes. |
 | `is_folder at path` | Bool | Whether there is a folder here. |
 | `file_size of path` | Int or fails | In bytes. |
 | `copy_file from old to new` | or fails | These two never replace anything. |
