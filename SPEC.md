@@ -1,4 +1,4 @@
-# Flowt language spec, v0.29
+# Flowt language spec, v0.30
 
 Files end in `.flowt`.
 
@@ -521,7 +521,6 @@ Not part of milestones 1 to 14. Don't build these early, but don't make choices 
 - Shared behaviour across different things (interfaces)
 - Functions that lend out part of a value, such as an entry in a map, without copying it
 - Lists with a fixed size, kept inside a thing instead of in memory of their own
-- Bit operations, as library functions with names, each a single machine instruction
 - Column layout for lists of things, SIMD, compile-time execution
 - Shared ownership, for graphs and other structures with no single owner
 
@@ -530,6 +529,19 @@ Not part of milestones 1 to 14. Don't build these early, but don't make choices 
 - The rest of `unsafe`: raw pointers, manual memory, inline assembly
 - Custom allocators, and running with no operating system or standard library
 - ESP32 and other microcontrollers
+
+**The runtime in Flowt**
+
+What is under every program is still in C: about 6,500 lines, each with a reason in `runtime/README.md`. The goal is that Flowt can do everything that C is needed for, and then has its own runtime. A part moves when it gives the same answers as the one in C and is about as fast. In this order:
+
+1. **Bytes of a text without a copy.** Done: `text_bytes of word` looks at the text itself while nobody changes one of the two. **Single bits.** Done (section 27).
+2. **Text and numbers:** cutting and finding text, reading numbers, showing them.
+3. **Memory:** asking for it, giving it back, and reading and writing at a place in it, only under `unsafe`. Also how large a value of any type is, and moving one without copying it.
+4. **What stays between two calls,** for a runtime only: what was read and isn't used yet, the start of random numbers, and what each thread has of its own.
+5. **Lists, maps, sets and texts** on top of these, then sorting, JSON, and what frees them.
+6. **The system:** threads and what waits for them, the network, input, and stopping with an error. Its functions differ between systems, so Flowt has to know for which one it builds.
+
+Clang, the system's own library and SQLite stay what they are.
 
 **Proof it worked**
 
@@ -1282,3 +1294,33 @@ for hen in hens
 - `run_sql "begin"` and `run_sql "commit"` make several changes one, and `run_sql "rollback"` takes them back. Meanwhile other threads that use the same `Database` wait.
 - On a site, all answers can share one `Database`, for example with `serve_sharing`. What an answer began and didn't finish is taken back, also if it stopped with an error, and what it opened is closed.
 - Flowt brings SQLite along, and a program with a database has it inside, so it needs nothing from the computer. The first such program on a computer takes about 20 seconds longer to build. The result is kept in `~/.cache/flowt`, or in the folder that the environment variable `FLOWT_CACHE` names.
+
+## 27. Bits
+
+A computer keeps a whole number as 64 bits, and each of them is on or off. Formats, codes and random numbers work with them one by one. `use bits` has a function with a name for that, and no signs such as `&` or `<<`:
+
+```flowt
+use bits
+
+both = shared_bits of 12 with 10
+print both                              # 8
+print moved_up 1 by 4                   # 16
+print count_of_bits in 255              # 8
+```
+
+| Function | Does |
+|---|---|
+| `shared_bits of a with b` | those that are on in both |
+| `all_bits of a with b` | those that are on in one of them, or in both |
+| `different_bits of a with b` | those that are on in only one of them |
+| `flipped_bits of a` | on becomes off, and off becomes on |
+| `moved_up a by 3`, `moved_down a by 3` | each bit goes so many places up or down. What goes out is gone, and by 64 or more nothing is left |
+| `turned a by 3` | the same upwards, but what goes out at the top comes in again at the bottom |
+| `count_of_bits in a` | how many are on |
+| `zeros_before a`, `zeros_after a` | how many are off before the first one that is on, or after the last one |
+| `wrapped_sum`, `wrapped_difference`, `wrapped_product of a with b` | math that starts again at 0 when it gets too large, in place of stopping the program |
+| `upper_product of a with b` | how often `wrapped_product` started again |
+| `bits_of_whole n`, `whole_from_bits b` | an `Int` as its bits, and back |
+| `bits_of_decimal x`, `decimal_from_bits b` | the same for a `Float` |
+
+They work with `UInt64`. Each is one instruction of the computer, or very few.

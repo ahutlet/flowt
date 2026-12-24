@@ -1,0 +1,254 @@
+# Looks at the bytes of a text where they are.
+#
+# "text_bytes of word" makes a list of its own. Often nobody changes that list, and nobody
+# changes the text while the list is still needed. Then the list doesn't have to be a copy:
+# it can point into the text. Such a list has no memory of its own, so nothing is freed.
+
+use lists
+use "ranges.flowt"
+use "step_names.flowt"
+use "steps.flowt"
+use "tree.flowt"
+
+# What the last stage writes such a list for.
+public constant look_at_bytes = "flowt_text_look"
+
+# A list of bytes that could point into a text.
+thing ByteLook
+    list: Int
+    # Where its bytes are found one by one.
+    bytes: Set of Int = []
+    # Every place that the text is in, or is a part of.
+    texts: Set of Int = []
+    # Whether the text goes together with the list, so that it has to stay until then.
+    keeps: Bool = false
+
+public to look_in_place in changing program: LowProgram
+    makers: List of Bool = []
+    for function in program.functions
+        add (makes_bytes function) to changing makers
+    for i in 0 to count of program.functions - 1
+        if not (calls_one_of makers in program.functions[i]), continue
+        homes = homes_in program.functions[i]
+        for place in places_to_look in program.functions[i] with homes by makers about program.functions at false
+            point_at_text at place in changing program.functions[i]
+        # Each of these moves a step, so the others are looked for again.
+        while true
+            places = places_to_look in program.functions[i] with homes by makers about program.functions at true
+            if count of places is 0, break
+            keep_text at places[0] in changing program.functions[i]
+            point_at_text at places[0] in changing program.functions[i]
+
+# Where a list can point into its text. A text that was only made for this is freed right
+# after it. With "keeps" those are found that work if such a text stays as long as the list.
+to places_to_look in function: LowFunction with homes: List of Int by makers: List of Bool about functions: List of LowFunction at keeps: Bool returns List of StepPlace
+    found: List of StepPlace = []
+    for b, block in function.blocks
+        for n, step in block.steps
+            if step is not CallFunction, continue
+            if not makers[step.function], continue
+            page = step.arguments[0]
+            if page is not PassPlace, continue
+            if keeps
+                if n + 1 >= count of block.steps, continue
+                next = copy of block.steps[n + 1]
+                if next is not FreeValue, continue
+                if next.slot is not page.slot or homes[page.slot] is not page.slot
+                    continue
+            place = StepPlace(block: b, step: n)
+            look = ByteLook(list: step.results[0], keeps: keeps)
+            gather_places changing look from page.slot in function with homes
+            if can_look look from place in function with homes about functions
+                add place to changing found
+                if keeps, return found
+    return found
+
+to point_at_text at place: StepPlace in changing function: LowFunction
+    step = copy of function.blocks[place.block].steps[place.step]
+    if step is CallFunction
+        function.blocks[place.block].steps[place.step] = CallRuntime(made: nothing, type: 0, results: copy of step.results, function: copy of look_at_bytes, arguments: copy of step.arguments)
+
+# Frees the text where the list is freed, and not right after the list is made.
+to keep_text at place: StepPlace in changing function: LowFunction
+    step = copy of function.blocks[place.block].steps[place.step]
+    if step is not CallFunction, return
+    list = step.results[0]
+    page = step.arguments[0]
+    if page is not PassPlace, return
+    remove at (place.step + 1) from changing function.blocks[place.block].steps
+    for b in 0 to count of function.blocks - 1
+        steps: List of Step = []
+        for old in function.blocks[b].steps
+            if old is FreeValue
+                if old.slot is list
+                    add FreeValue(slot: page.slot) to changing steps
+            add copy of old to changing steps
+        function.blocks[b].steps = give steps
+
+thing StepPlace
+    block: Int
+    step: Int
+
+# Whether this is "text_bytes" of the library.
+to makes_bytes function: LowFunction returns Bool
+    if count of function.blocks is 0, return false
+    if count of function.blocks[0].steps is not 1, return false
+    step = copy of function.blocks[0].steps[0]
+    if step is not CallRuntime, return false
+    return step.function is "flowt_text_bytes"
+
+to calls_one_of makers: List of Bool in function: LowFunction returns Bool
+    for block in function.blocks
+        for step in block.steps
+            if step is CallFunction
+                if makers[step.function], return true
+    return false
+
+# For each slot the one that it is a part of, and in the end the one that owns it. A letter
+# of a text has a slot of its own, but its bytes are those of the text.
+to homes_in function: LowFunction returns List of Int
+    homes: List of Int = []
+    for i in 0 to count of function.slots - 1
+        add i to changing homes
+    for block in function.blocks
+        for step in block.steps
+            match step
+                FindInside, homes[step.place] = step.maybe
+                FindApart, homes[step.place] = step.source
+                FindField, homes[step.place] = step.whole
+                FindEntry, homes[step.place] = step.map
+                FindItem, homes[step.place] = step.list
+                AddItem, homes[step.place] = step.list
+                NextEntry
+                    homes[step.key] = step.map
+                    if step.value is not nothing, homes[step.value] = step.map
+                else, continue
+    for i in 0 to count of homes - 1
+        while homes[homes[i]] is not homes[i]
+            homes[i] = homes[homes[i]]
+    return homes
+
+to gather_places changing look: ByteLook from page: Int in function: LowFunction with homes: List of Int
+    add homes[page] to changing look.texts
+    is_new = true
+    while is_new
+        is_new = false
+        for block in function.blocks
+            for step in block.steps
+                if step is FindItem
+                    if step.list is look.list
+                        add step.place to changing look.bytes
+                if step is NextLetter
+                    if step.letter is in look.texts and not (homes[step.page] is in look.texts)
+                        add homes[step.page] to changing look.texts
+                        is_new = true
+
+# Whether nobody changes the list, and nobody changes the text while the list is needed.
+to can_look look: ByteLook from start: StepPlace in function: LowFunction with homes: List of Int about functions: List of LowFunction returns Bool
+    # The list has to be a place of its own that stays in this function.
+    if function.slots[look.list].is_view or look.list is in function.result_slots
+        return false
+    for parameter in function.parameters
+        if parameter.slot is look.list, return false
+    for b, block in function.blocks
+        for n, step in block.steps
+            if b is start.block and n is start.step, continue
+            if look.keeps and b is start.block and n is start.step + 1, continue
+            if not (only_looks step at look about functions), return false
+
+    # Whether the list is needed at the start of each block. This goes round until nothing
+    # changes any more.
+    ways = ways_through function
+    needed = filled with false by (count of function.blocks)
+    is_settled = false
+    while not is_settled
+        is_settled = true
+        for i in 1 to count of function.blocks
+            block = count of function.blocks - i
+            is_needed = false
+            for next in ways[block]
+                if needed[next], is_needed = true
+            for k in 1 to count of function.blocks[block].steps
+                n = count of function.blocks[block].steps - k
+                if block is start.block and n is start.step
+                    is_needed = false
+                    continue
+                if look.keeps and block is start.block and n is start.step + 1
+                    continue
+                looks = uses_list function.blocks[block].steps[n] about look
+                if look.keeps and frees_list function.blocks[block].steps[n] about look
+                    looks = true
+                if is_needed or looks
+                    if changes_text function.blocks[block].steps[n] at look with homes about functions
+                        return false
+                if looks, is_needed = true
+            if is_needed and not needed[block]
+                needed[block] = true
+                is_settled = false
+    return true
+
+to frees_list step: Step about look: ByteLook returns Bool
+    if step is FreeValue, return step.slot is look.list
+    return false
+
+# Whether a step names the list or one of its bytes. Freeing it does nothing.
+to uses_list step: Step about look: ByteLook returns Bool
+    if step is FreeValue, return false
+    for slot in (names_in step).places
+        if slot is look.list or slot is in look.bytes, return true
+    return false
+
+to only_looks step: Step at look: ByteLook about functions: List of LowFunction returns Bool
+    if not (uses_list step about look), return true
+    match step
+        CountItems or FindItem or LoadValue or AskIn or AreEqual or PrintOut, return true
+        BuildText or AddToText, return true
+        CopyValue, return step.place is not look.list
+        CallFunction
+            if look.list is in step.results, return false
+            changed = changed_slots step.arguments by functions[step.function]
+        RunRounds
+            if look.list is in step.added, return false
+            changed = changed_slots step.arguments by functions[step.function]
+        else, return false
+    for slot in changed
+        if slot is look.list or slot is in look.bytes, return false
+    return true
+
+# Whether a step may change the text, or anything that it is a part of.
+to changes_text step: Step at look: ByteLook with homes: List of Int about functions: List of LowFunction returns Bool
+    changed: List of Int = []
+    match step
+        LoadValue or AskThere or AskShape or CountItems or AreEqual or OrderTexts or AskIn or PrintOut, return false
+        FindInside or FindField or FindItem or FindEntry or NextEntry, return false
+        NextLetter, changed = [step.letter]
+        CopyValue, changed = [step.place]
+        BuildText, changed = [step.place]
+        AddToText, changed = [step.place]
+        FindApart
+            if step.is_changed, changed = [step.source]
+        CallFunction
+            changed = changed_slots step.arguments by functions[step.function]
+            for slot in step.results
+                add slot to changing changed
+        RunRounds
+            changed = changed_slots step.arguments by functions[step.function]
+            for slot in step.added
+                add slot to changing changed
+        else, changed = places_of step
+    for slot in changed
+        if homes[slot] is in look.texts, return true
+    return false
+
+to places_of step: Step returns List of Int
+    names = names_in step
+    return copy of names.places
+
+# What a function may change or take away of what it is given.
+to changed_slots arguments: List of LowArgument by function: LowFunction returns List of Int
+    changed: List of Int = []
+    for i, argument in arguments
+        if argument is PassPlace
+            if function.parameters[i].mode is not Look
+                add argument.slot to changing changed
+    return changed

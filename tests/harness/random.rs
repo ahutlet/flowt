@@ -78,6 +78,9 @@ enum Expression {
     Bool(bool),
     Text(&'static str),
     Insert(Box<Expression>),
+    /// The bytes of a text. The compiler doesn't copy them if it can tell that
+    /// nothing changes while they are needed.
+    Bytes(Box<Expression>),
     /// The text in a place, with this value after it.
     Longer(Place, Box<Expression>),
     Place(Place),
@@ -222,7 +225,10 @@ impl Program {
             out.push('\n');
         }
         write_block(&self.main, 0, &mut out);
-        out
+        match out.contains("text_bytes of") {
+            true => format!("use text\n\n{out}"),
+            false => out,
+        }
     }
 }
 
@@ -391,6 +397,7 @@ fn source(value: &Expression) -> String {
         Expression::Bool(value) => value.to_string(),
         Expression::Text(text) => show_text(text),
         Expression::Insert(value) => format!("\"<{{{}}}>\"", source(value)),
+        Expression::Bytes(text) => format!("text_bytes of {}", argument(text)),
         Expression::Longer(place, value) => {
             format!("\"{{{}}}<{{{}}}>\"", written(place), source(value))
         }
@@ -473,6 +480,7 @@ fn argument(value: &Expression) -> String {
         | Expression::Is(..)
         | Expression::IsIn(..)
         | Expression::Count(_)
+        | Expression::Bytes(_)
         | Expression::Call(..)
         | Expression::IsNothing(..)
         | Expression::IsShape(..)
@@ -754,6 +762,10 @@ impl Machine<'_> {
             Expression::Text(text) => Value::Text(text.to_string()),
             Expression::Insert(value) => {
                 Value::Text(format!("<{}>", self.value(names, value)?.print()))
+            }
+            Expression::Bytes(text) => {
+                let text = self.value(names, text)?.print();
+                Value::List(text.bytes().map(Value::Byte).collect())
             }
             Expression::Longer(place, value) => {
                 let text = self.read(names, place)?.print();
@@ -1247,6 +1259,7 @@ impl Generator {
             5 if depth > 0 && self.random.chance(60) => {
                 Type::Map(Box::new(self.present_type(depth - 1)))
             }
+            5..=7 if depth > 0 && self.random.chance(30) => Type::List(Box::new(Type::Byte)),
             5..=7 if depth > 0 => Type::List(Box::new(self.any_type(depth - 1))),
             8..=9 if !self.program.things.is_empty() => {
                 Type::Thing(self.random.below(self.program.things.len()))
@@ -2376,6 +2389,9 @@ impl Generator {
                     entries.push((key, self.own(value, deeper)));
                 }
                 Expression::Map(entries)
+            }
+            Type::List(item) if **item == Type::Byte && self.random.chance(75) => {
+                Expression::Bytes(Box::new(self.look(&Type::Text, deeper)))
             }
             Type::List(item) => {
                 let count = match depth {

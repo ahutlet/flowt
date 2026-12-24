@@ -1,0 +1,6 @@
+use bits
+
+both = shared_bits of 12 with 10
+print both                              # 8
+print moved_up 1 by 4                   # 16
+print count_of_bits in 255              # 8

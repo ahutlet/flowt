@@ -1,0 +1,21 @@
+# Single bits, and math that goes around when a number gets too large.
+use bits
+
+numbers: List of UInt64 = [
+                       0,                   1,                    2,                  255,
+                     256,          4294967295,  9223372036854775808, 18446744073709551615,
+    11400714819323198485, 5594871498841892311, 13304103671628895943,  8833747186876682921,
+]
+
+for a in numbers
+    print "{flipped_bits of a} {count_of_bits in a} {zeros_before a} {zeros_after a}"
+    for b in [numbers[1], numbers[6], numbers[8], numbers[10]]
+        print "{shared_bits of a with b} {all_bits of a with b} {different_bits of a with b}"
+        print "{wrapped_sum of a with b} {wrapped_difference of a with b} {wrapped_product of a with b} {upper_product of a with b}"
+    for n in [-1, 0, 1, 7, 63, 64, 1000]
+        print "{n}: {moved_up a by n} {moved_down a by n} {turned a by n}"
+
+for whole in [0, 1, -1, 9223372036854775807, -9223372036854775807]
+    print "{bits_of_whole whole} {whole_from_bits (bits_of_whole whole)}"
+for decimal in [0.0, 1.0, -2.5, 0.1, 1.0e300, 5.0e-324]
+    print "{bits_of_decimal decimal} {decimal_from_bits (bits_of_decimal decimal)}"

@@ -1,0 +1,162 @@
+# The bytes of a text can be looked at where they are, but only while nothing changes
+# them or the text.
+use text
+
+constant greeting = "héllo"
+
+thing Farm
+    name: Text
+    hens: List of Text
+
+to count_e word: Text returns Int
+    total = 0
+    for byte in text_bytes of word
+        if byte is 101, total = total + 1
+    return total
+
+to total_of data: List of UInt8 returns Int
+    total = 0
+    for byte in data
+        total = total + Int of byte
+    return total
+
+to double changing data: List of UInt8
+    for i in 0 to count of data - 1
+        data[i] = data[i] // 2
+
+to rename changing farm: Farm
+    farm.name = "{farm.name} the second, with a much longer name"
+
+to bytes_later word: Text returns List of UInt8
+    data = text_bytes of word
+    return data
+
+# Only looking.
+print count_e "eggs here"
+print total_of (text_bytes of "abc")
+name = "Red {count_e "ee"} barn"
+data = text_bytes of name
+print "{count of data} {data[0]} {data} {82 is in data}"
+other = copy of data
+print other is data
+print text_from data otherwise "?"
+print total_of data
+
+# The text changes while the bytes are still needed.
+name = "{name} and another one that is long enough to move"
+print data
+first = text_bytes of name
+name = ""
+print "{count of first} {first[4]}"
+
+# A field changes, directly and through a function.
+farm = Farm(name: "Creek {1 + 1}", hens: ["Ada {1 + 1}", "Rosa"])
+bytes = text_bytes of farm.name
+rename changing farm
+print text_from bytes otherwise "?"
+print farm.name
+hen = text_bytes of farm.hens[0]
+add "Bella" to changing farm.hens
+farm.hens[0] = "somebody else entirely, whoever that is"
+print text_from hen otherwise "?"
+gone = text_bytes of farm.hens[1]
+removed = remove at 1 from changing farm.hens
+print "{removed}: {gone}"
+
+# The bytes change.
+own = text_bytes of farm.name
+double changing own
+own[0] = 65
+add 66 to changing own
+print "{own[0]} {own[count of own - 1]} {farm.name}"
+
+# They go somewhere else.
+kept = bytes_later "kept {1 + 1}"
+print text_from kept otherwise "?"
+all = [text_bytes of "x{1}", text_bytes of "y{2}"]
+print all
+given = text_bytes of farm.name
+holder = [give given]
+farm.name = "short"
+print count of holder[0]
+
+# In loops, where the same place is filled again and again.
+words = ["one {1}", "two {2}", "three {3}"]
+last: List of UInt8 = []
+for word in words
+    now = text_bytes of word
+    if count of last > 0, print "{last[0]} {now[0]}"
+    last = text_bytes of word
+print text_from last otherwise "?"
+line = "a{1}"
+for i in 1 to 3
+    before = text_bytes of line
+    line = "{line}{line}"
+    print "{count of before} {count of (text_bytes of line)}"
+for letter in "aé日"
+    print text_bytes of letter
+part = text_bytes of "start"
+for letter in "xy{1}"
+    print part
+    part = text_bytes of letter
+print part
+
+print text_bytes of greeting
+print count of (text_bytes of "")
+seen: Map of Int to Text = [1: "ab{1}"]
+if 1 is in seen
+    inside = text_bytes of seen[1]
+    seen[1] = "something else that is quite a bit longer"
+    print inside
+taken = text_bytes of (part of "a longer text {1}" from 2 to 7)
+print text_from taken otherwise "?"
+
+# A function that changes the bytes, or keeps them, gets its own.
+to keep take data: List of UInt8 returns List of UInt8
+    return data
+
+to changed word: Text returns Int
+    data = text_bytes of word
+    double changing data
+    return Int of data[0]
+
+to handed_over word: Text returns List of UInt8
+    data = text_bytes of word
+    return keep give data
+
+to stored word: Text returns List of UInt8
+    data = text_bytes of word
+    if count of data > 0, data[0] = 63
+    return copy of data
+
+to longer word: Text returns Int
+    data = text_bytes of word
+    add 7 to changing data
+    return count of data
+
+to shorter word: Text returns Int
+    data = text_bytes of word
+    first = remove at 0 from changing data
+    return Int of first + count of data
+
+to renamed changing farm: Farm by data: List of UInt8 returns Int
+    farm.name = "new {count of data}"
+    return Int of data[0]
+
+place = "Hill {1 + 1}"
+print "{changed place} {place}"
+print "{handed_over place} {place}"
+print "{stored place} {place}"
+print "{longer place} {shorter place} {place}"
+farm.name = "Lake {2 + 2} with a name that is not short"
+print renamed changing farm by (text_bytes of farm.name)
+print farm.name
+
+to in_rounds word: Text returns Int
+    data = text_bytes of word
+    large: List of Int = []
+    parallel for i in 0 to count of data - 1
+        if data[i] > 100, add (Int of data[i]) to changing large
+    return sum of large
+
+print in_rounds "all of them {1 + 1}"

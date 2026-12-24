@@ -1,5 +1,14 @@
 # Changes
 
+## Not released yet
+
+- `use bits` has functions for single bits and for math that goes around, such as
+  `shared_bits of a with b`.
+- `text_bytes of word` makes no copy while nobody changes the bytes or the text. Going
+  through the bytes of a text is nearly as fast as in C.
+- More of the library is written in Flowt: files, dates, and capital and small letters.
+- `make_folder` says it if a link is in the way.
+
 ## 0.5.0
 
 - **The compiler is written in Flowt now**, and builds itself. To build Flowt from its

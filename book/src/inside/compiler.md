@@ -27,7 +27,7 @@ version without those checks, and picks one of the two each time.
 
 ## The library
 
-Of the 123 functions in the library 79 are
+Of the 141 functions in the library 97 are
 [written in Flowt](https://github.com/ahutlet/flowt/tree/main/library). The others go straight
 to [C](https://github.com/ahutlet/flowt/tree/main/runtime), because they need the system, like
 the network, or would be slow in Flowt, like sorting and JSON. For databases Flowt

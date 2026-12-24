@@ -208,14 +208,14 @@ Each stage has its own files and its own data:
 | Type checker | `checker.flowt`, `check_*.flowt`, `types.flowt` |
 | Ownership checker | `ownership.flowt`, `parallel.flowt` |
 | Small steps | `lower.flowt`, `steps.flowt` |
-| Range analysis and other optimizations | `ranges.flowt`, `inline.flowt`, `reuse.flowt`, `small_loops.flowt`, `positions.flowt` |
+| Range analysis and other optimizations | `ranges.flowt`, `inline.flowt`, `reuse.flowt`, `small_loops.flowt`, `positions.flowt`, `in_place.flowt` |
 | LLVM IR | `llvm.flowt`, `llvm_*.flowt` |
 | Formatter and outline | `format.flowt` |
 | `flowt fix` | `fix.flowt`, and `habits.flowt` for what other languages write |
 | Language server for editors | `language_server.flowt` |
 | `flowt test` | `check_tests.flowt`, `testing.flowt` |
 
-The library is in `library/`. Of its 123 functions 79 are written in Flowt. Behind
+The library is in `library/`. Of its 141 functions 97 need no C. Behind
 the others, and under every program, are about 6,500 lines of C. Each of them has a
 [reason](runtime) to be in C.
 

@@ -1,0 +1,72 @@
+# Single bits of a number. Computers keep a number as 64 of them, and each is on or off.
+# This is for formats and codes that other programs made, and for speed. Each of these is
+# as quick as adding two numbers.
+
+# The bits that are on in both.
+public to shared_bits of a: UInt64 with b: UInt64 returns UInt64
+    foreign flowt_bits_and
+
+# The bits that are on in one of them, or in both.
+public to all_bits of a: UInt64 with b: UInt64 returns UInt64
+    foreign flowt_bits_or
+
+# The bits that are on in only one of them.
+public to different_bits of a: UInt64 with b: UInt64 returns UInt64
+    foreign flowt_bits_xor
+
+# Those that are on go off, and the other way around.
+public to flipped_bits of a: UInt64 returns UInt64
+    return different_bits of a with 18446744073709551615
+
+# Each bit goes so many places up, which doubles the number each time. Those that go out at
+# the top are gone.
+public to moved_up a: UInt64 by places: Int returns UInt64
+    foreign flowt_bits_up
+
+# Each bit goes so many places down, which halves the number each time.
+public to moved_down a: UInt64 by places: Int returns UInt64
+    foreign flowt_bits_down
+
+# Like moved_up, but those that go out at the top come in again at the bottom.
+public to turned a: UInt64 by places: Int returns UInt64
+    foreign flowt_bits_turned
+
+# How many bits are on.
+public to count_of_bits in a: UInt64 returns Int
+    foreign flowt_bits_count
+
+# How many bits are off before the first one that is on, counted from the top.
+public to zeros_before a: UInt64 returns Int
+    foreign flowt_bits_before
+
+# How many bits are off after the last one that is on.
+public to zeros_after a: UInt64 returns Int
+    foreign flowt_bits_after
+
+# Math that never stops the program. A number that gets too large starts again at 0, like
+# a clock after 12.
+public to wrapped_sum of a: UInt64 with b: UInt64 returns UInt64
+    foreign flowt_bits_sum
+
+public to wrapped_difference of a: UInt64 with b: UInt64 returns UInt64
+    foreign flowt_bits_difference
+
+public to wrapped_product of a: UInt64 with b: UInt64 returns UInt64
+    foreign flowt_bits_product
+
+# What is too large for wrapped_product: how often the number started again at 0.
+public to upper_product of a: UInt64 with b: UInt64 returns UInt64
+    foreign flowt_bits_upper
+
+# The 64 bits that a number is kept as, and back again.
+public to bits_of_whole number: Int returns UInt64
+    foreign flowt_bits_same
+
+public to whole_from_bits bits: UInt64 returns Int
+    foreign flowt_bits_same
+
+public to bits_of_decimal number: Float returns UInt64
+    foreign flowt_bits_of_decimal
+
+public to decimal_from_bits bits: UInt64 returns Float
+    foreign flowt_bits_to_decimal

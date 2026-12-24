@@ -4,6 +4,7 @@
 use lists
 use text
 use "errors.flowt"
+use "in_place.flowt"
 use "llvm_parts.flowt"
 use "llvm_runtime.flowt"
 use "llvm_types.flowt"
@@ -295,6 +296,76 @@ to write_function function: LowFunction in machine: Machine with changing writer
         put "trap:\n  call void @llvm.trap()\n  unreachable" to changing writer
     put "}}" to changing writer
 
+# A list whose items are the bytes of a text. Without memory of its own its room is 0, so it
+# is never freed.
+to write_look step: Step with changing writer: Writer
+    if step is not CallRuntime, return
+    page = step.arguments[0]
+    if page is not PassPlace, return
+    list = step.results[0]
+    look = extra_name in changing writer
+    whole = extra_name in changing writer
+    put "  {look} = load ptr, ptr %s{page.slot}" to changing writer
+    put "  store ptr {look}, ptr %s{list}" to changing writer
+    put "  {whole}.from = getelementptr inbounds %Text, ptr %s{page.slot}, i32 0, i32 1" to changing writer
+    put "  {whole} = load i64, ptr {whole}.from" to changing writer
+    put "  {whole}.to = getelementptr inbounds %List, ptr %s{list}, i32 0, i32 1" to changing writer
+    put "  store i64 {whole}, ptr {whole}.to" to changing writer
+    put "  {whole}.room = getelementptr inbounds %List, ptr %s{list}, i32 0, i32 2" to changing writer
+    put "  store i64 0, ptr {whole}.room" to changing writer
+
+# What bits.flowt in the library calls the simple ones, and what LLVM calls them.
+constant bit_names = ["and", "or", "xor", "sum", "difference", "product"]
+constant bit_math = ["and", "or", "xor", "add", "sub", "mul"]
+
+# Math with single bits. Most of these are one instruction of the computer.
+to write_bits step: Step in machine: Machine with changing writer: Writer
+    if step is not CallRuntime or step.made is nothing, return
+    values: List of Text = []
+    for argument in step.arguments
+        if argument is PassValue
+            add (operand_words argument.value about argument.type in machine) to changing values
+    made = "%v{step.made}"
+    a = copy of values[0]
+    b = ""
+    if count of values > 1, b = copy of values[1]
+    known = part of step.function from 11 to 100
+    simple = position of known in bit_names
+    if simple is not nothing
+        put "  {made} = {bit_math[simple]} i64 {a}, {b}" to changing writer
+    else if known is in ["up", "down"]
+        # Moving by 64 places or more has no answer of its own.
+        math = "shl"
+        if known is "down", math = "lshr"
+        put "  {made}.fits = icmp ult i64 {b}, 64" to changing writer
+        put "  {made}.by = select i1 {made}.fits, i64 {b}, i64 0" to changing writer
+        put "  {made}.moved = {math} i64 {a}, {made}.by" to changing writer
+        put "  {made} = select i1 {made}.fits, i64 {made}.moved, i64 0" to changing writer
+    else if known is "turned"
+        declare "i64 @llvm.fshl.i64(i64, i64, i64)" in changing writer
+        put "  {made} = call i64 @llvm.fshl.i64(i64 {a}, i64 {a}, i64 {b})" to changing writer
+    else if known is "count"
+        declare "i64 @llvm.ctpop.i64(i64)" in changing writer
+        put "  {made} = call i64 @llvm.ctpop.i64(i64 {a})" to changing writer
+    else if known is "before"
+        declare "i64 @llvm.ctlz.i64(i64, i1)" in changing writer
+        put "  {made} = call i64 @llvm.ctlz.i64(i64 {a}, i1 false)" to changing writer
+    else if known is "after"
+        declare "i64 @llvm.cttz.i64(i64, i1)" in changing writer
+        put "  {made} = call i64 @llvm.cttz.i64(i64 {a}, i1 false)" to changing writer
+    else if known is "upper"
+        put "  {made}.a = zext i64 {a} to i128" to changing writer
+        put "  {made}.b = zext i64 {b} to i128" to changing writer
+        put "  {made}.whole = mul nuw i128 {made}.a, {made}.b" to changing writer
+        put "  {made}.top = lshr i128 {made}.whole, 64" to changing writer
+        put "  {made} = trunc i128 {made}.top to i64" to changing writer
+    else if known is "same"
+        put "  {made} = add i64 {a}, 0" to changing writer
+    else if known is "of_decimal"
+        put "  {made} = bitcast double {a} to i64" to changing writer
+    else
+        put "  {made} = bitcast i64 {a} to double" to changing writer
+
 # A name that nothing else in this function has.
 to extra_name in changing writer: Writer returns Text
     writer.extra = writer.extra + 1
@@ -489,6 +560,12 @@ to write_step step: Step from function: LowFunction in machine: Machine with cha
                 put "  %s{step.value} = getelementptr {entry}, ptr %v{step.made}.entry, i32 0, i32 2, i32 1" to changing writer
         AskIn, write_ask_in step about function in machine with changing writer
         CallRuntime
+            if step.function is look_at_bytes
+                write_look step with changing writer
+                return
+            if starts step.function with "flowt_bits_"
+                write_bits step in machine with changing writer
+                return
             check_for_room function in machine with changing writer
             result = "void"
             made = ""

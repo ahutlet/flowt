@@ -162,6 +162,31 @@ Random numbers. They are for games and tests, not for keeping secrets.
 | `random_item of list` | Item or nothing | Nothing if the list is empty. |
 | `shuffle changing list` |  | Puts the items in an order that nobody can predict. |
 
+## bits
+
+Single bits of a number, for formats and codes that other programs made.
+
+| Call | Gives | |
+|---|---|---|
+| `shared_bits of a with b` | UInt64 | The bits that are on in both. |
+| `all_bits of a with b` | UInt64 | The bits that are on in one of them, or in both. |
+| `different_bits of a with b` | UInt64 | The bits that are on in only one of them. |
+| `flipped_bits of a` | UInt64 | Those that are on go off, and the other way around. |
+| `moved_up a by places` | UInt64 | Each bit goes so many places up, which doubles the number each time. Those that go out at the top are gone. |
+| `moved_down a by places` | UInt64 | Each bit goes so many places down, which halves the number each time. |
+| `turned a by places` | UInt64 | Like moved_up, but those that go out at the top come in again at the bottom. |
+| `count_of_bits in a` | Int | How many bits are on. |
+| `zeros_before a` | Int | How many bits are off before the first one that is on, counted from the top. |
+| `zeros_after a` | Int | How many bits are off after the last one that is on. |
+| `wrapped_sum of a with b` | UInt64 | Math that never stops the program. A number that gets too large starts again at 0, like a clock after 12. |
+| `wrapped_difference of a with b` | UInt64 |  |
+| `wrapped_product of a with b` | UInt64 |  |
+| `upper_product of a with b` | UInt64 | What is too large for wrapped_product: how often the number started again at 0. |
+| `bits_of_whole number` | UInt64 | The 64 bits that a number is kept as, and back again. |
+| `whole_from_bits bits` | Int |  |
+| `bits_of_decimal number` | UInt64 |  |
+| `decimal_from_bits bits` | Float |  |
+
 ## network
 
 Web pages: asking for them, and answering those who ask.
