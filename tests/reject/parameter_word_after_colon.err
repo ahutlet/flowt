@@ -1,0 +1,15 @@
+E0122 tests/reject/parameter_word_after_colon.flowt line 9
+    to keep tree: take Tree
+                  ^^^^
+How a function gets a value goes before its name, not after the colon.
+Fix: write "take tree: Tree".
+E0122 tests/reject/parameter_word_after_colon.flowt line 11
+    to rename tree: changing Tree with name: Text
+                    ^^^^^^^^
+How a function gets a value goes before its name, not after the colon.
+Fix: write "changing tree: Tree".
+E0122 tests/reject/parameter_word_after_colon.flowt line 13
+    to archive tree: give Tree
+                     ^^^^
+How a function gets a value goes before its name, not after the colon.
+Fix: write "take tree: Tree".

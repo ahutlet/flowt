@@ -1,0 +1,16 @@
+# error: E0122 line 9
+# error: E0122 line 11
+# error: E0122 line 13
+# "take" and "changing" go before the name of a parameter, not before its type.
+
+thing Tree
+    name: Text
+
+to keep tree: take Tree
+    print tree.name
+to rename tree: changing Tree with name: Text
+    tree.name = copy of name
+to archive tree: give Tree
+    print tree.name
+
+print "done"

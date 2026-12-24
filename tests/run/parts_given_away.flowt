@@ -1,0 +1,20 @@
+# Giving away a part of a tree that is missing, and one that isn't.
+
+thing Tree
+    name: Text
+    left: Tree or nothing = nothing
+    right: Tree or nothing = nothing
+
+to left_of take tree: Tree returns Tree or nothing
+    return tree.left
+
+to both_of take tree: Tree returns Text
+    a = give tree.left
+    b = give tree.right
+    result = "{a is nothing} {b is nothing}"
+    return result
+
+print (left_of Tree(name: "a")) is nothing
+print both_of Tree(name: "b", right: Tree(name: "c"))
+found = left_of Tree(name: "d", left: Tree(name: "e", right: Tree(name: "f")))
+print found otherwise Tree(name: "none")

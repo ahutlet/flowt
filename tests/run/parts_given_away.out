@@ -1,0 +1,3 @@
+true
+true false
+Tree(name: "e", left: nothing, right: Tree(name: "f", left: nothing, right: nothing))

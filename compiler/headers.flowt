@@ -772,6 +772,13 @@ to read_parameter about connector: Text or nothing in changing reader: Reader re
             header_error with "This colon doesn't belong here." by "leave it out. Indentation alone marks a block." in changing reader
             fail "reported"
         reader.place = next
+        misplaced = word_at next in reader
+        if misplaced is in ["take", "changing", "give"]
+            if misplaced is "give", misplaced = "take"
+            type_name = type_at (next + 1) in reader
+            if type_name is "", type_name = "Int"
+            header_error with "How a function gets a value goes before its name, not after the colon." by "write \"{misplaced} {name}: {type_name}\"." in changing reader
+            fail "reported"
         is_open = is_symbol "(" in reader
         written = read_type about "the colon" by "E0122" in changing reader otherwise fail
         if written.kind is FunctionType and not is_open
