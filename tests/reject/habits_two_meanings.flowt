@@ -1,0 +1,9 @@
+# error: E0101 line 5
+# error: E0121 line 6
+# error: E0111 line 8
+# What can be meant in two ways gets an answer, but "flowt fix" leaves it.
+seen = {1, 2}
+line = "a b a".replace("a", "c")
+hens = ["a"]
+for (const x in hens)
+    print(x)

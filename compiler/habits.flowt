@@ -117,14 +117,17 @@ public to counting_words inside: Text returns Text or nothing
     if range is nothing, return nothing
     return "{name} in {range}"
 
-# "const hen of hens", as "hen in hens".
+# "const hen of hens" and "Hen hen : hens", as "hen in hens". With "in" it would be about
+# positions in JavaScript.
 public to walking_words inside: Text returns Text or nothing
-    left = bare_name inside
-    for word in [" of ", " in "]
-        parts = parts of left by word
-        if count of parts is 2
-            return "{trimmed of parts[0]} in {trimmed of parts[1]}"
-    return nothing
+    parts = parts of (bare_name inside) by " of "
+    if count of parts is 2
+        return "{trimmed of parts[0]} in {trimmed of parts[1]}"
+    parts = parts of inside by " : "
+    if count of parts is not 2, return nothing
+    names = words of parts[0]
+    if count of names is 0, return nothing
+    return "{names[count of names - 1]} in {trimmed of parts[1]}"
 
 # What is written between two backticks, as a text. "${{x}}" is a value there.
 public to template_text inside: Text returns Text or nothing
@@ -193,7 +196,8 @@ to method_words name: Text from source: Text with parts: List of Text returns Te
     word = lowercase of name
     if count of parts is 0, return bare_method word from source
     if count of parts is 1, return method_with parts[0] by word from source
-    if count of parts is 2 and word is in ["replace", "replaceall"]
+    # "replace" alone only does it once in some languages.
+    if count of parts is 2 and word is in ["replaceall", "replace_all"]
         return "replace {single parts[0]} with {single parts[1]} in {single source}"
     return nothing
 
@@ -258,7 +262,10 @@ public to explain_method name: Named about value: Span in reader: Reader returns
             return Report(code: "E0121", span: name.span, message: give message, fix: "write \"{words}\".", edits: [replacing whole with words in reader.sources])
     fix = "start with the function's name, like \"count of temps\"."
     number = header_number of name.text in reader.headers from reader.file
-    if name.text is in ["append", "push", "add", "insert"]
+    if given is not nothing and name.text is "replace"
+        if count of given.parts is 2
+            fix = "write \"replace {single given.parts[0]} with {single given.parts[1]} in {single source}\". That changes all of them."
+    else if name.text is in ["append", "push", "add", "insert"]
         fix = "write \"add _ to changing {source}\"."
     else if name.text is in ["pop", "remove", "delete"]
         fix = "write \"remove at _ from changing {source}\"."

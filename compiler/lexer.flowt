@@ -546,7 +546,7 @@ to explain_symbol i: Int in changing lexer: Lexer returns nothing or fails
             words = "\"{text}\""
             end = start + (length of text) + 2
     else if symbol is "{{" and is_value_next lexer
-        fix = "put [ and ] around a list or a map: \"[1, 2]\" or \"[\"a\": 1]\"."
+        fix = "put [ and ] around a list, a set or a map: \"[1, 2]\" or \"[\"a\": 1]\"."
         value = braced_from start in lexer
         if value is not nothing
             end = start + (length of value)
@@ -642,6 +642,9 @@ to braced_from start: Int in lexer: Lexer returns Text or nothing
     out = ""
     depth = 0
     in_text = false
+    # Without any colon it is a set in Python, unless nothing is in it.
+    has_colon = false
+    is_empty = true
     for place in start to count of lexer.letters - 1
         c = copy of lexer.letters[place]
         if c is "\"" and lexer.letters[place - 1] is not "\\"
@@ -654,8 +657,12 @@ to braced_from start: Int in lexer: Lexer returns Text or nothing
         else if c is "}}" and not in_text
             depth = depth - 1
             c = "]"
+        if not in_text and c is ":", has_colon = true
+        if not (c is in ["[", "]", " ", "\n"]), is_empty = false
         out = "{out}{c}"
-        if depth is 0, return out
+        if depth is 0
+            if has_colon or is_empty, return out
+            return nothing
     return nothing
 
 # "total += 5" and the like, which Flowt writes out in full.

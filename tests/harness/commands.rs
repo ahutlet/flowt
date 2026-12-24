@@ -664,6 +664,16 @@ fn fix_leaves_decisions_to_you() {
             "E0110",
             "choice Payment\n    Cash\n    Unpaid\n\npay = Cash\nif pay is Gold, print pay\n",
         ),
+        // Each of these means something else in another language.
+        ("E0101", "seen = {1, 2}\nprint seen\n"),
+        (
+            "E0121",
+            "line = \"a b a\".replace(\"a\", \"c\")\nprint line\n",
+        ),
+        (
+            "E0111",
+            "hens = [\"a\"]\nfor (const x in hens)\n    print x\n",
+        ),
         // What should happen without the file?
         (
             "E0249",

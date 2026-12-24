@@ -1,0 +1,15 @@
+E0101 tests/reject/habits_two_meanings.flowt line 5
+    seen = {1, 2}
+           ^
+Flowt doesn't use { here.
+Fix: put [ and ] around a list, a set or a map: "[1, 2]" or "["a": 1]".
+E0121 tests/reject/habits_two_meanings.flowt line 6
+    line = "a b a".replace("a", "c")
+                   ^^^^^^^
+Functions aren't called with a dot. A dot only reads a field.
+Fix: write "replace "a" with "c" in "a b a"". That changes all of them.
+E0111 tests/reject/habits_two_meanings.flowt line 8
+    for (const x in hens)
+        ^
+A loop needs no ( ) around what it goes through.
+Fix: write it like "for hen in hens" or "for i in 1 to 10".
