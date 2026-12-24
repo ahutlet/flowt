@@ -8,6 +8,7 @@ use "c_header.flowt"
 use "check.flowt"
 use "compile.flowt"
 use "errors.flowt"
+use "language_server.flowt"
 use "llvm_types.flowt"
 use "load.flowt"
 use "system.flowt"
@@ -103,6 +104,9 @@ to do_command of words: List of Text returns Int or fails
         settings = TestSettings(library: give library, is_json: request.is_json, sanitizer: chosen_sanitizer)
         status = do_tests request.paths with settings otherwise fail
         return status
+    if request.command is "lsp" and size is 0
+        serve_editor with library about version
+        return 0
     if request.command is "skills" and size < 2
         folder: Text or nothing = nothing
         if size is 1, folder = copy of request.paths[0]

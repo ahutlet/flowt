@@ -36,6 +36,8 @@ public thing Loader
     mistakes: List of Report = []
     # What clang needs for the functions in C.
     c_files: List of Text = []
+    # What an editor has for these files, in place of what is saved.
+    unsaved: Map of Text to Text = []
 
 constant part_names = ["database", "files", "input", "json", "lists", "network", "random", "text", "time"]
 
@@ -68,6 +70,13 @@ public constant not_text = ""
 
 # Reads a file with source code, and returns its number.
 public to read_source from path: Text in changing loader: Loader returns Int or fails
+    if count of loader.unsaved > 0
+        # A new file may not be there at all yet.
+        whole = whole_path of path otherwise copy of path
+        if loader.unsaved[whole] is not nothing
+            file = new_file from path with (copy of loader.unsaved[whole] otherwise "")
+            number = add_file give file to changing loader.reader.sources
+            return number
     page = contents of path otherwise
         if not (is_file at path) and not (is_folder at path)
             fail "There is no file called {path}."

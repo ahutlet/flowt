@@ -1,0 +1,696 @@
+# "flowt lsp": what editors ask while somebody reads or writes a program. It speaks the
+# Language Server Protocol, which most editors know.
+#
+# It shows what is wrong and can write what the errors say to write, formats, lists what is
+# in a file, and explains the word that somebody points at.
+
+use files
+use lists
+use text
+use "any_json.flowt"
+use "check.flowt"
+use "errors.flowt"
+use "fix.flowt"
+use "format.flowt"
+use "lexer.flowt"
+use "load.flowt"
+use "source.flowt"
+use "system.flowt"
+
+# Somebody who is still typing doesn't need to know what is wrong yet. In milliseconds.
+constant pause = 150
+
+# The book has a part about each error.
+constant errors_page = "https://ahutlet.github.io/flowt/reference/errors#"
+
+# A file that is open in the editor, with changes that may not be saved.
+thing OpenFile
+    uri: Text
+    page: Text
+
+# A mistake that the editor shows, with the text that it is about.
+thing Shown
+    mistake: Report
+    path: Text
+    page: Text
+
+thing Server
+    library: Text
+    version: Text
+    # By their paths.
+    open: Map of Text to OpenFile = []
+    # How the editor counts letters in a line: bytes, or the parts of UTF-16.
+    counts_bytes: Bool = false
+    needs_check: Bool = false
+    # By the address of the file that they are in.
+    shown: Map of Text to List of Shown = []
+    # What came in and wasn't read yet.
+    waiting: List of UInt8 = []
+
+# Talks with the editor until it says goodbye.
+public to serve_editor with library: Text about version: Text
+    server = Server(library: copy of library, version: copy of version)
+    while true
+        message = next_message in changing server
+        if message is nothing
+            longest = -1
+            if server.needs_check, longest = pause
+            if has_input in longest
+                new = next_bytes
+                if count of new is 0, return
+                for byte in new
+                    add byte to changing server.waiting
+            else
+                check_open_files in changing server
+            continue
+        if json_words (json_field "method" in message) is "exit", return
+        answer_message message in changing server
+
+# The first whole message that came in, if there is one.
+to next_message in changing server: Server returns Json or nothing
+    # The first lines end with an empty one: 13, 10, 13, 10.
+    size = 0
+    header = ""
+    letters: List of UInt8 = []
+    end = -1
+    for i, byte in server.waiting
+        if byte is not 13, add byte to changing letters
+        last = count of letters - 1
+        if last >= 1
+            if letters[last] is 10 and letters[last - 1] is 10
+                end = i + 1
+                break
+    if end < 0, return nothing
+    header = text_from letters otherwise ""
+    for line in lines of header
+        pieces = parts of line by ":"
+        if count of pieces is 2 and lowercase of pieces[0] is "content-length"
+            size = Int from (trimmed of pieces[1]) otherwise 0
+    if count of server.waiting < end + size, return nothing
+    body = text_from (items of server.waiting from end to (end + size - 1)) otherwise ""
+    rest: List of UInt8 = []
+    for i in end + size to count of server.waiting - 1
+        add server.waiting[i] to changing rest
+    server.waiting = give rest
+    # What isn't JSON gets no answer.
+    return json_from body otherwise JsonThing(fields: [])
+
+to send_json message: Json
+    body = json_page message
+    say "Content-Length: {count of (text_bytes of body)}\r\n\r\n{body}"
+
+to answer_message message: Json in changing server: Server
+    parameters = json_field "params" in message
+    id = json_field "id" in message
+    method = json_words (json_field "method" in message) otherwise ""
+    result: Json or nothing = nothing
+
+    if method is "initialize"
+        started = start_server parameters in changing server
+        result = give started
+    else if method is "shutdown"
+        result = JsonNull
+    else if method is "textDocument/didOpen"
+        document = json_field "textDocument" in parameters
+        change_file document to (json_field "text" in document) in changing server
+    else if method is "textDocument/didChange"
+        changes = json_items (json_field "contentChanges" in parameters)
+        if count of changes > 0
+            last = json_field "text" in changes[count of changes - 1]
+            change_file (json_field "textDocument" in parameters) to last in changing server
+    else if method is "textDocument/didSave"
+        server.needs_check = true
+    else if method is "textDocument/didClose"
+        path = path_in (json_field "textDocument" in parameters)
+        if path is not nothing, server.open[path] = nothing
+        server.needs_check = true
+    else if method is "textDocument/formatting"
+        result = format_answer parameters in server
+    else if method is "textDocument/documentSymbol"
+        result = outline_answer parameters in server
+    else if method is "textDocument/hover"
+        result = explained_answer parameters in server
+    else if method is "textDocument/definition"
+        result = definition_answer parameters in server
+    else if method is "textDocument/codeAction"
+        result = fixes_answer parameters in server
+    else if method is not "" and id is not JsonNull
+        error = JsonThing(fields: [with_name "code" about (number_json -32601), with_name "message" about (text_json "Flowt doesn't know this question.")])
+        send_json JsonThing(fields: [with_name "jsonrpc" about (text_json "2.0"), with_name "id" about give id, with_name "error" about give error])
+        return
+    if result is nothing or id is JsonNull, return
+    send_json JsonThing(fields: [with_name "jsonrpc" about (text_json "2.0"), with_name "id" about give id, with_name "result" about give result])
+
+to start_server parameters: Json in changing server: Server returns Json
+    general = json_field "general" in (json_field "capabilities" in parameters)
+    server.counts_bytes = false
+    for name in json_items (json_field "positionEncodings" in general)
+        if json_words name is "utf-8", server.counts_bytes = true
+    encoding = "utf-16"
+    if server.counts_bytes, encoding = "utf-8"
+    yes = JsonBool(value: true)
+    sync = JsonThing(fields: [with_name "openClose" about copy of yes, with_name "change" about (number_json 1), with_name "save" about copy of yes])
+    kinds = JsonThing(fields: [with_name "codeActionKinds" about JsonList(items: [text_json "quickfix", text_json "source.fixAll"])])
+    capabilities = JsonThing(fields: [
+        with_name "positionEncoding" about (text_json encoding),
+        with_name "textDocumentSync" about give sync,
+        with_name "documentFormattingProvider" about copy of yes,
+        with_name "documentSymbolProvider" about copy of yes,
+        with_name "hoverProvider" about copy of yes,
+        with_name "definitionProvider" about copy of yes,
+        with_name "codeActionProvider" about give kinds,
+    ])
+    about_it = JsonThing(fields: [with_name "name" about (text_json "flowt"), with_name "version" about (text_json server.version)])
+    return JsonThing(fields: [with_name "capabilities" about give capabilities, with_name "serverInfo" about give about_it])
+
+to change_file document: Json to page: Json in changing server: Server
+    path = path_in document
+    uri = json_words (json_field "uri" in document)
+    words = json_words page
+    if path is nothing or uri is nothing or words is nothing, return
+    server.open[path] = OpenFile(uri: give uri, page: give words)
+    server.needs_check = true
+
+# Looks for mistakes in every open file. One can be about another file, also one that isn't
+# open.
+to check_open_files in changing server: Server
+    server.needs_check = false
+    unsaved: Map of Text to Text = []
+    shown: Map of Text to List of Shown = []
+    for path, file in server.open
+        unsaved[path] = copy of file.page
+        shown[file.uri] = []
+    for path in sorted of (keys of server.open)
+        loader = new_loader from server.library otherwise continue
+        loader.unsaved = copy of unsaved
+        mistakes: List of Report = []
+        sources = Sources()
+        file = read_source from path in changing loader otherwise -1
+        if file < 0
+            mistakes = copy of loader.mistakes
+            sources = give loader.reader.sources
+        else
+            checked = check_file file from give loader about Purpose()
+            mistakes = give checked.mistakes
+            sources = give checked.sources
+        for mistake in mistakes
+            place = path_of mistake.span.file in sources
+            whole = whole_path of place otherwise copy of place
+            uri = uri_of whole
+            if server.open[whole] is not nothing
+                uri = copy of server.open[whole].uri
+            known = copy of shown[uri] otherwise []
+            # Two files that use a third one find the same in it.
+            is_known = false
+            for other in known
+                if other.mistake.code is mistake.code and other.mistake.span.start is mistake.span.start and other.mistake.span.end is mistake.span.end
+                    is_known = true
+            if is_known, continue
+            page = joined from sources.files[mistake.span.file].letters with ""
+            add Shown(mistake: copy of mistake, path: give whole, page: give page) to changing known
+            shown[uri] = give known
+    # What isn't wrong any more has to go too.
+    uris: Set of Text = []
+    for uri, list in shown
+        add copy of uri to changing uris
+    for uri, list in server.shown
+        add copy of uri to changing uris
+    server.shown = give shown
+    names: List of Text = []
+    for uri in uris
+        add copy of uri to changing names
+    for uri in sorted of names
+        items: List of Json = []
+        if server.shown[uri] is not nothing
+            for one in server.shown[uri]
+                add (described_mistake one in server) to changing items
+        parameters = JsonThing(fields: [with_name "uri" about (text_json uri), with_name "diagnostics" about JsonList(items: give items)])
+        send_json JsonThing(fields: [with_name "jsonrpc" about (text_json "2.0"), with_name "method" about (text_json "textDocument/publishDiagnostics"), with_name "params" about give parameters])
+
+to described_mistake one: Shown in server: Server returns Json
+    message = copy of one.mistake.message
+    if one.mistake.fix is not nothing
+        message = "{message}\nFix: {one.mistake.fix}"
+    page = JsonThing(fields: [with_name "href" about (text_json "{errors_page}{lowercase of one.mistake.code}")])
+    return JsonThing(fields: [
+        with_name "range" about (range_json (letters of one.page) from one.mistake.span.start to one.mistake.span.end in server),
+        with_name "severity" about (number_json 1),
+        with_name "code" about (text_json one.mistake.code),
+        with_name "codeDescription" about give page,
+        with_name "source" about (text_json "flowt"),
+        with_name "message" about (text_json message),
+    ])
+
+# Places
+
+# How many letters this is for the editor.
+to size_for_editor letter: Text in server: Server returns Int
+    if server.counts_bytes, return count of (text_bytes of letter)
+    if unicode of letter > 65535, return 2
+    return 1
+
+to position_json letters: List of Text at place: Int in server: Server returns Json
+    line = 0
+    column = 0
+    for i in 0 to place - 1
+        if letters[i] is "\n"
+            line = line + 1
+            column = 0
+        else
+            column = column + size_for_editor letters[i] in server
+    return JsonThing(fields: [with_name "line" about (number_json line), with_name "character" about (number_json column)])
+
+to range_json letters: List of Text from start: Int to end: Int in server: Server returns Json
+    # One at the end of the file has no letters.
+    last = smallest of [end, count of letters]
+    first = smallest of [start, last]
+    return JsonThing(fields: [with_name "start" about (position_json letters at first in server), with_name "end" about (position_json letters at last in server)])
+
+# Where a position of the editor is in the text.
+to place_from position: Json in letters: List of Text by server: Server returns Int
+    line = json_number (json_field "line" in position) otherwise 0
+    left = json_number (json_field "character" in position) otherwise 0
+    place = 0
+    while line > 0
+        if place >= count of letters, return count of letters
+        if letters[place] is "\n", line = line - 1
+        place = place + 1
+    while left > 0 and place < count of letters
+        if letters[place] is "\n", return place
+        left = left - size_for_editor letters[place] in server
+        place = place + 1
+    return place
+
+# The change that makes the first text into the second one. It leaves out what is the same
+# at both ends, so that the editor stays where it is.
+to edit_json old_page: Text to new_page: Text in server: Server returns Json
+    old = letters of old_page
+    new = letters of new_page
+    start = 0
+    while start < count of old and start < count of new
+        if old[start] is not new[start], break
+        start = start + 1
+    while not (is_line_start start in old)
+        start = start - 1
+    end = 0
+    while end < count of old - start and end < count of new - start
+        if old[count of old - 1 - end] is not new[count of new - 1 - end], break
+        end = end + 1
+    while end > 0 and not (is_line_start (count of old - end) in old)
+        end = end - 1
+    words = ""
+    for i in start to count of new - end - 1
+        words = "{words}{new[i]}"
+    return JsonThing(fields: [with_name "range" about (range_json old from start to (count of old - end) in server), with_name "newText" about (text_json words)])
+
+to is_line_start place: Int in letters: List of Text returns Bool
+    if place is 0, return true
+    return letters[place - 1] is "\n"
+
+# Answers
+
+to asked_path parameters: Json in server: Server returns Text or nothing
+    path = path_in (json_field "textDocument" in parameters)
+    if path is nothing, return nothing
+    if server.open[path] is nothing, return nothing
+    return path
+
+to page_of path: Text in server: Server returns Text
+    if server.open[path] is nothing, return ""
+    return copy of server.open[path].page
+
+to format_answer parameters: Json in server: Server returns Json
+    path = asked_path parameters in server
+    if path is nothing, return JsonNull
+    page = page_of path in server
+    loader = new_loader from server.library otherwise return JsonNull
+    file = add_file (new_file from path with page) to changing loader.reader.sources
+    result = formatted file in loader.reader.sources
+    # The mistakes are shown already.
+    if count of result.mistakes > 0 or result.has_changed or result.page is page
+        return JsonList(items: [])
+    return JsonList(items: [edit_json page to result.page in server])
+
+# What can be written for the mistakes in a part of the file.
+to fixes_answer parameters: Json in server: Server returns Json
+    path = asked_path parameters in server
+    if path is nothing, return JsonNull
+    page = page_of path in server
+    letters = letters of page
+    range = json_field "range" in parameters
+    first = place_from (json_field "start" in range) in letters by server
+    last = place_from (json_field "end" in range) in letters by server
+    actions: List of Json = []
+    has_fixes = false
+    uri = ""
+    if server.open[path] is not nothing, uri = copy of server.open[path].uri
+    if server.shown[uri] is nothing, return JsonList(items: [])
+    for one in server.shown[uri]
+        # What was found in an older text can't be fixed in this one.
+        if one.path is not path or one.page is not page, continue
+        if count of one.mistake.edits > 0, has_fixes = true
+        if one.mistake.span.start > last or one.mistake.span.end < first or one.mistake.fix is nothing
+            continue
+        for edit in one.mistake.edits
+            new = changed_page page by edit in one.mistake.span.file
+            if new is nothing, continue
+            title = capital of one.mistake.fix
+            while ends title with "."
+                title = part of title from 0 to (length of title - 2)
+            add (action_json title about "quickfix" by uri from page to new in server) to changing actions
+            break
+    if has_fixes
+        result = fixed page at path with server.library otherwise return JsonList(items: give actions)
+        if result.page is not page
+            add (action_json "Write everything that is only forgotten (flowt fix)" about "source.fixAll" by uri from page to result.page in server) to changing actions
+    return JsonList(items: give actions)
+
+to action_json title: Text about kind: Text by uri: Text from page: Text to new: Text in server: Server returns Json
+    changes = JsonThing(fields: [with_name uri about JsonList(items: [edit_json page to new in server])])
+    return JsonThing(fields: [
+        with_name "title" about (text_json title),
+        with_name "kind" about (text_json kind),
+        with_name "isPreferred" about JsonBool(value: kind is "quickfix"),
+        with_name "edit" about JsonThing(fields: [with_name "changes" about give changes]),
+    ])
+
+to outline_answer parameters: Json in server: Server returns Json
+    path = asked_path parameters in server
+    if path is nothing, return JsonNull
+    page = page_of path in server
+    letters = letters of page
+    symbols: List of Json = []
+    for one in definitions_in page
+        kind = 12
+        if one.word is "thing", kind = 23
+        if one.word is "choice", kind = 10
+        if one.word is "constant", kind = 14
+        name = copy of one.name
+        if one.word is "test"
+            kind = 6
+            name = "test {name}"
+        symbol = JsonThing(fields: [
+            with_name "name" about (text_json name),
+            with_name "kind" about (number_json kind),
+            with_name "range" about (range_json letters from one.start to one.end in server),
+            with_name "selectionRange" about (range_json letters from one.place to (one.place + length of one.name) in server),
+        ])
+        add give symbol to changing symbols
+    return JsonList(items: give symbols)
+
+# The word at the position that is asked about, if it isn't in a comment or a text.
+to word_asked parameters: Json at page: Text in server: Server returns Token or nothing
+    letters = letters of page
+    place = place_from (json_field "position" in parameters) in letters by server
+    lexed = tokens_of give letters in 0
+    return token_at place in lexed.tokens
+
+to token_at place: Int in tokens: List of Token returns Token or nothing
+    for token in tokens
+        if place < token.span.start or place > token.span.end or token.span.start is token.span.end
+            continue
+        match token.kind
+            Quoted
+                for piece in token.kind.pieces
+                    if piece is not Insert, continue
+                    found = token_at place in piece.tokens
+                    if found is not nothing, return found
+            Word or Name or TypeName, return copy of token
+            else, continue
+    return nothing
+
+# The name in a token, if it has one.
+to name_in token: Token returns Text or nothing
+    if token.kind is Name, return copy of token.kind.name
+    if token.kind is TypeName, return copy of token.kind.name
+    return nothing
+
+to explained_answer parameters: Json in server: Server returns Json
+    path = asked_path parameters in server
+    if path is nothing, return JsonNull
+    page = page_of path in server
+    token = word_asked parameters at page in server
+    if token is nothing, return JsonNull
+    words: Text or nothing = nothing
+    name = name_in token
+    if token.kind is Word
+        words = meaning_of token.kind.word in word_meanings
+    else if name is not nothing
+        found = found_definition name about page at path in server
+        if found is nothing
+            words = meaning_of name in name_meanings
+        else
+            words = "```flowt\n{found.shown}\n```"
+            if found.about_it is not "", words = "{words}\n\n{found.about_it}"
+            if found.library is not nothing
+                words = "{words}\n\nFrom the library, with `use {found.library}`."
+    if words is nothing, return JsonNull
+    contents = JsonThing(fields: [with_name "kind" about (text_json "markdown"), with_name "value" about (text_json words)])
+    return JsonThing(fields: [with_name "contents" about give contents, with_name "range" about (range_json (letters of page) from token.span.start to token.span.end in server)])
+
+to definition_answer parameters: Json in server: Server returns Json
+    path = asked_path parameters in server
+    if path is nothing, return JsonNull
+    page = page_of path in server
+    token = word_asked parameters at page in server
+    if token is nothing, return JsonNull
+    name = name_in token
+    if name is nothing, return JsonNull
+    found = found_definition name about page at path in server
+    if found is nothing, return JsonNull
+    # The library is a part of Flowt, and in no file that can be opened.
+    if found.library is not nothing, return JsonNull
+    file = copy of found.path
+    uri = uri_of file
+    if server.open[file] is not nothing, uri = copy of server.open[file].uri
+    return JsonThing(fields: [with_name "uri" about (text_json uri), with_name "range" about (range_json (letters of found.page) from found.place to (found.place + length of name) in server)])
+
+# Definitions
+
+thing FoundDefinition
+    path: Text
+    # The part of the library that it is from.
+    library: Text or nothing
+    page: Text
+    # Where its name is in the text.
+    place: Int
+    # Its first line, or all of it for a thing.
+    shown: Text
+    # What the comment above it says.
+    about_it: Text
+
+# Where a function, a thing or a constant is: in this file, in one that it uses, or in the
+# library.
+to found_definition name: Text about page: Text at path: Text in server: Server returns FoundDefinition or nothing
+    found = definition_in page about name with false at path
+    if found is not nothing, return found
+    for line in lines of page
+        if not (starts line with "use \""), continue
+        used = copy of (parts of line by "\"")[1]
+        other = "{folder_of path}/{used}"
+        other = whole_path of other otherwise copy of other
+        other_page = contents of other otherwise ""
+        if server.open[other] is not nothing
+            other_page = page_of other in server
+        found = definition_in other_page about name with true at other
+        if found is not nothing, return found
+    loader = new_loader from server.library otherwise return nothing
+    part_name = part_with name in loader.reader.sources
+    if part_name is nothing, return nothing
+    number = part_number of part_name in loader.reader.sources
+    if number is nothing, return nothing
+    found = definition_in loader.reader.sources.parts[number].page about name with true at ""
+    if found is nothing, return nothing
+    found.library = give part_name
+    return found
+
+to definition_in page: Text about name: Text with only_public: Bool at path: Text returns FoundDefinition or nothing
+    for one in definitions_in page
+        if one.name is not name or one.word is "test" or (only_public and not one.is_public)
+            continue
+        letters = letters of page
+        whole = ""
+        for i in one.start to one.end - 1
+            whole = "{whole}{letters[i]}"
+        shown = trimmed of whole
+        if one.word is not "thing" and one.word is not "choice"
+            shown = copy of (lines of shown)[0]
+        before = ""
+        for i in 0 to one.start - 1
+            before = "{before}{letters[i]}"
+        comments: List of Text = []
+        for line in lines of before
+            if starts line with "#"
+                add (trimmed of (rest of line from 1)) to changing comments
+            else
+                comments = []
+        return FoundDefinition(path: copy of path, library: nothing, page: copy of page, place: one.place, shown: give shown, about_it: joined from comments with "\n")
+    return nothing
+
+# Something with a name at the start of a line.
+thing DefinitionPlace
+    word: Text
+    name: Text
+    is_public: Bool
+    # Where its name is, and where all of it starts and ends.
+    place: Int
+    start: Int
+    end: Int
+
+# What a text defines. It only looks at how lines start, so it also works while somebody is
+# still writing.
+to definitions_in page: Text returns List of DefinitionPlace
+    found: List of DefinitionPlace = []
+    next = 0
+    is_open = false
+    for whole_line in parts of page by "\n"
+        start = next
+        next = start + length of whole_line + 1
+        # What is written without the spaces at its end.
+        line = without_last_spaces whole_line
+        size = length of line
+        if line is "" or starts line with " "
+            if is_open and line is not ""
+                found[count of found - 1].end = start + size
+            continue
+        is_open = false
+        is_public = starts line with "public "
+        rest = copy of line
+        if is_public, rest = rest of line from 7
+        space = place of " " in rest
+        if space is nothing or space is 0, continue
+        word = part of rest from 0 to (space - 1)
+        rest = rest of rest from (space + 1)
+        name = ""
+        if word is "test" and starts rest with "\""
+            name = copy of rest
+        else if word is in ["to", "thing", "choice", "constant"]
+            for letter in rest
+                if not (is_letter letter or is_digit letter or letter is "_") or count of (text_bytes of letter) > 1
+                    break
+                name = "{name}{letter}"
+        else
+            continue
+        if name is "" or (word is "to" and starts (rest of rest from (length of name)) with " =")
+            continue
+        is_open = true
+        add DefinitionPlace(word: give word, name: give name, is_public: is_public, place: start + size - length of rest, start: start, end: start + size) to changing found
+    return found
+
+to without_last_spaces line: Text returns Text
+    marked = trimmed of "|{line}"
+    return rest of marked from 1
+
+thing Meant
+    word: Text
+    words: Text
+
+to meaning_of word: Text in meanings: List of Meant returns Text or nothing
+    for one in meanings
+        if one.word is word, return copy of one.words
+    return nothing
+
+# What a word means, for somebody who doesn't program.
+constant word_meanings = [
+    Meant(word: "if", words: "Does the lines under it only if this is true."),
+    Meant(word: "else", words: "Does the lines under it if what the `if` asks isn't true."),
+    Meant(word: "for", words: "Does the lines under it once for each item, or for each number from one to another."),
+    Meant(word: "while", words: "Does the lines under it again and again, for as long as this is true."),
+    Meant(word: "break", words: "Leaves the loop."),
+    Meant(word: "continue", words: "Skips the rest of this round, and goes on with the next one."),
+    Meant(word: "return", words: "Gives this back to whoever called the function, and leaves the function."),
+    Meant(word: "print", words: "Shows a line."),
+    Meant(word: "and", words: "True if both sides are true."),
+    Meant(word: "or", words: "True if at least one side is true. In a type, `or nothing` means that there may be no value, and `or fails` that the function can fail."),
+    Meant(word: "not", words: "Turns true into false, and false into true."),
+    Meant(word: "is", words: "Asks whether both sides are the same. `is in` asks whether something is in a list or a text."),
+    Meant(word: "thing", words: "Says what belongs together, such as the name and the age of an animal."),
+    Meant(word: "choice", words: "Says that a value is one of several kinds."),
+    Meant(word: "match", words: "Does something else for each kind that a value can be."),
+    Meant(word: "constant", words: "A name for a value that never changes. All functions can see it."),
+    Meant(word: "public", words: "Other files that use this one can use it too."),
+    Meant(word: "returns", words: "Says what kind of value the function gives back."),
+    Meant(word: "changing", words: "The function changes this value. After this line it may be different."),
+    Meant(word: "take", words: "The function keeps this value, and whoever calls it gives it away."),
+    Meant(word: "give", words: "Hands the value over. Its name can't be used after that."),
+    Meant(word: "nothing", words: "There is no value."),
+    Meant(word: "fail", words: "Stops here with this reason. In a function, whoever called it decides what happens then. Otherwise the program ends."),
+    Meant(word: "fails", words: "The function can fail, and gives a reason then. In a `check`, it has to."),
+    Meant(word: "otherwise", words: "What happens if there is no value, or if this failed. After it comes a value to use instead, or something to do. `problem` is the reason of the failure."),
+    Meant(word: "problem", words: "The reason why the last thing failed."),
+    Meant(word: "use", words: "Brings in a part of Flowt's library, or another file."),
+    Meant(word: "parallel", words: "Does the rounds of the loop at the same time, on several cores of the computer."),
+    Meant(word: "unsafe", words: "The lines under it use code in C, which Flowt can't check."),
+    Meant(word: "foreign", words: "Describes functions that are written in C."),
+    Meant(word: "needs", words: "Says what a type has to be able to do, such as being compared."),
+    Meant(word: "to", words: "At the start of a line, this begins a function: what follows says how to do it. In other places it connects two parts, as in `1 to 10`."),
+]
+
+# The same for what is built in, and has no definition to show.
+constant name_meanings = [
+    Meant(word: "count", words: "`count of list`: how many items are in it."),
+    Meant(word: "sum", words: "`sum of list`: all its numbers together."),
+    Meant(word: "average", words: "`average of list`: the average of its numbers."),
+    Meant(word: "smallest", words: "`smallest of list`: the smallest item."),
+    Meant(word: "largest", words: "`largest of list`: the largest item."),
+    Meant(word: "root", words: "`root of number`: its square root."),
+    Meant(word: "copy", words: "`copy of value`: another one of the same. Both can change on their own."),
+    Meant(word: "add", words: "`add item to changing list`: puts it at the end."),
+    Meant(word: "remove", words: "`remove at position from changing list`: takes an item out, and gives it back."),
+    Meant(word: "test", words: "Says with examples what has to be true. `flowt test` checks it."),
+    Meant(word: "check", words: "This has to be true, or the test fails."),
+    Meant(word: "decimals", words: "How many digits are shown after the point."),
+    Meant(word: "decimal", words: "How many digits are shown after the point."),
+    Meant(word: "Int", words: "A whole number, such as 12."),
+    Meant(word: "Float", words: "A number with a point, such as 2.5."),
+    Meant(word: "Text", words: "Letters, words or a whole page, between quotes."),
+    Meant(word: "Bool", words: "Either `true` or `false`."),
+    Meant(word: "List", words: "Several values of the same kind, in order. The first one has the position 0."),
+    Meant(word: "Map", words: "Finds a value by its key, such as a price by its name."),
+    Meant(word: "Set", words: "Values without any order, each of them once."),
+]
+
+# Addresses
+
+# The path in "file:///home/me/farm.flowt". Files that aren't on this computer have none.
+to path_in document: Json returns Text or nothing
+    uri = json_words (json_field "uri" in document)
+    if uri is nothing, return nothing
+    if not (starts uri with "file://"), return nothing
+    data: List of UInt8 = []
+    codes = text_bytes of uri
+    place = 7
+    while place < count of codes
+        byte = codes[place]
+        place = place + 1
+        if byte is 37
+            if place + 1 >= count of codes, return nothing
+            first = hex_value codes[place]
+            second = hex_value codes[place + 1]
+            if first < 0 or second < 0, return nothing
+            byte = UInt8 of (first * 16 + second)
+            place = place + 2
+        add byte to changing data
+    path = text_from data otherwise return nothing
+    return whole_path of path otherwise path
+
+to hex_value byte: UInt8 returns Int
+    number = Int of byte
+    if number >= 48 and number <= 57, return number - 48
+    if number >= 65 and number <= 70, return number - 55
+    if number >= 97 and number <= 102, return number - 87
+    return -1
+
+constant hex_digits = "0123456789ABCDEF"
+
+to uri_of path: Text returns Text
+    uri = "file://"
+    for letter in path
+        codes = text_bytes of letter
+        if count of codes is 1 and (is_letter letter or is_digit letter or letter is in "/-._~")
+            uri = "{uri}{letter}"
+            continue
+        for byte in codes
+            number = Int of byte
+            uri = "{uri}%{part of hex_digits from (number // 16) to (number // 16)}{part of hex_digits from (number % 16) to (number % 16)}"
+    return uri

@@ -1,6 +1,7 @@
 # What the compiler needs from the system and the library doesn't have.
 
 use input
+use lists
 use text
 
 foreign
@@ -15,6 +16,8 @@ foreign
     to become_program path: Text with words: List of Handle returns Int32 as execv
     to may_use path: Text by what: Int32 returns Int32 as access
     to read_link at path: Text into changing letters: List of UInt8 by size: Int returns Int as readlink
+    to wait_for changing place: WaitPlace with count_of_places: UInt64 by milliseconds: Int32 returns Int32 as poll
+    to read_letters from file: Int32 into changing letters: List of UInt8 by size: Int returns Int as read
     to split_in_two returns Int32 as fork
     to look_at_program number: Int32 into changing status: Int32 by options: Int32 returns Int32 as waitpid
     to stop_program number: Int32 with signal: Int32 returns Int32 as kill
@@ -46,6 +49,30 @@ public to complain page: Text
     size = count of (text_bytes of page)
     unsafe
         written = write_letters to 2 from page by size
+
+# What the system wants to know to wait for a file: its number, what to wait for, and what
+# happened.
+thing WaitPlace
+    file: Int32
+    asks: Int16
+    says: Int16
+
+# Whether something comes in within this many milliseconds. The end of the input counts too.
+# Below zero it waits for as long as it takes.
+public to has_input in milliseconds: Int returns Bool
+    place = WaitPlace(file: 0, asks: 1, says: 0)
+    unsafe
+        size = wait_for changing place with 1 by (Int32 of milliseconds)
+    return size is not 0
+
+# The next bytes of the input, as soon as there are any. None at its end.
+public to next_bytes returns List of UInt8
+    zero: UInt8 = 0
+    letters = filled with zero by 65536
+    unsafe
+        size = read_letters from 0 into changing letters by 65536
+    if size <= 0, return []
+    return items of letters from 0 to (size - 1)
 
 # Whether this is a link to another file or folder.
 public to is_link at path: Text returns Bool

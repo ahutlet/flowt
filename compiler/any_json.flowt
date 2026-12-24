@@ -1,0 +1,207 @@
+# JSON of any shape, to talk with editors.
+
+use text
+use "errors.flowt"
+
+public choice Json
+    JsonNull
+    JsonBool
+        value: Bool
+    # The digits as they were written, so that they go back the same.
+    JsonNumber
+        digits: Text
+    JsonText
+        page: Text
+    JsonList
+        items: List of Json
+    JsonThing
+        fields: List of JsonField
+
+public thing JsonField
+    name: Text
+    value: Json
+
+# How deep lists and things can be inside each other.
+constant deepest = 200
+
+# The field with this name. It is null if there is none, or if this has no fields.
+public to json_field name: Text in value: Json returns Json
+    if value is JsonThing
+        for field in value.fields
+            if field.name is name, return copy of field.value
+    return JsonNull
+
+public to json_words value: Json returns Text or nothing
+    if value is JsonText, return copy of value.page
+    return nothing
+
+public to json_number value: Json returns Int or nothing
+    if value is not JsonNumber, return nothing
+    number = Float from value.digits otherwise return nothing
+    if number < 0.0 or number > 1.0e15, return nothing
+    return Int of number
+
+public to json_items value: Json returns List of Json
+    if value is JsonList, return copy of value.items
+    return []
+
+public to number_json number: Int returns Json
+    return JsonNumber(digits: "{number}")
+
+public to text_json words: Text returns Json
+    return JsonText(page: copy of words)
+
+# One field for a thing.
+public to with_name name: Text about take value: Json returns JsonField
+    return JsonField(name: copy of name, value: give value)
+
+public to json_page value: Json returns Text
+    match value
+        JsonNull, return "null"
+        JsonBool, return "{value.value}"
+        JsonNumber, return copy of value.digits
+        JsonText, return json_letters of value.page
+        JsonList
+            parts: List of Text = []
+            for item in value.items
+                add (json_page item) to changing parts
+            return "[{joined from parts with ","}]"
+        JsonThing
+            parts: List of Text = []
+            for field in value.fields
+                add "{json_letters of field.name}:{json_page field.value}" to changing parts
+            return "{{{joined from parts with ","}}}"
+
+# Reading
+
+thing JsonReader
+    letters: List of Text
+    place: Int = 0
+
+public to json_from page: Text returns Json or fails
+    reader = JsonReader(letters: letters of page)
+    value = read_value in changing reader at 0 otherwise fail
+    skip_space in changing reader
+    if reader.place < count of reader.letters
+        fail "Something comes after the end."
+    return value
+
+to letter_now reader: JsonReader returns Text
+    if reader.place >= count of reader.letters, return ""
+    return copy of reader.letters[reader.place]
+
+to skip_space in changing reader: JsonReader
+    while (letter_now reader) is in [" ", "\n", "\r", "\t"]
+        reader.place = reader.place + 1
+
+# Whether this sign comes next. If so, the reader is behind it after that.
+to takes sign: Text in changing reader: JsonReader returns Bool
+    skip_space in changing reader
+    if (letter_now reader) is not sign, return false
+    reader.place = reader.place + 1
+    return true
+
+to read_word word: Text in changing reader: JsonReader returns nothing or fails
+    for letter in word
+        if (letter_now reader) is not letter, fail "This isn't JSON."
+        reader.place = reader.place + 1
+
+to read_value in changing reader: JsonReader at depth: Int returns Json or fails
+    skip_space in changing reader
+    if depth > deepest, fail "It is too deep."
+    letter = letter_now reader
+    if letter is "n"
+        read_word "null" in changing reader otherwise fail
+        return JsonNull
+    if letter is "t"
+        read_word "true" in changing reader otherwise fail
+        return JsonBool(value: true)
+    if letter is "f"
+        read_word "false" in changing reader otherwise fail
+        return JsonBool(value: false)
+    if letter is "\""
+        words = read_text in changing reader otherwise fail
+        return JsonText(page: give words)
+    if letter is "["
+        reader.place = reader.place + 1
+        items: List of Json = []
+        ends = takes "]" in changing reader
+        while not ends
+            item = read_value in changing reader at (depth + 1) otherwise fail
+            add give item to changing items
+            goes_on = takes "," in changing reader
+            if goes_on, continue
+            ends = takes "]" in changing reader
+            if not ends, fail "A list doesn't end."
+        return JsonList(items: give items)
+    if letter is "{{"
+        reader.place = reader.place + 1
+        fields: List of JsonField = []
+        ends = takes "}}" in changing reader
+        while not ends
+            skip_space in changing reader
+            name = read_text in changing reader otherwise fail
+            has_colon = takes ":" in changing reader
+            if not has_colon, fail "A field has no value."
+            value = read_value in changing reader at (depth + 1) otherwise fail
+            add JsonField(name: give name, value: give value) to changing fields
+            goes_on = takes "," in changing reader
+            if goes_on, continue
+            ends = takes "}}" in changing reader
+            if not ends, fail "A thing doesn't end."
+        return JsonThing(fields: give fields)
+    digits = ""
+    while (letter_now reader) is not "" and (letter_now reader) is in "0123456789-+.eE"
+        digits = "{digits}{letter_now reader}"
+        reader.place = reader.place + 1
+    number = Float from digits otherwise fail "This isn't JSON."
+    return JsonNumber(digits: give digits)
+
+to read_text in changing reader: JsonReader returns Text or fails
+    if (letter_now reader) is not "\"", fail "Here should be a text."
+    reader.place = reader.place + 1
+    page = ""
+    while true
+        letter = letter_now reader
+        if letter is "", fail "A text doesn't end."
+        reader.place = reader.place + 1
+        if letter is "\"", return page
+        if letter is not "\\"
+            page = "{page}{letter}"
+            continue
+        kind = letter_now reader
+        reader.place = reader.place + 1
+        if kind is "u"
+            number = read_code in changing reader otherwise fail
+            # Two codes together are one letter.
+            if number >= 55296 and number < 56320 and (letter_now reader) is "\\"
+                reader.place = reader.place + 2
+                low = read_code in changing reader otherwise fail
+                number = 65536 + (number - 55296) * 1024 + low - 56320
+            page = "{page}{letter from number otherwise "�"}"
+            continue
+        place = place of kind in "nrtbf\"\\/"
+        if place is nothing, fail "This isn't JSON."
+        meant = ["\n", "\r", "\t", letter from 8 otherwise "", letter from 12 otherwise "", "\"", "\\", "/"]
+        page = "{page}{meant[place]}"
+
+# Four digits of 4 bits each.
+to read_code in changing reader: JsonReader returns Int or fails
+    number = 0
+    for i in 1 to 4
+        letter = lowercase of (letter_now reader)
+        digit = place of letter in "0123456789abcdef"
+        if digit is nothing or letter is "", fail "This isn't JSON."
+        number = number * 16 + digit
+        reader.place = reader.place + 1
+    return number
+
+test "any JSON goes through"
+    page = "{{\"a\":[1,-2.5,true,null],\"b\":{{\"c\":\"x\\ny\"}}}}"
+    same = json_from page otherwise fail
+    check json_page same is page
+    value = json_from " {{ \"a\" : \"\\u00e9\\ud83d\\ude00\" }} " otherwise fail
+    check json_page value is "{{\"a\":\"é😀\"}}"
+    check json_from "[1,]" fails
+    check json_from "[1] 2" fails
+    check json_from "" fails
