@@ -6,13 +6,17 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-const PROGRAMS: [&str; 6] = [
+const PROGRAMS: [&str; 10] = [
     "n_body",
     "spectral_norm",
     "matrix",
     "sort",
     "number_map",
     "blur",
+    "words",
+    "trees",
+    "fib",
+    "collatz",
 ];
 const ROUNDS: usize = 7;
 

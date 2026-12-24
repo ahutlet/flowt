@@ -1,0 +1,18 @@
+# Halves a number if it is even, and takes three times the number and one if it is odd, until
+# it is 1. Finds the start up to three million that takes the most steps.
+
+best = 0
+most = 0
+for start in 1 to 3000000
+    n = start
+    steps = 0
+    while n is not 1
+        if n % 2 is 0
+            n = n // 2
+        else
+            n = 3 * n + 1
+        steps = steps + 1
+    if steps > most
+        most = steps
+        best = start
+print "{best} {most}"

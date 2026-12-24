@@ -89,17 +89,21 @@ lines. It builds itself.
 
 ## Speed
 
-The same six programs in Flowt and in C, both built by clang 23.1.5 with `-O3`,
+The same ten programs in Flowt and in C, both built by clang 23.1.5 with `-O3`,
 on an Intel i5-1135G7. The target is to be within 10% of C.
 
 | Program | Flowt | C | Flowt takes |
 |---|---|---|---|
 | n-body, 10 million steps | 0.30 s | 0.30 s | the same time |
-| spectral norm, size 3000 | 0.35 s | 0.35 s | the same time |
-| matrix multiplication, 700 by 700 | 0.26 s | 0.26 s | the same time |
+| spectral norm, size 3000 | 0.36 s | 0.35 s | the same time |
+| matrix multiplication, 700 by 700 | 0.27 s | 0.29 s | 9% less time |
 | quicksort, 10 million numbers | 0.86 s | 0.80 s | 8% longer |
-| map with 1 million numbers as keys | 0.28 s | 0.21 s | 35% longer |
-| blurring a picture | 0.19 s | 0.14 s | 39% longer |
+| map with 50,000 words as keys | 0.28 s | 0.24 s | 15% longer |
+| 20 trees with half a million parts | 0.35 s | 0.26 s | 34% longer |
+| map with 1 million numbers as keys | 0.29 s | 0.21 s | 36% longer |
+| blurring a picture | 0.19 s | 0.14 s | 36% longer |
+| Fibonacci with recursion | 0.99 s | 0.61 s | 63% longer |
+| Collatz, up to 3 million | 0.70 s | 0.42 s | 68% longer |
 
 Flowt checks every list position and every whole number that could grow too
 large, and C checks neither. [benchmarks](benchmarks) has the programs and

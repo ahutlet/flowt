@@ -21,8 +21,16 @@ cd "$root/editors/tree-sitter-flowt"
 cp -r . "$work/grammar"
 (cd "$work/grammar" && $tree_sitter generate > /dev/null)
 cmp src/parser.c "$work/grammar/src/parser.c" || { echo "Run tree-sitter generate."; exit 1; }
-# Those that are wrong on purpose are in tests/reject.
-find "$root" -name "*.flowt" -not -path "*/reject/*" -not -path "*/target/*" > "$work/files"
+# Those in tests/reject are wrong on purpose. So are those in tests/fix, which have the right
+# program beside them.
+find "$root" -name "*.flowt" -not -path "*/reject/*" -not -path "*/fix/*" \
+    -not -path "*/target/*" > "$work/files"
+mkdir -p "$work/fixed"
+for file in "$root"/tests/fix/*.fixed; do
+    copy="$work/fixed/$(basename "$file" .fixed).flowt"
+    cp "$file" "$copy"
+    echo "$copy" >> "$work/files"
+done
 $tree_sitter parse -q --paths "$work/files"
 for query in ../zed/languages/flowt/*.scm ../helix/queries/flowt/*.scm; do
     $tree_sitter query "$query" "$root/examples/small_inn.flowt" > /dev/null

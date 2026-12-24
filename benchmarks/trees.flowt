@@ -1,0 +1,21 @@
+# Makes trees, counts their parts and throws them away.
+
+thing Tree
+    left: Tree or nothing = nothing
+    right: Tree or nothing = nothing
+
+to tree_of depth: Int returns Tree
+    if depth is 0, return Tree()
+    return Tree(left: tree_of (depth - 1), right: tree_of (depth - 1))
+
+to size_of tree: Tree returns Int
+    size = 1
+    if tree.left is not nothing, size = size + (size_of tree.left)
+    if tree.right is not nothing, size = size + (size_of tree.right)
+    return size
+
+total = 0
+for round in 1 to 20
+    tree = tree_of 18
+    total = total + (size_of tree)
+print total

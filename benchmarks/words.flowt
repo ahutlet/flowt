@@ -1,0 +1,13 @@
+# Counts how often each word comes up, in a map with texts as its keys.
+
+counts: Map of Text to Int = []
+seed = 42
+for i in 1 to 3000000
+    seed = (seed * 1103515245 + 12345) % 2147483648
+    word = "word{seed // 1024 % 50000}"
+    counts[word] = (counts[word] otherwise 0) + 1
+
+most = 0
+for word, times in counts
+    if times > most, most = times
+print "{count of counts} {most}"
