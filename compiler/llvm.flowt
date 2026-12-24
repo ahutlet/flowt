@@ -46,7 +46,7 @@ public to llvm_text machine: Machine returns Text
     put_global "@flowt_no_value = {hidden}constant [65536 x i8] zeroinitializer" to changing writer
     write_message "E0903" at "memory" about "The program ran out of memory, so it stopped." by hidden in machine with changing writer
     write_message "E0904" at "output" about "The program's output couldn't be written, so it stopped." by hidden in machine with changing writer
-    write_message "E0909" at "nested" about "Lists are inside each other too deeply to follow, so the program stopped." by hidden in machine with changing writer
+    write_message "E0909" at "nested" about "Lists or things are inside each other too deeply to follow, so the program stopped." by hidden in machine with changing writer
     for type in 0 to count of machine.types.entries - 1
         kind = kind_of type in machine.types
         if (kind is ThingKind or kind is ChoiceKind) and not (is_open type in machine.types)

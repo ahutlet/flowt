@@ -1559,7 +1559,7 @@ Fix: check that the "count of" the list is not 0 first.
 
 ### E0909
 
-Lists inside each other, too deep to follow.
+Lists or things inside each other, too deep to follow.
 
 ### E0910
 

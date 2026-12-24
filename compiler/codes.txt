@@ -152,6 +152,6 @@ E0905  Functions kept calling each other until there was no room left.
 E0906  A position that isn't in the list.
 E0907  A conversion whose result doesn't fit.
 E0908  The average, smallest or largest of nothing.
-E0909  Lists inside each other, too deep to follow.
+E0909  Lists or things inside each other, too deep to follow.
 E0910  The program itself says `fail`.
 E0911  Something in a test that isn't true.
