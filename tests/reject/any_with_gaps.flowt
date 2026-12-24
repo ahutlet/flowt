@@ -1,0 +1,35 @@
+# error: E0223 line 27
+# error: E0223 line 28
+# error: E0223 line 29
+# error: E0223 line 30
+# error: E0223 line 31
+# error: E0223 line 35
+# A list that has no gaps isn't a list with gaps, also if the function works with any type.
+to first_of list: List of (any Item or nothing) returns Item or nothing
+    return copy of list[0]
+
+to add_gap to changing list: List of (any Item or nothing)
+    add nothing to changing list
+
+to first_or usual: any Item in list: List of (Item or nothing) returns Item
+    return copy of list[0] otherwise copy of usual
+
+to size_of map: Map of any Key to List of (any Item or nothing) returns Int
+    return count of map
+
+thing Box of any Item
+    item: Item
+
+to opened box: Box of (any Item or nothing) returns Item or nothing
+    return copy of box.item
+
+numbers = [7, 8, 9]
+print first_of numbers otherwise 0
+add_gap to changing numbers
+print first_or 1 in numbers
+print size_of ["a": [1]]
+print (opened Box(item: 1)) otherwise 0
+gaps: Set of Int = [1]
+to size_of_set set: Set of (any Item or nothing) returns Int
+    return count of set
+print size_of_set gaps

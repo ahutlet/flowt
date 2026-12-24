@@ -250,11 +250,19 @@ public to fits_any written: WrittenType to type: Int about any: List of Named by
 to fits_name name: Text to type: Int about any: List of Named by changing known: Map of Text to Int at written: WrittenType with world: World in changing checker: Checker returns Bool
     if has_named name in any
         if type is nothing_type, return false
+        # An empty list doesn't say what it is for.
+        if says_nothing type in checker.types, return true
         first = known[name] otherwise type
         known[name] = first
         return is_same_type first with type in checker.types
     holds = type_for written with world in changing checker
     return accepts holds from type in checker.types
+
+# Whether this is the type of something like [] or [nothing].
+public to says_nothing type: Int in types: Types returns Bool
+    if type is nothing_type or is_unknown_type type in types, return true
+    item = item_of type in types
+    return item is not nothing and says_nothing item in types
 
 # The same for the type of a function. Its types have to be exactly the same, because its
 # caller only knows the written ones.

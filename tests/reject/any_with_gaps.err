@@ -1,0 +1,24 @@
+E0223 tests/reject/any_with_gaps.flowt line 27
+    print first_of numbers otherwise 0
+                   ^^^^^^^
+first_of needs a List of (Int or nothing) for list, but this is a List of Int.
+E0223 tests/reject/any_with_gaps.flowt line 28
+    add_gap to changing numbers
+                        ^^^^^^^
+add_gap needs a List of (Int or nothing) for list, but this is a List of Int.
+E0223 tests/reject/any_with_gaps.flowt line 29
+    print first_or 1 in numbers
+                        ^^^^^^^
+first_or needs a List of (Int or nothing) for list, but this is a List of Int.
+E0223 tests/reject/any_with_gaps.flowt line 30
+    print size_of ["a": [1]]
+                  ^^^^^^^^^^
+size_of needs a Map of Text to List of (Int or nothing) for map, but this is a Map of Text to List of Int.
+E0223 tests/reject/any_with_gaps.flowt line 31
+    print (opened Box(item: 1)) otherwise 0
+                  ^^^^^^^^^^^^
+opened needs a Box of (Int or nothing) for box, but this is a Box of Int.
+E0223 tests/reject/any_with_gaps.flowt line 35
+    print size_of_set gaps
+                      ^^^^
+size_of_set needs a Set of (Int or nothing) for set, but this is a Set of Int.

@@ -1,0 +1,48 @@
+# Values that may be missing, in functions and things for any type.
+use json
+use lists
+
+to is_there value: any Item or nothing returns Bool
+    return value is not nothing
+
+to is_like value: any Item or nothing with other: Item returns Bool
+    return value is not nothing and value is other
+
+to swap changing first: any Item with changing second: Item
+    kept = give first
+    first = give second
+    second = give kept
+
+thing Pair of any Item
+    left: Item
+    right: Item
+
+# What says the type can come after what leaves it open.
+print is_like nothing with 3
+print is_like 3 with 3
+number: Int or nothing = nothing
+print is_there number
+pair = Pair(left: [], right: [1])
+print pair
+
+# What a function changes has the type that it was written with, also while the value is
+# known to be there.
+age: Int or nothing = 4
+read_json "null" into changing age otherwise fail
+print age is nothing
+one: Int or nothing = 1
+two: Int or nothing = nothing
+swap changing one with changing two
+print "{one is nothing} {two otherwise 0}"
+
+# What it only looks at fits a list with gaps.
+gaps: List of (Int or nothing) = [nothing, 3]
+wanted: Int or nothing = 3
+print (position of wanted in gaps) otherwise -1
+print (position of 3 in gaps) otherwise -1
+
+to first_of list: List of (any Item or nothing) returns Item or nothing
+    return copy of list[0]
+
+# A list that is only written there has the gaps that it needs.
+print (first_of [7, 8]) otherwise 0

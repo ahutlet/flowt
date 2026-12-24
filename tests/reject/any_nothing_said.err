@@ -1,0 +1,35 @@
+E0248 tests/reject/any_nothing_said.flowt line 26
+    print is_there nothing
+                   ^^^^^^^
+Nothing here says what value is when it is there.
+Fix: store it in a name with its type first, such as "value: Int or nothing = nothing".
+E0239 tests/reject/any_nothing_said.flowt line 27
+    print size_of []
+                  ^^
+This list is empty, so Flowt can't tell what it will hold.
+Fix: write its type where it is first stored: "names: List of Text = []".
+E0265 tests/reject/any_nothing_said.flowt line 28
+    box = Box(item: [])
+          ^^^
+Nothing here says what Item is in this Box.
+Fix: write its type where it is stored, like "name: Box of Int = ...", with the right type in place of Int.
+E0265 tests/reject/any_nothing_said.flowt line 29
+    gap = Box(item: [nothing])
+          ^^^
+Nothing here says what Item is in this Box.
+Fix: write its type where it is stored, like "name: Box of Int = ...", with the right type in place of Int.
+E0248 tests/reject/any_nothing_said.flowt line 29
+    gap = Box(item: [nothing])
+                    ^^^^^^^^^
+This list only has nothing in it, so Flowt can't tell what else it will hold.
+Fix: write its type where it is first stored: "gap: List of (Text or nothing) = ...".
+E0265 tests/reject/any_nothing_said.flowt line 30
+    row = Row(items: [[]])
+          ^^^
+Nothing here says what Item is in this Row.
+Fix: write its type where it is stored, like "name: Row of Int = ...", with the right type in place of Int.
+E0265 tests/reject/any_nothing_said.flowt line 31
+    here = Here(item: [])
+           ^^^^
+Nothing here says what Item is in this Found.
+Fix: write its type where it is stored, like "name: Found of Int = ...", with the right type in place of Int.

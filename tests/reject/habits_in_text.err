@@ -1,0 +1,20 @@
+E0107 tests/reject/habits_in_text.flowt line 7
+    print "{{{"a": 1}}}"
+                 ^
+Only one value fits between { and }.
+Fix: give each value its own braces: "{a} {b}".
+E0101 tests/reject/habits_in_text.flowt line 8
+    print "{?}"
+            ^
+Flowt doesn't use the symbol ?.
+Fix: choose with "if": store the usual value first, and the other one under the "if".
+E0101 tests/reject/habits_in_text.flowt line 9
+    print "{!size}"
+            ^
+Flowt doesn't use ! here.
+Fix: write "not".
+E0101 tests/reject/habits_in_text.flowt line 10
+    print "{'a'}"
+            ^
+Flowt doesn't use ' here.
+Fix: put text between double quotes: "like this".

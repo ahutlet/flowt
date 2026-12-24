@@ -97,24 +97,38 @@ to with_anything written: Text returns Text
 
 # In which order the arguments of a function for any type are looked at. What is only
 # written, such as a number, adapts to the others, and whole numbers to decimal ones. A
-# function without written types gets them from the others.
-to argument_order arguments: List of Expression with world: World in changing checker: Checker returns List of Int
+# function without written types gets them from the others. "nothing" and an empty list say
+# nothing about a type.
+to argument_order arguments: List of Expression to header: Int with world: World in changing checker: Checker returns List of Int
     ranks: List of Int = []
-    for argument in arguments
+    for i, argument in arguments
         natural = natural_type of argument in changing checker
         rank = 0
         if natural is nothing
+            # A list of numbers and gaps says more than a number that is known to be there.
+            if is_any_itself i in header with world, rank = 1
             if (named_function argument with world in checker) is not nothing
-                rank = 3
+                rank = 4
+        else if says_nothing natural in checker.types
+            rank = 5
         else
-            rank = 2
-            if is_decimals natural in checker.types, rank = 1
+            rank = 3
+            if is_decimals natural in checker.types, rank = 2
         add rank to changing ranks
     order: List of Int = []
-    for rank in 0 to 3
+    for rank in 0 to 5
         for i, own in ranks
             if own is rank, add i to changing order
     return order
+
+# Whether a parameter is of any type, and not a list of them or the like.
+to is_any_itself i: Int in header: Int with world: World returns Bool
+    written = copy of world.headers.list[header].parameters[i].written_type
+    if written is nothing, return false
+    match written.kind
+        AnyType, return true
+        NamedType, return has_named written.kind.name in world.headers.list[header].any
+        else, return false
 
 # Checks a call.
 public to check_call id: Int at span: Span to arguments: List of Expression by handles: Handles with world: World in changing checker: Checker returns Typed
@@ -123,7 +137,7 @@ public to check_call id: Int at span: Span to arguments: List of Expression by h
     known: Map of Text to Int = []
     order: List of Int = []
     if is_any
-        order = argument_order arguments with world in changing checker
+        order = argument_order arguments to header with world in changing checker
     else
         for i in 0 to count of arguments - 1
             add i to changing order
@@ -170,16 +184,22 @@ to check_argument written: Expression at i: Int to id: Int by changing known: Ma
     # What a function changes it may look at too.
     if mode is Change and written.kind is WrittenName
         add copy of written.kind.name to changing checker.frame.used
+    first_error = count of checker.errors
     argument = unknown_value at written.span
     if mode is Change
         place = changing_place written with world in changing checker
         if place is not nothing
             argument = give place
             # It gets the whole place if it may store nothing there.
+            gets_whole = false
             if type is not nothing
-                if is_maybe type in checker.types
-                    argument = whole_place give argument
-                    check_can_change argument with world in changing checker
+                gets_whole = is_maybe type in checker.types
+            else if is_any_itself i in header with world
+                # Things that are compared have to be there.
+                gets_whole = count of world.headers.list[header].compares is 0
+            if gets_whole
+                argument = whole_place give argument
+                check_can_change argument with world in changing checker
     else if type is not nothing
         argument = typed_next_to written about type with world in changing checker
     else
@@ -192,19 +212,23 @@ to check_argument written: Expression at i: Int to id: Int by changing known: Ma
             if not (starts source with "any ")
                 words = with_an (with_anything source)
             add_error Report(code: "E0223", span: argument.span, message: "{shown_name of world.headers.list[header]} needs {words} for {world.headers.list[header].parameters[i].name}, but this is {described argument.type in checker.types}.") in changing checker
-            argument = unknown_value at argument.span
+            return CheckedArgument(argument: Argument(mode: mode, value: unknown_value at argument.span), type: unknown_type)
         found = known_type world.headers.list[header].parameters[i].written_type about world.headers.list[header].any from known with world in changing checker
-        own = found otherwise unknown_type
-        if mode is not Change
-            argument = fitted give argument about own in checker
-        else if is_maybe own in checker.types
+        if found is nothing
+            # "nothing" and an empty list don't say what they are for.
+            if count of checker.errors is first_error
+                parameter = copy of world.headers.list[header].parameters[i].name
+                add_error Report(code: "E0248", span: argument.span, message: "Nothing here says what {parameter} is when it is there.", fix: "store it in a name with its type first, such as \"{parameter}: Int or nothing = nothing\".") in changing checker
+            return CheckedArgument(argument: Argument(mode: mode, value: unknown_value at argument.span), type: unknown_type)
+        # Now that the type is known, the value has to fit it like any other.
+        type = found
+        natural = natural_type of written in changing checker
+        if natural is not nothing and mode is Look
+            forget_errors from first_error in changing checker
+            argument = typed_next_to written about found with world in changing checker
+        if mode is Change and is_maybe found in checker.types
             argument = whole_place give argument
             check_can_change argument with world in changing checker
-            # Something that is always there has no room to say that it is missing.
-            if argument.type is not unknown_type and not (is_same_type own with argument.type in checker.types)
-                add_error Report(code: "E0223", span: argument.span, message: "{shown_name of world.headers.list[header]} needs {described own in checker.types} for {world.headers.list[header].parameters[i].name}, but this is {described argument.type in checker.types}.") in changing checker
-                argument = unknown_value at argument.span
-        return CheckedArgument(argument: Argument(mode: mode, value: give argument), type: own)
     name = copy of world.headers.list[header].parameters[i].name
     function = copy of world.headers.list[header].name
     if type is nothing and argument.type is nothing_type

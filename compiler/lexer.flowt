@@ -418,13 +418,13 @@ to hexadecimal of number: Int returns Text
 # Whether what comes now follows a type, as in "Int?".
 to is_after_type lexer: Lexer returns Bool
     size = count of lexer.tokens
-    if size is lexer.line_first, return false
+    if size is 0 or size <= lexer.line_first, return false
     return lexer.tokens[size - 1].kind is TypeName
 
 # Whether a value should come now, going by what is before this place on the line.
 to is_value_next lexer: Lexer returns Bool
     size = count of lexer.tokens
-    if size is lexer.line_first, return false
+    if size is 0 or size <= lexer.line_first, return false
     last = size - 1
     match lexer.tokens[last].kind
         Symbol, return lexer.tokens[last].kind.symbol is in ["=", "(", "[", ",", ":"]

@@ -1,0 +1,31 @@
+# error: E0248 line 26
+# error: E0239 line 27
+# error: E0265 line 28
+# error: E0265 line 29
+# error: E0248 line 29
+# error: E0265 line 30
+# error: E0265 line 31
+# Nothing says which type it is about.
+to is_there value: any Item or nothing returns Bool
+    return value is not nothing
+
+to size_of list: List of any Item returns Int
+    return count of list
+
+thing Box of any Item
+    item: Item
+
+thing Row of any Item
+    items: List of Item
+
+choice Found of any Item
+    Here
+        item: Item
+    Nowhere
+
+print is_there nothing
+print size_of []
+box = Box(item: [])
+gap = Box(item: [nothing])
+row = Row(items: [[]])
+here = Here(item: [])
