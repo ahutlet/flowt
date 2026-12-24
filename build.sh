@@ -22,7 +22,7 @@ start() {
     libraries=
     [ "$(uname -s)" = Darwin ] || libraries="-ldl -lm"
     # shellcheck disable=SC2086
-    clang -O1 -Wno-override-module -pthread build/starter/flowt.ll build/starter/flowt.c -o build/starter/flowt $libraries
+    clang -O1 -Wno-override-module -pthread build/starter/*.ll build/starter/flowt.c -o build/starter/flowt $libraries
     with=$root/build/starter/flowt
 }
 
@@ -48,14 +48,14 @@ build "$root/build/first/flowt" build/second
 
 # Both came from the same source, so they have to agree on it.
 build/first/flowt llvm "$main" build/first/flowt.ll
-build/second/flowt llvm "$main" build/second/flowt.ll build/second/flowt.c
+build/second/flowt llvm "$main" build/second/flowt.ll build/second/flowt.c build/second/part.ll
 if ! cmp -s build/first/flowt.ll build/second/flowt.ll; then
     echo "The compiler that was built with itself writes something else, so it isn't right." >&2
     exit 1
 fi
 mv build/second/flowt build/flowt
 if [ "${1:-}" = --renew ]; then
-    tar -czf compiler/starter.tar.gz -C build/second flowt.ll flowt.c
+    tar -czf compiler/starter.tar.gz -C build/second flowt.ll flowt.c part.ll
     ls -l compiler/starter.tar.gz
 fi
 echo "build/flowt is ready."

@@ -16,7 +16,7 @@ trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/flowt/bin" "$work/flowt/docs"
 
 # The text for clang is the same for every computer.
-build/flowt llvm compiler/flowt.flowt "$work/flowt.ll" "$work/flowt.c"
+build/flowt llvm compiler/flowt.flowt "$work/flowt.ll" "$work/flowt.c" "$work/part.ll"
 libraries="-lm"
 case $name in
     # Without anything from the system, so that it runs on any Linux.
@@ -26,7 +26,7 @@ case $name in
     *) echo "There is no release for $name." >&2; exit 1 ;;
 esac
 # shellcheck disable=SC2086
-clang -O3 -Wno-override-module -pthread $target "$work/flowt.ll" "$work/flowt.c" -o "$work/flowt/bin/flowt" $libraries
+clang -O3 -Wno-override-module -pthread $target "$work/flowt.ll" "$work/flowt.c" "$work/part.ll" -o "$work/flowt/bin/flowt" $libraries
 
 # Only what is in the repository, and not what was built beside it.
 git ls-files examples library runtime skills | while read -r file; do

@@ -443,347 +443,6 @@ static char *whole_digits(int64_t value, bool has_sign, char room[WHOLE_ROOM]) {
     return at;
 }
 
-/* Decimal numbers
- *
- * A decimal prints as the shortest digits that read back as the same number.
- * Short ones take a quick path. The rest use exact arithmetic on large whole
- * numbers: Steele and White's method, as improved by Burger and Dybvig in
- * "Printing Floating-Point Numbers Quickly and Accurately" (1996).
- */
-
-enum {
-    BIG_PARTS = 40, /* 1280 bits; the largest value needed is under 1130 */
-    MOST_DIGITS = 17,
-    DECIMAL_ROOM = 32,
-    ROUNDED_ROOM = 340, /* the largest has 309 digits before the point */
-};
-
-typedef struct {
-    uint32_t parts[BIG_PARTS]; /* smallest first */
-    int count;
-} Big;
-
-static void big_set(Big *big, uint64_t value) {
-    big->count = 0;
-    for (; value != 0; value >>= 32) {
-        big->parts[big->count++] = (uint32_t)value;
-    }
-}
-
-static void big_multiply(Big *big, uint32_t by) {
-    uint64_t carry = 0;
-    for (int i = 0; i < big->count; i++) {
-        carry += (uint64_t)big->parts[i] * by;
-        big->parts[i] = (uint32_t)carry;
-        carry >>= 32;
-    }
-    if (carry != 0) {
-        big->parts[big->count++] = (uint32_t)carry;
-    }
-}
-
-static void big_multiply_power(Big *big, uint32_t base, int power) {
-    for (; power > 0; power--) {
-        big_multiply(big, base);
-    }
-}
-
-static void big_shift(Big *big, int bits) {
-    for (; bits >= 31; bits -= 31) {
-        big_multiply(big, (uint32_t)1 << 31);
-    }
-    big_multiply(big, (uint32_t)1 << bits);
-}
-
-static int big_compare(const Big *a, const Big *b) {
-    if (a->count != b->count) {
-        return a->count < b->count ? -1 : 1;
-    }
-    for (int i = a->count - 1; i >= 0; i--) {
-        if (a->parts[i] != b->parts[i]) {
-            return a->parts[i] < b->parts[i] ? -1 : 1;
-        }
-    }
-    return 0;
-}
-
-static void big_add(Big *a, const Big *b) {
-    uint64_t carry = 0;
-    for (int i = 0; i < b->count || carry != 0; i++) {
-        if (i == a->count) {
-            a->parts[a->count++] = 0;
-        }
-        carry += (uint64_t)a->parts[i] + (i < b->count ? b->parts[i] : 0);
-        a->parts[i] = (uint32_t)carry;
-        carry >>= 32;
-    }
-}
-
-/* Needs a >= b. */
-static void big_subtract(Big *a, const Big *b) {
-    int64_t carry = 0;
-    for (int i = 0; i < a->count; i++) {
-        carry += (int64_t)a->parts[i] - (i < b->count ? b->parts[i] : 0);
-        a->parts[i] = (uint32_t)carry;
-        carry >>= 32;
-    }
-    while (a->count > 0 && a->parts[a->count - 1] == 0) {
-        a->count--;
-    }
-}
-
-/* Compares a + b with c. */
-static int big_compare_sum(const Big *a, const Big *b, const Big *c) {
-    Big sum = *a;
-    big_add(&sum, b);
-    return big_compare(&sum, c);
-}
-
-/* The digits d1 d2 d3... and `point` such that value = 0.d1d2d3... * 10^point.
- * The value is fraction * 2^exponent. `uneven` is for powers of two, where the
- * numbers below are half as far apart. Returns how many digits there are. */
-static int exact_digits(uint64_t fraction, int exponent, int uneven, char *digits, int *point) {
-    /* value = rest / scale. Anything closer to it than `below` or `above`
-     * reads back as the same number. */
-    Big rest, scale, below, above;
-    bool even = (fraction & 1) == 0;
-
-    big_set(&rest, fraction);
-    big_set(&scale, 1);
-    big_set(&below, 1);
-    big_set(&above, 1);
-    big_shift(&rest, 1 + uneven + (exponent > 0 ? exponent : 0));
-    big_shift(&scale, 1 + uneven + (exponent < 0 ? -exponent : 0));
-    big_shift(&below, exponent > 0 ? exponent : 0);
-    big_shift(&above, uneven + (exponent > 0 ? exponent : 0));
-
-    /* Estimate the power of ten from the power of two. The estimate is never
-     * too high, and the loop raises it until it is right. */
-    int bits = 64 - __builtin_clzll(fraction) + exponent;
-    int power = (int)(((int64_t)(bits - 1) * 1233) >> 12);
-    if (power >= 0) {
-        big_multiply_power(&scale, 10, power);
-    } else {
-        big_multiply_power(&rest, 10, -power);
-        big_multiply_power(&below, 10, -power);
-        big_multiply_power(&above, 10, -power);
-    }
-    for (;;) {
-        int compared = big_compare_sum(&rest, &above, &scale);
-        if (compared < 0 || (compared == 0 && !even)) {
-            break;
-        }
-        big_multiply(&scale, 10);
-        power++;
-    }
-    *point = power;
-
-    int count = 0;
-    for (;;) {
-        big_multiply(&rest, 10);
-        big_multiply(&below, 10);
-        big_multiply(&above, 10);
-        int digit = 0;
-        while (big_compare(&rest, &scale) >= 0) {
-            big_subtract(&rest, &scale);
-            digit++;
-        }
-        int low = big_compare(&rest, &below);
-        int high = big_compare_sum(&rest, &above, &scale);
-        bool can_end_here = low < 0 || (low == 0 && even);
-        bool can_round_up = high > 0 || (high == 0 && even);
-        if (can_end_here || can_round_up) {
-            if (can_end_here && can_round_up) {
-                /* Both read back, so take the closer one. */
-                can_round_up = big_compare_sum(&rest, &rest, &scale) >= 0;
-            }
-            digits[count++] = (char)('0' + digit + can_round_up);
-            return count;
-        }
-        digits[count++] = (char)('0' + digit);
-    }
-}
-
-/* Finds up to 15 digits by trying 0, 1, 2... places after the point. A whole
- * number below 2^53 divided by a power of ten up to 10^22 is rounded the same
- * way reading is, so if the division gives the value back, reading will too.
- * Different decimals of 15 digits never read as the same number, so the first
- * one found is the shortest. Returns 0 if there is none. */
-static int quick_digits(double value, char *digits, int *point) {
-    if (value < 1e-5 || value >= 1e15) {
-        return 0;
-    }
-    double power = 1;
-    for (int places = 0; places <= 19; places++, power *= 10) {
-        double scaled = value * power;
-        if (scaled >= 1e15) {
-            return 0;
-        }
-        int64_t whole = (int64_t)(scaled + 0.5);
-        if (whole != 0 && (double)whole / power == value) {
-            char room[WHOLE_ROOM];
-            char *start = whole_digits(whole, true, room);
-            int count = (int)(room + WHOLE_ROOM - start);
-            memcpy(digits, start, (size_t)count);
-            *point = count - places;
-            while (digits[count - 1] == '0') {
-                count--;
-            }
-            return count;
-        }
-    }
-    return 0;
-}
-
-/* The shortest digits of a number above zero, as in exact_digits. A small one
- * is a Float32, which needs fewer digits to read back as itself. */
-static int shortest_digits(double value, bool small, char *digits, int *point) {
-    int count = small ? 0 : quick_digits(value, digits, point);
-    if (count != 0) {
-        return count;
-    }
-    uint64_t bits;
-    int fraction_bits;
-    int exponent;
-    if (small) {
-        float exact = (float)value;
-        uint32_t small_bits;
-        memcpy(&small_bits, &exact, sizeof small_bits);
-        bits = small_bits;
-        fraction_bits = 23;
-        exponent = (int)(bits >> 23);
-    } else {
-        memcpy(&bits, &value, sizeof bits);
-        fraction_bits = 52;
-        exponent = (int)(bits >> 52);
-    }
-    int lowest = small ? -149 : -1074;
-    uint64_t one = (uint64_t)1 << fraction_bits;
-    uint64_t fraction = bits & (one - 1);
-    if (exponent == 0) {
-        return exact_digits(fraction, lowest, 0, digits, point);
-    }
-    int uneven = fraction == 0 && exponent > 1;
-    return exact_digits(fraction | one, exponent - 1 + lowest, uneven, digits, point);
-}
-
-/* Writes the values that have no digits. Returns 0 for all others. */
-static int write_special(double value, char *out) {
-    const char *word = value != value          ? "nan"
-                       : value == __builtin_inf()  ? "infinity"
-                       : value == -__builtin_inf() ? "-infinity"
-                                                   : "";
-    size_t length = strlen(word);
-    memcpy(out, word, length);
-    return (int)length;
-}
-
-/* Writes `value` the way Flowt prints it and returns the length. */
-static int write_decimal(double value, bool small, char out[DECIMAL_ROOM]) {
-    int special = write_special(value, out);
-    if (special != 0) {
-        return special;
-    }
-    char *at = out;
-    if (__builtin_signbit(value)) {
-        *at++ = '-';
-        value = -value;
-    }
-    if (value == 0) {
-        memcpy(at, "0.0", 3);
-        return (int)(at + 3 - out);
-    }
-
-    char digits[MOST_DIGITS + 1];
-    int point;
-    int count = shortest_digits(value, small, digits, &point);
-
-    int power = 0;
-    if (point < -4 || point > 16) {
-        power = point - 1;
-        point = 1;
-    }
-    if (point <= 0) {
-        *at++ = '0';
-        *at++ = '.';
-        for (int i = point; i < 0; i++) {
-            *at++ = '0';
-        }
-    }
-    int places = count > point ? count : point;
-    for (int i = 0; i < places; i++) {
-        *at++ = i < count ? digits[i] : '0';
-        if (i + 1 == point) {
-            *at++ = '.';
-        }
-    }
-    if (point >= count) {
-        *at++ = '0';
-    }
-    if (power != 0) {
-        *at++ = 'e';
-        char room[WHOLE_ROOM];
-        char *start = whole_digits(power, true, room);
-        size_t length = (size_t)(room + WHOLE_ROOM - start);
-        memcpy(at, start, length);
-        at += length;
-    }
-    return (int)(at - out);
-}
-
-/* Writes `value` with exactly `places` digits after the point. It rounds the
- * digits Flowt would print, so what people see is what gets rounded: 1.005
- * becomes 1.01, although the stored number is a little less than 1.005. */
-static int write_rounded(double value, bool small, int places, char out[ROUNDED_ROOM]) {
-    int special = write_special(value, out);
-    if (special != 0) {
-        return special;
-    }
-    char digits[MOST_DIGITS + 1];
-    int point = 0;
-    int count = 0;
-    bool negative = value < 0;
-    if (value != 0) {
-        count = shortest_digits(negative ? -value : value, small, digits, &point);
-    }
-
-    int keep = point + places;
-    if (keep < 0) {
-        count = 0;
-    } else if (keep < count) {
-        bool up = digits[keep] >= '5';
-        count = keep;
-        while (up && count > 0 && digits[count - 1] == '9') {
-            count--;
-        }
-        if (up && count > 0) {
-            digits[count - 1]++;
-        } else if (up) {
-            digits[count++] = '1';
-            point++;
-        }
-    }
-
-    char *at = out;
-    if (negative && count > 0) {
-        *at++ = '-';
-    }
-    if (point <= 0 || count == 0) {
-        *at++ = '0';
-    } else {
-        for (int i = 0; i < point; i++) {
-            *at++ = i < count ? digits[i] : '0';
-        }
-    }
-    if (places > 0) {
-        *at++ = '.';
-    }
-    for (int i = point; i < point + places; i++) {
-        *at++ = i >= 0 && i < count ? digits[i] : '0';
-    }
-    return (int)(at - out);
-}
-
 /* Output */
 
 void flowt_print_letters(const char *letters, int64_t length) {
@@ -798,16 +457,6 @@ void flowt_print_whole(int64_t value, bool has_sign) {
     char room[WHOLE_ROOM];
     char *start = whole_digits(value, has_sign, room);
     write_out(start, room + WHOLE_ROOM - start);
-}
-
-void flowt_print_decimal(double value, bool small) {
-    char out[DECIMAL_ROOM];
-    write_out(out, write_decimal(value, small, out));
-}
-
-void flowt_print_rounded(double value, bool small, int64_t places) {
-    char out[ROUNDED_ROOM];
-    write_out(out, write_rounded(value, small, (int)places, out));
 }
 
 void flowt_print_bool(bool value) {
@@ -865,14 +514,17 @@ void flowt_text_add_whole(Text *text, int64_t value, bool has_sign) {
     flowt_text_add_letters(text, start, room + WHOLE_ROOM - start);
 }
 
+/* Adds a decimal with so many digits after the point, or with as many as it needs for a
+ * number below zero. This is in library/decimals.flowt, and the compiler gives it to every
+ * program. */
+void flowt_decimal(Text *text, double value, bool small, int64_t places);
+
 void flowt_text_add_decimal(Text *text, double value, bool small) {
-    char out[DECIMAL_ROOM];
-    flowt_text_add_letters(text, out, write_decimal(value, small, out));
+    flowt_decimal(text, value, small, -1);
 }
 
 void flowt_text_add_rounded(Text *text, double value, bool small, int64_t places) {
-    char out[ROUNDED_ROOM];
-    flowt_text_add_letters(text, out, write_rounded(value, small, (int)places, out));
+    flowt_decimal(text, value, small, places);
 }
 
 void flowt_text_add_bool(Text *text, bool value) {
@@ -892,6 +544,18 @@ void flowt_text_free(Text *text) {
     if (text->room > 0) {
         release((char *)text->letters);
     }
+}
+
+void flowt_print_rounded(double value, bool small, int64_t places) {
+    Text text;
+    flowt_text_start(&text);
+    flowt_decimal(&text, value, small, places);
+    write_out(text.letters, text.length);
+    flowt_text_free(&text);
+}
+
+void flowt_print_decimal(double value, bool small) {
+    flowt_print_rounded(value, small, -1);
 }
 
 bool flowt_text_equal(const Text *a, const Text *b) {

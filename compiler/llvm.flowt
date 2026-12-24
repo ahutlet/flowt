@@ -21,8 +21,10 @@ constant mark_lines = "!0 = !{{!2, !2, i64 0}}\n!1 = !{{!3, !3, i64 0}}\n!2 = !{
 public to new_machine take program: LowProgram with take types: Types in take sources: Sources by take options: Options returns Machine
     guarded = is_guarded program
     names = machine_names types
+    tables = tables_from changing program
     return Machine(
         program: give program,
+        tables: give tables,
         types: give types,
         sources: give sources,
         options: give options,
@@ -32,6 +34,25 @@ public to new_machine take program: LowProgram with take types: Types in take so
         count_mark: letter from 57345 otherwise "",
         reason_mark: letter from 57346 otherwise "",
     )
+
+# Takes the constants that are lists of known values out of the steps at the start of the
+# program. They can be a part of the program itself, so nothing has to make them.
+to tables_from changing program: LowProgram returns Map of Int to List of KnownItem
+    tables: Map of Int to List of KnownItem = []
+    if count of program.functions is 0, return tables
+    for block in 0 to count of program.functions[0].blocks - 1
+        kept: List of Step = []
+        for step in program.functions[0].blocks[block].steps
+            if step is MakeKnownList and count of kept > 0
+                last = copy of kept[count of kept - 1]
+                if last is FindConstant
+                    if last.place is step.place
+                        tables[last.constant_number] = copy of step.items
+                        remove at (count of kept - 1) from changing kept
+                        continue
+            add copy of step to changing kept
+        program.functions[0].blocks[block].steps = give kept
+    return tables
 
 # The whole program.
 public to llvm_text machine: Machine returns Text
@@ -44,19 +65,30 @@ public to llvm_text machine: Machine returns Text
     # Two libraries in one program each have their own.
     hidden = ""
     if machine.options.library is not nothing, hidden = "hidden "
-    put_global "@flowt_no_value = {hidden}constant [65536 x i8] zeroinitializer" to changing writer
-    write_message "E0903" at "memory" about "The program ran out of memory, so it stopped." by hidden in machine with changing writer
-    write_message "E0904" at "output" about "The program's output couldn't be written, so it stopped." by hidden in machine with changing writer
-    write_message "E0909" at "nested" about "Lists or things are inside each other too deeply to follow, so the program stopped." by hidden in machine with changing writer
+    if machine.options.is_runtime
+        # The program has these.
+        put_global "@flowt_no_value = external hidden constant [65536 x i8]" to changing writer
+    else
+        put_global "@flowt_no_value = {hidden}constant [65536 x i8] zeroinitializer" to changing writer
+        write_message "E0903" at "memory" about "The program ran out of memory, so it stopped." by hidden in machine with changing writer
+        write_message "E0904" at "output" about "The program's output couldn't be written, so it stopped." by hidden in machine with changing writer
+        write_message "E0909" at "nested" about "Lists or things are inside each other too deeply to follow, so the program stopped." by hidden in machine with changing writer
     for type in 0 to count of machine.types.entries - 1
         kind = kind_of type in machine.types
         if (kind is ThingKind or kind is ChoiceKind) and not (is_open type in machine.types)
             write_type type in machine with changing writer
     for i, type in machine.program.constants
+        if i is in machine.tables
+            # Without room of its own it is never freed, and nothing changes a constant.
+            item = item_type type in machine
+            put_global "@known{i} = private unnamed_addr constant {known_items machine.tables[i] about item in machine}" to changing writer
+            put_global "@constant{i} = internal constant %List {{ ptr @known{i}, i64 {count of machine.tables[i]}, i64 0 }}" to changing writer
+            continue
         put_global "@constant{i} = internal global {machine.names[type]} zeroinitializer" to changing writer
     for i, letters in machine.program.letters
         put_global "@letters{i} = private unnamed_addr constant {letters_constant letters}" to changing writer
     for i in 0 to count of machine.program.functions - 1
+        if i is 0 and machine.options.is_runtime, continue
         writer.function = i
         writer.stops = []
         writer.traps = false
@@ -69,6 +101,11 @@ public to llvm_text machine: Machine returns Text
         declare "void @flowt_c_free(ptr)" in changing writer
         declare "void @flowt_c_text_back(ptr, ptr)" in changing writer
     write_helpers in machine with changing writer
+    if machine.program.decimals is not nothing
+        name = function_name machine.program.decimals in machine
+        small = "i1{extension bool_type in machine.types} %small"
+        put "\ndefine hidden void @flowt_decimal(ptr %text, double %value, i1 zeroext %small, i64 %places) nounwind {{" to changing writer
+        put "  call void {name}(ptr %text, double %value, {small}, i64 %places)\n  ret void\n}}" to changing writer
     declared: List of Text = []
     for function in writer.declared
         add copy of function to changing declared
@@ -730,15 +767,20 @@ to write_known_list step: Step about function: LowFunction in machine: Machine w
     size = count of step.items
     new = extra_name in changing writer
     table = "@table{writer.function}.{writer.extra}"
-    values: List of Text = []
-    for item in step.items
-        match item
-            KnownValue, add "{name} {operand_words item.value about type in machine}" to changing values
-            KnownLetters, add "{name} {{ ptr @letters{item.letters}, i64 {size_of_text machine.program.letters[item.letters]}, i64 0 }}" to changing values
-    put_global "{table} = private unnamed_addr constant [{size} x {name}] [{joined from values with ", "}]" to changing writer
+    put_global "{table} = private unnamed_addr constant {known_items step.items about type in machine}" to changing writer
     put "  {new} = call ptr @flowt_list_memory(i64 {size}, {size_words type in machine})" to changing writer
     write_list_header step.place about new by size in machine with changing writer
     put "  call void @llvm.memcpy.p0.p0.i64(ptr {new}, ptr {table}, i64 ptrtoint (ptr getelementptr ({name}, ptr null, i64 {size}) to i64), i1 false)" to changing writer
+
+# Known items the way LLVM writes them, with their type.
+to known_items items: List of KnownItem about type: Int in machine: Machine returns Text
+    name = copy of machine.names[type]
+    values: List of Text = []
+    for item in items
+        match item
+            KnownValue, add "{name} {operand_words item.value about type in machine}" to changing values
+            KnownLetters, add "{name} {{ ptr @letters{item.letters}, i64 {size_of_text machine.program.letters[item.letters]}, i64 0 }}" to changing values
+    return "[{count of items} x {name}] [{joined from values with ", "}]"
 
 to item_type list_type: Int in machine: Machine returns Int
     return item_of list_type in machine.types otherwise unknown_type

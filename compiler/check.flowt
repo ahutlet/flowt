@@ -34,9 +34,12 @@ public thing Purpose
     is_library: Bool = false
     # Whether this makes a program that does its tests, and nothing else.
     runs_tests: Bool = false
+    # Whether this is the part of the runtime that is written in Flowt.
+    is_runtime: Bool = false
 
 # Checks the program in this file. The loader already has the file.
 public to check_file file: Int from take loader: Loader about purpose: Purpose returns Checked
+    if purpose.is_runtime, ignored = load_part "decimals" in changing loader
     program = load_program from file with purpose.is_library in changing loader
     c_files = copy of loader.c_files
     if count of loader.mistakes > 0

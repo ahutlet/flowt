@@ -47,8 +47,9 @@ public to new_loader from folder: Text returns Loader or fails
     for name in part_names
         page = contents of "{folder}/{name}.flowt" otherwise fail
         add (new_part of name with page) to changing sources.parts
-    always = contents of "{folder}/numbers.flowt" otherwise fail
-    sources.always = give always
+    for name in ["numbers", "decimals"]
+        page = contents of "{folder}/{name}.flowt" otherwise fail
+        add (new_part of name with page) to changing sources.always
     return Loader(reader: Reader(headers: Headers(), sources: give sources))
 
 public to folder_of path: Text returns Text
@@ -199,10 +200,12 @@ to no_file message: Text at span: Span returns Report
     return Report(code: "E0133", span: span, message: copy of message, fix: "check its name. A file is found from the folder of the one that uses it.")
 
 # Reads a part of the library, and returns its file.
-to load_part name: Text in changing loader: Loader returns Int
+public to load_part name: Text in changing loader: Loader returns Int
     known = loader.parts[name]
     if known is not nothing, return known
-    page = copy of loader.reader.sources.always
+    page = ""
+    for part in loader.reader.sources.always
+        if part.name is name, page = copy of part.page
     number = part_number of name in loader.reader.sources
     if number is not nothing
         page = copy of loader.reader.sources.parts[number].page

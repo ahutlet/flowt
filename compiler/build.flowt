@@ -5,6 +5,7 @@ use input
 use text
 use time
 use "llvm_types.flowt"
+use "runtime_part.flowt"
 use "steps.flowt"
 use "system.flowt"
 
@@ -67,10 +68,15 @@ to build_in folder: Text about page: Text from program: LowProgram at output: Te
     save page to code_path otherwise fail
     runtime_text = runtime_for program about is_library from runtime otherwise fail
     save runtime_text to runtime_path otherwise fail
-    # The runtime is the same for many programs, so it is built once and kept.
+    # The runtime is the same for many programs, so it is built once and kept. That of a
+    # program whose memory is watched is only kept for the tests.
+    kept = setting "FLOWT_BUILT_RUNTIMES" otherwise ""
+    keeps_all = kept is not "" or options.sanitizer is Unwatched
+    if kept is "", kept = cache_folder
+    part = flowt_part in kept about folder with tools otherwise fail
     built_path = copy of runtime_path
-    if not is_library
-        built_path = kept_runtime runtime_text at runtime_path about folder with tools by options otherwise copy of runtime_path
+    if keeps_all and not is_library and kept is not ""
+        built_path = kept_runtime runtime_text in kept at runtime_path about folder with tools by options otherwise copy of runtime_path
     inputs = quoted code_path
     if calls_runtime program with "flowt_database_"
         object = sqlite_object from runtime about folder otherwise fail
@@ -92,11 +98,15 @@ to build_in folder: Text about page: Text from program: LowProgram at output: Te
         words = "{words} {quoted name}"
     words = "{words}{sanitizer_words options.sanitizer}"
     messages = "{folder}/messages"
-    status = run_clang "{quoted built_path} {words}" about messages with tools
-    if status is not 0 and built_path is not runtime_path
+    status = run_clang "{quoted built_path} {quoted part} {words}" about messages with tools
+    if status is not 0 and kept is not ""
         # What was kept may come from another computer that shares its folder with this one.
-        status = run_clang "{quoted runtime_path} {words}" about messages with tools
-        if status is 0, ignored = run "rm -f {quoted built_path}"
+        new_part = flowt_part in "" about folder with tools otherwise fail
+        status = run_clang "{quoted runtime_path} {quoted new_part} {words}" about messages with tools
+        if status is 0
+            ignored = run "rm -f {quoted part}"
+            if built_path is not runtime_path
+                ignored = run "rm -f {quoted built_path}"
     if status is 0, return
     if status is 127
         fail "Flowt needs clang to build programs, and it isn't installed. On Ubuntu and Debian, \"sudo apt install clang\" gets it, and on a Mac \"xcode-select --install\"."
@@ -113,27 +123,48 @@ to run_clang words: Text about messages: Text with tools: Tools returns Int
     if status is 0, return status
     return run "clang -O3 {words} 2> {quoted messages}"
 
-# Where the runtime is, already built. It fails if there is no place to keep it.
-to kept_runtime page: Text at path: Text about folder: Text with tools: Tools by options: Options returns Text or fails
-    # The tests keep all of them in a place of their own.
-    kept = setting "FLOWT_BUILT_RUNTIMES" otherwise ""
-    clang = ""
-    if kept is ""
-        if options.sanitizer is not Unwatched
-            fail "Only the usual ones are kept."
-        kept = cache_folder
-        clang = clang_mark
-    if kept is "", fail "There is no place for it."
+# Where the runtime is, already built. It fails if it can't be kept.
+to kept_runtime page: Text in kept: Text at path: Text about folder: Text with tools: Tools by options: Options returns Text or fails
     settings_words = "-O{speed_number tools.is_quick}{sanitizer_words options.sanitizer}"
-    object = "{kept}/runtime-{number_of "{clang} {settings_words} {page}"}.o"
+    object = "{kept}/runtime-{number_of "{clang_mark} {settings_words} {page}"}.o"
     if is_file at object, return object
-    # Another build may be doing the same, so it appears all at once.
-    beside = "{object}-{last_name of folder}"
-    status = run "mkdir -p {quoted kept} 2> /dev/null && clang {settings_words} -pthread -c {quoted path} -o {quoted beside} 2> /dev/null && mv {quoted beside} {quoted object}"
+    beside = "{folder}/runtime.o"
+    if (run "clang {settings_words} -pthread -c {quoted path} -o {quoted beside} 2> /dev/null") is not 0
+        fail "It couldn't be built."
+    keep beside to object otherwise fail
+    return object
+
+# Where the part of the runtime is that is written in Flowt, built. Only an update of Flowt
+# or of clang changes it. Without a place to keep it, it is built for this program alone.
+to flowt_part in kept: Text about folder: Text with tools: Tools returns Text or fails
+    source = contents of "{tools.library}/decimals.flowt" otherwise fail
+    object = "{kept}/flowt-{number_of "{clang_mark} {compiler_mark} {source}"}.o"
+    if kept is not "" and is_file at object, return object
+    page = runtime_part from tools.library otherwise fail
+    code = "{folder}/part.ll"
+    save page to code otherwise fail
+    beside = "{folder}/part.o"
+    messages = "{folder}/messages"
+    if (run "clang -Wno-override-module -O2 -fPIC -c {quoted code} -o {quoted beside} 2> {quoted messages}") is not 0
+        fail "clang couldn't build the part of the runtime that is written in Flowt.\n{contents of messages otherwise ""}"
+    if kept is "", return beside
+    keep beside to object otherwise return beside
+    return object
+
+# Moves a file to where it is kept. Another build may be doing the same, so it appears there
+# all at once.
+to keep built: Text to object: Text returns nothing or fails
+    beside = "{object}-{process_number}"
+    status = run "mkdir -p {quoted (folder_of object)} 2> /dev/null && cp {quoted built} {quoted beside} 2> /dev/null && mv {quoted beside} {quoted object}"
     if status is not 0
         ignored = run "rm -f {quoted beside} 2> /dev/null"
-        fail "It couldn't be built or kept."
-    return object
+        fail "It couldn't be kept."
+
+# Something that changes with an update of Flowt.
+to compiler_mark returns Text
+    path = "{program_folder}/flowt"
+    changed = changed_at path otherwise return ""
+    return "{seconds_at changed} {file_size of path otherwise 0}"
 
 # Something that changes with an update of clang. Asking clang itself would take longer
 # than building a small program.

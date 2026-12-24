@@ -46,7 +46,7 @@ Write the tests for a feature first, including programs that must be rejected.
 - Keep the reserved words reserved.
 - The compiler can only use what the starter knows. For something new in the
   language: add it, build, and only then use it in `compiler/`. After that
-  `./build.sh --renew` makes a new starter. Do that rarely, it is 1.7 MB.
+  `./build.sh --renew` makes a new starter. Do that rarely, it is 1.8 MB.
 - The starter also builds with what is in `library/` and `runtime/`. So before a push
   that changes one of them, run `./build.sh --starter`, as GitHub does.
 - A new error code goes into `compiler/codes.txt` too.

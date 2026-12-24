@@ -2,6 +2,10 @@
 
 ## Not released yet
 
+- Showing long decimals is about six times as fast. The function that does it is written in
+  Flowt, and is the first part of the runtime that is.
+- Tables that are constants are a part of the program itself, so nothing has to make them
+  when it starts.
 - **Programs start much sooner.** What is under every program is built once and kept, so
   `flowt run` takes about 0.05 seconds for a small program, and took 0.3.
 - `changed_at path` says when somebody last wrote into a file.

@@ -15,6 +15,8 @@ public choice Sanitizer
     WatchesThreads
 
 public thing Options
+    # Whether this is the part of the runtime that is written in Flowt, and no program.
+    is_runtime: Bool = false
     # The file of the program, for errors that belong to no line.
     path: Text
     # Whether a program that stops writes its error as JSON.
@@ -33,6 +35,8 @@ public thing Machine
     is_guarded: Bool
     # The name of each type in LLVM.
     names: List of Text
+    # The constants that are lists of known values, and what is in them.
+    tables: Map of Int to List of KnownItem = []
     # Letters that no program has in its own text. They stand for the position, the count
     # and the reason in an error until the runtime puts those there.
     position_mark: Text

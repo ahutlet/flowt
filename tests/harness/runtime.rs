@@ -1,9 +1,32 @@
-//! Compares how the runtime prints decimals with Rust's own shortest form, and
-//! how it rounds them with rounding those digits by hand.
+//! Compares how Flowt prints decimals with Rust's own shortest form, and how it
+//! rounds them with rounding those digits by hand.
 
 use std::fs;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Command;
+
+/// Prints each number in full, and with 0, 2 and 20 decimals.
+const PROGRAM: &str = r#"use bits
+use files
+use text
+
+to small_from bits: UInt64 returns Float32
+    # Nothing larger than a Float32 comes here, but a nan and infinity do.
+    return Float32 of (decimal_from_bits bits)
+
+page = contents of "input" otherwise fail
+for line in lines of page
+    words = words of line
+    bits = UInt64 from words[0] otherwise fail
+    if words[1] is "true"
+        small = small_from bits
+        print small
+        print "{small with 0 decimals}\n{small with 2 decimals}\n{small with 20 decimals}"
+    else
+        number = decimal_from_bits bits
+        print number
+        print "{number with 0 decimals}\n{number with 2 decimals}\n{number with 20 decimals}"
+"#;
 
 /// A number, and how Rust writes it.
 struct Number {
@@ -146,17 +169,12 @@ fn small_values() -> Vec<f32> {
 
 #[test]
 fn decimals_print_and_round_correctly() {
-    let root = flowt_tests::root();
     let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("decimals");
     fs::create_dir_all(&folder).unwrap();
-    let program = folder.join("decimals");
-    let built = Command::new("clang")
-        .args(["-O2", "-Wall", "-Wextra", "-Werror", "-fsanitize=undefined"])
-        .arg("-fno-sanitize-recover=all")
-        .arg(root.join("runtime/flowt.c"))
-        .arg(root.join("tests/runtime.c"))
-        .arg("-o")
-        .arg(&program)
+    fs::write(folder.join("decimals.flowt"), PROGRAM).unwrap();
+    let built = Command::new(flowt_tests::flowt())
+        .args(["build", "decimals.flowt"])
+        .current_dir(&folder)
         .status()
         .unwrap();
     assert!(built.success());
@@ -168,17 +186,12 @@ fn decimals_print_and_round_correctly() {
         .chain(small)
         .collect();
     let input = folder.join("input");
-    let bytes: Vec<u8> = values
-        .iter()
-        .flat_map(|number| {
-            let is_small = f64::from(u8::from(number.is_small));
-            [number.value, is_small].map(f64::to_ne_bytes)
-        })
-        .flatten()
+    let lines: String = (values.iter())
+        .map(|number| format!("{} {}\n", number.value.to_bits(), number.is_small))
         .collect();
-    fs::write(&input, bytes).unwrap();
-    let output = Command::new(&program)
-        .stdin(Stdio::from(fs::File::open(&input).unwrap()))
+    fs::write(&input, lines).unwrap();
+    let output = Command::new(folder.join("decimals"))
+        .current_dir(&folder)
         .output()
         .unwrap();
     assert!(output.status.success());

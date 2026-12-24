@@ -108,6 +108,8 @@ thing Lowering
 # The frees belong to the top level first, and then to each function.
 public to lower_program take program: TypedProgram with take frees: List of Frees in take types: Types returns Lowered
     called = program.called
+    decimals = program.decimals
+    if decimals is not nothing, decimals = decimals + 1
     shared = Shared(first_round: called + 1)
     names: List of Span = []
     for body in program.functions
@@ -132,7 +134,7 @@ public to lower_program take program: TypedProgram with take frees: List of Free
     for number in 0 to shared.round_count - 1
         round = copy of shared.rounds[number]
         if round is not nothing, add give round to changing functions
-    lowered = LowProgram(functions: give functions, letters: give shared.letters, stops: give shared.stops, constants: give constants, exports: give exports)
+    lowered = LowProgram(functions: give functions, letters: give shared.letters, stops: give shared.stops, constants: give constants, exports: give exports, decimals: decimals)
     check_room names with unit.types in changing lowered
     return Lowered(program: give lowered, types: give unit.types)
 

@@ -205,13 +205,14 @@ Each stage has its own files and its own data:
 | Small steps | `lower.flowt`, `steps.flowt` |
 | Range analysis and other optimizations | `ranges.flowt`, `inline.flowt`, `reuse.flowt`, `small_loops.flowt`, `positions.flowt`, `in_place.flowt` |
 | LLVM IR | `llvm.flowt`, `llvm_*.flowt` |
+| The runtime's own Flowt | `runtime_part.flowt` |
 | Formatter and outline | `format.flowt` |
 | `flowt fix` | `fix.flowt`, and `habits.flowt` for what other languages write |
 | Language server for editors | `language_server.flowt` |
 | `flowt test` | `check_tests.flowt`, `testing.flowt` |
 
 The library is in `library/`. Of its 147 functions 122 are written in Flowt. Behind
-the others, and under every program, are about 6,300 lines of C. Each of them has a
+the others, and under every program, are about 6,000 lines of C. Each of them has a
 [reason](runtime) to be in C.
 
 Until version 0.4.0 the compiler was written in Rust. That version is in the

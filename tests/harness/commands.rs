@@ -1099,19 +1099,25 @@ fn the_runtime_is_built_once() {
     for child in [start(&kept), start(&kept), start(&kept)] {
         finish(child);
     }
+    // One part is in C, and one is in Flowt.
     let first = files();
-    assert_eq!(first.len(), 1, "{first:?}");
-    let written = fs::metadata(&first[0]).unwrap().modified().unwrap();
+    assert_eq!(first.len(), 2, "{first:?}");
+    let times = || {
+        let time = |path: &PathBuf| fs::metadata(path).unwrap().modified().unwrap();
+        first.iter().map(time).collect::<Vec<_>>()
+    };
+    let written = times();
     finish(start(&kept));
     assert_eq!(files(), first);
-    let after = fs::metadata(&first[0]).unwrap().modified().unwrap();
-    assert_eq!(after, written, "it was built again");
-    // One that clang can't use goes, and the next program makes a new one.
-    fs::write(&first[0], "not a runtime").unwrap();
-    finish(start(&kept));
-    assert_eq!(files().len(), 0);
-    finish(start(&kept));
-    assert_eq!(files(), first);
+    assert_eq!(times(), written, "it was built again");
+    // What clang can't use goes, and the next program makes a new one.
+    for path in &first {
+        fs::write(path, "not a runtime").unwrap();
+        finish(start(&kept));
+        assert_eq!(files().len(), 0);
+        finish(start(&kept));
+        assert_eq!(files(), first);
+    }
     // A file can't be a folder.
     finish(start(&folder.join("hello.flowt")));
 }

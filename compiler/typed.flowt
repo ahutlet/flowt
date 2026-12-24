@@ -21,6 +21,8 @@ public thing TypedProgram
     constants: List of Int
     # In a library for C programs, the functions that they can call.
     exports: List of Int
+    # The function of the library that shows decimals.
+    decimals: Int or nothing = nothing
 
 public thing Body
     # Where the function's name is written. Nothing for the top level.

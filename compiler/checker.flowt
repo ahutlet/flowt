@@ -238,6 +238,7 @@ public to check_program world: World returns CheckResult
     exports: List of Int = []
     if world.is_library, exports = find_exports with world in changing checker
     make_carers with world in changing checker
+    decimals = library_function "add_decimal" in "decimals" about [text_type, float_type, bool_type, int_type] with world by changing checker
     called = count of checker.instances
     check_uncalled with world in changing checker
     check_constants_clash with world in changing checker
@@ -245,8 +246,20 @@ public to check_program world: World returns CheckResult
     for instance in checker.instances
         if instance.body is not nothing
             add copy of instance.body to changing functions
-    program = TypedProgram(main: give main, functions: give functions, called: called, constants: give constants, exports: give exports)
+    program = TypedProgram(main: give main, functions: give functions, called: called, constants: give constants, exports: give exports, decimals: decimals)
     return CheckResult(program: give program, types: give checker.types, errors: give checker.errors)
+
+# A function that the compiler itself needs from the library, for these types.
+to library_function name: Text in part: Text about types: List of Int with world: World by changing checker: Checker returns Int or nothing
+    for file, source in world.sources.files
+        if not source.is_library or source.path is not part, continue
+        number = header_number of name in world.headers from file
+        if number is nothing, return nothing
+        if world.headers.list[number].function is not CallsDefined
+            return nothing
+        instance = instance_of world.headers.list[number].function.number about types at nothing with world in changing checker
+        return instance
+    return nothing
 
 to checked_top from start: Span with world: World in changing checker: Checker returns CheckedBlock
     if world.runs_tests
