@@ -107,3 +107,97 @@ fn the_skill_has_the_same_guide() {
         );
     }
 }
+
+/// Every text file of the project, but not what is built or somebody else's.
+fn written(folder: &Path, found: &mut Vec<PathBuf>) {
+    let kinds = ["md", "flowt", "c", "rs", "sh", "py", "toml", "yml", "json"];
+    let left_out = [
+        "build",
+        "target",
+        "private",
+        "results",
+        "node_modules",
+        "sqlite3.c",
+    ];
+    for entry in fs::read_dir(folder).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_str().unwrap();
+        if left_out.contains(&name) || (name.starts_with('.') && name != ".github") {
+            continue;
+        }
+        if path.is_dir() {
+            written(&path, found);
+        } else if path
+            .extension()
+            .is_some_and(|end| kinds.iter().any(|kind| end == *kind))
+        {
+            found.push(path);
+        }
+    }
+}
+
+/// What a page or a comment says about a file is of no use once that is gone.
+#[test]
+fn every_file_that_is_named_exists() {
+    let mut files = Vec::new();
+    written(root(), &mut files);
+    let names: Vec<&str> = (files.iter())
+        .map(|file| file.file_name().unwrap().to_str().unwrap())
+        .collect();
+    let folders = [
+        "agents",
+        "benchmarks",
+        "compiler",
+        "docs",
+        "editors",
+        "examples",
+        "library",
+        "runtime",
+        "skills",
+        "src",
+        "tests",
+        "tools",
+    ];
+    let mut wrong = String::new();
+    let mut count = 0;
+    for file in &files {
+        // The changelog tells what was, and this file has to name what is wrong.
+        if file.ends_with("CHANGELOG.md") || file.ends_with("tests/harness/book.rs") {
+            continue;
+        }
+        // Some programs for the tests have broken letters on purpose.
+        let text = fs::read(file).unwrap();
+        let text = String::from_utf8_lossy(&text);
+        let is_page = file.extension().is_some_and(|end| end == "md");
+        for (at, line) in text.lines().enumerate() {
+            let line = line.replace("https://github.com/ahutlet/flowt/blob/main/", " ");
+            let is_part = |letter: char| letter.is_alphanumeric() || "_-./".contains(letter);
+            for word in line.split(|letter| !is_part(letter)) {
+                let word = word.trim_end_matches(['.', '-']).trim_start_matches("../");
+                // A place on the web.
+                if word.starts_with("//") {
+                    continue;
+                }
+                let name = word.rsplit('/').next().unwrap();
+                let in_project = word
+                    .split_once('/')
+                    .is_some_and(|(top, _)| folders.contains(&top));
+                let exists = if name.ends_with(".rs") && name.len() > 3 {
+                    names.contains(&name)
+                } else if is_page && in_project && name.contains('.') {
+                    root().join(word).exists() || file.parent().unwrap().join(word).exists()
+                } else {
+                    continue;
+                };
+                count += 1;
+                if !exists {
+                    let file = file.strip_prefix(root()).unwrap().display();
+                    wrong += &format!("{file} line {}: {word}\n", at + 1);
+                }
+            }
+        }
+    }
+    println!("{count} names of files");
+    assert!(count > 40, "this finds only {count} names");
+    assert!(wrong.is_empty(), "these files don't exist:\n{wrong}");
+}
