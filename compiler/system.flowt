@@ -1,12 +1,19 @@
 # What the compiler needs from the system and the library doesn't have.
 
+use input
 use text
 
 foreign
     to whole_path_from path: Text into place: Handle or nothing returns Text or nothing as realpath
     to run_command of words: Text returns Int32 as system
     to end_program with status: Int32 as exit
-    to process_number_of nothing_much: Int32 returns Int32 as getpgid
+    to own_number returns Int32 as getpid
+    to make_temporary_folder from start: Text returns Text or nothing as mkdtemp
+    to change_setting name: Text to value: Text by replaces: Int32 returns Int32 as setenv
+    to kept_in_c word: Text returns Handle as strdup
+    to letter_in word: Text by letter: Int32 returns Handle as strchr
+    to become_program path: Text with words: List of Handle returns Int32 as execv
+    to may_use path: Text by what: Int32 returns Int32 as access
     to write_letters to file: Int32 from page: Text by size: Int returns Int as write
 
 # The path without links and dots in it, which is the same for every way to write it.
@@ -39,3 +46,42 @@ public to complain page: Text
 public to quoted word: Text returns Text
     inside = replace "'" with "'\\''" in word
     return "'{inside}'"
+
+public to process_number returns Int
+    unsafe
+        number = own_number
+    return Int of number
+
+# A new folder for files that are only needed for a moment.
+public to new_folder returns Text or fails
+    place = setting "TMPDIR" otherwise "/tmp"
+    if ends place with "/"
+        place = part of place from 0 to (length of place - 2)
+    unsafe
+        made = make_temporary_folder from "{place}/flowt-XXXXXX"
+    if made is nothing
+        fail "Flowt couldn't make a temporary folder in {place}."
+    return made
+
+# Gives a setting of the environment a value, for programs that start from here.
+public to set_setting name: Text to value: Text
+    unsafe
+        ignored = change_setting name to value by 1
+
+# Lets another program take the place of this one. It only comes back if that couldn't
+# start.
+public to become path: Text with words: List of Text
+    unsafe
+        all = [kept_in_c path]
+        for word in words
+            one = kept_in_c word
+            add one to changing all
+        # No text has this letter, so this is the empty place that ends a list in C.
+        add (letter_in "" by 1) to changing all
+        ignored = become_program path with all
+
+# Whether a file is a program, or could be one.
+public to is_program at path: Text returns Bool
+    unsafe
+        answer = may_use path by 1
+    return answer is 0

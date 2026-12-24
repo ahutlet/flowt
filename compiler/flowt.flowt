@@ -3,6 +3,7 @@
 use files
 use input
 use text
+use "build.flowt"
 use "checker.flowt"
 use "errors.flowt"
 use "llvm.flowt"
@@ -25,24 +26,68 @@ to library_folder returns Text
     if is_folder at here, return here
     return "{program_folder}/../library"
 
+# What the words after "flowt" ask for.
+thing Request
+    command: Text = ""
+    paths: List of Text = []
+    is_json: Bool = false
+    is_library: Bool = false
+    # What follows the file of "flowt run" goes to the program.
+    for_program: List of Text = []
+
+constant usage = """
+    Usage: flowt <command> [--json] <file.flowt>
+
+      run      build a program and run it. What follows the file goes to the program
+      build    make an optimized program in the current folder. With --library it
+               makes a library for C programs, and its header file
+      check    look for mistakes without building
+      llvm     write the program as text for LLVM into the file after it
+
+      --json   write errors as one JSON object per line
+"""
+
+to read_request words: List of Text returns Request or fails
+    request = Request()
+    for word in words
+        if request.command is "run" and count of request.paths > 0
+            add copy of word to changing request.for_program
+        else if word is "--json"
+            request.is_json = true
+        else if word is "--library" and request.command is "build"
+            request.is_library = true
+        else if starts word with "--"
+            fail "There is no option {word}.\n\n{usage}"
+        else if request.command is ""
+            request.command = copy of word
+        else
+            add copy of word to changing request.paths
+    return request
+
 # Does what the command says, and returns the status to end with.
 to do_command of words: List of Text returns Int or fails
-    usage = "Usage: flowt check <file.flowt>\n       flowt llvm <file.flowt> <output>"
-    if count of words < 2, fail "{usage}"
-    is_json = false
-    path = copy of words[1]
-    loader = new_loader from library_folder otherwise fail
+    request = read_request words otherwise fail
+    if count of request.paths is 0 or (count of request.paths > 1 and request.command is not "llvm")
+        fail "{usage}"
+    if request.command is not in ["run", "build", "check", "llvm"]
+        fail "There is no command {request.command}.\n\n{usage}"
+    path = copy of request.paths[0]
+    if not (ends path with ".flowt"), fail "{path} doesn't end in .flowt."
+    library = library_folder
+    loader = new_loader from library otherwise fail
     file = read_source from path in changing loader otherwise
         if problem is not not_text, fail
         for mistake in loader.mistakes
-            complain (rendered mistake in loader.reader.sources with is_json)
+            complain (rendered mistake in loader.reader.sources with request.is_json)
         return 1
-    program = load_program from file with false in changing loader
+    program = load_program from file with request.is_library in changing loader
     if count of loader.mistakes > 0
         for mistake in in_order copy of loader.mistakes
-            complain (rendered mistake in loader.reader.sources with is_json)
+            complain (rendered mistake in loader.reader.sources with request.is_json)
         return 1
+    tools = Tools(library: give library, c_files: copy of loader.c_files, is_quick: request.command is "run")
     world = new_world give loader about give program in file
+    world.is_library = request.is_library
     others: List of Report = []
     if count of world.program.tests > 0
         # The tests are checked too, whichever of them this is about.
@@ -56,16 +101,34 @@ to do_command of words: List of Text returns Int or fails
         add give mistake to changing meaning.mistakes
     if count of meaning.mistakes > 0
         for mistake in in_order copy of meaning.mistakes
-            complain (rendered mistake in world.sources with is_json)
+            complain (rendered mistake in world.sources with request.is_json)
         return 1
-    if words[0] is "check", return 0
-    if words[0] is "llvm" and count of words is 3
-        options = Options(path: copy of path, is_json: is_json)
-        lowered = lower_program give meaning.program with give meaning.frees in give meaning.types
-        machine = new_machine give lowered.program with give lowered.types in give world.sources by give options
-        save (llvm_text machine) to words[2] otherwise fail
+    if request.command is "check", return 0
+    options = Options(path: copy of path, is_json: request.is_json, sanitizer: chosen_sanitizer)
+    name = last_name of path
+    name = part of name from 0 to (length of name - 7)
+    if request.is_library, options.library = copy of name
+    lowered = lower_program give meaning.program with give meaning.frees in give meaning.types
+    machine = new_machine give lowered.program with give lowered.types in give world.sources by give options
+    page = llvm_text machine
+    if request.command is "llvm"
+        if count of request.paths is not 2, fail "{usage}"
+        save page to request.paths[1] otherwise fail
         return 0
-    fail "{usage}"
+    if request.command is "run"
+        status = run_program page from machine.program about path with tools by machine.options into request.for_program otherwise fail
+        return status
+    if is_folder at name or (is_file at name and not (is_program at name))
+        fail "{name} already exists and isn't a program, so Flowt won't replace it."
+    build_program page from machine.program at name with tools by machine.options otherwise fail
+    return 0
+
+# Whether a tool watches the program, to test the compiler itself.
+to chosen_sanitizer returns Sanitizer
+    kind = setting "FLOWT_SANITIZE"
+    if kind is nothing, return Unwatched
+    if kind is "threads", return WatchesThreads
+    return WatchesMemory
 
 # A program after the stages that look for mistakes.
 thing Meaning

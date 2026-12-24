@@ -77,6 +77,33 @@ fn found(path: &str, output: &Path) -> Result<String, String> {
     }
 }
 
+#[test]
+fn the_compiler_builds_itself() {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("itself/second");
+    fs::create_dir_all(&folder).unwrap();
+    let main = root().join("compiler/flowt.flowt");
+    let library = root().join("library");
+    let flowt = |compiler: &Path, words: &[&str]| {
+        let result = Command::new(compiler)
+            .args(words)
+            .env("FLOWT_LIBRARY", &library)
+            .current_dir(&folder)
+            .output()
+            .unwrap();
+        let errors = String::from_utf8_lossy(&result.stderr);
+        assert!(result.status.success(), "{errors}");
+    };
+    let main = main.to_str().unwrap();
+    flowt(compiler(), &["build", main]);
+    flowt(compiler(), &["llvm", main, "first.ll"]);
+    flowt(&folder.join("flowt"), &["llvm", main, "second.ll"]);
+    let text = |name: &str| fs::read_to_string(folder.join(name)).unwrap();
+    assert!(
+        text("first.ll") == text("second.ll"),
+        "the compiler that Flowt built writes something else"
+    );
+}
+
 /// The first line that isn't the same, for a person to look at.
 fn difference(rust: &str, flowt: &str) -> String {
     let mut lines = (1..).zip(rust.lines().zip(flowt.lines()));

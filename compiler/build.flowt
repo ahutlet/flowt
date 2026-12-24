@@ -1,0 +1,183 @@
+# Makes a program from the text for LLVM and the runtime, with clang.
+
+use files
+use input
+use text
+use "llvm_types.flowt"
+use "steps.flowt"
+use "system.flowt"
+
+# Where the parts of the compiler are.
+public thing Tools
+    # The folder with the library. The runtime is beside it.
+    library: Text
+    # What clang needs for the functions in C that the program uses.
+    c_files: List of Text
+    # Whether it makes a program quickly, or one that is as fast as possible.
+    is_quick: Bool = false
+
+constant most_speed = "-mllvm -slp-recursion-max-depth=40"
+
+constant sqlite_version = "3.55.0"
+# How SQLite is built: what its makers recommend, with looking for words in texts, and with
+# references between tables that mean something.
+constant sqlite_settings = "-O2 -w -fPIC -DSQLITE_DQS=0 -DSQLITE_THREADSAFE=1 -DSQLITE_DEFAULT_FOREIGN_KEYS=1 -DSQLITE_DEFAULT_MEMSTATUS=0 -DSQLITE_DEFAULT_WAL_SYNCHRONOUS=1 -DSQLITE_LIKE_DOESNT_MATCH_BLOBS -DSQLITE_OMIT_DEPRECATED -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_OMIT_SHARED_CACHE -DSQLITE_ENABLE_FTS5 -DSQLITE_ENABLE_MATH_FUNCTIONS"
+
+# Which parts of the runtime a program needs, one after the other.
+to runtime_for program: LowProgram about is_library: Bool from folder: Text returns Text or fails
+    has_rounds = is_parallel program
+    # A library brings text to C too.
+    uses_c = calls_c program or is_library
+    uses_database = calls_runtime program with "flowt_database_"
+    # Values go into a database the way they go into JSON.
+    uses_json = uses_database or calls_runtime program with "flowt_json_"
+    # Parallel loops look after the random numbers in the library.
+    uses_library = has_rounds or uses_c or calls_runtime program with ""
+    page = ""
+    if is_guarded program, page = "{page}#define FLOWT_GUARDED\n"
+    if is_library, page = "{page}#define FLOWT_LIBRARY\n"
+    if program.gives_functions, page = "{page}#define FLOWT_GIVES_FUNCTIONS\n"
+    if has_rounds, page = "{page}#define FLOWT_PARALLEL\n"
+    parts = ["flowt"]
+    if uses_library
+        add "letters" to changing parts
+        add "library" to changing parts
+    if uses_json, add "json" to changing parts
+    if uses_database, add "database" to changing parts
+    if has_rounds, add "parallel" to changing parts
+    if calls_runtime program with "flowt_net_", add "network" to changing parts
+    if uses_c, add "foreign" to changing parts
+    for name in parts
+        part_text = contents of "{folder}/{name}.c" otherwise fail
+        page = "{page}{part_text}"
+    return page
+
+# Builds a program, and puts it at a path.
+public to build_program page: Text from program: LowProgram at output: Text with tools: Tools by options: Options returns nothing or fails
+    folder = new_folder otherwise fail
+    build_in folder about page from program at output with tools by options otherwise
+        ignored = run "rm -rf {quoted folder}"
+        fail
+    ignored = run "rm -rf {quoted folder}"
+
+to build_in folder: Text about page: Text from program: LowProgram at output: Text with tools: Tools by options: Options returns nothing or fails
+    runtime = "{tools.library}/../runtime"
+    is_library = options.library is not nothing
+    code_path = "{folder}/program.ll"
+    runtime_path = "{folder}/flowt.c"
+    save page to code_path otherwise fail
+    runtime_text = runtime_for program about is_library from runtime otherwise fail
+    save runtime_text to runtime_path otherwise fail
+    inputs = "{quoted code_path} {quoted runtime_path}"
+    if calls_runtime program with "flowt_database_"
+        object = sqlite_object from runtime about folder otherwise fail
+        inputs = "{inputs} {quoted object}"
+    # The text for LLVM leaves the target machine to clang. Only some systems need
+    # "-pthread" for threads.
+    words = "-Wno-override-module -pthread {inputs} -o {quoted output}"
+    is_mac = is_folder at "/System/Library"
+    # Where older systems keep what opens a library while a program runs.
+    if not is_mac, words = "{words} -ldl -lm"
+    if is_library
+        words = "{words} -shared -fPIC -fvisibility=hidden"
+        if is_mac
+            words = "{words} -install_name {quoted "@rpath/{last_name of output}"}"
+    if is_mac and count of tools.c_files > 0
+        for place in ["/opt/homebrew/lib", "/usr/local/lib"]
+            if is_folder at place, words = "{words} -L{place}"
+    for name in tools.c_files
+        words = "{words} {quoted name}"
+    match options.sanitizer
+        Unwatched, words = copy of words
+        WatchesMemory, words = "{words} -fsanitize=address,undefined -fno-sanitize-recover=all"
+        WatchesThreads, words = "{words} -fsanitize=thread"
+    messages = "{folder}/messages"
+    if tools.is_quick
+        status = run "clang -O1 {words} 2> {quoted messages}"
+    else
+        # A clang without the first setting makes a program that is as good, and only a
+        # little slower.
+        status = run "clang {most_speed} -O3 {words} 2> {quoted messages}"
+        if status is not 0
+            status = run "clang -O3 {words} 2> {quoted messages}"
+    if status is 0, return
+    if status is 127
+        fail "Flowt needs clang to build programs, and it isn't installed. On Ubuntu and Debian, \"sudo apt install clang\" gets it, and on a Mac \"xcode-select --install\"."
+    said = contents of messages otherwise ""
+    if count of tools.c_files > 0
+        fail "clang couldn't build this program together with the C code that it uses.\n{said}"
+    fail "clang couldn't build this program. That is a bug in Flowt, not in your code.\n{said}"
+
+# SQLite, built. That takes a while, so it happens once for each computer, and again after
+# an update of clang.
+to sqlite_object from runtime: Text about folder: Text returns Text or fails
+    kept = cache_folder
+    version = "{folder}/version"
+    status = run "clang --version > {quoted version} 2> /dev/null"
+    clang = contents of version otherwise ""
+    number = 0
+    for letter in clang
+        number = (number * 31 + unicode of letter) % 1000000007
+    name = "sqlite-{sqlite_version}-{number}.o"
+    object = "{kept}/{name}"
+    if kept is not "" and is_file at object, return object
+    complain "Building SQLite, which Flowt does once on this computer. It takes about 20 seconds.\n"
+    new = "{folder}/{name}"
+    messages = "{folder}/messages"
+    status = run "clang {sqlite_settings} -c {quoted "{runtime}/sqlite/sqlite3.c"} -o {quoted new} 2> {quoted messages}"
+    if status is not 0
+        fail "clang couldn't build SQLite, which this program needs for its database.\n{contents of messages otherwise ""}"
+    if kept is "", return new
+    # It appears all at once, or this program uses its own.
+    beside = "{object}-{process_number}"
+    status = run "mkdir -p {quoted kept} && cp {quoted new} {quoted beside} && mv {quoted beside} {quoted object}"
+    if status is 0, return object
+    return new
+
+# Where Flowt keeps what takes long to build. It can be deleted at any time.
+to cache_folder returns Text
+    given = setting "FLOWT_CACHE" otherwise ""
+    if given is not "", return given
+    caches = setting "XDG_CACHE_HOME" otherwise ""
+    if caches is not "", return "{caches}/flowt"
+    home = setting "HOME" otherwise ""
+    if home is "", return ""
+    return "{home}/.cache/flowt"
+
+# What comes after the last "/" of a path.
+public to last_name of path: Text returns Text
+    pieces = parts of path by "/"
+    return remove at (count of pieces - 1) from changing pieces
+
+# Builds a program in a folder of its own and becomes it, so whoever ends this ends the
+# program too. The program deletes the folder itself.
+public to run_program page: Text from program: LowProgram about source: Text with tools: Tools by options: Options into words: List of Text returns Int or fails
+    folder = new_folder otherwise fail
+    name = last_name of source
+    if ends name with ".flowt"
+        name = part of name from 0 to (length of name - 7)
+    path = "{folder}/{name}"
+    build_in folder about page from program at path with tools by options otherwise
+        ignored = run "rm -rf {quoted folder}"
+        fail
+    # The program is in a temporary folder, and its files are beside its code.
+    whole = whole_path of source otherwise copy of source
+    set_setting "FLOWT_PROGRAM_FOLDER" to (folder_of whole)
+    if options.sanitizer is Unwatched
+        set_setting "FLOWT_RUN_FOLDER" to folder
+        become path with words
+        fail "The program couldn't start."
+    # The checkers for memory and threads still need the file, so the program runs beside
+    # this.
+    command = quoted path
+    for word in words
+        command = "{command} {quoted word}"
+    status = run command
+    ignored = run "rm -rf {quoted folder}"
+    return status
+
+to folder_of path: Text returns Text
+    pieces = parts of path by "/"
+    remove at (count of pieces - 1) from changing pieces
+    if count of pieces < 2, return "/"
+    return joined from pieces with "/"
