@@ -1,0 +1,110 @@
+GET / HTTP/1.1|Host: a||
+    GET /, 27 and 0 bytes, expects false, stays true
+GET /a?b=c HTTP/1.0||
+    GET /a?b=c, 23 and 0 bytes, expects false, stays false
+GET http://x/y HTTP/1.1||
+    GET http://x/y, 27 and 0 bytes, expects false, stays true
+get /é HTTP/1.1|Connection: Keep-Alive, CLOSE||
+    get /é, 51 and 0 bytes, expects false, stays false
+GET / HTTP/1.2||
+    refused with 400
+GET / HTTP/2||
+    refused with 400
+GET x HTTP/1.1||
+    refused with 400
+G@T / HTTP/1.1||
+    refused with 400
+GET /a b HTTP/1.1||
+    refused with 400
+ GET / HTTP/1.1||
+    refused with 400
+||GET / HTTP/1.1||
+    refused with 400
+POST / HTTP/1.1|Content-Length: 5||hello
+    POST /, 38 and 5 bytes, expects false, stays true
+POST / HTTP/1.1|CONTENT-LENGTH:	9|Expect: 100-Continue||
+    POST /, 60 and 9 bytes, expects true, stays true
+POST / HTTP/1.1|Content-Length: 5|content-length: 5||
+    refused with 400
+POST / HTTP/1.1|Content-Length: ||
+    refused with 400
+POST / HTTP/1.1|Content-Length: +7||
+    refused with 400
+POST / HTTP/1.1|Content-Length: 5, 5||
+    refused with 400
+POST / HTTP/1.1|Content-Length: 16777216||
+    POST /, 45 and 16777216 bytes, expects false, stays true
+POST / HTTP/1.1|Content-Length: 16777217||
+    refused with 413
+POST / HTTP/1.1|Content-Length: 99999999999999999999999||
+    refused with 413
+POST / HTTP/1.1|Transfer-Encoding: chunked||
+    refused with 411
+POST / HTTP/1.1|X-Content-Length: 4||
+    POST /, 40 and 0 bytes, expects false, stays true
+GET / HTTP/1.1|Bad Name: x||
+    refused with 400
+GET / HTTP/1.1|Host : x||
+    refused with 400
+GET / HTTP/1.1|: x||
+    refused with 400
+GET / HTTP/1.1|NoColon||
+    refused with 400
+GET / HTTP/1.1|A: b
+Transfer-Encoding: chunked||
+    refused with 400
+GET / HTTP/1.1|A: b^0||
+    refused with 400
+GET / HTTP/1.1|A: b||
+    refused with 400
+GET / HTTP/1.1|Host: a|
+    isn't complete
+GET /^e[31m HTTP/1.1||
+    GET /?[31m, 23 and 0 bytes, expects false, stays true
+HTTP/1.1 200 OK|Content-Length: 5||hello
+    status 200, 5 bytes, in chunks false, refused with 0
+HTTP/1.1 200 OK||
+    status 200, -1 bytes, in chunks false, refused with 0
+HTTP/1.1 204 No|Content-Length: 5||
+    status 204, 0 bytes, in chunks false, refused with 0
+HTTP/1.1 304 Same|Transfer-Encoding: chunked||
+    status 304, 0 bytes, in chunks false, refused with 0
+HTTP/1.1 200 OK|Transfer-Encoding: gzip, Chunked|Content-Length: 5||
+    status 200, -1 bytes, in chunks true, refused with 0
+HTTP/1.1 200 OK|Content-Length: x||
+    status 200, -1 bytes, in chunks false, refused with 413
+HTTP/1.1 200 OK|Content-Length: 268435457||
+    status 200, -2 bytes, in chunks false, refused with 413
+HTTP/1.1 100 Continue||
+    status 100, -1 bytes, in chunks false, refused with 0
+HTTP/1.1|| 204 x
+    status 0, -1 bytes, in chunks false, refused with 0
+5|hello|0||
+hello
+5|hello|C;x=1| wörld, bye|0||
+hello wörld, bye
+0
+    is broken
+0|
+
+
+    is broken
+A|0123456789|0||
+0123456789
+a|0123456789|0||
+0123456789
+6|hello|0||
+    is broken
+5|hello
+    is broken
+x|
+    is broken
+ffffffffffffffffffffffff|hel
+    is broken
+5|hello|
+    is broken
+[""]
+["A: b\n"]
+["A: b\nC: d\n"]
+["A: b\nB: c\n"]
+["\nX: y\n"]

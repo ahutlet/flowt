@@ -40,6 +40,8 @@ typedef struct Connection {
     /* The request: how much of the input its two parts take. */
     size_t head;
     size_t body;
+    /* Whether the visitor may ask for more after this. */
+    bool stays;
     /* The answer, ready to send, and how much of it comes before the empty
      * line. */
     Bytes output;
@@ -62,6 +64,9 @@ typedef struct {
 /* These don't stop the program when there is no memory. One visitor who asks
  * for too much shouldn't end it for everyone. */
 static bool add_bytes(Bytes *bytes, const char *letters, size_t length) {
+    if (length == 0) {
+        return true;
+    }
     if (length > bytes->room - bytes->length) {
         size_t room = bytes->room * 2 + length;
         char *larger = realloc(bytes->letters, room);
@@ -122,157 +127,42 @@ static void prepare(int socket) {
 #endif
 }
 
-/* Where the first part of a message ends, after its empty line. 0 if it isn't
- * all there yet. */
+/* The rules of HTTP are in library/web_rules.flowt, which gets the bytes of a message as they
+ * came. */
+
+/* What a message says about itself, in the order of Head in that file. */
+typedef struct {
+    int64_t refusal;
+    int64_t status;
+    int64_t body;
+    bool in_chunks;
+    bool expects;
+    bool stays;
+} MessageHead;
+
+int64_t flowt_web_head_end(const List *bytes);
+void flowt_web_request(const List *head, int64_t most, MessageHead *result);
+void flowt_web_answer(const List *head, int64_t most, MessageHead *result);
+bool flowt_web_has_header(const Text *name, const List *headers);
+void flowt_web_headers(const Text *headers, Text *lines);
+int64_t flowt_web_join(List *bytes, int64_t head, int64_t most);
+void flowt_web_shown(const Text *head, Text *shown);
+
+/* The first bytes of a message as a list, which only looks at them. */
+static List first_bytes(const Bytes *input, size_t length) {
+    return (List){input->letters, (int64_t)length, 0};
+}
+
+/* Where the first part of a message ends. 0 if it isn't all there yet. */
 static size_t find_head(const Bytes *input) {
-    for (size_t at = 3; at < input->length; at++) {
-        if (memcmp(input->letters + at - 3, "\r\n\r\n", 4) == 0) {
-            return at + 1;
-        }
-    }
-    return 0;
+    List all = first_bytes(input, input->length);
+    return (size_t)flowt_web_head_end(&all);
 }
 
-static char small_letter(char letter) {
-    return letter >= 'A' && letter <= 'Z' ? (char)(letter + 32) : letter;
-}
-
-/* The value of a header, up to the end of its line, or NULL. The name is in
- * small letters, with its colon. */
-static const char *find_header(const char *head, size_t length, const char *name, size_t *size) {
-    size_t wanted = strlen(name);
-    for (size_t at = 0; at + wanted < length; at++) {
-        if (at > 0 && head[at - 1] != '\n') {
-            continue;
-        }
-        size_t same = 0;
-        while (same < wanted && small_letter(head[at + same]) == name[same]) {
-            same++;
-        }
-        if (same < wanted) {
-            continue;
-        }
-        size_t start = at + wanted;
-        while (start < length && (head[start] == ' ' || head[start] == '\t')) {
-            start++;
-        }
-        size_t end = start;
-        while (end < length && head[end] != '\r' && head[end] != '\n') {
-            end++;
-        }
-        *size = end - start;
-        return head + start;
-    }
-    return NULL;
-}
-
-/* Whether the value of a header has this word in it, in any letters. */
-static bool header_has(const char *head, size_t length, const char *name, const char *word) {
-    size_t size;
-    const char *value = find_header(head, length, name, &size);
-    size_t wanted = strlen(word);
-    for (size_t at = 0; value != NULL && at + wanted <= size; at++) {
-        size_t same = 0;
-        while (same < wanted && small_letter(value[at + same]) == word[same]) {
-            same++;
-        }
-        if (same == wanted) {
-            return true;
-        }
-    }
-    return false;
-}
-
-/* What a name or a method can be made of. */
-static bool is_token(char letter) {
-    return (letter >= 'a' && letter <= 'z') || (letter >= 'A' && letter <= 'Z') ||
-           (letter >= '0' && letter <= '9') ||
-           (letter != '\0' && strchr("!#$%&'*+-.^_`|~", letter) != NULL);
-}
-
-/* Whether the first line of a request is "GET /page HTTP/1.1". */
-static bool is_request_line(const char *line, size_t length) {
-    size_t at = 0;
-    while (at < length && is_token(line[at])) {
-        at++;
-    }
-    if (at == 0 || at == length || line[at] != ' ') {
-        return false;
-    }
-    const char *place = line + at + 1;
-    size_t left = length - at - 1;
-    bool is_whole = left > 8 && (memcmp(place, "http://", 7) == 0 || memcmp(place, "https://", 8) == 0);
-    size_t end = 0;
-    while (end < left && place[end] != ' ') {
-        end++;
-    }
-    static const char version[] = " HTTP/1.";
-    size_t size = sizeof version - 1;
-    return left > 0 && (place[0] == '/' || is_whole) && left - end == size + 1 &&
-           memcmp(place + end, version, size) == 0 &&
-           (place[left - 1] == '0' || place[left - 1] == '1');
-}
-
-/* Whether every line before the body is one that all programs read in the same
- * way. Otherwise one of them could see two requests where another sees one. */
-static bool is_plain_head(const char *head, size_t length) {
-    size_t start = 0;
-    bool is_first = true;
-    bool has_length = false;
-    while (start < length) {
-        size_t end = start;
-        while (end < length && head[end] != '\r' && head[end] != '\n' && head[end] != '\0') {
-            end++;
-        }
-        if (end + 1 >= length || head[end] != '\r' || head[end + 1] != '\n') {
-            return false;
-        }
-        if (end == start) {
-            /* The empty line at the end. */
-            return !is_first && end + 2 == length;
-        }
-        if (is_first) {
-            if (!is_request_line(head, end)) {
-                return false;
-            }
-        } else {
-            size_t name = start;
-            while (name < end && is_token(head[name])) {
-                name++;
-            }
-            if (name == start || name == end || head[name] != ':') {
-                return false;
-            }
-            size_t size;
-            if (find_header(head + start, end - start + 1, "content-length:", &size) != NULL) {
-                if (has_length) {
-                    return false;
-                }
-                has_length = true;
-            }
-        }
-        is_first = false;
-        start = end + 2;
-    }
-    return false;
-}
-
-/* The length that a message says its body has: 0 without one, -1 if it can't be
- * read, and -2 if it is over the limit. */
-static int64_t body_length(const char *head, size_t length, int64_t most) {
-    size_t size;
-    const char *value = find_header(head, length, "content-length:", &size);
-    if (value == NULL) {
-        return 0;
-    }
-    int64_t number = 0;
-    for (size_t at = 0; at < size; at++) {
-        if (value[at] < '0' || value[at] > '9') {
-            return -1;
-        }
-        number = number > most ? number : number * 10 + (value[at] - '0');
-    }
-    return size == 0 ? -1 : number > most ? -2 : number;
+static bool has_header(const Bytes *headers, const char *name) {
+    List all = first_bytes(headers, headers->length);
+    Text wanted = {name, (int64_t)strlen(name), LETTERS_IN_PROGRAM};
+    return flowt_web_has_header(&wanted, &all);
 }
 
 /* Serving */
@@ -316,22 +206,18 @@ static bool read_request(Connection *connection) {
         }
         start = start == 0 ? now_in_seconds() : start;
     }
-    if (!is_plain_head(input->letters, head)) {
-        refuse_request(socket, "400 Bad Request");
+    List first = first_bytes(input, head);
+    MessageHead about = {0};
+    flowt_web_request(&first, MOST_BODY, &about);
+    if (about.refusal != 0) {
+        refuse_request(socket, about.refusal == 411   ? "411 Length Required"
+                               : about.refusal == 413 ? "413 Content Too Large"
+                                                      : "400 Bad Request");
         return false;
     }
-    int64_t body = body_length(input->letters, head, MOST_BODY);
-    size_t size;
-    if (find_header(input->letters, head, "transfer-encoding:", &size) != NULL) {
-        refuse_request(socket, "411 Length Required");
-        return false;
-    }
-    if (body < 0) {
-        refuse_request(socket, body == -1 ? "400 Bad Request" : "413 Content Too Large");
-        return false;
-    }
+    int64_t body = about.body;
     size_t end = head + (size_t)body;
-    if (input->length < end && header_has(input->letters, head, "expect:", "100-continue")) {
+    if (input->length < end && about.expects) {
         const char *go_on = "HTTP/1.1 100 Continue\r\n\r\n";
         send_all(socket, go_on, strlen(go_on));
     }
@@ -352,6 +238,7 @@ static bool read_request(Connection *connection) {
     }
     connection->head = head;
     connection->body = (size_t)body;
+    connection->stays = about.stays;
     return true;
 }
 
@@ -359,15 +246,6 @@ typedef struct {
     Server *server;
     Connection *connection;
 } Visit;
-
-/* Whether the visitor may ask for more after this. */
-static bool wants_more(const char *head, size_t length) {
-    static const char version[] = " HTTP/1.1\r\n";
-    size_t size = sizeof version - 1;
-    size_t end = (size_t)((const char *)memchr(head, '\n', length) - head) + 1;
-    return end >= size && memcmp(head + end - size, version, size) == 0 &&
-           !header_has(head, length, "connection:", "close");
-}
 
 static void *serve_connection(void *given) {
     Visit visit = *(Visit *)given;
@@ -378,7 +256,7 @@ static void *serve_connection(void *given) {
     Bytes *output_bytes = &connection->output;
     bool stays = true;
     while (stays && read_request(connection)) {
-        stays = wants_more(input->letters, connection->head);
+        stays = connection->stays;
         pthread_mutex_lock(&server->lock);
         connection->answered = false;
         connection->next = NULL;
@@ -613,31 +491,6 @@ void flowt_net_next(Incoming *result, int64_t server_number) {
 typedef void Step(void *result, const Incoming *incoming, const void *answer);
 typedef void StepWith(void *result, const Incoming *incoming, void *state, const void *answer);
 
-/* What a visitor asks for, such as "GET /animals", without letters that could
- * do something to the screen that it is shown on. */
-static void describe(char *shown, size_t room, const Text *head) {
-    size_t length = 0;
-    int spaces = 0;
-    for (int64_t at = 0; at < head->length; at++) {
-        unsigned char letter = (unsigned char)head->letters[at];
-        spaces += letter == ' ';
-        if (letter == '\r' || letter == '\n' || spaces == 2) {
-            break;
-        }
-        /* It ends before a letter that doesn't fit, and not in the middle. */
-        if (length + 8 > room && (letter & 0xC0) != 0x80) {
-            break;
-        }
-        bool is_control = letter < 0x20 || letter == 0x7F;
-        if (letter == 0xC2 && at + 1 < head->length && (unsigned char)head->letters[at + 1] < 0xA0) {
-            is_control = true;
-            at++;
-        }
-        shown[length++] = is_control ? '?' : (char)letter;
-    }
-    shown[length] = '\0';
-}
-
 /* What an answer to a visitor leaves behind, whether it stopped or not. */
 static void finish_answer(void) {
 #ifdef FLOWT_DATABASE
@@ -652,7 +505,11 @@ static __attribute__((noinline)) bool guarded(void *result, Text *reason, Step *
                                               StepWith *step_with, const Incoming *incoming,
                                               void *state, const void *answer) {
     char shown[256];
-    describe(shown, sizeof shown, &incoming->head);
+    Text line;
+    flowt_text_start(&line);
+    flowt_web_shown(&incoming->head, &line);
+    snprintf(shown, sizeof shown, "%.*s", (int)line.length, line.letters);
+    flowt_text_free(&line);
     WayOut mine;
     busy_with = shown;
     way_out = &mine;
@@ -724,32 +581,13 @@ static void add_or_stop(bool works) {
     }
 }
 
-/* Takes the headers of the program over, each on a line. The ones that say
- * where a message ends are for Flowt alone. */
+/* Takes the headers of the program over, each on a line. */
 static void take_headers(Bytes *into, const Text *headers) {
-    const char *at = headers->letters;
-    const char *end = at + headers->length;
-    while (at < end) {
-        const char *stop = memchr(at, '\n', (size_t)(end - at));
-        stop = stop == NULL ? end : stop;
-        size_t start = into->length;
-        for (; at < stop; at++) {
-            /* A control character could start a header of its own. */
-            if ((unsigned char)*at >= 0x20) {
-                add_or_stop(add_bytes(into, at, 1));
-            }
-        }
-        add_or_stop(add_string(into, "\r\n"));
-        const char *line = into->letters + start;
-        size_t length = into->length - start;
-        size_t size;
-        if (find_header(line, length, "content-length:", &size) != NULL ||
-            find_header(line, length, "transfer-encoding:", &size) != NULL ||
-            find_header(line, length, "connection:", &size) != NULL) {
-            into->length = start;
-        }
-        at = stop + 1;
-    }
+    Text lines;
+    flowt_text_start(&lines);
+    flowt_web_headers(headers, &lines);
+    add_or_stop(add_bytes(into, lines.letters, (size_t)lines.length));
+    flowt_text_free(&lines);
 }
 
 /* Hands the answer to the thread of the connection. */
@@ -833,11 +671,6 @@ static char *string_of(const Text *text) {
     return new_string(text->letters, (size_t)text->length);
 }
 
-static bool has_header(const Bytes *headers, const char *name) {
-    size_t size;
-    return find_header(headers->letters, headers->length, name, &size) != NULL;
-}
-
 static int connect_to(const struct addrinfo *found) {
     for (; found != NULL; found = found->ai_next) {
         int new = socket(found->ai_family, SOCK_STREAM, 0);
@@ -853,57 +686,6 @@ static int connect_to(const struct addrinfo *found) {
     return -1;
 }
 
-/* Takes out what is between the parts of a body that came in chunks. Returns
- * whether that worked. */
-static bool join_chunks(Bytes *input, size_t head) {
-    size_t from = head;
-    size_t to = head;
-    for (;;) {
-        size_t size = 0;
-        size_t start = from;
-        for (; from < input->length; from++) {
-            char letter = small_letter(input->letters[from]);
-            bool is_digit = letter >= '0' && letter <= '9';
-            if (!is_digit && !(letter >= 'a' && letter <= 'f')) {
-                break;
-            }
-            size = size * 16 + (size_t)(is_digit ? letter - '0' : letter - 'a' + 10);
-            if (size > MOST_ANSWER) {
-                return false;
-            }
-        }
-        const char *line = from == start ? NULL
-                                         : memchr(input->letters + from, '\n', input->length - from);
-        if (line == NULL) {
-            return false;
-        }
-        from = (size_t)(line - input->letters) + 1;
-        if (size == 0) {
-            input->length = to;
-            return true;
-        }
-        if (size + 2 > input->length - from) {
-            return false;
-        }
-        memmove(input->letters + to, input->letters + from, size);
-        to += size;
-        from += size + 2;
-    }
-}
-
-/* The status in the first line of an answer, or 0. */
-static int status_in(const Bytes *input) {
-    const char *space = memchr(input->letters, ' ', input->length);
-    size_t at = space == NULL ? input->length : (size_t)(space - input->letters) + 1;
-    int status = 0;
-    for (; at < input->length && input->letters[at] >= '0' && input->letters[at] <= '9' &&
-           status < 1000;
-         at++) {
-        status = status * 10 + (input->letters[at] - '0');
-    }
-    return status;
-}
-
 /* Reads a whole answer, and says how much of it is the head. */
 static bool read_answer(int socket, const Asked *asked, Bytes *input, size_t *head,
                         Text *reason) {
@@ -911,26 +693,22 @@ static bool read_answer(int socket, const Asked *asked, Bytes *input, size_t *he
     bool in_chunks = false;
     for (;;) {
         if (*head == 0 && (*head = find_head(input)) > 0) {
-            int status = status_in(input);
-            if (status >= 100 && status < 200) {
+            List first = first_bytes(input, *head);
+            MessageHead about = {0};
+            flowt_web_answer(&first, MOST_ANSWER, &about);
+            if (about.status >= 100 && about.status < 200) {
                 /* Only news about the answer, which comes after it. */
                 memmove(input->letters, input->letters + *head, input->length - *head);
                 input->length -= *head;
                 *head = 0;
                 continue;
             }
-            size_t size;
-            in_chunks = header_has(input->letters, *head, "transfer-encoding:", "chunked");
-            if (strcmp(asked->method, "HEAD") == 0 || status == 204 || status == 304) {
-                in_chunks = false;
-                length = 0;
-            } else if (!in_chunks &&
-                       find_header(input->letters, *head, "content-length:", &size) != NULL) {
-                length = body_length(input->letters, *head, MOST_ANSWER);
-                if (length < 0) {
-                    return refuse(reason, "What ", asked->site, " sends is too large.");
-                }
+            bool only_head = strcmp(asked->method, "HEAD") == 0;
+            if (about.refusal != 0 && !only_head) {
+                return refuse(reason, "What ", asked->site, " sends is too large.");
             }
+            in_chunks = about.in_chunks && !only_head;
+            length = only_head ? 0 : about.body;
         }
         if (*head > 0 && length >= 0 && input->length >= *head + (size_t)length) {
             break;
@@ -949,8 +727,13 @@ static bool read_answer(int socket, const Asked *asked, Bytes *input, size_t *he
     if (length >= 0) {
         input->length = *head + (size_t)length;
     }
-    if (in_chunks && !join_chunks(input, *head)) {
-        return refuse(reason, "", asked->site, " stopped before its answer was complete.");
+    if (in_chunks) {
+        List all = first_bytes(input, input->length);
+        int64_t end = flowt_web_join(&all, (int64_t)*head, MOST_ANSWER);
+        if (end < 0) {
+            return refuse(reason, "", asked->site, " stopped before its answer was complete.");
+        }
+        input->length = (size_t)end;
     }
     return false;
 }
@@ -971,7 +754,7 @@ static bool ask_openly(const Asked *asked, Bytes *input, size_t *head, Text *rea
     bool works = add_string(&request, asked->method) && add_string(&request, " ") &&
                  add_string(&request, asked->path) && add_string(&request, " HTTP/1.1\r\n");
     static const char *const usual[][2] = {
-        {"host:", "Host: "}, {"user-agent:", "User-Agent: flowt"}, {"accept:", "Accept: */*"}};
+        {"host", "Host: "}, {"user-agent", "User-Agent: flowt"}, {"accept", "Accept: */*"}};
     for (int at = 0; at < 3; at++) {
         if (!has_header(&asked->headers, usual[at][0])) {
             works = works && add_string(&request, usual[at][1]) &&
@@ -1148,7 +931,7 @@ static bool ask_safely(const Asked *asked, Bytes *input, size_t *head, Text *rea
     /* libcurl adds these two by itself, unless they are here without a value. */
     static const char *const without[] = {"Expect:", "Content-Type:"};
     for (int at = 0; at < 2; at++) {
-        if (at == 0 || !has_header(&asked->headers, "content-type:")) {
+        if (at == 0 || !has_header(&asked->headers, "content-type")) {
             headers = curl.add_header(headers, without[at]);
             add_or_stop(headers != NULL);
         }

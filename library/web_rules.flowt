@@ -1,0 +1,272 @@
+# The rules of HTTP: what a request or an answer says before its body. All of it comes from
+# strangers, as bytes that may be anything. The network part of the runtime calls the public
+# functions here, with "flowt_" before their names.
+
+use text
+
+# What a message says about itself.
+public thing Head
+    # Why a request can't be answered: 400, 411 or 413, or 0 if it can.
+    refusal: Int
+    # The status of an answer, or 0.
+    status: Int
+    # How long the body is, or -1 if it doesn't say.
+    body: Int
+    # Whether the body comes in pieces, each with its length before it.
+    in_chunks: Bool
+    # Whether the visitor waits for a word before sending the body.
+    expects: Bool
+    # Whether the visitor may ask for more after this.
+    stays: Bool
+
+# Where the first part of a message ends, after its empty line. 0 if it isn't all there yet.
+public to web_head_end bytes: List of UInt8 returns Int
+    for i in 3 to count of bytes - 1
+        if bytes[i] is 10 and bytes[i - 1] is 13 and bytes[i - 2] is 10 and bytes[i - 3] is 13
+            return i + 1
+    return 0
+
+# Reads the first part of a request. The body can have so many bytes.
+public to web_request bytes: List of UInt8 with most: Int into changing head: Head
+    head.refusal = 0
+    head.body = 0
+    if not (is_plain_head bytes)
+        head.refusal = 400
+        return
+    if has_header "transfer-encoding" in bytes
+        head.refusal = 411
+        return
+    head.body = body_length bytes with most
+    if head.body is -1, head.refusal = 400
+    if head.body is -2, head.refusal = 413
+    if head.refusal is not 0, return
+    head.expects = header_says "expect" with "100-continue" in bytes
+    head.stays = is_first_line_end "HTTP/1.1" in bytes and not (header_says "connection" with "close" in bytes)
+
+# Reads the first part of an answer.
+public to web_answer bytes: List of UInt8 with most: Int into changing head: Head
+    head.status = status_in bytes
+    head.in_chunks = header_says "transfer-encoding" with "chunked" in bytes
+    head.body = -1
+    if head.status is 204 or head.status is 304
+        head.in_chunks = false
+        head.body = 0
+    else if not head.in_chunks and has_header "content-length" in bytes
+        head.body = body_length bytes with most
+        # Also one that makes no sense.
+        if head.body < 0, head.refusal = 413
+
+# Whether some headers have one with this name.
+public to web_has_header name: Text in bytes: List of UInt8 returns Bool
+    return has_header name in bytes
+
+# Takes the headers of the program over, each on a line. The ones that say where a message
+# ends are for Flowt alone.
+public to web_headers headers: Text into changing lines: Text
+    lines = ""
+    bytes = text_bytes of headers
+    line: List of UInt8 = []
+    for i in 0 to count of bytes
+        is_end = i is count of bytes
+        if not is_end, is_end = bytes[i] is 10
+        if not is_end
+            # A control character could start a header of its own.
+            if bytes[i] >= 32, add bytes[i] to changing line
+            continue
+        if i is count of bytes and count of line is 0, break
+        is_ours = has_header "content-length" in line or has_header "transfer-encoding" in line or has_header "connection" in line
+        if not is_ours, lines = "{lines}{text_from line otherwise ""}\r\n"
+        line = []
+
+# Puts the pieces of a body next to each other, from the end of the head on. Gives the new
+# length of all of it, or -1 if a piece is wrong or missing.
+public to web_join changing bytes: List of UInt8 from head: Int with most: Int returns Int
+    here = head
+    end = head
+    while true
+        size = 0
+        start = here
+        while here < count of bytes
+            digit = hex_value bytes[here]
+            if digit > 15, break
+            size = size * 16 + digit
+            if size > most, return -1
+            here = here + 1
+        if here is start, return -1
+        while here < count of bytes
+            if bytes[here] is 10, break
+            here = here + 1
+        if here >= count of bytes, return -1
+        here = here + 1
+        if size is 0, return end
+        if size + 2 > count of bytes - here, return -1
+        for i in 0 to size - 1
+            bytes[end + i] = bytes[here + i]
+        end = end + size
+        here = here + size + 2
+
+# What a visitor asks for, such as "GET /animals", for the person who runs the site. Letters
+# that could do something to the screen become question marks.
+public to web_shown head: Text into changing shown: Text
+    shown = ""
+    spaces = 0
+    for letter in head
+        if letter is " ", spaces = spaces + 1
+        if letter is "\r" or letter is "\n" or spaces is 2, return
+        if count of (text_bytes of shown) > 240, return
+        number = unicode of letter
+        if number < 32 or (number >= 127 and number < 160)
+            shown = "{shown}?"
+        else
+            shown = "{shown}{letter}"
+
+# Parts
+
+# Whether every line before the body is one that all programs read in the same way. Otherwise
+# one of them could see two requests where another one sees one.
+to is_plain_head bytes: List of UInt8 returns Bool
+    start = 0
+    has_length = false
+    while start < count of bytes
+        end = start
+        while end < count of bytes
+            if bytes[end] is 13 or bytes[end] is 10 or bytes[end] is 0, break
+            end = end + 1
+        if end + 1 >= count of bytes, return false
+        if bytes[end] is not 13 or bytes[end + 1] is not 10, return false
+        # The empty line at the end.
+        if end is start, return start > 0 and end + 2 is count of bytes
+        if start is 0
+            if not (is_request_line bytes with end), return false
+        else
+            name_end = token_end bytes from start
+            if name_end is start or name_end >= end, return false
+            if bytes[name_end] is not 58, return false
+            if is_name "content-length" in bytes from start to name_end
+                if has_length, return false
+                has_length = true
+        start = end + 2
+    return false
+
+# Whether the first line of a request is "GET /page HTTP/1.1".
+to is_request_line bytes: List of UInt8 with end: Int returns Bool
+    method_end = token_end bytes from 0
+    if method_end is 0 or method_end >= end, return false
+    if bytes[method_end] is not 32, return false
+    start = method_end + 1
+    if start >= end, return false
+    is_place = bytes[start] is 47 or has_at "http://" in bytes at start or has_at "https://" in bytes at start
+    if not is_place, return false
+    space = start
+    while space < end and bytes[space] is not 32
+        space = space + 1
+    if end - space is not 9, return false
+    return has_at " HTTP/1." in bytes at space and (bytes[end - 1] is 48 or bytes[end - 1] is 49)
+
+# Where the letters end that a name or a method can be made of.
+to token_end bytes: List of UInt8 from start: Int returns Int
+    end = start
+    while end < count of bytes
+        if not (is_token bytes[end]), return end
+        end = end + 1
+    return end
+
+to is_token byte: UInt8 returns Bool
+    if byte >= 97 and byte <= 122, return true
+    if byte >= 65 and byte <= 90, return true
+    if byte >= 48 and byte <= 57, return true
+    # !#$%&'*+-.^_`|~
+    return Int of byte is in [33, 35, 36, 37, 38, 39, 42, 43, 45, 46, 94, 95, 96, 124, 126]
+
+to small_byte byte: UInt8 returns UInt8
+    if byte >= 65 and byte <= 90, return byte + 32
+    return byte
+
+# Whether these bytes are this name, which is in small letters.
+to is_name name: Text in bytes: List of UInt8 from start: Int to end: Int returns Bool
+    letters = text_bytes of name
+    if count of letters is not end - start, return false
+    for i, letter in letters
+        if small_byte bytes[start + i] is not letter, return false
+    return true
+
+to has_at word: Text in bytes: List of UInt8 at start: Int returns Bool
+    letters = text_bytes of word
+    if start + count of letters > count of bytes, return false
+    for i, letter in letters
+        if bytes[start + i] is not letter, return false
+    return true
+
+# Where the value of a header starts, or -1 without one. Every header is at the start of a
+# line.
+to header_value name: Text in bytes: List of UInt8 returns Int
+    start = 0
+    size = count of (text_bytes of name)
+    while start + size < count of bytes
+        if bytes[start + size] is 58
+            if is_name name in bytes from start to (start + size)
+                value = start + size + 1
+                while value < count of bytes
+                    if bytes[value] is not 32 and bytes[value] is not 9, break
+                    value = value + 1
+                return value
+        while start < count of bytes
+            start = start + 1
+            if bytes[start - 1] is 10, break
+    return -1
+
+to line_end bytes: List of UInt8 from start: Int returns Int
+    end = start
+    while end < count of bytes
+        if bytes[end] is 13 or bytes[end] is 10, return end
+        end = end + 1
+    return end
+
+to has_header name: Text in bytes: List of UInt8 returns Bool
+    return header_value name in bytes >= 0
+
+# Whether the value of a header has this word in it, in any letters.
+to header_says name: Text with word: Text in bytes: List of UInt8 returns Bool
+    start = header_value name in bytes
+    if start < 0, return false
+    size = count of (text_bytes of word)
+    for i in start to line_end bytes from start - size
+        if is_name word in bytes from i to (i + size), return true
+    return false
+
+# The length that a message says its body has: 0 without one, -1 if it can't be read, and -2
+# if it is over the limit.
+to body_length bytes: List of UInt8 with most: Int returns Int
+    start = header_value "content-length" in bytes
+    if start < 0, return 0
+    end = line_end bytes from start
+    if end is start, return -1
+    size = 0
+    for i in start to end - 1
+        if bytes[i] < 48 or bytes[i] > 57, return -1
+        if size <= most, size = size * 10 + Int of bytes[i] - 48
+    if size > most, return -2
+    return size
+
+to is_first_line_end word: Text in bytes: List of UInt8 returns Bool
+    end = line_end bytes from 0
+    size = count of (text_bytes of word)
+    if end <= size, return false
+    return has_at word in bytes at (end - size) and bytes[end - size - 1] is 32
+
+# The number in the first line of an answer, or 0.
+to status_in bytes: List of UInt8 returns Int
+    here = 0
+    while here < count of bytes and bytes[here] is not 32
+        here = here + 1
+    status = 0
+    for i in here + 1 to count of bytes - 1
+        if bytes[i] < 48 or bytes[i] > 57 or status >= 1000, break
+        status = status * 10 + Int of bytes[i] - 48
+    return status
+
+to hex_value byte: UInt8 returns Int
+    if byte >= 48 and byte <= 57, return Int of byte - 48
+    small = small_byte byte
+    if small >= 97 and small <= 102, return Int of small - 87
+    return 16

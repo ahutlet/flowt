@@ -210,6 +210,8 @@ fn formatting_changes_no_program() {
     let _ = fs::remove_dir_all(&folder);
     let mut paths = Vec::new();
     find(&root().join("tests"), &mut paths);
+    // One of them uses a file from here.
+    find(&root().join("library"), &mut paths);
     paths.sort();
     // Some of them call these.
     fs::create_dir_all(folder.join("tests/run/parts")).unwrap();

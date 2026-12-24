@@ -1,0 +1,8 @@
+# The runtime's own parts in Flowt are no part of the library for programs.
+# error: E0133 line 5
+# error: E0133 line 6
+
+use web_rules
+use json_reading
+
+print "Hello"

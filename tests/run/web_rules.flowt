@@ -1,0 +1,120 @@
+# The rules of HTTP that the runtime uses, on messages that strangers could send. In the
+# messages here "|" ends a line, "^0" is a byte of 0 and "^e" the one before a colour.
+use text
+use "../../library/web_rules.flowt"
+
+to bytes_of message: Text returns List of UInt8
+    page = replace "|" with "\r\n" in message
+    page = replace "^0" with (text_from [0] otherwise "") in page
+    page = replace "^e" with (text_from [27] otherwise "") in page
+    return copy of (text_bytes of page)
+
+to shown_of head: Text returns Text
+    shown = ""
+    web_shown head into changing shown
+    return shown
+
+nothing_yet = Head(refusal: 0, status: 0, body: 0, in_chunks: false, expects: false, stays: false)
+
+requests = [
+    "GET / HTTP/1.1|Host: a||",
+    "GET /a?b=c HTTP/1.0||",
+    "GET http://x/y HTTP/1.1||",
+    "get /é HTTP/1.1|Connection: Keep-Alive, CLOSE||",
+    "GET / HTTP/1.2||",
+    "GET / HTTP/2||",
+    "GET x HTTP/1.1||",
+    "G@T / HTTP/1.1||",
+    "GET /a b HTTP/1.1||",
+    " GET / HTTP/1.1||",
+    "||GET / HTTP/1.1||",
+    "POST / HTTP/1.1|Content-Length: 5||hello",
+    "POST / HTTP/1.1|CONTENT-LENGTH:\t9|Expect: 100-Continue||",
+    "POST / HTTP/1.1|Content-Length: 5|content-length: 5||",
+    "POST / HTTP/1.1|Content-Length: ||",
+    "POST / HTTP/1.1|Content-Length: +7||",
+    "POST / HTTP/1.1|Content-Length: 5, 5||",
+    "POST / HTTP/1.1|Content-Length: 16777216||",
+    "POST / HTTP/1.1|Content-Length: 16777217||",
+    "POST / HTTP/1.1|Content-Length: 99999999999999999999999||",
+    "POST / HTTP/1.1|Transfer-Encoding: chunked||",
+    "POST / HTTP/1.1|X-Content-Length: 4||",
+    "GET / HTTP/1.1|Bad Name: x||",
+    "GET / HTTP/1.1|Host : x||",
+    "GET / HTTP/1.1|: x||",
+    "GET / HTTP/1.1|NoColon||",
+    "GET / HTTP/1.1|A: b\nTransfer-Encoding: chunked||",
+    "GET / HTTP/1.1|A: b^0||",
+    "GET / HTTP/1.1|A: b\r||",
+    "GET / HTTP/1.1|Host: a|",
+    "GET /^e[31m HTTP/1.1||",
+]
+for message in requests
+    bytes = bytes_of message
+    head = copy of nothing_yet
+    end = web_head_end bytes
+    print message
+    if end is 0
+        print "    isn't complete"
+        continue
+    first = copy of bytes
+    while count of first > end
+        remove at (count of first - 1) from changing first
+    web_request first with 16777216 into changing head
+    if head.refusal is not 0
+        print "    refused with {head.refusal}"
+        continue
+    words = text_from first otherwise ""
+    print "    {shown_of words}, {end} and {head.body} bytes, expects {head.expects}, stays {head.stays}"
+
+answers = [
+    "HTTP/1.1 200 OK|Content-Length: 5||hello",
+    "HTTP/1.1 200 OK||",
+    "HTTP/1.1 204 No|Content-Length: 5||",
+    "HTTP/1.1 304 Same|Transfer-Encoding: chunked||",
+    "HTTP/1.1 200 OK|Transfer-Encoding: gzip, Chunked|Content-Length: 5||",
+    "HTTP/1.1 200 OK|Content-Length: x||",
+    "HTTP/1.1 200 OK|Content-Length: 268435457||",
+    "HTTP/1.1 100 Continue||",
+    "HTTP/1.1|| 204 x",
+]
+for message in answers
+    bytes = bytes_of message
+    head = copy of nothing_yet
+    end = web_head_end bytes
+    while count of bytes > end
+        remove at (count of bytes - 1) from changing bytes
+    web_answer bytes with 268435456 into changing head
+    print message
+    print "    status {head.status}, {head.body} bytes, in chunks {head.in_chunks}, refused with {head.refusal}"
+
+bodies = [
+    "5|hello|0||",
+    "5|hello|C;x=1| wörld, bye|0||",
+    "0",
+    "0|",
+    "",
+    "A|0123456789|0||",
+    "a|0123456789|0||",
+    "6|hello|0||",
+    "5|hello",
+    "x|",
+    "ffffffffffffffffffffffff|hel",
+    "5|hello|",
+]
+for message in bodies
+    bytes = bytes_of "HTTP/1.1 200 OK||{message}"
+    end = web_join changing bytes from 19 with 268435456
+    print message
+    if end < 0
+        print "    is broken"
+        continue
+    while count of bytes > end
+        remove at (count of bytes - 1) from changing bytes
+    print rest of (text_from bytes otherwise "?") from 19
+
+# The headers of a program, without those that are for Flowt alone.
+for headers in ["", "A: b", "A: b\nC: d\n", "A: b\r\nContent-LENGTH: 5\r\nB: c", "Connection: close\n\nX: ^ey"]
+    lines = ""
+    web_headers (text_from (bytes_of headers) otherwise "?") into changing lines
+    print [give lines]

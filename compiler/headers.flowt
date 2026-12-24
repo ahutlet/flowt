@@ -357,7 +357,13 @@ public to no_such_library name: Text at span: Span with file: Text in sources: S
     for part in sources.parts
         add copy of part.name to changing names
     similar = similar_to name in names
-    fix = "use \"database\", \"files\", \"input\", \"json\", \"lists\", \"network\", \"random\", \"text\" or \"time\"."
+    fix = ""
+    for i, part in names
+        between = ", "
+        if i is 0, between = "use "
+        if i > 0 and i is count of names - 1, between = " or "
+        fix = "{fix}{between}\"{part}\""
+    fix = "{fix}."
     if similar is not nothing, fix = "did you mean {similar}?"
     return Report(code: "E0133", span: span, message: "There is no library called {name}, and no file {file}.", fix: give fix)
 

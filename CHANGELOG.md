@@ -12,6 +12,10 @@
   when it starts.
 - **Programs start much sooner.** What is under every program is built once and kept, so
   `flowt run` takes about 0.05 seconds for a small program, and took 0.3.
+- What a request or an answer on the web says before its body is read by Flowt. An answer
+  without a status no longer gets one from its body.
+- The error for a `use` that doesn't exist names all parts of the library, also `bits` and
+  `memory`.
 - `changed_at path` says when somebody last wrote into a file.
 - `use bits` has functions for single bits and for math that goes around, such as
   `shared_bits of a with b`.
