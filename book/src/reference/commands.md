@@ -33,4 +33,4 @@ if the program stopped with an error while it ran.
 | `FLOWT_CACHE=folder` | where Flowt keeps SQLite once it is built. Without this it is `~/.cache/flowt` |
 | `FLOWT_TEST_SECONDS=5` | how long a test can take. Without this it is 60 seconds |
 
-[Your editor](/start/editor) has the extensions for Zed and VS Code.
+[Editors](/start/editor) has the extensions for Zed, VS Code and others.

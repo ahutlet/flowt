@@ -1,4 +1,4 @@
-# Install it
+# Installing Flowt
 
 On Linux or a Mac, paste this into a terminal:
 
@@ -22,7 +22,9 @@ Flowt uses `clang` to build programs. If that is missing, get it with
 On Windows, do all of this inside
 [WSL](https://learn.microsoft.com/windows/wsl/install).
 
-## Play chess against it
+## Try an example
+
+One of the examples is a chess game with an engine of its own:
 
 ```sh
 cd ~/.flowt
@@ -41,16 +43,16 @@ the game again, and it plays differently.
 flowt skills
 ```
 
-Now Claude Code, Codex, Cursor and others can write Flowt. This needs Flowt 0.2.0 or
-newer. [Skills for your agent](/agents/skills) says more, and has other ways.
+Now Claude Code, Codex, Cursor and others can write Flowt.
+[Skills for your agent](/agents/skills) says more, and has other ways.
 
-## Without a script
+## Manual installation
 
-You would rather not run a script from the internet? Take the file for your
-computer from the [releases](https://github.com/ahutlet/flowt/releases), compare
-it with `SHA256SUMS`, unpack it, and start `flowt/bin/flowt`.
+To install without the script, take the file for your computer from the
+[releases](https://github.com/ahutlet/flowt/releases), compare it with `SHA256SUMS`, unpack
+it, and start `flowt/bin/flowt`.
 
-## Update and remove
+## Updating and removing
 
 The same command again updates Flowt. Examples that you changed stay, in a folder
 beside the new ones. To remove Flowt, delete `~/.flowt` and `~/.local/bin/flowt`.

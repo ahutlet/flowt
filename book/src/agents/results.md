@@ -24,13 +24,12 @@ Python, half of it for reading the guide. An agent that writes several programs 
 only once.
 
 Measured with Claude Haiku 5.5 on 2026-12-22 and 23, before Flowt 0.2.0. The guide had
-about 1,900 tokens then and has 2,050 now. Nobody has measured with the new one yet. The
+about 1,900 tokens then. The current one, with 2,050, hasn't been measured yet. The
 tasks, every program that was written, and how to repeat it are in
 [agents](https://github.com/ahutlet/flowt/tree/main/agents).
 
-## The other half
+## How well people read it
 
-Whether people can read it is harder to measure, and nobody has done that properly yet. If
-you have never programmed, the
+This is harder to measure, and hasn't been done properly yet. If you have never programmed, the
 [ten questions](https://github.com/ahutlet/flowt/blob/main/docs/reading_test.md) take a
 quarter of an hour. [Tell us](https://github.com/ahutlet/flowt/issues) where you got stuck.

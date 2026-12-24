@@ -8,13 +8,12 @@ November 2026.
 - "Format Document", the outline, and a jump to where something is defined
 - a button beside each `test`, which shows whether it passed
 
-It needs Flowt 0.3.1 or newer. If the editor doesn't find the `flowt` command, the
+If the editor doesn't find the `flowt` command, the
 setting `flowt.path` says where it is.
 
-## Install it
+## Installing
 
 Get `flowt.vsix` from the [newest release](https://github.com/ahutlet/flowt/releases).
-Releases have it from 0.3.2 on.
 Then open the command palette, choose "Extensions: Install from VSIX", and pick the
 file. In a terminal, one of these does the same:
 

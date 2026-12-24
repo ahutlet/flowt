@@ -12,7 +12,7 @@ const grammar = JSON.parse(
 export default defineConfig({
   title: "Flowt",
   titleTemplate: ":title · Flowt",
-  description: "Flowt is a compiled language that reads like instructions: agents write it, and people can follow it.",
+  description: "Flowt is a compiled systems language that reads like instructions: agents write it, and people can follow it.",
   lang: "en-CA",
   srcDir: "src",
   base: "/flowt/",
@@ -62,11 +62,11 @@ export default defineConfig({
         text: "Start",
         items: [
           { text: "What Flowt is", link: "/" },
-          { text: "Install it", link: "/start/install" },
+          { text: "Installing Flowt", link: "/start/install" },
           { text: "Your first program", link: "/start/first-program" },
           { text: "Coming from another language", link: "/start/other-languages" },
           { text: "Reading Flowt", link: "/read/reading" },
-          { text: "Your editor", link: "/start/editor" },
+          { text: "Editors", link: "/start/editor" },
         ],
       },
       {
@@ -101,8 +101,8 @@ export default defineConfig({
       {
         text: "Reference",
         items: [
-          { text: "The commands", link: "/reference/commands" },
-          { text: "The library", link: "/reference/library" },
+          { text: "Commands", link: "/reference/commands" },
+          { text: "Library", link: "/reference/library" },
           { text: "All errors", link: "/reference/errors" },
           { text: "The whole language", link: "/reference/language" },
           { text: "Changes", link: "/reference/changes" },
@@ -112,8 +112,8 @@ export default defineConfig({
         text: "Inside",
         items: [
           { text: "How the compiler works", link: "/inside/compiler" },
-          { text: "How fast it is", link: "/inside/speed" },
-          { text: "Building and testing it", link: "/inside/building" },
+          { text: "Speed", link: "/inside/speed" },
+          { text: "Building and testing", link: "/inside/building" },
         ],
       },
     ],

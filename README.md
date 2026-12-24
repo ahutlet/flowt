@@ -5,7 +5,7 @@
   </picture>
 </h1>
 
-<p align="center">A compiled language that reads like instructions</p>
+<p align="center">A compiled systems language that reads like instructions</p>
 
 <p align="center">
   <a href="https://github.com/ahutlet/flowt/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/ahutlet/flowt/ci.yml?branch=main&style=for-the-badge&label=CI" alt="CI status"></a>
@@ -17,10 +17,10 @@
   <a href="https://github.com/ahutlet/flowt/commits/main"><img src="https://img.shields.io/github/last-commit/ahutlet/flowt?style=for-the-badge" alt="Last commit"></a>
 </p>
 
-Flowt is a general-purpose systems language: native code, no garbage
-collector, memory-safe by default. It is made for programs that agents write
-and people direct. Someone who has never programmed should be able to open a
-Flowt file, follow most of it, and say what to change.
+Flowt is a general-purpose systems language with native code, no garbage collector and
+memory safety by default. It is designed for programs that agents write and people
+direct: someone who has never programmed should be able to open a Flowt file, follow most
+of it, and say what to change.
 
 ```
 loan = 14500.0
@@ -39,58 +39,107 @@ while balance > 0
 print "${payment with 2 decimals} a month pays it off in {months} months."
 ```
 
-**[Read the book](https://ahutlet.github.io/flowt/)**: how to read Flowt if you have
-never programmed, how to write it, and every function and error. There is more in
-[examples](examples), and the whole language is described in [SPEC.md](SPEC.md).
+**[Read the book](https://ahutlet.github.io/flowt/)** to learn Flowt, or to learn how to read
+it if you don't program. The [examples](examples) show complete programs, and
+[SPEC.md](SPEC.md) describes the whole language.
 
-## Status
+## What it offers
 
-Flowt is at an early stage and isn't ready for real work. The 14 milestones of
-the first plan are done: numbers, text, loops, your own functions, lists, maps,
-sets, things, memory that is checked when the program is built, speed close to
-C, values that may be missing, values that have one of several shapes,
-functions for any type, loops on several cores, calling C, and a library for
-text, files, input, sorting, web pages and the clock. Since then a program can
-also have [tests](https://ahutlet.github.io/flowt/learn/tests), read and write
-JSON, count with dates, and keep things in a database. The examples show what
-that is enough for:
+- **Speed.** Programs are compiled to native code with LLVM, which Rust and Swift use too.
+  Half of the [benchmarks](#speed) are within 10% of C.
+- **Safety.** Mistakes with memory are found before a program runs. List positions and whole
+  numbers that could grow too large are checked while it runs.
+- **Nothing hidden.** Whether a value may be missing, a call may fail or a function changes
+  what it gets is written where it happens, and can't be ignored by accident.
+- **Several cores.** Loops can run in parallel. If their rounds could get in each other's
+  way, the program doesn't build.
+- **A library for everyday work.** Text, files, dates, JSON, databases with SQLite, web
+  servers and web requests.
+- **Tools.** A formatter, tests, automatic fixes, a language server and support for five
+  editors.
+- **C in both directions.** Flowt can use C libraries, and C programs can use libraries
+  written in Flowt.
 
-- [a tool that searches files](examples/find_text.flowt)
-- [a small database](examples/farm_records.flowt)
-- [a web site](examples/web/farm_site.flowt)
-- [chess against the computer](examples/chess/chess.flowt), on a page in the
-  browser
-- [a game in the terminal](examples/dark_cellar.flowt), and
-  [one in a window](examples/egg_catcher/egg_catcher.flowt), which needs SDL3
+## What has been built with it
 
-<p align="center"><img src="docs/egg_catcher.png" width="240" alt="Hens drop eggs, and a basket catches them"></p>
+| Program | Shows |
+|---|---|
+| [Its own compiler](compiler) | about 27,000 lines, which build themselves in about a minute |
+| [Chess against the computer](examples/chess/chess.flowt) | the rules, an engine and a web server in 2,500 lines, with a page in the browser |
+| [A web site for a farm](examples/web/farm_site.flowt) | pages, forms and data that several visitors change |
+| [A small database](examples/farm_records.flowt) | records that are kept in a file |
+| [A tool that searches files](examples/find_text.flowt) | folders, files and arguments |
+| [A game in a window](examples/egg_catcher/egg_catcher.flowt) | a C library, SDL3, used from Flowt |
 
 <p align="center"><img src="docs/chess.png" width="720" alt="A chess game in the browser, with what the engine thinks of each side"></p>
 
-The largest program in Flowt is [its own compiler](compiler), with about 27,000
-lines. It builds itself.
+## Status
 
-| Milestone | Adds | |
-|---|---|---|
-| 1. Hello | numbers, text, `print`, `if`, loops | done |
-| 2. Functions | your own functions | done |
-| 3. Data | lists, things, number sizes | done |
-| 4. Memory | borrowing, `changing`, `take` and `give` | done |
-| 5. Speed | benchmarks against C | done |
-| 6. Missing values and errors | values that may not be there, functions that can fail | done |
-| 7. Text, input and files | the first library functions | done |
-| 8. Choice types | a value that is one of several shapes, `match` | done |
-| 9. Maps and any type | maps, sets, things and functions for any type | done |
-| 10. Agent benchmark | the same tasks in Flowt, Python and C | done |
-| 11. Larger programs | functions as values, several files, libraries | done |
-| 12. Tools | formatter, outline, editor support | done |
-| 13. Several things at once | parallel loops, the network | done |
-| 14. Calling C | using C libraries, and being used by C | done |
+**Flowt is experimental.** It can already carry large programs, and its own compiler is one of
+them. The language can still change between releases until version 1.0, and the
+[changelog](CHANGELOG.md) says what changed.
+
+It runs on Linux and on Macs, with x86-64 and ARM processors, and on Windows inside WSL.
+Section 15 of the [spec](SPEC.md) describes what is planned.
+
+## Installing
+
+On Linux or a Mac:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/ahutlet/flowt/main/install.sh | sh
+cd ~/.flowt && flowt run examples/chess/chess.flowt
+```
+
+Then open http://localhost:8090 to play. Flowt uses `clang` to build programs, and the
+installer says how to get it if it is missing. The
+[book](https://ahutlet.github.io/flowt/start/install) has more details, and the
+[releases](https://github.com/ahutlet/flowt/releases) have the files for a manual installation.
+
+To teach your agents Flowt, run `flowt skills` or `npx skills add ahutlet/flowt`. Both work for
+Claude Code, Codex, Cursor and others. Claude Code also has a plugin:
+`/plugin install flowt --marketplace ahutlet/flowt`.
+
+## Commands
+
+| Command | Does |
+|---|---|
+| `flowt run file.flowt` | builds and runs. What follows goes to the program |
+| `flowt build file.flowt` | makes an optimized program in the current folder. With `--library` it makes a library for C programs |
+| `flowt check file.flowt` | looks for mistakes without building |
+| `flowt fmt file.flowt` | puts a file, or every file in a folder, into the one official format |
+| `flowt fix file.flowt` | writes what is only forgotten into a file, such as a `use` line or parentheses, and much of what [other languages](https://ahutlet.github.io/flowt/start/other-languages) write differently |
+| `flowt test` | does the tests in a file, or in every file of a folder |
+| `flowt outline file.flowt` | shows what is in a file, without the bodies of its functions |
+| `flowt lsp` | helps an editor, which starts it by itself |
+| `flowt skills` | teaches your agents Flowt |
+
+With `--json`, errors come as one JSON object per line, for agents and editors. There are
+extensions for [VS Code and Grok Build](editors/vscode) (formerly Cursor), [Zed](editors/zed),
+[Neovim](editors/neovim) and [Helix](editors/helix), and the book says
+[how to install them](https://ahutlet.github.io/flowt/start/editor). Other editors can use
+`flowt lsp`.
+
+## Errors
+
+Every error says what is wrong, where, and usually how to fix it, in words that don't need
+a background in programming:
+
+```
+E0202 barn.flowt line 4
+    print label
+          ^^^^^
+label only gets a value if the "if" on line 2 is true, so it may be missing here.
+Fix: store a starting value in label before line 2, or add an "else" that stores one.
+```
+
+A program that stops while it runs, because a number grew too large or a list has no item at
+some position, shows the same kind of error.
 
 ## Speed
 
-The same ten programs in Flowt and in C, both built by clang 23.1.5 with `-O3`,
-on an Intel i5-1135G7. The target is to be within 10% of C.
+The same ten programs in Flowt and in C, both built by clang 23.1.5 with `-O3`, on an Intel
+i5-1135G7. The target is to be within 10% of C.
 
 | Program | Flowt | C | Flowt takes |
 |---|---|---|---|
@@ -105,98 +154,44 @@ on an Intel i5-1135G7. The target is to be within 10% of C.
 | Fibonacci with recursion | 0.99 s | 0.61 s | 63% longer |
 | Collatz, up to 3 million | 0.70 s | 0.41 s | 68% longer |
 
-Flowt checks every list position and every whole number that could grow too
-large, and C checks neither. [benchmarks](benchmarks) has the programs and
-where the rest of the time goes. Run them with
-`cd tests/harness && cargo bench`.
+Flowt checks every list position and every whole number that could grow too large, and C checks
+neither. [benchmarks](benchmarks) has the programs and explains where the remaining time goes.
 
 ## Agents
 
-Flowt is meant to be written by agents, so [50 small tasks](agents) measure how
-well that goes. With only a short [guide](docs/guide.md) and `flowt fix`, Claude
-Haiku solved all 50 in Flowt, 47 of them at the first try. That took 3,590
-tokens a task, and about half of them are the guide. C took 1,031 and Python
-353, but the model already knows those. That was before 0.2.0, with a guide of
-about the same length as today.
+Agents don't know Flowt from their training, so [50 small tasks](agents) measure how well they
+learn it from a short [guide](docs/guide.md). Claude Haiku 5.5 solved all 50, and 47 of them at
+the first try.
 
-The other half is a person reading it. Whether that works, only people who
-don't program can say: [ten questions](docs/reading_test.md) to try.
+| Language | Solved | At the first try | Tokens per task |
+|---|---|---|---|
+| Python | 50 of 50 | 50 | 353 |
+| C | 50 of 50 | 46 | 1,031 |
+| Flowt | 50 of 50 | 47 | 3,590 |
 
-## Installing
+About half of the tokens for Flowt are the guide itself, which an agent reads once. This was
+measured before version 0.2.0.
 
-On Linux or a Mac:
+Whether people can read the result is the other half. [Ten questions](docs/reading_test.md) test
+that, for anyone who has never programmed.
 
-```sh
-curl -fsSL https://raw.githubusercontent.com/ahutlet/flowt/main/install.sh | sh
-cd ~/.flowt && flowt run examples/chess/chess.flowt
-```
+## Building from source
 
-Then open http://localhost:8090 and play. Flowt needs `clang` to build programs,
-and the installer says how to get it. The
-[book](https://ahutlet.github.io/flowt/start/install) has the next steps, and the
-[releases](https://github.com/ahutlet/flowt/releases) have the files.
-
-To teach your agents Flowt, run `flowt skills` (in 0.2.0 and newer) or
-`npx skills add ahutlet/flowt`. Both work for Claude Code, Codex, Cursor and others.
-In Claude Code there is also a plugin:
-`/plugin install flowt --marketplace ahutlet/flowt`.
-
-Every change is tested on Linux (x86-64 and ARM) and on an Intel Mac, with clang
-18 and newer. An ARM Mac should work too, but is only tested now and then. Avoid
-clang 23.1.0 to 23.1.7, which can get a division by zero wrong in optimized
-programs.
-
-## Building
-
-To build Flowt itself you need only clang:
+The only requirement is clang 18 or newer:
 
 ```sh
 ./build.sh
 ./build/flowt run examples/thermostat.flowt
 ```
 
-| Command | Does |
-|---|---|
-| `flowt run file.flowt` | builds and runs. What follows goes to the program |
-| `flowt build file.flowt` | makes an optimized program in the current folder. With `--library` it makes a library for C programs |
-| `flowt check file.flowt` | looks for mistakes without building |
-| `flowt fmt file.flowt` | puts a file, or every file in a folder, into the one official format |
-| `flowt fix file.flowt` | writes what is only forgotten into a file, such as a `use` line or parentheses, and much of what [other languages](https://ahutlet.github.io/flowt/start/other-languages) write differently |
-| `flowt test` | does the tests in a file, or in every file of a folder |
-| `flowt outline file.flowt` | shows what is in a file, without the bodies of its functions |
-| `flowt lsp` | helps an editor, which starts it by itself |
-| `flowt skills` | teaches your agents Flowt |
+The compiler is written in Flowt. Something has to build the first one, so
+[`compiler/starter.tar.gz`](compiler/starter.tar.gz) has an earlier compiler that is already
+translated for clang. `./build.sh` builds that, uses it to build the compiler, and lets the new
+compiler build itself.
 
-`--json` writes each error as one JSON object per line, for agents and
-editors. There is [support](https://ahutlet.github.io/flowt/start/editor) for
-[VS Code and Grok Build](editors/vscode) (formerly Cursor), [Zed](editors/zed),
-[Neovim](editors/neovim) and [Helix](editors/helix), and `flowt lsp` is a language
-server for other editors.
-
-## Errors
-
-Errors are written for a person, with a fix when there is an obvious one:
-
-```
-E0202 barn.flowt line 4
-    print label
-          ^^^^^
-label only gets a value if the "if" on line 2 is true, so it may be missing here.
-Fix: store a starting value in label before line 2, or add an "else" that stores one.
-```
-
-A program that stops while running, because a number grew too large or a list
-has no item at some position, shows the same kind of error.
+Avoid clang 23.1.0 to 23.1.7, which can get a division by zero wrong in optimized programs.
 
 ## The compiler
-
-Written in Flowt. Something has to build the first one, so
-[`compiler/starter.tar.gz`](compiler/starter.tar.gz) has an earlier compiler,
-already translated for clang. `./build.sh` builds that, uses it to build the
-compiler, and lets the new compiler build itself.
-
-Until version 0.4.0 the compiler was written in Rust. That one is still in
-the [history](https://github.com/ahutlet/flowt/tree/v0.4.0).
 
 Each stage has its own files and its own data:
 
@@ -219,29 +214,37 @@ The library is in `library/`. Of its 146 functions 121 are written in Flowt. Beh
 the others, and under every program, are about 6,300 lines of C. Each of them has a
 [reason](runtime) to be in C.
 
+Until version 0.4.0 the compiler was written in Rust. That version is in the
+[history](https://github.com/ahutlet/flowt/tree/v0.4.0).
+
 ## Tests
 
 ```sh
 ./test.sh
 ```
 
-What runs them is a small tool in Rust, so this needs [Rust](https://rustup.rs) 1.88
-or newer. The ones about `https://` need the program `openssl`.
+The tool that runs the tests is written in Rust, so this needs [Rust](https://rustup.rs) 1.88 or
+newer. The tests about `https://` need the program `openssl`.
 
-Every example in the spec is a test, and so is every rule about what must be
-rejected. Each program in `tests/` that runs is run three ways: as `flowt run`
-does it, optimized, and under AddressSanitizer. Those with parallel loops also
-run under ThreadSanitizer, and every loop that could be parallel has to print
-the same when it is.
+- Every example in the spec and in the book is a test, and so is every rule about what must be
+  rejected.
+- Each test program runs three times: as `flowt run` does it, optimized, and under
+  AddressSanitizer. Programs with parallel loops also run under ThreadSanitizer, and every loop
+  that could be parallel has to give the same result when it is.
+- Random programs about ownership, whole numbers and list positions are compared with separate
+  interpreters.
+- The compiler gets thousands of damaged programs and must never stop because of one. It also
+  builds itself, and the result has to write exactly the same code again.
 
-Other tests make their own programs. Some are full of lists and things that
-move around, and have to give the same answers as a separate interpreter. Some
-are full of math, to make sure that no check was removed that was needed. The
-compiler is also fed thousands of damaged programs, and may never stop by
-itself. It builds itself, and what comes out has to write the same code again.
-Decimal printing is compared with Rust's on about 1.1 million numbers.
+Every change is tested on Linux (x86-64 and ARM) and on an Intel Mac, with clang 18 and newer.
+Macs with Apple silicon are tested from time to time.
 
-## How this was built
+## Contributing
+
+Bug reports and questions are welcome as [issues](https://github.com/ahutlet/flowt/issues). That
+includes any line or message that is hard to understand, which counts as a bug here.
+[Building and testing](https://ahutlet.github.io/flowt/inside/building) explains how to work on
+Flowt itself.
 
 Flowt is written with Claude Code, and I direct it.
 

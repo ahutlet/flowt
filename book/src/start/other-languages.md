@@ -1,6 +1,6 @@
 # Coming from another language
 
-Nobody has to know Flowt to begin. Write what you would write elsewhere, and
+You can begin with what you know. Write what you would write elsewhere, and
 `flowt fix` turns much of it into Flowt. This is Python, in a file called
 `hens.flowt`:
 

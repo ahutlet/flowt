@@ -1,7 +1,5 @@
 # Tests
 
-This needs Flowt 0.3.0 or newer. `flowt --version` says which one you have.
-
 A test is a promise about a program, with examples. You can read it without knowing how the
 program works:
 

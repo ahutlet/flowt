@@ -1,8 +1,8 @@
 # What Flowt is
 
-Flowt is a programming language for a new way of working: **an agent writes the
-program, and a person reads it and decides.** That person may never have learned
-to program. They should be able to open a Flowt file, follow most of it, and say
+Flowt is a compiled systems language, designed for a new way of working: **an agent
+writes the program, and a person reads it and decides.** That person may never have
+learned to program. They should be able to open a Flowt file, follow most of it, and say
 what to change.
 
 ```flowt
@@ -25,9 +25,9 @@ for coop in coops
 Look at Creek: from 31 eggs down to 12.
 ```
 
-Underneath, it is a real systems language. Programs are compiled to fast native
-code, there is no garbage collector, and mistakes with memory are found before
-the program runs. In half of our [speed tests](/inside/speed) it is within 10% of C.
+Programs are compiled to native code, there is no garbage collector, and mistakes with
+memory are found before the program runs. In half of the [benchmarks](/inside/speed) Flowt is
+within 10% of C.
 
 ![A chess game in the browser](/images/chess.png)
 
@@ -37,17 +37,19 @@ One command [installs Flowt](/start/install) and another one starts the game.
 
 ## Where to go from here
 
-- **You want to try it:** [install it](/start/install), and write
+- **To try it,** [install Flowt](/start/install) and write
   [your first program](/start/first-program).
-- **You don't program:** [Reading Flowt](/read/reading) takes ten minutes, and
-  then you can direct an agent.
-- **You work with an agent:** teach it Flowt with [one command](/agents/skills).
-- **You program already:** the [guide for agents](/agents/guide) is two pages long
-  and works for people too.
+- **If you don't program,** [Reading Flowt](/read/reading) takes ten minutes and prepares you
+  to direct an agent.
+- **If you work with an agent,** teach it Flowt with [one command](/agents/skills).
+- **If you program already,** see [Coming from another language](/start/other-languages), or
+  the two-page [guide](/agents/guide) that agents get.
 
-## How finished it is
+## Status
 
-Flowt is young, and the language will still change. It runs on Linux and on Macs,
-and on Windows inside WSL. Don't build something on it yet that other people
-depend on. Do tell us [what is hard to read](https://github.com/ahutlet/flowt/issues):
-that counts as a fault here.
+Flowt is experimental. It can already carry large programs: its own compiler is written in
+Flowt, with about 27,000 lines. The language can still change between releases until version
+1.0, and [Changes](/reference/changes) says what is different in each one.
+
+It runs on Linux and on Macs, and on Windows inside WSL. If something is hard to read, please
+[tell us](https://github.com/ahutlet/flowt/issues). That counts as a bug here.

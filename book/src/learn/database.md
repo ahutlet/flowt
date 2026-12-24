@@ -1,7 +1,5 @@
 # Databases
 
-This needs Flowt 0.3.1 or newer. `flowt --version` says which one you have.
-
 A database keeps a lot of things in a file and finds them again quickly, also when several
 people change them at once:
 

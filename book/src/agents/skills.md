@@ -1,6 +1,6 @@
 # Skills for your agent
 
-Agents don't know Flowt, because it is younger than they are. A skill teaches them.
+Agents don't know Flowt from their training. A skill teaches them.
 
 ## With one command
 
@@ -17,9 +17,6 @@ This puts two skills where agents look for them, for all your projects:
 
 `flowt skills .` does it for the project you are in alone. They come from the Flowt that
 you installed, so they always fit it. Run the command again after an update.
-
-The command is in Flowt 0.2.0 and newer, and `flowt --version` says which one you have.
-With 0.1.0, use one of the [other ways](#other-ways).
 
 Then start a new session and ask for something:
 

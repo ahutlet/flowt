@@ -1,9 +1,8 @@
 # Flowt for Helix
 
-Colours, mistakes while you type, fixes, explanations and formatting. It needs Flowt
-0.3.1 or newer.
+Colours, mistakes while you type, fixes, explanations and formatting.
 
-## Install it
+## Installing
 
 ```sh
 git clone https://github.com/ahutlet/flowt

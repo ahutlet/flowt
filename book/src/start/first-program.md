@@ -38,7 +38,7 @@ Ada only laid 2.
   together is indented by four spaces.
 - In a text, `{ }` puts a value into it.
 
-## Make a mistake
+## When something is wrong
 
 Write `hen.egs` in one of the lines and run it again. Flowt says where it is and
 what to do:
@@ -51,9 +51,9 @@ A Hen has no field called egs.
 Fix: did you mean eggs?
 ```
 
-You can't break anything this way. A program with a mistake in it doesn't start.
+A program with a mistake in it doesn't start, so nothing can go wrong this way.
 
-## Let Flowt help
+## Other commands
 
 `flowt fix hens.flowt` repairs what is only forgotten, and puts the file into the
 usual format. `flowt check hens.flowt` looks for mistakes without running

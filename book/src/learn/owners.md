@@ -23,8 +23,8 @@ print moved
 - `give herd` hands the list over. The name `herd` has nothing any more, and using it
   after that is an error when the program is built.
 
-This is only about text, lists, maps, and things that have these in them. Numbers are
-always copied. `flowt fix` writes `copy of` before a text for you. For lists and things
+This is only about text, lists, maps, and things that have these in them. Numbers, and
+things that only have numbers in them, are always copied. `flowt fix` writes `copy of` before a text for you. For lists and things
 it asks you, because you may have meant the original.
 
 To change something in a list, change it in its place:

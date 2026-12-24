@@ -1,4 +1,4 @@
-# Building and testing it
+# Building and testing
 
 All you need is `clang` 18 or newer.
 
@@ -33,5 +33,5 @@ compiler here, which then builds itself. That takes about a minute.
 - Judge every word and every message by whether someone who has never programmed would
   understand it. If not, that is a bug.
 
-An [issue](https://github.com/ahutlet/flowt/issues) that says "I didn't understand this line"
-is as welcome as a fix.
+An [issue](https://github.com/ahutlet/flowt/issues) about a line that was hard to understand is
+as welcome as a fix.

@@ -6,9 +6,7 @@
 - "Format Document", the outline, and a jump to where something is defined
 - a button beside each `test` that runs the tests of the file
 
-It needs Flowt 0.3.1 or newer.
-
-## Install it
+## Installing
 
 It isn't in Zed's list of extensions yet. Until then:
 

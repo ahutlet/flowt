@@ -1,9 +1,8 @@
 # How the compiler works
 
-The compiler is [written in Flowt](https://github.com/ahutlet/flowt/tree/main/compiler)
-itself, with about 27,000 lines. It turns a Flowt program into
-the language of LLVM, and `clang` makes a program for your computer out of that. C and Rust
-get their speed from the same LLVM.
+The compiler is itself [written in Flowt](https://github.com/ahutlet/flowt/tree/main/compiler),
+with about 27,000 lines. It translates a program into the language of LLVM, and `clang` turns
+that into native code. Rust and Swift use the same LLVM.
 
 | Step | Finds out |
 |---|---|
@@ -28,12 +27,13 @@ version without those checks, and picks one of the two each time.
 ## The library
 
 Of the 146 functions in the library 121 are
-[written in Flowt](https://github.com/ahutlet/flowt/tree/main/library). The others go straight
-to [C](https://github.com/ahutlet/flowt/tree/main/runtime), because they need the system, like
-the network, or would be slow in Flowt, like sorting and JSON. For databases Flowt
-brings [SQLite](https://sqlite.org) along, and builds it once on each computer.
+[written in Flowt](https://github.com/ahutlet/flowt/tree/main/library). The others, and what
+every program needs while it runs, are in
+[C](https://github.com/ahutlet/flowt/tree/main/runtime). More of that moves to Flowt with each
+version. For databases Flowt brings [SQLite](https://sqlite.org) along, and builds it once on
+each computer.
 
-## Tested on itself
+## How it is tested
 
 Random programs run in the compiled version and in a separate interpreter, and both have to
 agree. Many of them do math at the edge of what fits, and look at positions that aren't there. So

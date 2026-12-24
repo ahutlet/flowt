@@ -49,7 +49,8 @@ Sorry: 7 can't be halved.
 ```
 
 After `otherwise` comes a value, or a block that ends with `continue`, `break`, `return`
-or `fail`. In the block, `problem` is the reason.
+or `fail`. If the result of the call isn't needed, the block can also just do something and go
+on. In the block, `problem` is the reason.
 `otherwise fail` passes it on, and at the top of a program that stops it and shows the
 reason. A value of your own goes on instead:
 

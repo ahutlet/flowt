@@ -529,6 +529,7 @@ Not part of milestones 1 to 14. Don't build these early, but don't make choices 
 - The rest of `unsafe`: raw pointers, inline assembly
 - Custom allocators, and running with no operating system or standard library
 - ESP32 and other microcontrollers
+- Windows without WSL. LLVM and a linker would then come along with Flowt, because clang is seldom there
 
 **The runtime in Flowt**
 

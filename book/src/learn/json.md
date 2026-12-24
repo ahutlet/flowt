@@ -1,7 +1,5 @@
 # JSON
 
-This needs Flowt 0.3.0 or newer. `flowt --version` says which one you have.
-
 Most programs on the web answer with JSON. It is a text that looks like this:
 
 ```json

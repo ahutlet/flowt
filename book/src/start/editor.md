@@ -1,4 +1,4 @@
-# Your editor
+# Editors
 
 An editor that knows Flowt shows what is wrong while you type, and explains what you don't
 know yet. Point at a word such as `otherwise`, and it says in plain words what that does.
@@ -11,15 +11,12 @@ Point at a function, and you see what it needs and what its comment says.
 | Neovim | yes | yes | yes | `:FlowtTest` |
 | Helix | yes | yes | yes | no |
 
-All of them need Flowt 0.3.1 or newer.
-
 ## VS Code and Grok Build
 
 Grok Build was called Cursor until November 2026. This also works in other editors that are
 made from VS Code.
 
 Get the file `flowt.vsix` from the [newest release](https://github.com/ahutlet/flowt/releases).
-Releases have it from 0.3.2 on.
 Open the command palette, choose **Extensions: Install from VSIX**, and pick the file. Or do it
 in a terminal:
 

@@ -1,17 +1,16 @@
-# Can an agent write Flowt?
+# How well agents write Flowt
 
 50 small tasks, each solved in Flowt, Python and C by the same model. Some read
 input, some work with text and files, and some are small programs: a bank, a
 maze, the game of life. The model gets the task and one example. For Flowt it
-also gets the [guide](../docs/guide.md), because it has never seen the language. It has no tools. A Flowt program goes through `flowt
-fix` first, which costs no tokens. A program that is wrong comes back with the
-error, up to five times.
+also gets the [guide](../docs/guide.md), because it has never seen the language. It
+has no tools. A Flowt program goes through `flowt fix` first, which costs no
+tokens. A program that is wrong comes back with the error, up to five times.
 
 Tokens are everything the model read and wrote until the program was right, the
 guide and the retries included. Measured with Claude Haiku 5.5, one run for each
 language, Flowt on 2026-12-23 and the others the day before. The guide had about
-1,900 tokens then. It has 2,050 now, and nobody has measured with that one yet.
-What these tasks don't need, such as dates and databases, is on a
+1,900 tokens then. The current one, with 2,050, hasn't been measured yet. What these tasks don't need, such as dates and databases, is on a
 [second page](../docs/library.md):
 
 | Language | Solved | At the first try | Tokens per task | Of them written |

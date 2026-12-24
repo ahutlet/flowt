@@ -5,9 +5,9 @@
   a jump to where something is defined
 - `:FlowtRun` and `:FlowtTest` for the file that is open
 
-It needs Neovim 0.10 or newer, and Flowt 0.3.1 or newer. The colours work in Vim too.
+It needs Neovim 0.10 or newer. The colours work in Vim too.
 
-## Install it
+## Installing
 
 ```sh
 git clone https://github.com/ahutlet/flowt ~/.local/share/flowt-source

@@ -1,7 +1,5 @@
 # Dates
 
-This needs Flowt 0.3.0 or newer. `flowt --version` says which one you have.
-
 ```flowt
 use time
 

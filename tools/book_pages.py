@@ -22,8 +22,8 @@ PARTS = [
     ("time", "The clock, dates, and waiting."),
     ("json", "The text that most programs on the web answer with."),
     ("random", "Random numbers. They are for games and tests, not for keeping secrets."),
-    ("bits", "Single bits of a number, for formats and codes that other programs made."),
-    ("memory", "Memory that a program looks after itself, only under `unsafe`. Nearly no program needs it."),
+    ("bits", "Single bits of a number, for formats and codes that other programs made. This part comes after version 0.5.0."),
+    ("memory", "Memory that a program looks after itself, only under `unsafe`. It is for building things such as lists. This part comes after version 0.5.0."),
     ("network", "Web pages: asking for them, and answering those who ask."),
     ("numbers", "Reading numbers that are written in a text. Every program has this part, without a `use`."),
 ]
