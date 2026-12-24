@@ -5,7 +5,7 @@ use lists
 use text
 
 foreign
-    to whole_path_from path: Text into place: Handle or nothing returns Text or nothing as realpath
+    to whole_path_from path: Text into changing letters: List of UInt8 returns Text or nothing as realpath
     to run_command of words: Text returns Int32 as system
     to end_program with status: Int32 as exit
     to own_number returns Int32 as getpid
@@ -26,8 +26,11 @@ foreign
 
 # The path without links and dots in it, which is the same for every way to write it.
 public to whole_path of path: Text returns Text or nothing
+    # C writes the path in here. No system has longer ones.
+    zero: UInt8 = 0
+    letters = filled with zero by 4097
     unsafe
-        found = whole_path_from path into nothing
+        found = whole_path_from path into changing letters
     return found
 
 # Runs a command of the shell, and returns its status. A signal that ended it counts
