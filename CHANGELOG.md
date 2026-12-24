@@ -6,6 +6,7 @@
   Flowt, and is the first part of the runtime that is.
 - `Float from "2.5"` is written in Flowt too, and three to four times as fast for ordinary
   numbers.
+- Whether bytes are text is checked by Flowt. For English that is nearly three times as fast.
 - Sorting is about twice as fast, and shuffling is in Flowt too. Looking for an
   item in a list, and comparing lists, takes up to six times less.
 - JSON is written and read by functions that the compiler makes for each type. If JSON has
@@ -28,6 +29,7 @@
   through the bytes of a text is nearly as fast as in C.
 - More of the library is written in Flowt: files, dates, and capital and small letters.
 - `make_folder` says it if a link is in the way.
+- `flowt fmt` no longer gives up on a line with `- =` in it, which is a mistake anyway.
 
 ## 0.5.0
 

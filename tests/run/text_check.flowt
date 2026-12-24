@@ -1,0 +1,45 @@
+# Which bytes are text, at every edge of the rules of UTF-8, and the numbers of letters.
+use text
+
+groups: List of List of UInt8 = [
+    [],
+    [0],
+    [127],
+    [128],
+    [191],
+    [193, 191],
+    [194, 127],
+    [194, 128],
+    [194, 192],
+    [194],
+    [223, 191],
+    [224, 159, 191],
+    [224, 160, 128],
+    [224, 160],
+    [237, 159, 191],
+    [237, 160, 128],
+    [238, 128, 128],
+    [239, 191, 191],
+    [239, 191, 65],
+    [240, 143, 191, 191],
+    [240, 144, 128, 128],
+    [240, 144, 128],
+    [244, 143, 191, 191],
+    [244, 144, 128, 128],
+    [245, 128, 128, 128],
+    [255],
+    [65, 195, 169, 66, 195],
+    [65, 195, 169, 66],
+]
+for group in groups
+    page = text_from group otherwise
+        print "{group}: {problem}"
+        continue
+    print "{group}: {count of (letters of page)} letters, the first is {unicode of page}"
+    if text_bytes of page is not group, print "It came back different."
+
+for number in [-1, 0, 127, 128, 2047, 2048, 55295, 55296, 57343, 57344, 65535, 65536, 1114111, 1114112, 9223372036854775807]
+    word = letter from number otherwise
+        print problem
+        continue
+    print "{number}: {text_bytes of word} {unicode of word}"

@@ -16,10 +16,10 @@ C, and becomes a part of the programs that need it. It is only here for a reason
 | `database.c` | `use database` | talks to [SQLite](sqlite), which is in C too |
 | `foreign.c` | programs that call C, or are called from it | turns texts into those of C and back |
 
-Decimals, most of JSON and the rules of HTTP were here too, and are in
-`library/decimals.flowt`, `library/decimal_reading.flowt`, `library/json_texts.flowt`,
-`library/json_reading.flowt` and `library/web_rules.flowt` now. The compiler builds those
-once and gives them to every program that needs them.
+Decimals, most of JSON, the rules of HTTP, and what makes bytes a text were here too, and
+are in `library/decimals.flowt`, `library/decimal_reading.flowt`, `library/json_texts.flowt`,
+`library/json_reading.flowt`, `library/web_rules.flowt` and `library/letters.flowt` now. The
+compiler builds those once and gives them to every program that needs them.
 
 The goal is that none of this is needed any more. Flowt learns to do these things one after
 the other, and then that part moves to `library/`. Section 15 of the [spec](../SPEC.md)

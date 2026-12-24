@@ -26,6 +26,11 @@ constant sqlite_version = "3.55.0"
 # references between tables that mean something.
 constant sqlite_settings = "-O2 -w -fPIC -DSQLITE_DQS=0 -DSQLITE_THREADSAFE=1 -DSQLITE_DEFAULT_FOREIGN_KEYS=1 -DSQLITE_DEFAULT_MEMSTATUS=0 -DSQLITE_DEFAULT_WAL_SYNCHRONOUS=1 -DSQLITE_LIKE_DOESNT_MATCH_BLOBS -DSQLITE_OMIT_DEPRECATED -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_OMIT_SHARED_CACHE -DSQLITE_ENABLE_FTS5 -DSQLITE_ENABLE_MATH_FUNCTIONS"
 
+# Whether a program needs runtime/library.c. Parallel loops look after the random numbers in it.
+to needs_c_library program: LowProgram about is_library: Bool returns Bool
+    if is_library or is_parallel program or calls_c program, return true
+    return calls_runtime program with ""
+
 # Which parts of the runtime a program needs, one after the other.
 public to runtime_for program: LowProgram about is_library: Bool from folder: Text returns Text or fails
     has_rounds = is_parallel program
@@ -34,8 +39,7 @@ public to runtime_for program: LowProgram about is_library: Bool from folder: Te
     uses_database = calls_runtime program with "flowt_database_"
     # Values go into a database the way they go into JSON.
     uses_json = uses_database or calls_runtime program with "flowt_json_"
-    # Parallel loops look after the random numbers in the library.
-    uses_library = has_rounds or uses_c or calls_runtime program with ""
+    uses_library = needs_c_library program about is_library
     page = ""
     if is_guarded program, page = "{page}#define FLOWT_GUARDED\n"
     if is_library, page = "{page}#define FLOWT_LIBRARY\n"
@@ -75,6 +79,8 @@ to build_in folder: Text about page: Text from program: LowProgram at output: Te
     keeps_all = kept is not "" or options.sanitizer is Unwatched
     if kept is "", kept = cache_folder
     groups = [copy of runtime_parts]
+    if needs_c_library program about is_library
+        add copy of text_parts to changing groups
     reads_json = calls_runtime program with "flowt_json_" or calls_runtime program with "flowt_database_"
     if reads_json, add copy of json_parts to changing groups
     # JSON has decimals too.

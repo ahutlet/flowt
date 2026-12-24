@@ -149,7 +149,8 @@ fn the_first_tests_of_all_can_run_together() {
             .unwrap();
         assert_eq!(String::from_utf8_lossy(&output.stderr), "");
         assert_eq!(output.status.code(), Some(0));
-        assert_eq!(std::fs::read_dir(&kept).unwrap().count(), 2);
+        // The part in C, what every program has in Flowt, and the check of texts.
+        assert_eq!(std::fs::read_dir(&kept).unwrap().count(), 3);
     }
 }
 

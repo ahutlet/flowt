@@ -70,77 +70,13 @@ void flowt_text_cut(Text *result, const Text *word, int64_t start, int64_t end) 
     copy_letters(result, word->letters + start, end - start);
 }
 
-/* The letter that starts here. */
-static uint32_t letter_at(const char *letters) {
-    const unsigned char *bytes = (const unsigned char *)letters;
-    switch (letter_size(*letters)) {
-    case 1: return bytes[0];
-    case 2: return (bytes[0] & 0x1Fu) << 6 | (bytes[1] & 0x3Fu);
-    case 3: return (bytes[0] & 0x0Fu) << 12 | (bytes[1] & 0x3Fu) << 6 | (bytes[2] & 0x3Fu);
-    default:
-        return (bytes[0] & 0x07u) << 18 | (bytes[1] & 0x3Fu) << 12 | (bytes[2] & 0x3Fu) << 6 |
-               (bytes[3] & 0x3Fu);
-    }
-}
-
-static void add_letter(Text *text, uint32_t letter) {
-    char bytes[4];
-    int size = letter < 0x80 ? 1 : letter < 0x800 ? 2 : letter < 0x10000 ? 3 : 4;
-    for (int at = size - 1; at > 0; at--) {
-        bytes[at] = (char)(0x80 | (letter & 0x3F));
-        letter >>= 6;
-    }
-    static const unsigned char starts[] = {0, 0, 0xC0, 0xE0, 0xF0};
-    bytes[0] = (char)(starts[size] | letter);
-    flowt_text_add_letters(text, bytes, size);
-}
-
-/* The number that Unicode gives the first letter, or -1 without one. */
-int64_t flowt_text_unicode(const Text *word) {
-    return word->length == 0 ? -1 : (int64_t)letter_at(word->letters);
-}
-
-bool flowt_text_from_unicode(Text *result, Text *reason, int64_t number) {
-    if (number < 0 || number > 0x10FFFF || (number >= 0xD800 && number <= 0xDFFF)) {
-        char shown[32];
-        snprintf(shown, sizeof shown, "%lld", (long long)number);
-        return refuse(reason, "No letter has the number ", shown, ".");
-    }
-    flowt_text_start(result);
-    add_letter(result, (uint32_t)number);
-    return false;
-}
-
-/* How many bytes the letter that starts here takes, or 0 if it isn't UTF-8. */
-static int64_t whole_letter(const char *letters, int64_t length) {
-    const unsigned char *bytes = (const unsigned char *)letters;
-    if (bytes[0] < 0x80) {
-        return 1;
-    }
-    int64_t size = letter_size(*letters);
-    if (bytes[0] < 0xC2 || bytes[0] > 0xF4 || size > length) {
-        return 0;
-    }
-    for (int64_t at = 1; at < size; at++) {
-        if ((bytes[at] & 0xC0) != 0x80) {
-            return 0;
-        }
-    }
-    /* Too long for what it means, half of a pair, or past the last letter. */
-    bool is_wrong = (bytes[0] == 0xE0 && bytes[1] < 0xA0) || (bytes[0] == 0xED && bytes[1] > 0x9F) ||
-                    (bytes[0] == 0xF0 && bytes[1] < 0x90) || (bytes[0] == 0xF4 && bytes[1] > 0x8F);
-    return is_wrong ? 0 : size;
-}
+/* Whether some bytes are text is what library/letters.flowt says. */
+bool flowt_is_text(const List *data);
+void flowt_text_without_faults(const List *data, Text *result);
 
 static bool is_text(const char *letters, int64_t length) {
-    for (int64_t at = 0; at < length;) {
-        int64_t size = whole_letter(letters + at, length - at);
-        if (size == 0) {
-            return false;
-        }
-        at += size;
-    }
-    return true;
+    List data = {(void *)letters, length, 0};
+    return flowt_is_text(&data);
 }
 
 void flowt_text_bytes(List *result, const Text *word) {
@@ -162,17 +98,9 @@ static void copy_outside(Text *result, const char *letters, int64_t length) {
         copy_letters(result, letters, length);
         return;
     }
+    List data = {(void *)letters, length, 0};
     flowt_text_start(result);
-    for (int64_t at = 0; at < length;) {
-        int64_t size = whole_letter(letters + at, length - at);
-        if (size == 0) {
-            flowt_text_add_letters(result, "\xEF\xBF\xBD", 3);
-            at++;
-        } else {
-            flowt_text_add_letters(result, letters + at, size);
-            at += size;
-        }
-    }
+    flowt_text_without_faults(&data, result);
 }
 
 /* Files

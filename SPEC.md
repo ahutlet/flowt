@@ -536,7 +536,7 @@ Not part of milestones 1 to 14. Don't build these early, but don't make choices 
 What is under every program is still in C: about 4,700 lines, each with a reason in `runtime/README.md`. The goal is that Flowt can do everything that C is needed for, and then has its own runtime. A part moves when it gives the same answers as the one in C and is about as fast. In this order:
 
 1. **Bytes of a text without a copy.** Done: `text_bytes of word` looks at the text itself while nobody changes one of the two. **Single bits.** Done (section 27).
-2. **Text and numbers.** Done: cutting and finding text, and reading and showing numbers of every kind.
+2. **Text and numbers.** Done: cutting and finding text, whether bytes are text, and reading and showing numbers of every kind.
 3. **Memory.** Done: asking for it, giving it back, and moving values in and out, only under `unsafe` (section 28). A list written with it is as fast as the one in C, and a thing says how it is copied and freed.
 4. **What stays between two calls,** for a runtime only: what was read and isn't used yet, the start of random numbers, and what each thread has of its own.
 5. **Lists, maps, sets and texts.** Done: sorting, and comparing, copying and showing lists, which the compiler writes for each type. JSON is done the same way. How lists grow, how maps find things and what frees them work with raw addresses, so they are the lowest layer and can stay in C.

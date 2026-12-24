@@ -1,0 +1,43 @@
+[]: 0 letters, the first is -1
+[0]: 1 letters, the first is 0
+[127]: 1 letters, the first is 127
+[128]: These bytes aren't text in UTF-8.
+[191]: These bytes aren't text in UTF-8.
+[193, 191]: These bytes aren't text in UTF-8.
+[194, 127]: These bytes aren't text in UTF-8.
+[194, 128]: 1 letters, the first is 128
+[194, 192]: These bytes aren't text in UTF-8.
+[194]: These bytes aren't text in UTF-8.
+[223, 191]: 1 letters, the first is 2047
+[224, 159, 191]: These bytes aren't text in UTF-8.
+[224, 160, 128]: 1 letters, the first is 2048
+[224, 160]: These bytes aren't text in UTF-8.
+[237, 159, 191]: 1 letters, the first is 55295
+[237, 160, 128]: These bytes aren't text in UTF-8.
+[238, 128, 128]: 1 letters, the first is 57344
+[239, 191, 191]: 1 letters, the first is 65535
+[239, 191, 65]: These bytes aren't text in UTF-8.
+[240, 143, 191, 191]: These bytes aren't text in UTF-8.
+[240, 144, 128, 128]: 1 letters, the first is 65536
+[240, 144, 128]: These bytes aren't text in UTF-8.
+[244, 143, 191, 191]: 1 letters, the first is 1114111
+[244, 144, 128, 128]: These bytes aren't text in UTF-8.
+[245, 128, 128, 128]: These bytes aren't text in UTF-8.
+[255]: These bytes aren't text in UTF-8.
+[65, 195, 169, 66, 195]: These bytes aren't text in UTF-8.
+[65, 195, 169, 66]: 3 letters, the first is 65
+No letter has the number -1.
+0: [0] 0
+127: [127] 127
+128: [194, 128] 128
+2047: [223, 191] 2047
+2048: [224, 160, 128] 2048
+55295: [237, 159, 191] 55295
+No letter has the number 55296.
+No letter has the number 57343.
+57344: [238, 128, 128] 57344
+65535: [239, 191, 191] 65535
+65536: [240, 144, 128, 128] 65536
+1114111: [244, 143, 191, 191] 1114111
+No letter has the number 1114112.
+No letter has the number 9223372036854775807.

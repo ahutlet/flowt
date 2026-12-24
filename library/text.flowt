@@ -149,11 +149,38 @@ public to is_digit c: Text returns Bool
 # The number that Unicode gives the first letter, such as 97 for "a". It is -1
 # for an empty text.
 public to unicode of c: Text returns Int
-    foreign flowt_text_unicode
+    bytes = text_bytes of c
+    if count of bytes is 0, return -1
+    first = Int of bytes[0]
+    if first < 128, return first
+    # Every byte after the first one has six bits of the number.
+    number = first - 192
+    size = 2
+    if first >= 224
+        number = first - 224
+        size = 3
+    if first >= 240
+        number = first - 240
+        size = 4
+    for i in 1 to size - 1
+        number = number * 64 + Int of bytes[i] - 128
+    return number
 
 # The letter with this number. It fails if there is none.
 public to letter from number: Int returns Text or fails
-    foreign flowt_text_from_unicode
+    # Between those two are halves of a pair in UTF-16, which are no letters.
+    if number < 0 or number > 1114111 or (number >= 55296 and number <= 57343)
+        fail "No letter has the number {number}."
+    if number < 128, return text_from [UInt8 of number] otherwise fail
+    last = UInt8 of (128 + number % 64)
+    left = number // 64
+    if number < 2048
+        return text_from [UInt8 of (192 + left), last] otherwise fail
+    before = UInt8 of (128 + left % 64)
+    left = left // 64
+    if number < 65536
+        return text_from [UInt8 of (224 + left), before, last] otherwise fail
+    return text_from [UInt8 of (240 + left // 64), UInt8 of (128 + left % 64), before, last] otherwise fail
 
 # The same in capital letters.
 public to uppercase of word: Text returns Text

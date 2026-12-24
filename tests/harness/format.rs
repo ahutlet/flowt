@@ -108,6 +108,8 @@ fn a_minus_keeps_its_meaning() {
         "print keep -3\nprint a-3\nprint a - 3\nprint [-1,-2]\nprint area of -3 by -4\nprint (a)-1\n",
         "print keep -3\nprint a - 3\nprint a - 3\nprint [-1, -2]\nprint area of -3 by -4\nprint (a) - 1\n",
     );
+    // Together, "-" and "=" would be a sign of another language.
+    check("- = 27\na = (- = 3)\n", "- = 27\na = (- = 3)\n");
 }
 
 #[test]

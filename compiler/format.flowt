@@ -318,6 +318,8 @@ to has_space place: Int from first: Int in cut: Cut with is_apart: Bool returns 
     # "keep [1, 2]" hands over a list, and "names[0]" takes an item.
     if opens next in cut and ends_value place in cut, return is_apart
     if is_symbol "-" at place in cut
+        # Together these would be a sign from another language.
+        if is_symbol "=" at next in cut, return true
         if place is first, return false
         # "->" is a mistake, which has an error of its own.
         if is_symbol ">" at next in cut, return is_apart
