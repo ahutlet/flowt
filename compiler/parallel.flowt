@@ -1,0 +1,312 @@
+# What the rounds of a "parallel for" do with names from outside of the loop. They run at
+# the same time, so they can only look at them, and add to lists.
+
+use "errors.flowt"
+use "source.flowt"
+use "tree.flowt"
+use "typed.flowt"
+use "types.flowt"
+
+# A name, and where the loop does something with it.
+public thing Use
+    local: Int
+    span: Span
+
+# How a loop uses the names that exist outside of it.
+public thing Outside
+    # Those it looks at, and where it does so first, in the order of their numbers.
+    looked: List of Use
+    # The lists it adds to.
+    added: List of Use
+    # Those it changes, which isn't allowed.
+    changed: List of Use
+
+thing Walk
+    # The names that are created in the loop.
+    own: Set of Int
+    looked: List of Use = []
+    added: List of Use = []
+    changed: List of Use = []
+
+# Looks through the body of a loop with these names of its own.
+public to uses_outside names: List of Int in body: TypedBlock with types: Types returns Outside
+    walk = Walk(own: [])
+    for name in names
+        add name to changing walk.own
+    walk_block body with types in changing walk
+    looked = first_uses walk.looked about walk.own
+    return Outside(looked: give looked, added: first_uses walk.added about walk.own, changed: outside_only walk.changed about walk.own)
+
+# The first use of each name that isn't the loop's own.
+to first_uses uses: List of Use about own: Set of Int returns List of Use
+    seen: Set of Int = []
+    found: List of Use = []
+    for use_here in uses
+        if use_here.local is in own or use_here.local is in seen, continue
+        add use_here.local to changing seen
+        place = count of found
+        while place > 0
+            if found[place - 1].local < use_here.local, break
+            place = place - 1
+        insert_use use_here at place to changing found
+    return found
+
+to insert_use one: Use at place: Int to changing uses: List of Use
+    add one to changing uses
+    i = count of uses - 1
+    while i > place
+        uses[i] = uses[i - 1]
+        i = i - 1
+    uses[place] = one
+
+to outside_only uses: List of Use about own: Set of Int returns List of Use
+    found: List of Use = []
+    for one in uses
+        if one.local is not in own, add one to changing found
+    return found
+
+# Reports what the parallel loops of a function can't do.
+public to check_parallel of body: Body with types: Types returns List of Report
+    errors: List of Report = []
+    find_parallel body.block about body.locals with types to changing errors
+    # A loop inside another one finds the same mistakes.
+    sorted: List of Report = []
+    for error in errors
+        place = count of sorted
+        while place > 0
+            if not (is_before error by sorted[place - 1]), break
+            place = place - 1
+        if place > 0
+            if sorted[place - 1].span.start is error.span.start and sorted[place - 1].code is error.code
+                continue
+        later: List of Report = []
+        while count of sorted > place
+            moved = remove at place from changing sorted
+            add give moved to changing later
+        add copy of error to changing sorted
+        while count of later > 0
+            moved = remove at 0 from changing later
+            add give moved to changing sorted
+    return sorted
+
+to is_before first: Report by second: Report returns Bool
+    if first.span.start is not second.span.start
+        return first.span.start < second.span.start
+    return first.code < second.code
+
+to find_parallel block: TypedBlock about locals: List of LocalInfo with types: Types to changing errors: List of Report
+    for line in block.statements
+        names: List of Int = []
+        if line.kind is DoFor
+            if line.kind.is_parallel
+                add line.kind.local to changing names
+                report_uses names in line.kind.body about locals with types to changing errors
+            find_parallel line.kind.body about locals with types to changing errors
+            continue
+        if line.kind is DoEach
+            if line.kind.is_parallel
+                if line.kind.position is not nothing
+                    add line.kind.position to changing names
+                if line.kind.item is not nothing
+                    add line.kind.item to changing names
+                report_uses names in line.kind.body about locals with types to changing errors
+            find_parallel line.kind.body about locals with types to changing errors
+            continue
+        find_inside line about locals with types to changing errors
+
+to report_uses names: List of Int in body: TypedBlock about locals: List of LocalInfo with types: Types to changing errors: List of Report
+    outside = uses_outside names in body with types
+    for change in outside.changed
+        name = copy of locals[change.local].name
+        add Report(code: "E0312", span: change.span, message: "This changes {name}, which every round of the \"parallel\" loop can see. They run at the same time, so none of them can change it.", fix: "add what each round finds to a list outside, and work with that list after the loop. Or leave out \"parallel\".") to changing errors
+    for list in outside.added
+        for look in outside.looked
+            if look.local is not list.local, continue
+            name = copy of locals[list.local].name
+            add Report(code: "E0313", span: look.span, message: "The other rounds add to {name} at the same time, so a round can't look at what is in it.", fix: "look at {name} after the loop, or leave out \"parallel\".") to changing errors
+
+# Looks in the blocks directly in a line.
+to find_inside line: TypedLine about locals: List of LocalInfo with types: Types to changing errors: List of Report
+    match line.kind
+        DoStore, find_under line.kind.value about locals with types to changing errors
+        DoStoreInto, find_under line.kind.value about locals with types to changing errors
+        DoStoreEntry, find_under line.kind.value about locals with types to changing errors
+        DoAdd, find_under line.kind.value about locals with types to changing errors
+        DoReturn
+            if line.kind.value is not nothing
+                find_under line.kind.value about locals with types to changing errors
+        DoCall, find_under line.kind.call about locals with types to changing errors
+        DoPrint
+            for piece in line.kind.pieces
+                if piece is TypedValue
+                    find_under piece.value about locals with types to changing errors
+        DoIf
+            for branch in line.kind.branches
+                find_parallel branch.body about locals with types to changing errors
+            if line.kind.last_else is not nothing
+                find_parallel line.kind.last_else about locals with types to changing errors
+        DoBlock, find_parallel line.kind.body about locals with types to changing errors
+        DoWhile, find_parallel line.kind.body about locals with types to changing errors
+        else, return
+
+to find_under value: Typed about locals: List of LocalInfo with types: Types to changing errors: List of Report
+    if value.kind is TypedThere
+        find_under value.kind.inner about locals with types to changing errors
+    else if value.kind is TypedOtherwise
+        if value.kind.instead is TypedInsteadBlock
+            find_parallel value.kind.instead.block about locals with types to changing errors
+
+to walk_block block: TypedBlock with types: Types in changing walk: Walk
+    for line in block.statements
+        walk_line line with types in changing walk
+
+to walk_line line: TypedLine with types: Types in changing walk: Walk
+    match line.kind
+        DoStore
+            walk_value line.kind.value with types in changing walk
+            if line.kind.creates
+                add line.kind.local to changing walk.own
+            else
+                add Use(local: line.kind.local, span: line.span) to changing walk.changed
+        DoStoreInto
+            walk_value line.kind.value with types in changing walk
+            walk_change line.kind.place at line.span with types in changing walk
+        DoStoreEntry
+            walk_value line.kind.key with types in changing walk
+            walk_value line.kind.value with types in changing walk
+            walk_change line.kind.map at line.span with types in changing walk
+        DoRemoveValue
+            walk_value line.kind.value with types in changing walk
+            walk_change line.kind.set at line.span with types in changing walk
+        DoSetConstant, walk_value line.kind.value with types in changing walk
+        DoAdd
+            walk_value line.kind.value with types in changing walk
+            kind = kind_of line.kind.list.type in types
+            if line.kind.list.kind is TypedLocal and kind is ListKind
+                add Use(local: line.kind.list.kind.local, span: line.kind.list.span) to changing walk.added
+            else
+                walk_change line.kind.list at line.span with types in changing walk
+        DoPrint, walk_pieces line.kind.pieces with types in changing walk
+        DoIf
+            for branch in line.kind.branches
+                walk_value branch.condition with types in changing walk
+                walk_block branch.body with types in changing walk
+            if line.kind.last_else is not nothing
+                walk_block line.kind.last_else with types in changing walk
+        DoBlock
+            walk_value line.kind.condition with types in changing walk
+            walk_block line.kind.body with types in changing walk
+        DoWhile
+            walk_value line.kind.condition with types in changing walk
+            walk_block line.kind.body with types in changing walk
+        DoFor
+            walk_value line.kind.first with types in changing walk
+            walk_value line.kind.last with types in changing walk
+            add line.kind.local to changing walk.own
+            walk_block line.kind.body with types in changing walk
+        DoEach
+            if line.kind.holder is not nothing
+                walk_value line.kind.holder.value with types in changing walk
+                add line.kind.holder.local to changing walk.own
+            walk_value line.kind.list with types in changing walk
+            if line.kind.position is not nothing
+                add line.kind.position to changing walk.own
+            if line.kind.item is not nothing
+                add line.kind.item to changing walk.own
+            walk_block line.kind.body with types in changing walk
+        DoReturn
+            if line.kind.value is not nothing
+                walk_value line.kind.value with types in changing walk
+        DoFail, walk_value line.kind.reason with types in changing walk
+        DoFinish, walk_value line.kind.reason with types in changing walk
+        DoUntrue, walk_value line.kind.reason with types in changing walk
+        DoCall, walk_value line.kind.call with types in changing walk
+        DoBreak or DoContinue, return
+
+to walk_pieces pieces: List of TypedPiece with types: Types in changing walk: Walk
+    for piece in pieces
+        if piece is TypedValue
+            walk_value piece.value with types in changing walk
+        if piece is TypedRounded
+            walk_value piece.value with types in changing walk
+
+# Something happens to a place. Its positions are only looked at.
+to walk_change place: Typed at span: Span with types: Types in changing walk: Walk
+    match place.kind
+        TypedLocal
+            add Use(local: place.kind.local, span: span) to changing walk.changed
+        TypedFieldOf, walk_change place.kind.inner at span with types in changing walk
+        TypedInside, walk_change place.kind.inner at span with types in changing walk
+        TypedItem
+            walk_value place.kind.position with types in changing walk
+            walk_change place.kind.inner at span with types in changing walk
+        TypedEntryOf
+            walk_value place.kind.key with types in changing walk
+            walk_change place.kind.inner at span with types in changing walk
+        else, walk_value place with types in changing walk
+
+to walk_call arguments: List of Argument with types: Types in changing walk: Walk
+    for argument in arguments
+        if argument.mode is Change
+            walk_change argument.value at argument.value.span with types in changing walk
+        else
+            walk_value argument.value with types in changing walk
+
+to walk_both left: Typed about right: Typed with types: Types in changing walk: Walk
+    walk_value left with types in changing walk
+    walk_value right with types in changing walk
+
+to walk_value value: Typed with types: Types in changing walk: Walk
+    match value.kind
+        TypedLocal
+            add Use(local: value.kind.local, span: value.span) to changing walk.looked
+        TypedHandOver
+            add Use(local: value.kind.local, span: value.span) to changing walk.looked
+        TypedText, walk_pieces value.kind.pieces with types in changing walk
+        TypedConvert, walk_value value.kind.inner with types in changing walk
+        TypedNegate, walk_value value.kind.inner with types in changing walk
+        TypedNot, walk_value value.kind.inner with types in changing walk
+        TypedCopy, walk_value value.kind.inner with types in changing walk
+        TypedBuiltIn, walk_value value.kind.inner with types in changing walk
+        TypedFieldOf, walk_value value.kind.inner with types in changing walk
+        TypedThere, walk_value value.kind.inner with types in changing walk
+        TypedInside, walk_value value.kind.inner with types in changing walk
+        TypedIsThere, walk_value value.kind.inner with types in changing walk
+        TypedIsShape, walk_value value.kind.inner with types in changing walk
+        # The ownership checker lets no loop give away what is outside of it.
+        TypedGive, walk_value value.kind.inner with types in changing walk
+        TypedRemove, walk_change value.kind.inner at value.span with types in changing walk
+        TypedMath, walk_both value.kind.left about value.kind.right with types in changing walk
+        TypedCompare, walk_both value.kind.left about value.kind.right with types in changing walk
+        TypedIsIn, walk_both value.kind.wanted about value.kind.within with types in changing walk
+        TypedAnd, walk_both value.kind.left about value.kind.right with types in changing walk
+        TypedOr, walk_both value.kind.left about value.kind.right with types in changing walk
+        TypedItem, walk_both value.kind.inner about value.kind.position with types in changing walk
+        TypedEntryOf, walk_both value.kind.inner about value.kind.key with types in changing walk
+        TypedList
+            for item in value.kind.items
+                walk_value item with types in changing walk
+        TypedSet
+            for item in value.kind.items
+                walk_value item with types in changing walk
+        TypedMap
+            for entry in value.kind.entries
+                walk_both entry.key about entry.value with types in changing walk
+        TypedThing
+            for field in value.kind.fields
+                walk_value field.value with types in changing walk
+        TypedShape
+            for field in value.kind.fields
+                walk_value field.value with types in changing walk
+        TypedCall, walk_call value.kind.arguments with types in changing walk
+        TypedValueCall
+            walk_value value.kind.called with types in changing walk
+            walk_call value.kind.arguments with types in changing walk
+        TypedOtherwise
+            walk_value value.kind.value with types in changing walk
+            if value.kind.problem_local is not nothing
+                add value.kind.problem_local to changing walk.own
+            match value.kind.instead
+                TypedInsteadValue, walk_value value.kind.instead.value with types in changing walk
+                TypedInsteadBlock, walk_block value.kind.instead.block with types in changing walk
+        else, return

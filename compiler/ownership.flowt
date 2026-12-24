@@ -1,0 +1,1181 @@
+# The ownership checker.
+#
+# Every list, text, and thing that holds one has a single owner. This stage follows each
+# value along every path through a function. It rejects a program that uses a value after
+# giving it away, gives away what it doesn't own, or changes something that is still in
+# use, and it works out where each value is freed.
+#
+# What gives its value away is empty until something new is stored there. That is allowed
+# anywhere, as long as nothing can come across the empty place: a loop fills it before going
+# round again, and a function fills what belongs to its caller before it ends.
+
+use text
+use "errors.flowt"
+use "source.flowt"
+use "tree.flowt"
+use "typed.flowt"
+use "types.flowt"
+
+# What this stage and the later ones only look at.
+public thing View
+    types: Types
+    sources: Sources
+
+# A name, or a part of what it holds. Each step is the number of a field, or one of the two
+# below.
+public thing OwnedPlace
+    local: Int
+    steps: List of Int = []
+
+# Which item it is can't be known here, so every item of a list counts as the same one.
+constant item_step = 1000000000
+# The memory of a field that is apart, without what was in it. Only the last step of
+# something to free is one.
+public constant memory_step = 1000000001
+
+# Which values to free in one body.
+#
+# Whether a place still has its value is always known here, so a running program never has to
+# keep track: where two paths meet and only one of them gave a value away, the other one
+# frees it.
+public thing Frees
+    # When a block reaches its end.
+    at_end: Map of Int to List of OwnedPlace = []
+    # When an "if" without "else" runs none of its branches, or what is after an "otherwise"
+    # doesn't run. This goes by the first branch, or by what is after the "otherwise".
+    at_skip: Map of Int to List of OwnedPlace = []
+    # When a loop ends without "break". This goes by its body.
+    at_done: Map of Int to List of OwnedPlace = []
+    # When "break", "continue", "return" or "fail" leaves the blocks it is in.
+    on_leave: Map of Int to List of OwnedPlace = []
+    # What a store replaces, for a place that gave away all or some of it. Every other store
+    # frees the whole old value.
+    before_store: Map of Int to List of OwnedPlace = []
+
+public thing OwnedResult
+    frees: Frees
+    errors: List of Report
+
+# A place that gave its value away.
+thing EmptyPlace
+    place: OwnedPlace
+    given: Given
+
+thing Given
+    # "give temps"
+    span: Span
+    # "temps"
+    value: Span
+    # The call or line it is in.
+    around: Span
+    # Whether it is a text. A copy of anything else can be a surprise.
+    is_text: Bool
+
+# What is known at one point of a path through the body. The places are in order, and none
+# of them is inside another.
+thing PathState
+    given: List of EmptyPlace = []
+    # Nothing after this point runs.
+    ended: Bool = false
+
+thing OpenBlock
+    # The names created in it.
+    locals: List of Int = []
+    # For the body of a loop: what was empty when it started, and every "break" with what is
+    # empty there.
+    is_loop: Bool = false
+    before: List of EmptyPlace = []
+    breaks: List of BreakState = []
+
+thing BreakState
+    id: Int
+    empty: List of EmptyPlace
+
+# A loop over a list or a text that is going on.
+thing ListLoop
+    # Its names, which borrow from the list.
+    variables: List of Int
+    # Missing in a function that nothing calls, when its type isn't known.
+    list: OwnedPlace or nothing
+    type: Int
+    span: Span
+
+# Something that the unfinished part of a line has looked up and still needs.
+thing InUse
+    place: OwnedPlace
+    span: Span
+    is_change: Bool
+
+# What happens with a value beside an "otherwise".
+choice Fate
+    LooksAt
+    KeepsIt
+    Returns
+
+thing Owner
+    locals: List of LocalInfo
+    parameters: List of BodyParameter
+    constants: List of UsedConstant
+    function: Text
+    types_written: Bool
+    frees: Frees = Frees()
+    errors: List of Report = []
+    open: List of OpenBlock = []
+    loops: List of ListLoop = []
+    state: PathState = PathState()
+    in_use: List of InUse = []
+    # Inside the right side of this word, which only runs sometimes.
+    after_word: Text or nothing = nothing
+    # The call or line being checked.
+    around: Span or nothing = nothing
+    # How this line leaves the function: "return" or "fail".
+    leaving: Text = "return"
+    # Names that this line or the one after it gives a new value.
+    refilled: List of Int = []
+
+# Places
+
+# Which place comes first, by the name and then by the steps.
+to comes_before first: OwnedPlace by second: OwnedPlace returns Bool
+    if first.local is not second.local, return first.local < second.local
+    for i, step in first.steps
+        if i >= count of second.steps, return false
+        if step is not second.steps[i], return step < second.steps[i]
+    return count of first.steps < count of second.steps
+
+# Whether one of them is inside the other, or they are the same.
+to overlaps first: OwnedPlace with second: OwnedPlace returns Bool
+    if first.local is not second.local, return false
+    for i, step in first.steps
+        if i >= count of second.steps, return true
+        if step is not second.steps[i], return false
+    return true
+
+# Whether the other one is this place, or part of it.
+to contains outer: OwnedPlace with inner: OwnedPlace returns Bool
+    if count of outer.steps > count of inner.steps, return false
+    return overlaps outer with inner
+
+to is_in_list place: OwnedPlace returns Bool
+    return item_step is in place.steps
+
+# Nothing if the value isn't in a name.
+to owned_place of value: Typed returns OwnedPlace or nothing
+    match value.kind
+        TypedLocal, return OwnedPlace(local: value.kind.local)
+        TypedInside, return owned_place of value.kind.inner
+        TypedFieldOf
+            place = owned_place of value.kind.inner
+            if place is nothing, return nothing
+            add value.kind.field to changing place.steps
+            return place
+        TypedItem
+            place = owned_place of value.kind.inner
+            if place is nothing, return nothing
+            add item_step to changing place.steps
+            return place
+        TypedEntryOf
+            place = owned_place of value.kind.inner
+            if place is nothing, return nothing
+            add item_step to changing place.steps
+            return place
+        else, return nothing
+
+# Whether it is an existing value, or part of one, and not a new one.
+public to is_place value: Typed returns Bool
+    match value.kind
+        TypedLocal or TypedFieldOf or TypedItem or TypedEntryOf or TypedInside, return true
+        else, return false
+
+# Adds a place to those that are empty.
+to add_empty place: OwnedPlace by given: Given to changing empty: List of EmptyPlace
+    kept: List of EmptyPlace = []
+    for other in empty
+        if contains other.place with place, return
+    is_added = false
+    for other in empty
+        if contains place with other.place, continue
+        if not is_added and comes_before place by other.place
+            add EmptyPlace(place: copy of place, given: given) to changing kept
+            is_added = true
+        add copy of other to changing kept
+    if not is_added
+        add EmptyPlace(place: copy of place, given: given) to changing kept
+    empty = give kept
+
+to places_of empty: List of EmptyPlace returns List of OwnedPlace
+    places: List of OwnedPlace = []
+    for one in empty
+        add copy of one.place to changing places
+    return places
+
+# Checks one function, or the top level.
+public to check_ownership of body: Body in view: View returns OwnedResult
+    owner = Owner(locals: copy of body.locals, parameters: copy of body.parameters, constants: copy of body.constants, function: copy of body.name_text, types_written: body.types_written)
+    open = OpenBlock()
+    for parameter in body.parameters
+        if parameter.mode is Take, add parameter.local to changing open.locals
+    follow_block body.block from give open with [] in view by changing owner
+    check_filled in view by changing owner
+    return OwnedResult(frees: give owner.frees, errors: give owner.errors)
+
+# Blocks and paths
+
+# The names that it keeps move to the block around this one.
+to follow_block block: TypedBlock from take open: OpenBlock with keeps: List of Int in view: View by changing owner: Owner
+    is_loop = open.is_loop
+    add give open to changing owner.open
+    for i, line in block.statements
+        owner.refilled = stored_soon i in block.statements
+        follow_line line in view by changing owner
+    last = count of owner.open - 1
+    locals: List of Int = []
+    for local in owner.open[last].locals
+        if local is not in keeps, add local to changing locals
+    owner.open[last].locals = copy of locals
+    if is_loop
+        check_round in view by changing owner
+        frees = before_next_round in view by changing owner
+        owner.frees.at_end[block.id] = give frees
+        return
+    locals = backwards locals
+    owner.frees.at_end[block.id] = full_locals locals in view by owner
+    remove at last from changing owner.open
+    forget_locals locals in changing owner
+
+# Names that get a value in this line or the next one.
+to stored_soon first: Int in lines: List of TypedLine returns List of Int
+    stored: List of Int = []
+    for i in first to first + 1
+        if i >= count of lines, break
+        if lines[i].kind is DoStore, add lines[i].kind.local to changing stored
+    return stored
+
+to backwards numbers: List of Int returns List of Int
+    turned: List of Int = []
+    for i in 1 to count of numbers
+        add numbers[count of numbers - i] to changing turned
+    return turned
+
+# Names that end can't be empty any more.
+to forget_locals locals: List of Int in changing owner: Owner
+    kept: List of EmptyPlace = []
+    for one in owner.state.given
+        if one.place.local is not in locals, add copy of one to changing kept
+    owner.state.given = give kept
+
+# The body of a loop. It may not run at all, or run again, so each time round it starts with
+# the same places empty.
+to follow_loop body: TypedBlock in view: View by changing owner: Owner
+    before = copy of owner.state
+    follow_block body from OpenBlock(is_loop: true, before: copy of before.given) with [] in view by changing owner
+    open = remove at (count of owner.open - 1) from changing owner.open
+    # What is empty after it on one of the ways out is empty on all.
+    after = copy of before.given
+    for one in open.breaks
+        for empty in one.empty
+            add_empty empty.place by empty.given to changing after
+    places = places_of after
+    for one in open.breaks
+        frees = full_parts places about one.empty in view by owner
+        add_frees give frees to changing owner.frees.on_leave at one.id
+    owner.frees.at_done[body.id] = full_parts places about before.given in view by owner
+    owner.state = PathState(given: give after, ended: before.ended)
+
+to add_frees take new: List of OwnedPlace to changing frees: Map of Int to List of OwnedPlace at id: Int
+    known = copy of frees[id] otherwise []
+    while count of new > 0
+        place = remove at 0 from changing new
+        add give place to changing known
+    frees[id] = give known
+
+to create_local local: Int in changing owner: Owner
+    forget_locals [local] in changing owner
+    last = count of owner.open - 1
+    add local to changing owner.open[last].locals
+
+# What there is to free in these places when others are empty.
+to full_parts places: List of OwnedPlace about empty: List of EmptyPlace in view: View by owner: Owner returns List of OwnedPlace
+    full: List of OwnedPlace = []
+    for place in places
+        type = owner.locals[place.local].type
+        for step in place.steps
+            type = view.types.entries[present_type type in view.types].fields[step].type
+        add_full place by type about empty to changing full in view.types
+    return full
+
+to add_full place: OwnedPlace by type: Int about empty: List of EmptyPlace to changing full: List of OwnedPlace in types: Types
+    if copies_freely type in types, return
+    has_empty = false
+    for other in empty
+        if contains other.place with place, return
+        if contains place with other.place, has_empty = true
+    if not has_empty
+        add copy of place to changing full
+        return
+    for i, field in types.entries[present_type type in types].fields
+        part = copy of place
+        add i to changing part.steps
+        add_full part by field.type about empty to changing full in types
+        if field.apart is not nothing
+            add memory_step to changing part.steps
+            add give part to changing full
+
+to full_locals locals: List of Int in view: View by owner: Owner returns List of OwnedPlace
+    places: List of OwnedPlace = []
+    for local in locals
+        add OwnedPlace(local: local) to changing places
+    return full_parts places about owner.state.given in view by owner
+
+# Everything to free when all open blocks end, or only those inside the innermost loop.
+to owned_now with only_loop: Bool in view: View by owner: Owner returns List of OwnedPlace
+    locals: List of Int = []
+    for i in 1 to count of owner.open
+        number = count of owner.open - i
+        for local in backwards owner.open[number].locals
+            add local to changing locals
+        if owner.open[number].is_loop and only_loop, break
+    return full_locals locals in view by owner
+
+# Which open block is the body of the innermost loop.
+to loop_block owner: Owner returns Int
+    for i in 1 to count of owner.open
+        if owner.open[count of owner.open - i].is_loop
+            return count of owner.open - i
+    return 0
+
+# Everything to free before the innermost loop goes round again.
+to before_next_round in view: View by changing owner: Owner returns List of OwnedPlace
+    frees = owned_now with true in view by owner
+    before = places_of owner.open[loop_block owner].before
+    more = full_parts before about owner.state.given in view by owner
+    while count of more > 0
+        place = remove at 0 from changing more
+        add give place to changing frees
+    return frees
+
+# What was full when the loop started has to be full again before the next time round.
+to check_round in view: View by changing owner: Owner
+    if owner.state.ended, return
+    round = loop_block owner
+    for i in 0 to count of owner.state.given - 1
+        one = copy of owner.state.given[i]
+        was_empty = false
+        for other in owner.open[round].before
+            if contains other.place with one.place, was_empty = true
+        if was_empty or not (is_outside_loop one.place.local in owner) or is_reported one.given.span in owner
+            continue
+        what = source_of one.given.value in view.sources
+        add Report(code: "E0309", span: one.given.span, message: "{what} is from before this loop, so the next time round there is nothing left to give away.", fix: "write \"copy of {what}\", or store a new value in {what} after this.") to changing owner.errors
+
+# Whether this is already an error on another path.
+to is_reported span: Span in owner: Owner returns Bool
+    for error in owner.errors
+        if error.span is span, return true
+    return false
+
+# A function only borrows what it may change, so the caller has to find a value there when
+# the function ends.
+to check_filled in view: View by changing owner: Owner
+    if owner.state.ended, return
+    for i in 0 to count of owner.state.given - 1
+        one = copy of owner.state.given[i]
+        mode = mode_of one.place.local in owner
+        if mode is nothing, continue
+        if mode is not Change or is_reported one.given.span in owner, continue
+        source = source_of one.given.value in view.sources
+        what = "it"
+        if count of one.place.steps > 0, what = copy of source
+        name = copy of owner.locals[one.place.local].name
+        add Report(code: "E0311", span: one.given.span, message: "{name} belongs to whoever called {owner.function}, so {what} needs a new value before {owner.function} ends.", fix: "store a new value in {source} after this, or write \"copy of {source}\".") to changing owner.errors
+
+# A way through an "if" or past an "otherwise".
+thing PathEnd
+    # Missing for the way that runs none of the blocks.
+    block: Int or nothing
+    state: PathState
+
+# Brings the paths of an "if" or "otherwise" together. A value given away on one of them
+# counts as given away, so the others free it.
+to join_paths paths: List of PathEnd about first: Int in view: View by changing owner: Owner
+    joined = PathState(ended: true)
+    for path in paths
+        if path.state.ended, continue
+        joined.ended = false
+        for one in path.state.given
+            add_empty one.place by one.given to changing joined.given
+    places = places_of joined.given
+    for path in paths
+        frees: List of OwnedPlace = []
+        if not path.state.ended
+            frees = full_parts places about path.state.given in view by owner
+        if path.block is nothing
+            owner.frees.at_skip[first] = give frees
+        else
+            add_frees give frees to changing owner.frees.at_end at path.block
+    owner.state = give joined
+
+to follow_line line: TypedLine in view: View by changing owner: Owner
+    owner.around = line.span
+    match line.kind
+        DoStore
+            local = line.kind.local
+            name = copy of owner.locals[local].name
+            keep_whole line.kind.value about name in view by changing owner
+            if line.kind.creates
+                create_local local in changing owner
+                return
+            place = OwnedPlace(local: local)
+            check_change place at line.span in view by changing owner
+            fill_place place about line.kind.id in view by changing owner
+        DoStoreInto
+            look_at_positions line.kind.place in view by changing owner
+            keep_whole line.kind.value about nothing in view by changing owner
+            stored = owned_place of line.kind.place
+            if stored is not nothing
+                # Only what is around it has to be there.
+                check_full line.kind.place about stored by true in view with changing owner
+                check_change stored at line.kind.place.span in view by changing owner
+                fill_place stored about line.kind.id in view by changing owner
+        DoStoreEntry
+            look_at_positions line.kind.map in view by changing owner
+            look_at line.kind.key in view by changing owner
+            keep_whole line.kind.value about nothing in view by changing owner
+            change_place line.kind.map in view by changing owner
+        DoRemoveValue
+            look_at line.kind.value in view by changing owner
+            look_at_positions line.kind.set in view by changing owner
+            change_place line.kind.set in view by changing owner
+        DoSetConstant
+            keep_value line.kind.value about nothing in view by changing owner
+        DoAdd
+            keep_value line.kind.value about nothing in view by changing owner
+            look_at_positions line.kind.list in view by changing owner
+            change_place line.kind.list in view by changing owner
+        DoPrint
+            if count of line.kind.pieces is 1
+                if line.kind.pieces[0] is TypedValue
+                    follow_whole line.kind.pieces[0].value in view by changing owner
+                    return
+            look_at_pieces line.kind.pieces in view by changing owner
+        DoCall
+            follow_whole line.kind.call in view by changing owner
+        DoIf
+            follow_if line in view by changing owner
+        DoBlock
+            look_at line.kind.condition in view by changing owner
+            follow_block line.kind.body from OpenBlock() with line.kind.keeps in view by changing owner
+            keep_locals line.kind.keeps in changing owner
+        DoFor
+            look_at line.kind.first in view by changing owner
+            look_at line.kind.last in view by changing owner
+            follow_loop line.kind.body in view by changing owner
+        DoEach
+            follow_each line in view by changing owner
+        DoWhile
+            owner.around = line.kind.condition.span
+            before = copy of owner.state
+            add OpenBlock(is_loop: true, before: copy of before.given) to changing owner.open
+            look_at line.kind.condition in view by changing owner
+            check_round in view by changing owner
+            remove at (count of owner.open - 1) from changing owner.open
+            owner.state = give before
+            follow_loop line.kind.body in view by changing owner
+        DoBreak
+            owner.frees.on_leave[line.kind.id] = owned_now with true in view by owner
+            outside: List of EmptyPlace = []
+            for one in owner.state.given
+                if is_outside_loop one.place.local in owner
+                    add copy of one to changing outside
+            round = loop_block owner
+            add BreakState(id: line.kind.id, empty: give outside) to changing owner.open[round].breaks
+            owner.state.ended = true
+        DoContinue
+            check_round in view by changing owner
+            frees = before_next_round in view by changing owner
+            owner.frees.on_leave[line.kind.id] = give frees
+            owner.state.ended = true
+        DoReturn
+            if line.kind.value is not nothing
+                check_returned line.kind.value in view by changing owner
+            leave_function line.kind.id in view by changing owner
+        DoFail
+            follow_failure line.kind.reason at line.kind.id in view by changing owner
+        DoFinish
+            follow_failure line.kind.reason at line.kind.id in view by changing owner
+        DoUntrue
+            follow_failure line.kind.reason at line.kind.id in view by changing owner
+
+to follow_failure reason: Typed at id: Int in view: View by changing owner: Owner
+    owner.leaving = "fail"
+    check_returned reason in view by changing owner
+    owner.leaving = "return"
+    leave_function id in view by changing owner
+
+to keep_locals keeps: List of Int in changing owner: Owner
+    last = count of owner.open - 1
+    for local in keeps
+        add local to changing owner.open[last].locals
+
+to follow_if line: TypedLine in view: View by changing owner: Owner
+    if line.kind is not DoIf, return
+    paths: List of PathEnd = []
+    for branch in line.kind.branches
+        owner.around = branch.condition.span
+        look_at branch.condition in view by changing owner
+        start = copy of owner.state
+        follow_block branch.body from OpenBlock() with line.kind.keeps in view by changing owner
+        add PathEnd(block: branch.body.id, state: give owner.state) to changing paths
+        owner.state = give start
+    last: Int or nothing = nothing
+    if line.kind.last_else is not nothing
+        follow_block line.kind.last_else from OpenBlock() with line.kind.keeps in view by changing owner
+        last = line.kind.last_else.id
+    add PathEnd(block: last, state: give owner.state) to changing paths
+    owner.state = PathState()
+    join_paths paths about line.kind.branches[0].body.id in view by changing owner
+    keep_locals line.kind.keeps in changing owner
+
+to follow_each line: TypedLine in view: View by changing owner: Owner
+    if line.kind is not DoEach, return
+    # The holder belongs to the loop, but "continue" keeps it.
+    add OpenBlock() to changing owner.open
+    if line.kind.holder is not nothing
+        if line.kind.holder.value.kind is TypedOtherwise
+            # The holder owns whichever of the two it gets.
+            keep_value line.kind.holder.value about nothing in view by changing owner
+        else
+            look_at line.kind.holder.value in view by changing owner
+        create_local line.kind.holder.local in changing owner
+    look_at line.kind.list in view by changing owner
+    variables: List of Int = []
+    if line.kind.item is not nothing, add line.kind.item to changing variables
+    if line.kind.position is not nothing
+        add line.kind.position to changing variables
+    add ListLoop(variables: give variables, list: owned_place of line.kind.list, type: line.kind.list.type, span: line.kind.list.span) to changing owner.loops
+    follow_loop line.kind.body in view by changing owner
+    remove at (count of owner.loops - 1) from changing owner.loops
+    remove at (count of owner.open - 1) from changing owner.open
+
+to leave_function id: Int in view: View by changing owner: Owner
+    check_filled in view by changing owner
+    owner.frees.on_leave[id] = owned_now with false in view by owner
+    owner.state.ended = true
+
+# Checks both sides of an "otherwise". What comes after the word is a path of its own, which
+# has the reason of a failure for itself.
+to follow_otherwise value: Typed to fate: Fate with whole_line: Bool in view: View by changing owner: Owner
+    if value.kind is not TypedOtherwise, return
+    if whole_line and is_call_or_remove value.kind.value
+        follow_whole value.kind.value in view by changing owner
+    else
+        follow_value value.kind.value to fate in view by changing owner
+    start = copy of owner.state
+    around = owner.around
+    open = OpenBlock()
+    if value.kind.problem_local is not nothing
+        add value.kind.problem_local to changing open.locals
+    id = 0
+    match value.kind.instead
+        TypedInsteadValue
+            id = value.kind.instead.id
+            add give open to changing owner.open
+            follow_value value.kind.instead.value to fate in view by changing owner
+            closed = remove at (count of owner.open - 1) from changing owner.open
+            owner.frees.at_end[id] = full_locals closed.locals in view by owner
+            forget_locals closed.locals in changing owner
+        TypedInsteadBlock
+            id = value.kind.instead.block.id
+            follow_block value.kind.instead.block from give open with [] in view by changing owner
+    owner.around = around
+    end = give owner.state
+    owner.state = PathState()
+    join_paths [PathEnd(block: id, state: give end), PathEnd(block: nothing, state: give start)] about id in view by changing owner
+
+to is_call_or_remove value: Typed returns Bool
+    return value.kind is TypedCall or value.kind is TypedValueCall or value.kind is TypedRemove
+
+to follow_value value: Typed to fate: Fate in view: View by changing owner: Owner
+    match fate
+        LooksAt, look_at value in view by changing owner
+        KeepsIt, keep_value value about nothing in view by changing owner
+        Returns, check_returned value in view by changing owner
+
+# Values
+
+# Checks everything a line works out. Only here can a call change something, so a change is
+# never hidden inside a longer line.
+to follow_whole value: Typed in view: View by changing owner: Owner
+    match value.kind
+        TypedThere, follow_whole value.kind.inner in view by changing owner
+        TypedOtherwise, follow_otherwise value to LooksAt with true in view by changing owner
+        TypedCall, follow_call value.kind.arguments at value.span in view by changing owner
+        TypedValueCall, follow_call value.kind.arguments at value.span in view by changing owner
+        TypedRemove, remove_item value.kind.inner in view by changing owner
+        else, look_at value in view by changing owner
+
+# In "longer changing list with i + 1" the call comes first, but "i + 1" may have been
+# meant.
+to change_before_math left: Typed with right: Typed in view: View returns Report or nothing
+    if left.kind is not TypedCall, return nothing
+    last: Span or nothing = nothing
+    has_change = false
+    for argument in left.kind.arguments
+        if argument.value.span.end is left.span.end and is_number argument.value.type in view.types
+            last = argument.value.span
+        if argument.mode is Change, has_change = true
+    if last is nothing or not has_change, return nothing
+    call = source_of left.span in view.sources
+    math = source_of (join of last to right.span) in view.sources
+    return Report(code: "E0310", span: left.span, message: "This call changes something, so it can't be in the middle of a line. The math comes after the whole call.", fix: "write \"({math})\" if that belongs together. If not, store what the call returns first: \"result = {call}\".")
+
+# The error for a call that changes something in the middle of a line.
+to hidden_change call: Typed in view: View by changing owner: Owner
+    source = without_outer_brackets (source_of call.span in view.sources)
+    add Report(code: "E0310", span: call.span, message: "This call changes something, so it can't be in the middle of a line, where that is easy to miss.", fix: "store what it returns first, on a line like \"result = {source}\".") to changing owner.errors
+
+to without_outer_brackets source: Text returns Text
+    letters = letters of source
+    first = 0
+    last = count of letters - 1
+    while first <= last and (letters[first] is "(" or letters[first] is ")")
+        first = first + 1
+    while last >= first and (letters[last] is "(" or letters[last] is ")")
+        last = last - 1
+    inside = ""
+    for i in first to last
+        inside = "{inside}{letters[i]}"
+    return inside
+
+# Takes back what was in use after this many.
+to stop_using from start: Int in changing owner: Owner
+    while count of owner.in_use > start
+        remove at (count of owner.in_use - 1) from changing owner.in_use
+
+# Checks a value that is only looked at.
+to look_at value: Typed in view: View by changing owner: Owner
+    if value.kind is TypedThere
+        look_at value.kind.inner in view by changing owner
+        return
+    place = owned_place of value
+    if place is not nothing
+        check_full value about place by false in view with changing owner
+        start = count of owner.in_use
+        add InUse(place: give place, span: value.span, is_change: false) to changing owner.in_use
+        look_at_positions value in view by changing owner
+        stop_using from start in changing owner
+        return
+    match value.kind
+        TypedHandOver
+            given = Given(span: value.span, value: value.span, around: value.span, is_text: false)
+            add_empty OwnedPlace(local: value.kind.local) by given to changing owner.state.given
+        TypedOtherwise, follow_otherwise value to LooksAt with false in view by changing owner
+        TypedText, look_at_pieces value.kind.pieces in view by changing owner
+        TypedConvert, look_at value.kind.inner in view by changing owner
+        TypedNegate, look_at value.kind.inner in view by changing owner
+        TypedNot, look_at value.kind.inner in view by changing owner
+        TypedCopy, look_at value.kind.inner in view by changing owner
+        TypedBuiltIn, look_at value.kind.inner in view by changing owner
+        TypedThere, look_at value.kind.inner in view by changing owner
+        TypedInside, look_at value.kind.inner in view by changing owner
+        TypedIsThere, look_at value.kind.inner in view by changing owner
+        TypedIsShape, look_at value.kind.inner in view by changing owner
+        TypedFieldOf, look_at value.kind.inner in view by changing owner
+        TypedGive
+            look_at value.kind.inner in view by changing owner
+            source = source_of value.kind.inner.span in view.sources
+            add Report(code: "E0307", span: value.span, message: "{source} is only looked at here, so nothing would take it.", fix: "leave out \"give\".") to changing owner.errors
+        TypedMath
+            error = change_before_math value.kind.left with value.kind.right in view
+            if error is not nothing
+                add give error to changing owner.errors
+                return
+            look_at value.kind.left in view by changing owner
+            look_at value.kind.right in view by changing owner
+        TypedCompare, borrow_both value.kind.left with value.kind.right in view by changing owner
+        TypedIsIn, borrow_both value.kind.wanted with value.kind.within in view by changing owner
+        TypedEntryOf, borrow_both value.kind.inner with value.kind.key in view by changing owner
+        TypedItem, borrow_both value.kind.inner with value.kind.position in view by changing owner
+        TypedAnd, look_at_either value.kind.left about "and" with value.kind.right in view by changing owner
+        TypedOr, look_at_either value.kind.left about "or" with value.kind.right in view by changing owner
+        TypedCall
+            if has_changing value.kind.arguments
+                hidden_change value in view by changing owner
+            follow_call value.kind.arguments at value.span in view by changing owner
+        TypedValueCall
+            if has_changing value.kind.arguments
+                hidden_change value in view by changing owner
+            follow_call value.kind.arguments at value.span in view by changing owner
+        TypedRemove
+            hidden_change value in view by changing owner
+            remove_item value.kind.inner in view by changing owner
+        TypedList
+            for item in value.kind.items
+                keep_value item about nothing in view by changing owner
+        TypedSet
+            for item in value.kind.items
+                keep_value item about nothing in view by changing owner
+        TypedMap
+            for entry in value.kind.entries
+                # The map makes its own copy of a key.
+                look_at entry.key in view by changing owner
+                keep_value entry.value about nothing in view by changing owner
+        TypedThing
+            for field in value.kind.fields
+                keep_value field.value about nothing in view by changing owner
+        TypedShape
+            for field in value.kind.fields
+                keep_value field.value about nothing in view by changing owner
+        else, return
+
+to has_changing arguments: List of Argument returns Bool
+    for argument in arguments
+        if argument.mode is Change, return true
+    return false
+
+to borrow_both left: Typed with right: Typed in view: View by changing owner: Owner
+    start = count of owner.in_use
+    borrow_value left in view by changing owner
+    borrow_value right in view by changing owner
+    stop_using from start in changing owner
+
+to look_at_pieces pieces: List of TypedPiece in view: View by changing owner: Owner
+    start = count of owner.in_use
+    for piece in pieces
+        match piece
+            TypedLetters, continue
+            TypedValue, borrow_value piece.value in view by changing owner
+            TypedRounded, borrow_value piece.value in view by changing owner
+    stop_using from start in changing owner
+
+to look_at_either left: Typed about word: Text with right: Typed in view: View by changing owner: Owner
+    look_at left in view by changing owner
+    outer = give owner.after_word
+    owner.after_word = copy of word
+    look_at right in view by changing owner
+    owner.after_word = give outer
+
+# Checks a value that stays in use until the caller takes it out again. What is copied
+# freely is copied right away.
+to borrow_value value: Typed in view: View by changing owner: Owner
+    look_at value in view by changing owner
+    if not (copies_freely value.type in view.types)
+        lend_value value in changing owner
+
+# Marks every place that a value may still be in.
+to lend_value value: Typed in changing owner: Owner
+    if value.kind is TypedThere
+        lend_value value.kind.inner in changing owner
+        return
+    place = owned_place of value
+    if place is not nothing
+        add InUse(place: give place, span: value.span, is_change: false) to changing owner.in_use
+    if value.kind is TypedOtherwise
+        lend_value value.kind.value in changing owner
+        if value.kind.instead is TypedInsteadValue
+            lend_value value.kind.instead.value in changing owner
+
+to follow_call arguments: List of Argument at span: Span in view: View by changing owner: Owner
+    start = count of owner.in_use
+    around = owner.around
+    owner.around = span
+    for argument in arguments
+        before = count of owner.in_use
+        errors = count of owner.errors
+        follow_argument argument.value by argument.mode in view with changing owner
+        for last in before to count of owner.in_use - 1
+            if count of owner.errors is errors
+                check_together start to last in view by changing owner
+    owner.around = around
+    stop_using from start in changing owner
+
+to follow_argument value: Typed by mode: Mode in view: View with changing owner: Owner
+    if value.kind is TypedThere
+        follow_argument value.kind.inner by mode in view with changing owner
+        return
+    match mode
+        Look
+            borrow_value value in view by changing owner
+        Take
+            if value.kind is TypedGive
+                give_value value.kind.inner at value.span in view by changing owner
+                use_value value.kind.inner with false in changing owner
+            else
+                keep_value value about nothing in view by changing owner
+        Change
+            look_at_positions value in view by changing owner
+            change_place value in view by changing owner
+            use_value value with true in changing owner
+
+to use_value value: Typed with is_change: Bool in changing owner: Owner
+    place = owned_place of value
+    if place is not nothing
+        add InUse(place: give place, span: value.span, is_change: is_change) to changing owner.in_use
+
+# The last value in use of a call against the ones before it. Nothing else can use a value
+# while it changes.
+to check_together start: Int to last: Int in view: View by changing owner: Owner
+    other: Int or nothing = nothing
+    for i in start to last - 1
+        is_either_change = owner.in_use[i].is_change or owner.in_use[last].is_change
+        if other is nothing and owner.in_use[i].place.local is owner.in_use[last].place.local and is_either_change
+            other = i
+    if other is nothing, return
+    changed = other
+    used = last
+    if owner.in_use[last].is_change
+        changed = last
+        used = other
+    source = source_of owner.in_use[changed].span in view.sources
+    all = ","
+    if count of owner.in_use[changed].place.steps > 0
+        all = ", which counts as changing all of {owner.locals[owner.in_use[changed].place.local].name},"
+    used_source = source_of owner.in_use[used].span in view.sources
+    fix = "give it a copy, by writing \"copy of {used_source}\"."
+    if owner.in_use[used].is_change
+        fix = "change one at a time, on separate lines."
+    add Report(code: "E0306", span: owner.in_use[last].span, message: "This call changes {source}{all} so it can't use {used_source} at the same time.", fix: give fix) to changing owner.errors
+
+# Everything in a place that is used has to be there, or for a store at least what is around
+# it.
+to check_full value: Typed about place: OwnedPlace by only_around: Bool in view: View with changing owner: Owner
+    found: Int or nothing = nothing
+    for i, one in owner.state.given
+        if found is not nothing, break
+        if not (overlaps one.place with place), continue
+        if only_around and contains place with one.place, continue
+        found = i
+    if found is nothing, return
+    # One error for each time it was given away is enough.
+    empty = remove at found from changing owner.state.given
+    given = empty.given
+    # Mark the name that is empty, and not the item or field after it.
+    after = count of place.steps - count of empty.place.steps
+    span = emptied_span value by after
+    what = source_of given.value in view.sources
+    line = line_of given.span in view.sources
+    earlier = "on line {line}"
+    if line is line_of span in view.sources, earlier = "earlier on this line"
+    used = "all of {source_of span in view.sources}"
+    if contains empty.place with place, used = "it"
+    around = source_of given.around in view.sources
+    if starts around with "(" and ends around with ")"
+        around = part of around from 1 to (length of around - 2)
+    give_words = source_of given.span in view.sources
+    copy_words = "copy of {what}"
+    fix = "write \"{copy_words}\" instead of \"{give_words}\" on line {line}."
+    if count of (text_bytes of around) <= 60 and "\n" is not in around
+        fix = "use \"{replaced_once give_words with copy_words in around}\" on line {line}."
+    report = Report(code: "E0301", span: span, message: "You gave {what} away {earlier}, so you can't use {used} here.", fix: give fix)
+    if given.is_text
+        report.edits = [WriteEdit(span: given.span, words: give copy_words)]
+    add give report to changing owner.errors
+
+to emptied_span value: Typed by after: Int returns Span
+    if after <= 0, return value.span
+    match value.kind
+        TypedInside, return emptied_span value.kind.inner by after
+        TypedFieldOf, return emptied_span value.kind.inner by (after - 1)
+        TypedItem, return emptied_span value.kind.inner by (after - 1)
+        TypedEntryOf, return emptied_span value.kind.inner by (after - 1)
+        else, return value.span
+
+# The text with the first place of some words changed.
+to replaced_once old: Text with new: Text in page: Text returns Text
+    place = place of old in page
+    if place is nothing or old is "", return copy of page
+    before = ""
+    if place > 0, before = part of page from 0 to (place - 1)
+    return "{before}{new}{rest of page from (place + length of old)}"
+
+# A new value goes in a place. What is left of the old one is freed first.
+to fill_place place: OwnedPlace about store: Int in view: View by changing owner: Owner
+    kept: List of EmptyPlace = []
+    for one in owner.state.given
+        if not (contains place with one.place), add copy of one to changing kept
+    if count of kept is count of owner.state.given, return
+    owner.frees.before_store[store] = full_parts [copy of place] about owner.state.given in view by owner
+    owner.state.given = give kept
+
+# Values that get a new owner
+
+# Like the next one, for everything after an "=". The name is what it is stored in.
+to keep_whole value: Typed about name: Text or nothing in view: View by changing owner: Owner
+    match value.kind
+        TypedThere, keep_whole value.kind.inner about name in view by changing owner
+        TypedOtherwise, follow_otherwise value to KeepsIt with true in view by changing owner
+        TypedCall or TypedValueCall or TypedRemove, follow_whole value in view by changing owner
+        else, keep_value value about name in view by changing owner
+
+# Checks a value that is stored somewhere, which then owns it.
+to keep_value value: Typed about name: Text or nothing in view: View by changing owner: Owner
+    if value.kind is TypedThere
+        keep_value value.kind.inner about name in view by changing owner
+        return
+    if value.kind is TypedOtherwise
+        follow_otherwise value to KeepsIt with false in view by changing owner
+        return
+    if value.kind is TypedGive
+        inner = source_of value.kind.inner.span in view.sources
+        if name is inner
+            look_at value.kind.inner in view by changing owner
+            stores_itself value about inner in changing owner
+        else
+            give_value value.kind.inner at value.span in view by changing owner
+        return
+    look_at value in view by changing owner
+    if not (is_place value) or copies_freely value.type in view.types, return
+    source = source_of value.span in view.sources
+    if name is source
+        stores_itself value about source in changing owner
+        return
+    trouble = "{source} can't go in here"
+    give_words = "give {source}"
+    copy_words = "copy of {source}"
+    if name is not nothing
+        trouble = "this can't store {source} in {name}"
+        give_words = "{name} = give {source}"
+        copy_words = "{name} = copy of {source}"
+    report = Report(code: "E0302", span: value.span, message: "Flowt doesn't copy {kind_words value.type in view.types} unless you ask for it, so {trouble}.")
+    # In many languages "cow = cows[0]" is the same cow under another name, and whoever
+    # thinks that has to hear that it isn't. Texts have no parts to change.
+    is_text = is_text_value value in view
+    place = owned_place of value
+    can_give = false
+    if place is not nothing, can_give = can_give_away place in owner
+    if can_give
+        report.fix = "write \"{give_words}\" to hand it over, or \"{copy_words}\" to keep both."
+        add (insert_edit of "give " at value.span) to changing report.edits
+    else if is_text
+        report.fix = "write \"{copy_words}\"."
+    else
+        report.fix = "write \"{copy_words}\". Then there are two, and changing one doesn't change the other."
+    if is_text
+        add (insert_edit of "copy of " at value.span) to changing report.edits
+    add give report to changing owner.errors
+
+to stores_itself value: Typed about name: Text in changing owner: Owner
+    add Report(code: "E0302", span: value.span, message: "This stores {name} in itself, which does nothing.", fix: "remove this line.") to changing owner.errors
+
+to is_text_value value: Typed in view: View returns Bool
+    return (present_type value.type in view.types) is text_type
+
+# Whether giving it away is worth suggesting.
+to can_give_away place: OwnedPlace in owner: Owner returns Bool
+    if is_in_list place or owner.after_word is not nothing or not (is_own place.local in owner)
+        return false
+    if is_outside_loop place.local in owner and place.local is not in owner.refilled
+        return false
+    return not (is_in_use place in owner) and (loop_through place in owner) is nothing
+
+# Whether this function owns the value in a name.
+to is_own local: Int in owner: Owner returns Bool
+    for open in owner.open
+        if local is in open.locals, return true
+    return false
+
+# Whether an unfinished part of this line still needs it.
+to is_in_use place: OwnedPlace in owner: Owner returns Bool
+    for used in owner.in_use
+        if overlaps used.place with place, return true
+    return false
+
+# Whether the name is from before the innermost loop.
+to is_outside_loop local: Int in owner: Owner returns Bool
+    for i in 1 to count of owner.open
+        number = count of owner.open - i
+        if local is in owner.open[number].locals, return false
+        if owner.open[number].is_loop, return true
+    return false
+
+to is_constant_name local: Int in owner: Owner returns Bool
+    for known in owner.constants
+        if known.local is local, return true
+    return false
+
+# How this function got a value that isn't its own.
+to mode_of local: Int in owner: Owner returns Mode or nothing
+    if is_constant_name local in owner, return Look
+    for parameter in owner.parameters
+        if parameter.local is local, return parameter.mode
+    return nothing
+
+# The error for giving or returning what isn't this function's own, if this is something
+# like that.
+to not_own value: Typed at span: Span with is_return: Bool in view: View by owner: Owner returns Report or nothing
+    source = source_of value.span in view.sources
+    place = owned_place of value
+    if place is nothing
+        return Report(code: "E0304", span: span, message: "{source} is part of something larger, and only a whole value can be given away.")
+    mode = mode_of place.local in owner
+    is_borrowed = false
+    if mode is not nothing
+        # What can change can be given away, if it gets a new value before the end.
+        is_borrowed = mode is Look or (mode is Change and is_return)
+    name = copy of owner.locals[place.local].name
+    if is_borrowed and is_constant_name place.local in owner
+        return Report(code: "E0303", span: span, message: "{name} is a constant, so it can't be given away.")
+    if is_borrowed
+        what = "it"
+        if count of place.steps > 0, what = "part of it"
+        return Report(code: "E0303", span: span, message: "{name} belongs to whoever called {owner.function}, so {owner.function} can't give {what} away.")
+    looped = loop_with place.local in owner
+    if not (is_in_list place) and looped is nothing, return nothing
+    whole = "list"
+    if is_in_map value, whole = "map"
+    if looped is not nothing
+        kind = kind_of owner.loops[looped].type in view.types
+        whole = "list"
+        if kind is TextKind, whole = "text"
+        if kind is MapKind, whole = "map"
+        if kind is SetKind, whole = "set"
+    return Report(code: "E0304", span: span, message: "{source} is part of a {whole}, and part of a {whole} can't be given away.")
+
+# Whether the last list or map that a value is in is a map.
+to is_in_map value: Typed returns Bool
+    match value.kind
+        TypedFieldOf, return is_in_map value.kind.inner
+        TypedInside, return is_in_map value.kind.inner
+        TypedEntryOf, return true
+        else, return false
+
+# The loop over a list or a text that this is the variable of.
+to loop_with variable: Int in owner: Owner returns Int or nothing
+    for i, open in owner.loops
+        if variable is in open.variables, return i
+    return nothing
+
+# The loop that is going through a list in this place, or around it.
+to loop_through place: OwnedPlace in owner: Owner returns Int or nothing
+    for i, open in owner.loops
+        if open.list is nothing, continue
+        if overlaps open.list with place, return i
+    return nothing
+
+# Why a place can't give its value away at this point, if it can't.
+to not_here place: OwnedPlace about source: Text at span: Span in view: View by owner: Owner returns Report or nothing
+    if is_in_use place in owner
+        return Report(code: "E0306", span: span, message: "This line is still using {source}, so it can't give {source} away.")
+    if owner.after_word is not nothing
+        return Report(code: "E0309", span: span, message: "What comes after \"{owner.after_word}\" may not run, so {source} can't be given away there.")
+    open = loop_through place in owner
+    if open is nothing, return nothing
+    list = owner.loops[open].span
+    return Report(code: "E0305", span: span, message: "The loop on line {line_of list in view.sources} is still going through {source_of list in view.sources}, so {source} can't be given away here.")
+
+# "give temps", where something takes it.
+to give_value value: Typed at span: Span in view: View by changing owner: Owner
+    look_at value in view by changing owner
+    source = source_of value.span in view.sources
+    if not (is_place value)
+        add Report(code: "E0307", span: span, message: "This is a new value, which goes to its place without \"give\".", fix: "leave out \"give\".") to changing owner.errors
+        return
+    place = owned_place of value
+    # Without written types the same code may also run with lists. That isn't so for the
+    # number that a loop counts with.
+    counts = false
+    if place is not nothing
+        counts = not (is_own place.local in owner) and (loop_with place.local in owner) is nothing and (mode_of place.local in owner) is nothing
+    if copies_freely value.type in view.types and (owner.types_written or counts)
+        add Report(code: "E0308", span: span, message: "{source} is {described value.type in view.types}, which is copied without asking, so there is nothing to give away.", fix: "leave out \"give\".") to changing owner.errors
+        return
+    is_text = is_text_value value in view
+    given = Given(span: span, value: value.span, around: owner.around otherwise span, is_text: is_text)
+    error = not_own value at span with false in view by owner
+    if error is nothing and place is not nothing
+        error = not_here place about source at span in view by owner
+    if error is nothing
+        if place is not nothing
+            add_empty place by given to changing owner.state.given
+        return
+    copy_words = "copy of {source}"
+    if is_text, error.edits = [WriteEdit(span: span, words: copy of copy_words)]
+    error.fix = "write \"{copy_words}\"."
+    if value.kind is TypedItem and error.code is "E0304"
+        position = source_of value.kind.position.span in view.sources
+        if value.kind.position.kind is not TypedWhole and value.kind.position.kind is not TypedLocal
+            position = "({position})"
+        error.fix = "write \"{copy_words}\", or take it out of the list with \"remove at {position} from changing {source_of value.kind.inner.span in view.sources}\"."
+    else if place is not nothing
+        mode = mode_of place.local in owner
+        if mode is not nothing
+            if mode is Look and not (is_in_list place) and not (is_constant_name place.local in owner)
+                error.fix = "write \"{copy_words}\", or \"take {owner.locals[place.local].name}\" in the first line of {owner.function}."
+    add give error to changing owner.errors
+
+# A function can only return what is its own. It moves to the caller.
+to check_returned value: Typed in view: View by changing owner: Owner
+    match value.kind
+        TypedThere
+            check_returned value.kind.inner in view by changing owner
+            return
+        TypedGive
+            # The word before it hands the value over by itself.
+            look_at value.kind.inner in view by changing owner
+            word = copy of owner.leaving
+            source = source_of value.kind.inner.span in view.sources
+            add Report(code: "E0307", span: value.span, message: "\"{word}\" already hands the value over.", fix: "write \"{word} {source}\".") to changing owner.errors
+            return
+        TypedOtherwise
+            follow_otherwise value to Returns with true in view by changing owner
+            return
+        else, follow_whole value in view by changing owner
+    if not (is_place value) or copies_freely value.type in view.types, return
+    is_text = is_text_value value in view
+    error = not_own value at value.span with true in view by owner
+    if error is not nothing
+        error.fix = "write \"{owner.leaving} copy of {source_of value.span in view.sources}\"."
+        if is_text, error.edits = [insert_edit of "copy of " at value.span]
+        add give error to changing owner.errors
+        return
+    place = owned_place of value
+    if place is not nothing
+        given = Given(span: value.span, value: value.span, around: value.span, is_text: is_text)
+        add_empty place by given to changing owner.state.given
+
+# Changes
+
+# The positions in a place, which are worked out before anything else.
+to look_at_positions place: Typed in view: View by changing owner: Owner
+    match place.kind
+        TypedFieldOf, look_at_positions place.kind.inner in view by changing owner
+        TypedInside, look_at_positions place.kind.inner in view by changing owner
+        TypedItem
+            look_at_positions place.kind.inner in view by changing owner
+            look_at place.kind.position in view by changing owner
+        TypedEntryOf
+            look_at_positions place.kind.inner in view by changing owner
+            look_at place.kind.key in view by changing owner
+        else, return
+
+# A place that changes, after its positions.
+to change_place value: Typed in view: View by changing owner: Owner
+    place = owned_place of value
+    if place is nothing, return
+    check_full value about place by false in view with changing owner
+    check_change place at value.span in view by changing owner
+
+# "remove at 0 from changing jobs"
+to remove_item item: Typed in view: View by changing owner: Owner
+    if item.kind is not TypedItem, return
+    look_at item.kind.position in view by changing owner
+    look_at_positions item.kind.inner in view by changing owner
+    errors = count of owner.errors
+    change_place item.kind.inner in view by changing owner
+    # The positions change too, so counting through them wouldn't work.
+    if count of owner.errors is errors + 1
+        if owner.errors[errors].code is "E0305"
+            owner.errors[errors].fix = "add the items to keep to a new list, or go through the positions with \"while\"."
+
+# A list has to stay as it is while a loop goes through it.
+to check_change place: OwnedPlace at span: Span in view: View by changing owner: Owner
+    open = loop_through place in owner
+    if open is nothing, return
+    list = owner.loops[open].span
+    source = source_of list in view.sources
+    fix = "make the changes in another list, or go through the positions: \"for i in 0 to count of {source} - 1\"."
+    kind = kind_of owner.loops[open].type in view.types
+    if kind is TextKind, fix = "make the changes in another name."
+    if kind is MapKind or kind is SetKind
+        fix = "keep what has to change in a list, and change it after the loop."
+    add Report(code: "E0305", span: span, message: "The loop on line {line_of list in view.sources} is still going through {source}, so it can't change here.", fix: give fix) to changing owner.errors
