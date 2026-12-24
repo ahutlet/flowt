@@ -1,0 +1,41 @@
+# A function that may store nothing in a value gets the whole place, also after a check that
+# something is there, and also if it works with any type.
+
+to empty changing place: Int or nothing
+    place = nothing
+
+to empty_any changing place: any Value or nothing
+    place = nothing
+
+x: Int or nothing = 5
+if x is not nothing, empty changing x
+print x is nothing
+y: Int or nothing = 5
+if y is not nothing, empty_any changing y
+print y is nothing
+
+thing Tree of any Key
+    key: Key
+    left: Tree of Key or nothing = nothing
+    right: Tree of Key or nothing = nothing
+
+to insert take key: any Key into changing tree: Tree of Key or nothing needs Key to compare
+    if tree is nothing
+        tree = Tree(key: give key)
+        return
+    if key < tree.key, insert give key into changing tree.left
+
+to take_smallest from changing tree: Tree of any Key or nothing returns Key or nothing
+    if tree is nothing, return nothing
+    if tree.left is not nothing, return take_smallest from changing tree.left
+    old = give tree
+    tree = give old.right
+    return old.key
+
+to try_it
+    tree: Tree of Int or nothing = nothing
+    for n in [5, 2, 8, 1, 9]
+        insert n into changing tree
+    print take_smallest from changing tree otherwise 0
+
+try_it

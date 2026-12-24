@@ -197,6 +197,13 @@ to check_argument written: Expression at i: Int to id: Int by changing known: Ma
         own = found otherwise unknown_type
         if mode is not Change
             argument = fitted give argument about own in checker
+        else if is_maybe own in checker.types
+            argument = whole_place give argument
+            check_can_change argument with world in changing checker
+            # Something that is always there has no room to say that it is missing.
+            if argument.type is not unknown_type and not (is_same_type own with argument.type in checker.types)
+                add_error Report(code: "E0223", span: argument.span, message: "{shown_name of world.headers.list[header]} needs {described own in checker.types} for {world.headers.list[header].parameters[i].name}, but this is {described argument.type in checker.types}.") in changing checker
+                argument = unknown_value at argument.span
         return CheckedArgument(argument: Argument(mode: mode, value: give argument), type: own)
     name = copy of world.headers.list[header].parameters[i].name
     function = copy of world.headers.list[header].name

@@ -1,0 +1,9 @@
+# error: E0223 line 8
+# A value that is always there can't be changed to nothing.
+
+to empty changing place: any Value or nothing
+    place = nothing
+
+x = 5
+empty changing x
+print x

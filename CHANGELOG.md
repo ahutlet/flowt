@@ -22,6 +22,8 @@
   blurs a picture takes a third less time, and the one with a map a quarter less.
 - A part of a tree that is `nothing` takes no memory of its own. A program that makes and
   counts trees takes about 40% less time.
+- A function with `any` that may store nothing in a value, such as `to empty changing place:
+  any Value or nothing`, stored it in the wrong place after a check with `is not nothing`.
 - `remove -13 from changing seen` works. The minus was read as "remove minus 13".
 - `\r` in a text is a carriage return.
 

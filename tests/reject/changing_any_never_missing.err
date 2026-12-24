@@ -1,0 +1,4 @@
+E0223 tests/reject/changing_any_never_missing.flowt line 8
+    empty changing x
+                   ^
+empty needs an Int (a whole number) or nothing for place, but this is an Int (a whole number).
