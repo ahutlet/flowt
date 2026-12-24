@@ -2096,6 +2096,10 @@ to read_inserted_value in changing reader: Reader returns TextPiece or fails
         before = span_before reader
         note (unknown_function (source_of before in reader.sources) at before in reader) in changing reader
         fail "reported"
+    # "{total of 4}", where total is no function.
+    if is_connector (word_at reader.place in reader)
+        note (left_over about "" in reader) in changing reader
+        fail "reported"
     note Report(code: "E0107", span: span_here reader, message: "Only one value fits between {{ and }}.", fix: "give each value its own braces: \"{{a}} {{b}}\".") in changing reader
     fail "reported"
 

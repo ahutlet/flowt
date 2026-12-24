@@ -497,6 +497,14 @@ Fix: write what has to be true after it, such as: check 1 + 1 is 2
 
 A function that calls itself with the same values, with math after that.
 
+```text
+E0145 calls_itself_again.flowt line 7
+        return n * factorial of n - 1
+                   ^^^^^^^^^^^^^^^^^^
+This calls factorial with the same values again, and only then does the math after it.
+Fix: write "factorial of (n - 1)", or "(factorial of n) - 1" if that is meant.
+```
+
 ### E0199
 
 Part of Flowt, but not built yet.

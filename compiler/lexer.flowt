@@ -723,6 +723,7 @@ to read_text in changing lexer: Lexer returns List of Piece or fails
         if lexer.inserts > 0 and is_here "}}" in lexer and not (is_here "}}}}" in lexer)
             lexer.position = open + 1
             explain "E0104" from open to (open + 1) with "This text has no closing quote before the }}." by "add \" before the }}, or write }}}} to show a brace." in changing lexer otherwise fail
+        refuse_plain_braces in changing lexer otherwise fail
         read_letter into changing text in changing lexer otherwise fail
 
 # The next letter of a text, or the next value in it.
@@ -822,17 +823,87 @@ to is_blank at place: Int in lexer: Lexer returns Bool
 # One line of a long text, up to its end or to three quotes.
 to read_long_line into changing text: Reading in changing lexer: Lexer returns nothing or fails
     while not (is_at_line_end lexer) and not (is_here quotes in lexer)
-        # Pages have braces in them that hold no value, such as those of a style.
-        end = end_without_value lexer
-        if end is not nothing
-            start = lexer.position
-            lexer.position = end
-            inside = source from (start + 1) to (end - 1) in lexer
-            explain "E0107" from start to end with "There is no value between these braces." by "write {{{{ and }}}} to show braces in text." in changing lexer otherwise
-                span = Span(file: lexer.file, start: start, end: end)
-                add_edit WriteEdit(span: span, words: "{{{{{inside}}}}}") to changing lexer
-                fail "reported"
+        refuse_plain_braces in changing lexer otherwise fail
         read_letter into changing text in changing lexer otherwise fail
+
+# Pages have braces in them that hold no value, such as those of a style, and so does JSON.
+to refuse_plain_braces in changing lexer: Lexer returns nothing or fails
+    if not (is_here "{{" in lexer) or is_here "{{{{" in lexer or lexer.inserts > 0, return
+    end = end_without_value lexer
+    if end is nothing, end = end_of_plain_braces lexer
+    if end is nothing, return
+    start = lexer.position
+    lexer.position = end
+    page = doubled_braces from start to end in lexer
+    explain "E0107" from start to end with "There is no value between these braces." by "write {{{{ and }}}} to show braces in text." in changing lexer otherwise
+        span = Span(file: lexer.file, start: start, end: end)
+        add_edit WriteEdit(span: span, words: give page) to changing lexer
+        fail "reported"
+
+# What is written here, with two braces for each one that holds no value.
+to doubled_braces from start: Int to end: Int in lexer: Lexer returns Text
+    page = ""
+    # Whether each of the braces that are open here holds a value.
+    open: List of Bool = []
+    for place in start to end - 1
+        c = copy of lexer.letters[place]
+        page = "{page}{c}"
+        if c is "{{"
+            is_value = place > start and not (holds_none place in lexer)
+            if not is_value, page = "{page}{c}"
+            add is_value to changing open
+        else if c is "}}" and count of open > 0
+            was_value = remove at (count of open - 1) from changing open
+            if not was_value, page = "{page}{c}"
+    return page
+
+# Whether braces inside others are like those of a style, a script or JSON, and not around
+# a value for the text.
+to holds_none open: Int in lexer: Lexer returns Bool
+    depth = 0
+    is_empty = true
+    for place in open + 1 to count of lexer.letters - 1
+        c = copy of lexer.letters[place]
+        if c is "}}" and depth is 0, return is_empty
+        if c is in ["{{", ";", ":", "\\", "\n"] and depth is 0, return true
+        if c is "(" or c is "[", depth = depth + 1
+        if c is ")" or c is "]", depth = depth - 1
+        if c is not " ", is_empty = false
+    return true
+
+# Where the braces that start here end, if they have a quote with a \ right behind them as
+# in "{{\"name\": 1}}", or others inside them that belong to a style or a script.
+to end_of_plain_braces lexer: Lexer returns Int or nothing
+    place = lexer.position + 1
+    size = count of lexer.letters
+    while place < size
+        if lexer.letters[place] is not " ", break
+        place = place + 1
+    is_json = false
+    if place + 1 < size, is_json = lexer.letters[place] is "\\" and lexer.letters[place + 1] is "\""
+    depth = 1
+    has_more = false
+    has_mark = false
+    place = lexer.position + 1
+    while not (is_line_end at place in lexer)
+        c = copy of lexer.letters[place]
+        place = place + 1
+        if c is "\\"
+            # What comes after it belongs to it.
+            place = place + 1
+        else if c is "\"" and (is_json or not has_more)
+            return nothing
+        else if c is ";"
+            has_mark = true
+        else if c is "{{"
+            depth = depth + 1
+            has_more = true
+        else if c is "}}"
+            depth = depth - 1
+            if depth is not 0, continue
+            if is_json or (has_more and has_mark), return place
+            return nothing
+    return nothing
 
 # Where the braces that start here end, if there is something between them that no
 # value has outside of its own brackets and texts.

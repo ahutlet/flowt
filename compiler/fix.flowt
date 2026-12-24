@@ -49,8 +49,8 @@ to follows new: Trial from before: Trial by error: Report with edit: Edit return
     size = count_like error in new
     old_size = count_like error in before
     # Of several calls inside each other the innermost gets its parentheses first, and then
-    # the same error is about the one around it.
-    is_inner = error.code is "E0124" and size is old_size
+    # the same error is about the one around it. A text can have more braces further on.
+    is_inner = error.code is in ["E0124", "E0107"] and size is old_size
     if size >= old_size and not is_inner, return false
     # These can uncover other mistakes, but not make new ones.
     if edit is UseEdit or edit is RenameEdit, return true

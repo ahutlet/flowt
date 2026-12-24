@@ -1,8 +1,8 @@
 E0107 tests/reject/habits_in_text.flowt line 7
     print "{{{"a": 1}}}"
-                 ^
-Only one value fits between { and }.
-Fix: give each value its own braces: "{a} {b}".
+             ^^^^^^^^
+There is no value between these braces.
+Fix: write {{ and }} to show braces in text.
 E0101 tests/reject/habits_in_text.flowt line 8
     print "{?}"
             ^

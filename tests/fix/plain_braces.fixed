@@ -1,0 +1,11 @@
+# Braces that hold no value, in texts of one line and of several.
+colour = "red"
+page = "p {{ color: red; }} b {{ color: {colour}; }}"
+print page
+print "{{\"name\": \"Bella\", \"legs\": {{\"count\": 4}}}}"
+print "{{ \"size\": {1 + 2} }}"
+print """
+    @media print {{ p {{ margin: 0; }} }}
+    {{\"a\": 1}}
+    function g(x) {{ return {{ a: x }}; }}
+"""
