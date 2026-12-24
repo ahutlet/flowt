@@ -1,0 +1,1876 @@
+# Turns the typed tree into small steps.
+
+use lists
+use text
+use "ownership.flowt"
+use "parallel.flowt"
+use "source.flowt"
+use "steps.flowt"
+use "tree.flowt"
+use "typed.flowt"
+use "types.flowt"
+use "wide.flowt"
+
+# What all functions of a program have in common.
+thing Shared
+    # The bodies of parallel loops. They come after the other functions, from this number on.
+    # One is missing while the loops inside it are lowered.
+    rounds: Map of Int to LowFunction = []
+    round_count: Int = 0
+    first_round: Int
+    letters: List of Text = []
+    known_letters: Map of Text to Int = []
+    stops: List of Stop = []
+
+# What only gets looked at while a function is lowered.
+thing Unit
+    body: Body
+    frees: Frees
+    types: Types
+
+thing Loop
+    # Where "continue" goes.
+    next: Int
+    # Where "break" goes.
+    after: Int
+
+# What the rounds of a parallel loop go through.
+choice Rounds
+    # Numbers, which this name gets.
+    CountRounds
+        local: Int
+    # The items of a list, with names for the position and the item.
+    ItemRounds
+        list: Int
+        position: Int or nothing
+        item: Int
+
+# A step into a value whose position, if it has one, is worked out.
+choice WayStep
+    ToField
+        field: Int
+    # What is in a place that may have nothing.
+    ToInside
+    # The value with this key in a map.
+    ToEntry
+        key: Int
+    ToItem
+        position: Operand
+        type: Int
+        span: Span
+
+# A slot, and the steps from there.
+thing Way
+    slot: Int
+    steps: List of WayStep = []
+
+# A value that is only needed for a moment.
+thing Temporary
+    slot: Int
+    # The slot that says whether the value is a new one. If it isn't, it still belongs to a
+    # name. Without this slot it always is.
+    is_new: Int or nothing = nothing
+
+# How a value gets to its slot.
+choice How
+    # As a new value. What is in a name is copied.
+    AsNew
+    # What is in a name moves out of it.
+    AsMove
+    # What is in a name still belongs to it. This slot says whether the value is a new one
+    # instead.
+    AsLoan
+        is_new: Int
+    # As a new value that nothing needs, so it goes right away.
+    AsWaste
+
+# A place in a map that is needed again, and in which block it was found.
+thing FoundEntry
+    slot: Int
+    block: Int
+
+thing Lowering
+    shared: Shared
+    slots: List of SlotInfo
+    # The slot of each local. A loop over a list points its variable at the items.
+    places: List of Int
+    # Temporary slots that are free to use again.
+    spare: List of Int = []
+    result_slots: List of Int = []
+    can_fail: Bool = false
+    values: Int = 0
+    blocks: List of LowBlock
+    current: Int = 0
+    loops: List of Loop = []
+    needed: Span or nothing = nothing
+    found: FoundEntry or nothing = nothing
+
+# The frees belong to the top level first, and then to each function.
+public to lower_program take program: TypedProgram with take frees: List of Frees in take types: Types returns Lowered
+    called = program.called
+    shared = Shared(first_round: called + 1)
+    names: List of Span = []
+    for body in program.functions
+        add (body.name otherwise no_span) to changing names
+    exports: List of Int = []
+    for export in program.exports
+        add export + 1 to changing exports
+    constants = give program.constants
+    bodies = give program.functions
+    unit = Unit(body: give program.main, frees: Frees(), types: give types)
+    functions: List of LowFunction = []
+    next_frees = turned_around give frees
+    unit.frees = remove at (count of next_frees - 1) from changing next_frees
+    first = lower_body with unit in changing shared
+    add give first to changing functions
+    waiting = bodies_turned_around give bodies about called
+    while count of waiting > 0
+        unit.body = remove at (count of waiting - 1) from changing waiting
+        unit.frees = remove at (count of next_frees - 1) from changing next_frees
+        one = lower_body with unit in changing shared
+        add give one to changing functions
+    for number in 0 to shared.round_count - 1
+        round = copy of shared.rounds[number]
+        if round is not nothing, add give round to changing functions
+    lowered = LowProgram(functions: give functions, letters: give shared.letters, stops: give shared.stops, constants: give constants, exports: give exports)
+    check_room names with unit.types in changing lowered
+    return Lowered(program: give lowered, types: give unit.types)
+
+constant no_span = Span(file: 0, start: 0, end: 0)
+
+public thing Lowered
+    program: LowProgram
+    types: Types
+
+# The last one comes first, because taking the last one out of a list is quick.
+to turned_around take all: List of Frees returns List of Frees
+    turned: List of Frees = []
+    while count of all > 0
+        one = remove at (count of all - 1) from changing all
+        add give one to changing turned
+    return turned
+
+# The same for the functions that the program uses, which are the first ones.
+to bodies_turned_around take all: List of Body about called: Int returns List of Body
+    turned: List of Body = []
+    while count of all > 0
+        one = remove at (count of all - 1) from changing all
+        if count of all < called, add give one to changing turned
+    return turned
+
+# Every local has its own slot, with the same number.
+to slots_for body: Body returns List of SlotInfo
+    slots: List of SlotInfo = []
+    for local in body.locals
+        add SlotInfo(type: local.type, is_view: false) to changing slots
+    return slots
+
+to new_lowering take shared: Shared with take slots: List of SlotInfo about locals: Int returns Lowering
+    places: List of Int = []
+    for i in 0 to locals - 1
+        add i to changing places
+    return Lowering(shared: give shared, slots: give slots, places: give places, blocks: [LowBlock()])
+
+to lower_body with unit: Unit in changing shared: Shared returns LowFunction
+    slots = slots_for unit.body
+    for parameter in unit.body.parameters
+        slots[parameter.local].is_view = parameter.mode is Change or not (is_single slots[parameter.local].type in unit.types)
+    for known in unit.body.constants
+        slots[known.local].is_view = true
+    lowering = new_lowering give shared with give slots about (count of unit.body.locals)
+    lowering.can_fail = unit.body.can_fail
+    result = unit.body.result
+    is_value = not unit.body.can_fail and is_single result in unit.types
+    if result is not nothing_type and not is_value
+        slot = new_view of result in changing lowering
+        add slot to changing lowering.result_slots
+    if unit.body.can_fail
+        slot = new_view of text_type in changing lowering
+        add slot to changing lowering.result_slots
+    for known in unit.body.constants
+        push FindConstant(place: known.local, constant_number: known.constant_number) to changing lowering
+    if unit.body.behind is not nothing
+        lower_foreign unit.body.behind with unit in changing lowering
+    else
+        lower_block unit.body.block with unit in changing lowering
+        # The type checker made sure that a function with a result never gets here.
+        if result is not nothing_type
+            end_block NeverEnds in changing lowering
+        else if unit.body.can_fail
+            end_block GivesBack(value: BoolOf(value: false)) in changing lowering
+        else
+            end_block GivesBack(value: nothing) in changing lowering
+    parameters: List of LowParameter = []
+    for parameter in unit.body.parameters
+        add LowParameter(slot: parameter.local, mode: parameter.mode) to changing parameters
+    if unit.body.can_fail
+        result = bool_type
+    else if not is_value
+        result = nothing_type
+    shared = give lowering.shared
+    lowering.shared = Shared(first_round: 0)
+    return finished give lowering with give parameters about result by unit.body.name_text
+
+to finished take lowering: Lowering with take parameters: List of LowParameter about result: Int by name: Text returns LowFunction
+    return LowFunction(name: copy of name, parameters: give parameters, result: result, result_slots: give lowering.result_slots, slots: give lowering.slots, values: lowering.values, blocks: give lowering.blocks)
+
+# Blocks, values and slots
+
+to push take step: Step to changing lowering: Lowering
+    current = lowering.current
+    add give step to changing lowering.blocks[current].steps
+
+to new_block in changing lowering: Lowering returns Int
+    add LowBlock() to changing lowering.blocks
+    return count of lowering.blocks - 1
+
+# Ends the current block, unless it already ended.
+to end_block end: End in changing lowering: Lowering
+    current = lowering.current
+    if lowering.blocks[current].end is nothing
+        lowering.blocks[current].end = end
+
+# Goes to a block, and on from there.
+to go_on_at block: Int in changing lowering: Lowering
+    end_block GoesTo(block: block) in changing lowering
+    lowering.current = block
+
+to new_value in changing lowering: Lowering returns Int
+    lowering.values = lowering.values + 1
+    return lowering.values - 1
+
+to new_slot type: Int with is_view: Bool in changing lowering: Lowering returns Int
+    add SlotInfo(type: type, is_view: is_view) to changing lowering.slots
+    return count of lowering.slots - 1
+
+# A slot for a place that the next step finds.
+to new_view of type: Int in changing lowering: Lowering returns Int
+    slot = new_slot type with true in changing lowering
+    return slot
+
+# A slot for a value that is needed for a moment. Give it back with "free_all" or
+# "give_back".
+to temporary_slot type: Int in changing lowering: Lowering returns Int
+    for i in 1 to count of lowering.spare
+        number = count of lowering.spare - i
+        slot = lowering.spare[number]
+        if lowering.slots[slot].type is not type, continue
+        last = remove at (count of lowering.spare - 1) from changing lowering.spare
+        if number < count of lowering.spare, lowering.spare[number] = last
+        return slot
+    slot = new_slot type with false in changing lowering
+    return slot
+
+# The value in this temporary slot has a new place, or was only a number.
+to give_back slot: Int to changing lowering: Lowering
+    add slot to changing lowering.spare
+
+# Frees temporary values after their use.
+to free_all temporaries: List of Temporary with unit: Unit in changing lowering: Lowering
+    for one in temporaries
+        if one.is_new is nothing
+            free_slot one.slot with unit in changing lowering
+        else
+            yes = new_block in changing lowering
+            after = new_block in changing lowering
+            condition = load_slot one.is_new in changing lowering
+            end_block GoesEither(condition: condition, yes: yes, no: after) in changing lowering
+            lowering.current = yes
+            free_slot one.slot with unit in changing lowering
+            go_on_at after in changing lowering
+            give_back one.is_new to changing lowering
+        give_back one.slot to changing lowering
+
+# The number of a text that is built into the program.
+to letters_number letters: Text in changing lowering: Lowering returns Int
+    known = lowering.shared.known_letters[letters]
+    if known is not nothing, return known
+    number = count of lowering.shared.letters
+    add copy of letters to changing lowering.shared.letters
+    lowering.shared.known_letters[letters] = number
+    return number
+
+to new_stop reason: StopReason at span: Span in changing lowering: Lowering returns Int
+    add Stop(reason: reason, span: span) to changing lowering.shared.stops
+    return count of lowering.shared.stops - 1
+
+to type_of slot: Int in lowering: Lowering returns Int
+    return lowering.slots[slot].type
+
+# Lines
+
+to lower_block block: TypedBlock with unit: Unit in changing lowering: Lowering
+    for line in block.statements
+        lower_line line with unit in changing lowering
+    free_known unit.frees.at_end about block.id with unit in changing lowering
+
+to free_slot slot: Int with unit: Unit in changing lowering: Lowering
+    if not (copies_freely lowering.slots[slot].type in unit.types)
+        push FreeValue(slot: slot) to changing lowering
+
+# Frees what belongs to this number, if anything does.
+to free_known frees: Map of Int to List of OwnedPlace about id: Int with unit: Unit in changing lowering: Lowering
+    if frees[id] is not nothing
+        free_places frees[id] with unit in changing lowering
+
+to free_places places: List of OwnedPlace with unit: Unit in changing lowering: Lowering
+    for place in places
+        free_place place with unit in changing lowering
+
+to free_place place: OwnedPlace with unit: Unit in changing lowering: Lowering
+    slot = lowering.places[place.local]
+    after: Int or nothing = nothing
+    is_free = false
+    for i, field in place.steps
+        if field is memory_step, break
+        type = type_of slot in lowering
+        if (inside_of type in unit.types) is not nothing
+            # What isn't there has no parts to free.
+            if after is nothing
+                new = new_block in changing lowering
+                after = new
+            if after is not nothing
+                when_there slot about after in changing lowering
+            inner = find_inside slot with unit in changing lowering
+            slot = inner
+            type = type_of slot in lowering
+        shape = shape_with field from type in unit.types
+        if shape is not nothing
+            # Other shapes don't have this field.
+            if after is nothing
+                new = new_block in changing lowering
+                after = new
+            condition = ask_shape slot about [shape] in changing lowering
+            if after is not nothing
+                goes_on_if condition about after in changing lowering
+        is_last = false
+        if i + 1 < count of place.steps
+            is_last = place.steps[i + 1] is memory_step
+        if is_last
+            memory = place_of_field slot at field with unit in changing lowering
+            push FreeApart(slot: memory) to changing lowering
+            is_free = true
+            break
+        inner = find_field slot at field by false with unit in changing lowering
+        slot = inner
+    if not is_free, free_slot slot with unit in changing lowering
+    if after is not nothing, go_on_at after in changing lowering
+
+# A function that only calls one in C.
+to lower_foreign behind: Behind with unit: Unit in changing lowering: Lowering
+    arguments: List of LowArgument = []
+    for parameter in unit.body.parameters
+        slot = lowering.places[parameter.local]
+        # A value of any type is always where C can look at it.
+        if lowering.slots[slot].is_view or writes_any behind
+            add PassPlace(slot: slot) to changing arguments
+        else
+            value = load_slot slot in changing lowering
+            add PassValue(value: value, type: type_of slot in lowering) to changing arguments
+    made: Int or nothing = nothing
+    match behind
+        BehindAny
+            if is_single unit.body.result in unit.types
+                value = new_value in changing lowering
+                made = value
+            result: Int or nothing = nothing
+            if count of lowering.result_slots > 0
+                result = lowering.result_slots[0]
+            push CallC(made: made, type: unit.body.result, result: result, function: copy of behind.name, arguments: give arguments) to changing lowering
+        BehindLibrary
+            for part in unit.body.any
+                add PassType(type: part.type, compares: part.compares) to changing arguments
+            type = unit.body.result
+            if unit.body.can_fail, type = bool_type
+            if unit.body.can_fail or is_single type in unit.types
+                value = new_value in changing lowering
+                made = value
+            push CallRuntime(made: made, type: type, results: copy of lowering.result_slots, function: copy of behind.name, arguments: give arguments) to changing lowering
+    if made is nothing
+        end_block GivesBack(value: nothing) in changing lowering
+    else
+        end_block GivesBack(value: ValueOf(value: made)) in changing lowering
+
+# Whether this is a function that looks at a value of any type. The others only get such a
+# value to change it, and then it has a place anyway.
+to writes_any behind: Behind returns Bool
+    if behind is not BehindLibrary, return false
+    return behind.name is "flowt_json_write" or behind.name is "flowt_database_run_with" or behind.name is "flowt_database_read_with"
+
+# Goes on only if there is a value in the slot, and to the other block if not.
+to when_there maybe: Int about missing: Int in changing lowering: Lowering
+    condition = ask_there maybe in changing lowering
+    goes_on_if condition about missing in changing lowering
+
+to goes_on_if condition: Operand about other: Int in changing lowering: Lowering
+    yes = new_block in changing lowering
+    end_block GoesEither(condition: condition, yes: yes, no: other) in changing lowering
+    lowering.current = yes
+
+to ask_shape slot: Int about take shapes: List of Int in changing lowering: Lowering returns Operand
+    made = new_value in changing lowering
+    push AskShape(made: made, choice_slot: slot, shapes: give shapes) to changing lowering
+    return ValueOf(value: made)
+
+to lower_line line: TypedLine with unit: Unit in changing lowering: Lowering
+    match line.kind
+        DoStore
+            local = line.kind.local
+            if line.kind.creates
+                # An earlier loop may have used the name for its items.
+                lowering.places[local] = local
+                build_value line.kind.value into local with unit in changing lowering
+                return
+            slot = lowering.places[local]
+            place = Typed(kind: TypedLocal(local: local), type: line.kind.value.type, span: line.kind.value.span)
+            if is_added_to place by line.kind.value
+                temporaries: List of Temporary = []
+                add_pieces line.kind.value to Way(slot: slot) about changing temporaries with unit in changing lowering
+                free_all temporaries with unit in changing lowering
+            else
+                replace_value line.kind.id about line.kind.value at Way(slot: slot) with unit in changing lowering
+        DoStoreInto
+            temporaries: List of Temporary = []
+            way = way_to line.kind.place about changing temporaries with unit in changing lowering
+            if is_added_to line.kind.place by line.kind.value
+                add_pieces line.kind.value to way about changing temporaries with unit in changing lowering
+            else
+                replace_value line.kind.id about line.kind.value at way with unit in changing lowering
+            free_all temporaries with unit in changing lowering
+        DoStoreEntry, store_entry line with unit in changing lowering
+        DoRemoveValue
+            temporaries: List of Temporary = []
+            item = key_slot line.kind.value about changing temporaries with unit in changing lowering
+            way = way_to line.kind.set about changing temporaries with unit in changing lowering
+            set = reach way with unit in changing lowering
+            push TakeFromSet(set: set, item: item) to changing lowering
+            free_all temporaries with unit in changing lowering
+        DoSetConstant
+            place = new_view of line.kind.value.type in changing lowering
+            push FindConstant(place: place, constant_number: line.kind.constant_number) to changing lowering
+            build_value line.kind.value into place with unit in changing lowering
+        DoAdd, add_value line.kind.value to line.kind.list with unit in changing lowering
+        DoPrint
+            temporaries: List of Temporary = []
+            pieces = lower_pieces line.kind.pieces from 0 about changing temporaries with unit in changing lowering
+            push PrintOut(pieces: give pieces) to changing lowering
+            free_all temporaries with unit in changing lowering
+        DoIf
+            after = new_block in changing lowering
+            for branch in line.kind.branches
+                yes = new_block in changing lowering
+                no = new_block in changing lowering
+                goes_either branch.condition to yes by no with unit in changing lowering
+                lowering.current = yes
+                lower_block branch.body with unit in changing lowering
+                end_block GoesTo(block: after) in changing lowering
+                lowering.current = no
+            if line.kind.last_else is not nothing
+                lower_block line.kind.last_else with unit in changing lowering
+            else
+                free_known unit.frees.at_skip about line.kind.branches[0].body.id with unit in changing lowering
+            go_on_at after in changing lowering
+        DoBlock
+            ignored = single_value line.kind.condition with unit in changing lowering
+            lower_block line.kind.body with unit in changing lowering
+        DoFor
+            if line.kind.is_parallel
+                first = single_value line.kind.first with unit in changing lowering
+                last = single_value line.kind.last with unit in changing lowering
+                run_rounds line.kind.body from first to last about CountRounds(local: line.kind.local) by line.kind.first.type with unit in changing lowering
+            else
+                lower_for line with unit in changing lowering
+        DoEach
+            if line.kind.holder is not nothing
+                build_value line.kind.holder.value into lowering.places[line.kind.holder.local] with unit in changing lowering
+            if line.kind.is_parallel
+                temporaries: List of Temporary = []
+                list = borrow_slot line.kind.list about changing temporaries with unit in changing lowering
+                made = new_value in changing lowering
+                push CountItems(made: made, list: list) to changing lowering
+                # Below one item there are no rounds.
+                if line.kind.item is not nothing
+                    rounds = ItemRounds(list: list, position: line.kind.position, item: line.kind.item)
+                    run_rounds line.kind.body from WholeOf(number: wide_of 1) to ValueOf(value: made) about rounds by int_type with unit in changing lowering
+                free_all temporaries with unit in changing lowering
+            else
+                lower_each line with unit in changing lowering
+            if line.kind.holder is not nothing
+                free_slot lowering.places[line.kind.holder.local] with unit in changing lowering
+        DoWhile
+            start = new_block in changing lowering
+            inside = new_block in changing lowering
+            after = new_block in changing lowering
+            done = new_block in changing lowering
+            go_on_at start in changing lowering
+            goes_either line.kind.condition to inside by done with unit in changing lowering
+            lowering.current = inside
+            lower_loop line.kind.body about start by after with unit in changing lowering
+            end_block GoesTo(block: start) in changing lowering
+            loop_done line.kind.body at done to after with unit in changing lowering
+        DoBreak
+            target = lowering.loops[count of lowering.loops - 1].after
+            leave_to target about line.kind.id with unit in changing lowering
+        DoContinue
+            target = lowering.loops[count of lowering.loops - 1].next
+            leave_to target about line.kind.id with unit in changing lowering
+        DoReturn
+            result: Operand or nothing = nothing
+            if line.kind.value is not nothing
+                if count of lowering.result_slots > 0
+                    put_value line.kind.value into lowering.result_slots[0] by AsMove with unit in changing lowering
+                else
+                    value = single_value line.kind.value with unit in changing lowering
+                    result = value
+            if result is nothing and lowering.can_fail
+                result = BoolOf(value: false)
+            free_known unit.frees.on_leave about line.kind.id with unit in changing lowering
+            end_block GivesBack(value: result) in changing lowering
+            next = new_block in changing lowering
+            lowering.current = next
+        DoFail, lower_failure line.kind.reason about Failed at line.span by line.kind.id with unit in changing lowering
+        DoFinish, lower_failure line.kind.reason about Finished at line.span by line.kind.id with unit in changing lowering
+        DoUntrue, lower_failure line.kind.reason about Untrue at line.span by line.kind.id with unit in changing lowering
+        DoCall, lower_whole_call line.kind.call with unit in changing lowering
+
+to lower_failure reason: Typed about why: StopReason at span: Span by id: Int with unit: Unit in changing lowering: Lowering
+    # Only the top level has nobody to tell.
+    if lowering.can_fail
+        slot = lowering.result_slots[count of lowering.result_slots - 1]
+        put_value reason into slot by AsMove with unit in changing lowering
+        free_known unit.frees.on_leave about id with unit in changing lowering
+        end_block GivesBack(value: BoolOf(value: true)) in changing lowering
+    else
+        slot = temporary_slot text_type in changing lowering
+        put_value reason into slot by AsMove with unit in changing lowering
+        free_known unit.frees.on_leave about id with unit in changing lowering
+        stop = new_stop why at span in changing lowering
+        push StopWith(stop: stop, reason: slot) to changing lowering
+        end_block NeverEnds in changing lowering
+        give_back slot to changing lowering
+    next = new_block in changing lowering
+    lowering.current = next
+
+# A call whose result isn't needed.
+to lower_whole_call call: Typed with unit: Unit in changing lowering: Lowering
+    if call.kind is TypedOtherwise
+        type = call.kind.value.type
+        if type is nothing_type
+            lower_otherwise call into nothing by AsNew with unit in changing lowering
+            return
+        slot = temporary_slot type in changing lowering
+        lower_otherwise call into slot by AsWaste with unit in changing lowering
+        give_back slot to changing lowering
+        return
+    if call.kind is TypedRemove
+        temporaries: List of Temporary = []
+        found = find_removed call.kind.inner about changing temporaries with unit in changing lowering
+        free_slot found.item with unit in changing lowering
+        push CloseGap(list: found.list, item: found.item) to changing lowering
+        free_all temporaries with unit in changing lowering
+        return
+    if call.type is not nothing_type and not (is_single call.type in unit.types)
+        slot = temporary_slot call.type in changing lowering
+        ignored = lower_call call into [slot] by false with unit in changing lowering
+        free_slot slot with unit in changing lowering
+        give_back slot to changing lowering
+        return
+    ignored = lower_call call into [] by false with unit in changing lowering
+
+# "prices["eggs"] = 0.5"
+to store_entry line: TypedLine with unit: Unit in changing lowering: Lowering
+    if line.kind is not DoStoreEntry, return
+    # The place of a number that is there already can be used again.
+    lowering.found = nothing
+    lowering.needed = nothing
+    type = line.kind.value.type
+    if line.kind.value.kind is TypedThere and copies_freely type in unit.types
+        lowering.needed = looks_up line.kind.value in line.kind.map at line.kind.key
+    start = lowering.current
+    temporaries: List of Temporary = []
+    way = way_to line.kind.map about changing temporaries with unit in changing lowering
+    # A call can change the name that has the key.
+    key = 0
+    if may_change line.kind.value
+        slot = new_value_slot line.kind.key about changing temporaries with unit in changing lowering
+        key = slot
+    else
+        slot = key_slot line.kind.key about changing temporaries with unit in changing lowering
+        key = slot
+    source = temporary_slot type in changing lowering
+    build_value line.kind.value into source with unit in changing lowering
+    lowering.needed = nothing
+    found = lowering.found
+    lowering.found = nothing
+    after: Int or nothing = nothing
+    if found is not nothing
+        if found.block is start
+            missing = new_block in changing lowering
+            next = new_block in changing lowering
+            after = next
+            when_there found.slot about missing in changing lowering
+            push CopyValue(place: found.slot, source: source) to changing lowering
+            end_block GoesTo(block: next) in changing lowering
+            lowering.current = missing
+    map = reach way with unit in changing lowering
+    push StoreInMap(map: map, key: key, value: source) to changing lowering
+    if after is not nothing, go_on_at after in changing lowering
+    give_back source to changing lowering
+    free_all temporaries with unit in changing lowering
+
+to may_change value: Typed returns Bool
+    match value.kind
+        TypedThere
+            match value.kind.inner.kind
+                TypedCall or TypedValueCall or TypedOtherwise or TypedRemove, return true
+                else, return false
+        TypedCall or TypedValueCall or TypedOtherwise or TypedRemove, return true
+        else, return false
+
+# Adds the pieces after the first one to the text in a place.
+to add_pieces value: Typed to way: Way about changing temporaries: List of Temporary with unit: Unit in changing lowering: Lowering
+    if value.kind is not TypedText, return
+    pieces = lower_pieces value.kind.pieces from 1 about changing temporaries with unit in changing lowering
+    place = reach way with unit in changing lowering
+    push AddToText(place: place, pieces: give pieces) to changing lowering
+
+# Moves a value out of a name, or a field of what a name holds.
+to move_out value: Typed into place: Int with unit: Unit in changing lowering: Lowering
+    source = given_slot value with unit in changing lowering
+    push MoveValue(place: place, source: source) to changing lowering
+
+# Where a value is that is given away. Only a name or a field can be, so nothing has to be
+# freed after this.
+to given_slot value: Typed with unit: Unit in changing lowering: Lowering returns Int
+    temporaries: List of Temporary = []
+    slot = borrow_slot value about changing temporaries with unit in changing lowering
+    return slot
+
+to leave_to target: Int about id: Int with unit: Unit in changing lowering: Lowering
+    free_known unit.frees.on_leave about id with unit in changing lowering
+    end_block GoesTo(block: target) in changing lowering
+    # Anything after this can't run, but it still needs somewhere to go.
+    next = new_block in changing lowering
+    lowering.current = next
+
+# Loops
+
+# The way out of a loop that isn't a "break".
+to loop_done body: TypedBlock at done: Int to after: Int with unit: Unit in changing lowering: Lowering
+    lowering.current = done
+    free_known unit.frees.at_done about body.id with unit in changing lowering
+    go_on_at after in changing lowering
+
+to lower_loop body: TypedBlock about next: Int by after: Int with unit: Unit in changing lowering: Lowering
+    add Loop(next: next, after: after) to changing lowering.loops
+    lower_block body with unit in changing lowering
+    remove at (count of lowering.loops - 1) from changing lowering.loops
+
+# Counts up to and including the last number. The end is checked before counting, so a loop
+# that ends on the largest number doesn't overflow.
+to lower_for line: TypedLine with unit: Unit in changing lowering: Lowering
+    if line.kind is not DoFor, return
+    counter = lowering.places[line.kind.local]
+    type = line.kind.first.type
+    first = single_value line.kind.first with unit in changing lowering
+    last = single_value line.kind.last with unit in changing lowering
+    inside = new_block in changing lowering
+    next = new_block in changing lowering
+    counts = new_block in changing lowering
+    done = new_block in changing lowering
+    after = new_block in changing lowering
+    push StoreValue(place: counter, value: first) to changing lowering
+    condition = compare_with LessEqual about type from first to last in changing lowering
+    end_block GoesEither(condition: condition, yes: inside, no: done) in changing lowering
+    lowering.current = inside
+    lower_loop line.kind.body about next by after with unit in changing lowering
+    go_on_at next in changing lowering
+    now = load_slot counter in changing lowering
+    condition = compare_with Less about type from now to last in changing lowering
+    end_block GoesEither(condition: condition, yes: counts, no: done) in changing lowering
+    lowering.current = counts
+    count_up counter from now by type in changing lowering
+    end_block GoesTo(block: inside) in changing lowering
+    loop_done line.kind.body at done to after with unit in changing lowering
+
+to count_up counter: Int from now: Operand by type: Int in changing lowering: Lowering
+    made = new_value in changing lowering
+    push CountUp(made: made, type: type, source: now) to changing lowering
+    push StoreValue(place: counter, value: ValueOf(value: made)) to changing lowering
+
+# Makes a function of the body of a parallel loop, and calls it for every number between two
+# ends.
+to run_rounds block: TypedBlock from first: Operand to last: Operand about rounds: Rounds by type: Int with unit: Unit in changing lowering: Lowering
+    names: List of Int = []
+    match rounds
+        CountRounds, add rounds.local to changing names
+        ItemRounds
+            if rounds.position is not nothing
+                add rounds.position to changing names
+            add rounds.item to changing names
+    outside = uses_outside names in block with unit.types
+    # Loops inside this one get the numbers after it.
+    number = lowering.shared.round_count
+    lowering.shared.round_count = number + 1
+    slots = slots_for unit.body
+    arguments: List of LowArgument = []
+    parameters: List of LowParameter = []
+    for look in outside.looked
+        source = lowering.places[look.local]
+        kind = type_of source in lowering
+        add LowParameter(slot: look.local, mode: Look) to changing parameters
+        if is_single kind in unit.types
+            value = load_slot source in changing lowering
+            add PassValue(value: value, type: kind) to changing arguments
+        else
+            slots[look.local].is_view = true
+            add PassPlace(slot: source) to changing arguments
+    if rounds is ItemRounds
+        add SlotInfo(type: type_of rounds.list in lowering, is_view: true) to changing slots
+        add LowParameter(slot: count of slots - 1, mode: Look) to changing parameters
+        add PassPlace(slot: rounds.list) to changing arguments
+    added: List of Int = []
+    for list in outside.added
+        add lowering.places[list.local] to changing added
+        slots[list.local].is_view = true
+        add LowParameter(slot: list.local, mode: Change) to changing parameters
+    round = 0
+    match rounds
+        CountRounds, round = rounds.local
+        ItemRounds
+            add SlotInfo(type: type, is_view: false) to changing slots
+            round = count of slots - 1
+    add LowParameter(slot: round, mode: Look) to changing parameters
+    inner = new_lowering give lowering.shared with give slots about (count of unit.body.locals)
+    if rounds is ItemRounds
+        start_round round about rounds.position by rounds.item with unit in changing inner
+    next = new_block in changing inner
+    after = new_block in changing inner
+    lower_loop block about next by after with unit in changing inner
+    go_on_at next in changing inner
+    end_block GivesBack(value: nothing) in changing inner
+    lowering.shared = give inner.shared
+    inner.shared = Shared(first_round: 0)
+    lowering.shared.rounds[number] = finished give inner with give parameters about nothing_type by unit.body.name_text
+    push RunRounds(number: number, function: lowering.shared.first_round + number, first: first, last: last, type: type, arguments: give arguments, added: give added) to changing lowering
+
+# Finds the item for a round, whose numbers start at 1.
+to start_round round: Int about position_name: Int or nothing by item_name: Int with unit: Unit in changing lowering: Lowering
+    number = load_slot round in changing lowering
+    made = new_value in changing lowering
+    push WholeMath(made: made, math: Minus, type: int_type, left: number, right: WholeOf(number: wide_of 1), overflow: nothing, zero: nothing, never_negative: false) to changing lowering
+    position = ValueOf(value: made)
+    if position_name is not nothing
+        push StoreValue(place: lowering.places[position_name], value: position) to changing lowering
+    item = find_item (round - 1) at position about int_type by nothing with unit in changing lowering
+    name_item item_name about item with unit in changing lowering
+
+# "for temp in temps", or "for i, temp in temps"
+to lower_each line: TypedLine with unit: Unit in changing lowering: Lowering
+    if line.kind is not DoEach, return
+    temporaries: List of Temporary = []
+    list = borrow_slot line.kind.list about changing temporaries with unit in changing lowering
+    next = new_block in changing lowering
+    done = new_block in changing lowering
+    after = new_block in changing lowering
+    type = type_of list in lowering
+    if (key_of type in unit.types) is not nothing
+        each_entry line in list about Loop(next: next, after: after) by done with unit in changing lowering
+    else if type is text_type
+        each_letter line in list about Loop(next: next, after: after) by done with unit in changing lowering
+    else
+        round = start_items list from 0 to done with unit in changing lowering
+        if line.kind.position is not nothing
+            push StoreValue(place: lowering.places[line.kind.position], value: round.position) to changing lowering
+        if line.kind.item is not nothing
+            name_item line.kind.item about round.item with unit in changing lowering
+        lower_loop line.kind.body about next by after with unit in changing lowering
+        end_items round about next to done in changing lowering
+    loop_done line.kind.body at done to after with unit in changing lowering
+    free_all temporaries with unit in changing lowering
+
+# A loop's own counter, if it has a name for the position: that name can change in the loop.
+thing Counter
+    name: Int
+    slot: Int
+
+to new_counter name: Int or nothing in changing lowering: Lowering returns Counter or nothing
+    if name is nothing, return nothing
+    slot = temporary_slot int_type in changing lowering
+    push StoreValue(place: slot, value: WholeOf(number: wide_zero)) to changing lowering
+    return Counter(name: name, slot: slot)
+
+to next_count counter: Counter or nothing in changing lowering: Lowering
+    if counter is nothing, return
+    value = load_slot counter.slot in changing lowering
+    push StoreValue(place: lowering.places[counter.name], value: value) to changing lowering
+    count_up counter.slot from value by int_type in changing lowering
+
+# "for letter in word"
+to each_letter line: TypedLine in page: Int about loop: Loop by done: Int with unit: Unit in changing lowering: Lowering
+    if line.kind is not DoEach, return
+    position = temporary_slot int_type in changing lowering
+    push StoreValue(place: position, value: WholeOf(number: wide_zero)) to changing lowering
+    counter = new_counter line.kind.position in changing lowering
+    letter = temporary_slot text_type in changing lowering
+    if line.kind.item is not nothing, lowering.places[line.kind.item] = letter
+    inside = new_block in changing lowering
+    go_on_at loop.next in changing lowering
+    made = new_value in changing lowering
+    push NextLetter(made: made, page: page, position: position, letter: letter) to changing lowering
+    end_block GoesEither(condition: ValueOf(value: made), yes: inside, no: done) in changing lowering
+    lowering.current = inside
+    next_count counter in changing lowering
+    lower_loop line.kind.body about loop.next by loop.after with unit in changing lowering
+    end_block GoesTo(block: loop.next) in changing lowering
+    lowering.current = done
+    if counter is not nothing, give_back counter.slot to changing lowering
+    give_back letter to changing lowering
+    give_back position to changing lowering
+
+# "for name, price in prices", or a loop over a set.
+to each_entry line: TypedLine in map: Int about loop: Loop by done: Int with unit: Unit in changing lowering: Lowering
+    if line.kind is not DoEach, return
+    kind = kind_of (type_of map in lowering) in unit.types
+    key_type = key_of (type_of map in lowering) in unit.types otherwise int_type
+    key_name = line.kind.item
+    value_name: Int or nothing = nothing
+    # Two names for a set are for the position and the value.
+    counts = line.kind.position
+    if kind is MapKind
+        key_name = line.kind.position
+        value_name = line.kind.item
+        counts = nothing
+    position = temporary_slot int_type in changing lowering
+    push StoreValue(place: position, value: WholeOf(number: wide_zero)) to changing lowering
+    counter = new_counter counts in changing lowering
+    inside = new_block in changing lowering
+    go_on_at loop.next in changing lowering
+    key = new_view of key_type in changing lowering
+    value: Int or nothing = nothing
+    if value_name is not nothing and kind is MapKind
+        slot = new_view of kind.value in changing lowering
+        value = slot
+    made = new_value in changing lowering
+    push NextEntry(made: made, map: map, position: position, key: key, value: value) to changing lowering
+    end_block GoesEither(condition: ValueOf(value: made), yes: inside, no: done) in changing lowering
+    lowering.current = inside
+    next_count counter in changing lowering
+    if key_name is not nothing
+        name_item key_name about key with unit in changing lowering
+    if value_name is not nothing and value is not nothing
+        name_item value_name about value with unit in changing lowering
+    lower_loop line.kind.body about loop.next by loop.after with unit in changing lowering
+    end_block GoesTo(block: loop.next) in changing lowering
+    lowering.current = done
+    if counter is not nothing, give_back counter.slot to changing lowering
+    give_back position to changing lowering
+
+# Gives a loop's name what is in this place. What goes through a list or a map can't change
+# it, so nothing in it moves.
+to name_item name: Int about item: Int with unit: Unit in changing lowering: Lowering
+    if is_single (type_of item in lowering) in unit.types
+        value = load_slot item in changing lowering
+        push StoreValue(place: lowering.places[name], value: value) to changing lowering
+    else
+        lowering.places[name] = item
+
+# A round of a loop through a list.
+thing ItemRound
+    item: Int
+    position: Operand
+    counter: Int
+    start: Int
+
+# Starts a loop with each item of a list from this position on. Its steps come next, and
+# then "end_items".
+to start_items list: Int from first: Int to after: Int with unit: Unit in changing lowering: Lowering returns ItemRound
+    size = count_items list in changing lowering
+    counter = temporary_slot int_type in changing lowering
+    push StoreValue(place: counter, value: WholeOf(number: wide_of first)) to changing lowering
+    start = new_block in changing lowering
+    inside = new_block in changing lowering
+    go_on_at start in changing lowering
+    position = load_slot counter in changing lowering
+    condition = compare_with Less about int_type from position to size in changing lowering
+    end_block GoesEither(condition: condition, yes: inside, no: after) in changing lowering
+    lowering.current = inside
+    item = find_item list at position about int_type by nothing with unit in changing lowering
+    return ItemRound(item: item, position: position, counter: counter, start: start)
+
+to end_items round: ItemRound about next: Int to after: Int in changing lowering: Lowering
+    go_on_at next in changing lowering
+    position = load_slot round.counter in changing lowering
+    count_up round.counter from position by int_type in changing lowering
+    end_block GoesTo(block: round.start) in changing lowering
+    lowering.current = after
+    give_back round.counter to changing lowering
+
+# Stores
+
+# Puts a new value in a place that may have an old one. The new value may use it, so that is
+# complete before the old one goes.
+to replace_value store: Int about value: Typed at way: Way with unit: Unit in changing lowering: Lowering
+    if is_single value.type in unit.types
+        new = single_value value with unit in changing lowering
+        place = reach way with unit in changing lowering
+        push StoreValue(place: place, value: new) to changing lowering
+        return
+    source = temporary_slot value.type in changing lowering
+    build_value value into source with unit in changing lowering
+    place = reach way with unit in changing lowering
+    if unit.frees.before_store[store] is nothing
+        free_slot place with unit in changing lowering
+    else
+        free_known unit.frees.before_store about store with unit in changing lowering
+    push MoveValue(place: place, source: source) to changing lowering
+    give_back source to changing lowering
+
+# "add 5 to changing temps"
+to add_value value: Typed to list: Typed with unit: Unit in changing lowering: Lowering
+    temporaries: List of Temporary = []
+    is_one = is_single value.type in unit.types
+    if (key_of list.type in unit.types) is not nothing
+        item = temporary_slot value.type in changing lowering
+        build_value value into item with unit in changing lowering
+        way = way_to list about changing temporaries with unit in changing lowering
+        set = reach way with unit in changing lowering
+        push AddToSet(set: set, item: item) to changing lowering
+        give_back item to changing lowering
+        free_all temporaries with unit in changing lowering
+        return
+    single: Operand or nothing = nothing
+    # Growing can move the items, and the value may use one.
+    source: Int or nothing = nothing
+    if is_one
+        new = single_value value with unit in changing lowering
+        single = new
+    else
+        slot = temporary_slot value.type in changing lowering
+        build_value value into slot with unit in changing lowering
+        source = slot
+    way = way_to list about changing temporaries with unit in changing lowering
+    place_of_list = reach way with unit in changing lowering
+    place = new_view of value.type in changing lowering
+    push AddItem(place: place, list: place_of_list) to changing lowering
+    if single is not nothing
+        push StoreValue(place: place, value: single) to changing lowering
+    if source is not nothing
+        push MoveValue(place: place, source: source) to changing lowering
+        give_back source to changing lowering
+    free_all temporaries with unit in changing lowering
+
+# The list that an item is taken out of, and where the item is.
+thing Removed
+    list: Int
+    item: Int
+
+to find_removed item: Typed about changing temporaries: List of Temporary with unit: Unit in changing lowering: Lowering returns Removed
+    way = way_to item about changing temporaries with unit in changing lowering
+    last = remove at (count of way.steps - 1) from changing way.steps
+    list = reach way with unit in changing lowering
+    found = reach Way(slot: list, steps: [last]) with unit in changing lowering
+    return Removed(list: list, item: found)
+
+# Places
+
+to ask_there maybe: Int in changing lowering: Lowering returns Operand
+    made = new_value in changing lowering
+    push AskThere(made: made, maybe: maybe) to changing lowering
+    return ValueOf(value: made)
+
+to find_inside maybe: Int with unit: Unit in changing lowering: Lowering returns Int
+    type = inside_of (type_of maybe in lowering) in unit.types otherwise unknown_type
+    place = new_view of type in changing lowering
+    push FindInside(place: place, maybe: maybe) to changing lowering
+    return place
+
+# Where a value of this type goes in a slot that has none yet. The slot can be for a value of
+# that type that may be missing.
+to room_for type: Int in slot: Int with unit: Unit by changing lowering: Lowering returns Int
+    inner = inside_of (type_of slot in lowering) in unit.types
+    if inner is not type, return slot
+    push SetThere(maybe: slot, there: true) to changing lowering
+    place = find_inside slot with unit in changing lowering
+    return place
+
+# The place of a field. If it is apart, a new value first gets memory of its own.
+to find_field whole: Int at field: Int by is_new: Bool with unit: Unit in changing lowering: Lowering returns Int
+    source = place_of_field whole at field with unit in changing lowering
+    type = type_of whole in lowering
+    if unit.types.entries[type].fields[field].apart is nothing, return source
+    place = new_view of unit.types.entries[type].fields[field].type in changing lowering
+    push FindApart(place: place, source: source, is_new: is_new) to changing lowering
+    return place
+
+# What is in the thing itself for a field.
+to place_of_field whole: Int at field: Int with unit: Unit in changing lowering: Lowering returns Int
+    place = new_view of (kept_type of unit.types.entries[type_of whole in lowering].fields[field]) in changing lowering
+    push FindField(place: place, whole: whole, field: field) to changing lowering
+    return place
+
+to find_item list: Int at position: Operand about position_type: Int by outside: Int or nothing with unit: Unit in changing lowering: Lowering returns Int
+    type = item_of (type_of list in lowering) in unit.types otherwise unknown_type
+    place = new_view of type in changing lowering
+    push FindItem(place: place, list: list, position: position, position_type: position_type, outside: outside) to changing lowering
+    return place
+
+to count_items list: Int in changing lowering: Lowering returns Operand
+    made = new_value in changing lowering
+    push CountItems(made: made, list: list) to changing lowering
+    return ValueOf(value: made)
+
+# Works out the positions in a place that will change. Finding the place waits until the new
+# value is ready.
+to way_to place: Typed about changing temporaries: List of Temporary with unit: Unit in changing lowering: Lowering returns Way
+    match place.kind
+        TypedFieldOf
+            way = way_to place.kind.inner about changing temporaries with unit in changing lowering
+            add ToField(field: place.kind.field) to changing way.steps
+            return way
+        TypedInside
+            way = way_to place.kind.inner about changing temporaries with unit in changing lowering
+            add ToInside to changing way.steps
+            return way
+        TypedItem
+            way = way_to place.kind.inner about changing temporaries with unit in changing lowering
+            position = single_value place.kind.position with unit in changing lowering
+            add ToItem(position: position, type: place.kind.position.type, span: place.span) to changing way.steps
+            return way
+        TypedEntryOf
+            way = way_to place.kind.inner about changing temporaries with unit in changing lowering
+            key = key_slot place.kind.key about changing temporaries with unit in changing lowering
+            add ToEntry(key: key) to changing way.steps
+            return way
+        TypedLocal, return Way(slot: lowering.places[place.kind.local])
+        # The type checker allows only names and parts of them.
+        else, return Way(slot: 0)
+
+to reach way: Way with unit: Unit in changing lowering: Lowering returns Int
+    slot = way.slot
+    for step in way.steps
+        next = take_step step from slot with unit in changing lowering
+        slot = next
+    return slot
+
+to take_step step: WayStep from slot: Int with unit: Unit in changing lowering: Lowering returns Int
+    match step
+        ToField
+            place = find_field slot at step.field by false with unit in changing lowering
+            return place
+        ToInside
+            place = find_inside slot with unit in changing lowering
+            return place
+        ToEntry
+            place = find_entry step.key in slot with unit by changing lowering
+            return place
+        ToItem
+            stop = new_stop NotInList at step.span in changing lowering
+            place = find_item slot at step.position about step.type by stop with unit in changing lowering
+            return place
+
+# Where a value is, to look at it. A new value goes in one of the temporaries, which are
+# freed after the use.
+to borrow_slot value: Typed about changing temporaries: List of Temporary with unit: Unit in changing lowering: Lowering returns Int
+    match value.kind
+        TypedLocal, return lowering.places[value.kind.local]
+        TypedFieldOf
+            whole = borrow_slot value.kind.inner about changing temporaries with unit in changing lowering
+            place = find_field whole at value.kind.field by false with unit in changing lowering
+            return place
+        TypedItem
+            list = borrow_slot value.kind.inner about changing temporaries with unit in changing lowering
+            position = single_value value.kind.position with unit in changing lowering
+            stop = new_stop NotInList at value.span in changing lowering
+            place = find_item list at position about value.kind.position.type by stop with unit in changing lowering
+            return place
+        TypedEntryOf
+            map = borrow_slot value.kind.inner about changing temporaries with unit in changing lowering
+            # Once the entry is found, nothing needs the key.
+            own: List of Temporary = []
+            key = key_slot value.kind.key about changing own with unit in changing lowering
+            place = find_entry key in map with unit by changing lowering
+            free_all own with unit in changing lowering
+            if lowering.needed is value.span
+                lowering.found = FoundEntry(slot: place, block: lowering.current)
+            return place
+        TypedInside
+            maybe = borrow_slot value.kind.inner about changing temporaries with unit in changing lowering
+            place = find_inside maybe with unit in changing lowering
+            return place
+        TypedThere or TypedOtherwise
+            if not (copies_freely value.type in unit.types)
+                slot = temporary_slot value.type in changing lowering
+                is_new = temporary_slot bool_type in changing lowering
+                put_value value into slot by AsLoan(is_new: is_new) with unit in changing lowering
+                add Temporary(slot: slot, is_new: is_new) to changing temporaries
+                return slot
+        else
+            is_other = true
+    slot = new_value_slot value about changing temporaries with unit in changing lowering
+    return slot
+
+to new_value_slot value: Typed about changing temporaries: List of Temporary with unit: Unit in changing lowering: Lowering returns Int
+    slot = temporary_slot value.type in changing lowering
+    build_value value into slot with unit in changing lowering
+    add Temporary(slot: slot) to changing temporaries
+    return slot
+
+# A value to look something up with, which has to be in a slot.
+to key_slot value: Typed about changing temporaries: List of Temporary with unit: Unit in changing lowering: Lowering returns Int
+    if is_single value.type in unit.types
+        slot = new_value_slot value about changing temporaries with unit in changing lowering
+        return slot
+    slot = borrow_slot value about changing temporaries with unit in changing lowering
+    return slot
+
+to find_entry key: Int in map: Int with unit: Unit by changing lowering: Lowering returns Int
+    kind = kind_of (type_of map in lowering) in unit.types
+    if kind is not MapKind, return 0
+    place = new_view of (known_maybe kind.value in unit.types) in changing lowering
+    push FindEntry(place: place, map: map, key: key) to changing lowering
+    return place
+
+# Single values
+
+to goes_either condition: Typed to yes: Int by no: Int with unit: Unit in changing lowering: Lowering
+    value = single_value condition with unit in changing lowering
+    end_block GoesEither(condition: value, yes: yes, no: no) in changing lowering
+
+to load_slot source: Int in changing lowering: Lowering returns Operand
+    made = new_value in changing lowering
+    push LoadValue(made: made, source: source) to changing lowering
+    return ValueOf(value: made)
+
+to compare_with compare: Compare about type: Int from left: Operand to right: Operand in changing lowering: Lowering returns Operand
+    made = new_value in changing lowering
+    push CompareValues(made: made, compare: compare, type: type, left: left, right: right) to changing lowering
+    return ValueOf(value: made)
+
+to decimal_math math: Math about type: Int from left: Operand to right: Operand in changing lowering: Lowering returns Operand
+    made = new_value in changing lowering
+    push DecimalMath(made: made, math: math, type: type, left: left, right: right) to changing lowering
+    return ValueOf(value: made)
+
+to whole_math math: Math about type: Int from left: Operand to right: Operand at span: Span in changing lowering: Lowering returns Operand
+    overflow = new_stop Overflow(type: type) at span in changing lowering
+    zero: Int or nothing = nothing
+    if math is WholeDivided or math is Remainder
+        stop = new_stop DividesByZero(math: math) at span in changing lowering
+        zero = stop
+    made = new_value in changing lowering
+    push WholeMath(made: made, math: math, type: type, left: left, right: right, overflow: overflow, zero: zero, never_negative: false) to changing lowering
+    return ValueOf(value: made)
+
+to not_value source: Operand in changing lowering: Lowering returns Operand
+    made = new_value in changing lowering
+    push NotValue(made: made, source: source) to changing lowering
+    return ValueOf(value: made)
+
+to convert_value source: Operand from source_type: Int to type: Int at span: Span with unit: Unit in changing lowering: Lowering returns Operand
+    from_limits = limits_of source_type in unit.types
+    limits = limits_of type in unit.types
+    always_fits = false
+    if limits is nothing
+        always_fits = from_limits is not nothing or type is float_type
+    else if from_limits is not nothing
+        always_fits = not (is_wide_less from_limits.low by limits.low) and not (is_wide_less limits.high by from_limits.high)
+    too_large: Int or nothing = nothing
+    if not always_fits
+        stop = new_stop DoesNotFit(type: type) at span in changing lowering
+        too_large = stop
+    made = new_value in changing lowering
+    push ConvertValue(made: made, type: type, source: source, source_type: source_type, too_large: too_large) to changing lowering
+    return ValueOf(value: made)
+
+# A number, a Bool or a function.
+to single_value value: Typed with unit: Unit in changing lowering: Lowering returns Operand
+    type = value.type
+    match value.kind
+        TypedWhole, return WholeOf(number: value.kind.number)
+        TypedDecimal, return DecimalOf(number: value.kind.number)
+        TypedBool, return BoolOf(value: value.kind.value)
+        TypedLocal or TypedFieldOf or TypedItem or TypedEntryOf or TypedInside
+            temporaries: List of Temporary = []
+            slot = borrow_slot value about changing temporaries with unit in changing lowering
+            loaded = load_slot slot in changing lowering
+            free_all temporaries with unit in changing lowering
+            return loaded
+        TypedCopy
+            inner = single_value value.kind.inner with unit in changing lowering
+            return inner
+        TypedGive
+            inner = single_value value.kind.inner with unit in changing lowering
+            return inner
+        TypedConvert
+            inner = single_value value.kind.inner with unit in changing lowering
+            converted = convert_value inner from value.kind.inner.type to type at value.span with unit in changing lowering
+            return converted
+        TypedNegate
+            inner = single_value value.kind.inner with unit in changing lowering
+            if is_whole type in unit.types
+                result = whole_math Minus about type from WholeOf(number: wide_zero) to inner at value.span in changing lowering
+                return result
+            made = new_value in changing lowering
+            push NegateValue(made: made, type: type, source: inner) to changing lowering
+            return ValueOf(value: made)
+        TypedNot
+            inner = single_value value.kind.inner with unit in changing lowering
+            opposite = not_value inner in changing lowering
+            return opposite
+        TypedMath
+            left = single_value value.kind.left with unit in changing lowering
+            right = single_value value.kind.right with unit in changing lowering
+            if is_whole type in unit.types
+                result = whole_math value.kind.math about type from left to right at value.span in changing lowering
+                return result
+            result = decimal_math value.kind.math about type from left to right in changing lowering
+            return result
+        TypedCompare
+            if is_single value.kind.left.type in unit.types
+                left = single_value value.kind.left with unit in changing lowering
+                right = single_value value.kind.right with unit in changing lowering
+                result = compare_with value.kind.compare about value.kind.left.type from left to right in changing lowering
+                return result
+            result = compare_parts value.kind.left by value.kind.compare to value.kind.right with unit in changing lowering
+            return result
+        TypedIsIn
+            temporaries: List of Temporary = []
+            wanted = key_slot value.kind.wanted about changing temporaries with unit in changing lowering
+            within = borrow_slot value.kind.within about changing temporaries with unit in changing lowering
+            made = new_value in changing lowering
+            push AskIn(made: made, wanted: wanted, within: within) to changing lowering
+            free_all temporaries with unit in changing lowering
+            return ValueOf(value: made)
+        TypedAnd
+            result = either_side value.kind.left to value.kind.right about false with unit in changing lowering
+            return result
+        TypedOr
+            result = either_side value.kind.left to value.kind.right about true with unit in changing lowering
+            return result
+        TypedBuiltIn
+            if value.kind.which is Root
+                inner = single_value value.kind.inner with unit in changing lowering
+                made = new_value in changing lowering
+                push TakeRoot(made: made, type: type, source: inner) to changing lowering
+                return ValueOf(value: made)
+            if value.kind.inner.kind is TypedList
+                size = count of value.kind.inner.kind.items
+                if size >= 1 and size <= 8
+                    result = over_items value.kind.which about value.kind.inner.kind.items by type at value.span with unit in changing lowering
+                    return result
+            temporaries: List of Temporary = []
+            slot = borrow_slot value.kind.inner about changing temporaries with unit in changing lowering
+            result = over_list value.kind.which about slot by type at value.span with unit in changing lowering
+            free_all temporaries with unit in changing lowering
+            return result
+        TypedRemove
+            temporaries: List of Temporary = []
+            found = find_removed value.kind.inner about changing temporaries with unit in changing lowering
+            loaded = load_slot found.item in changing lowering
+            push CloseGap(list: found.list, item: found.item) to changing lowering
+            free_all temporaries with unit in changing lowering
+            return loaded
+        TypedCall or TypedValueCall
+            result = lower_call value into [] by false with unit in changing lowering
+            # The type checker made sure that there is a result.
+            return result otherwise BoolOf(value: false)
+        TypedOtherwise
+            slot = temporary_slot type in changing lowering
+            lower_otherwise value into slot by AsNew with unit in changing lowering
+            loaded = load_slot slot in changing lowering
+            give_back slot to changing lowering
+            return loaded
+        TypedFunction
+            made = new_value in changing lowering
+            push FunctionValue(made: made, function: value.kind.function + 1, type: type) to changing lowering
+            return ValueOf(value: made)
+        TypedIsTest
+            made = new_value in changing lowering
+            number = WholeOf(number: wide_of value.kind.number)
+            push CallRuntime(made: made, type: bool_type, results: [], function: "flowt_is_test", arguments: [PassValue(value: number, type: int_type)]) to changing lowering
+            return ValueOf(value: made)
+        TypedIsShape
+            temporaries: List of Temporary = []
+            slot = borrow_slot value.kind.inner about changing temporaries with unit in changing lowering
+            result = ask_shape slot about (copy of value.kind.shapes) in changing lowering
+            free_all temporaries with unit in changing lowering
+            return result
+        TypedIsThere
+            if is_single value.kind.inner.type in unit.types
+                ignored = single_value value.kind.inner with unit in changing lowering
+                return BoolOf(value: true)
+            temporaries: List of Temporary = []
+            slot = borrow_slot value.kind.inner about changing temporaries with unit in changing lowering
+            # The same code can run with a value that is always there.
+            result = BoolOf(value: true)
+            if (inside_of value.kind.inner.type in unit.types) is not nothing
+                answer = ask_there slot in changing lowering
+                result = answer
+            free_all temporaries with unit in changing lowering
+            return result
+        # Values made of parts and mistakes never get here.
+        else, return BoolOf(value: false)
+
+# "value otherwise instead", in a slot unless there is no value.
+to lower_otherwise value: Typed into place: Int or nothing by how: How with unit: Unit in changing lowering: Lowering
+    if value.kind is not TypedOtherwise, return
+    missing = new_block in changing lowering
+    after = new_block in changing lowering
+    type = value.kind.value.type
+    if value.kind.problem_local is not nothing
+        results: List of Int = []
+        if place is not nothing
+            room = room_for type in place with unit by changing lowering
+            add room to changing results
+        add lowering.places[value.kind.problem_local] to changing results
+        failed = lower_call value.kind.value into results by true with unit in changing lowering
+        there = new_block in changing lowering
+        end_block GoesEither(condition: failed otherwise BoolOf(value: false), yes: missing, no: there) in changing lowering
+        lowering.current = there
+        was_lent how with false in changing lowering
+        if how is AsWaste and place is not nothing
+            free_slot place with unit in changing lowering
+    else if place is not nothing
+        inner = present_type type in unit.types
+        is_name = is_place value.kind.value and (root_of value.kind.value) is not nothing
+        source = 0
+        temporary: Int or nothing = nothing
+        if value.kind.value.kind is TypedGive
+            slot = given_slot value.kind.value.kind.inner with unit in changing lowering
+            source = slot
+        else if is_name
+            slot = given_slot value.kind.value with unit in changing lowering
+            source = slot
+        else
+            slot = temporary_slot type in changing lowering
+            put_value value.kind.value into slot by how with unit in changing lowering
+            source = slot
+            temporary = slot
+        when_there source about missing in changing lowering
+        if temporary is nothing, was_lent how with is_name in changing lowering
+        found = find_inside source with unit in changing lowering
+        room = room_for inner in place with unit by changing lowering
+        if how is AsNew and is_name
+            push CopyValue(place: room, source: found) to changing lowering
+        else
+            push MoveValue(place: room, source: found) to changing lowering
+        if temporary is not nothing, give_back temporary to changing lowering
+    id = 0
+    match value.kind.instead
+        TypedInsteadValue, id = value.kind.instead.id
+        TypedInsteadBlock, id = value.kind.instead.block.id
+    free_known unit.frees.at_skip about id with unit in changing lowering
+    end_block GoesTo(block: after) in changing lowering
+    lowering.current = missing
+    match value.kind.instead
+        TypedInsteadValue
+            if place is not nothing
+                put_value value.kind.instead.value into place by how with unit in changing lowering
+            free_known unit.frees.at_end about id with unit in changing lowering
+        TypedInsteadBlock, lower_block value.kind.instead.block with unit in changing lowering
+    go_on_at after in changing lowering
+
+# Remembers whether a value that is lent still belongs to a name.
+to was_lent how: How with is_name: Bool in changing lowering: Lowering
+    if how is AsLoan
+        push StoreValue(place: how.is_new, value: BoolOf(value: not is_name)) to changing lowering
+
+# Calls a function. What it doesn't return as a value goes in the result slots.
+to lower_call call: Typed into results: List of Int by can_fail: Bool with unit: Unit in changing lowering: Lowering returns Operand or nothing
+    match call.kind
+        TypedCall
+            passed = lower_arguments call.kind.arguments with unit in changing lowering
+            made: Int or nothing = nothing
+            if can_fail or (count of results is 0 and call.type is not nothing_type)
+                value = new_value in changing lowering
+                made = value
+            push CallFunction(made: made, results: copy of results, function: call.kind.function + 1, arguments: give passed.arguments) to changing lowering
+            after_call passed.temporaries about passed.taken with unit in changing lowering
+            if made is nothing, return nothing
+            return ValueOf(value: made)
+        TypedValueCall
+            function = single_value call.kind.called with unit in changing lowering
+            passed = lower_arguments call.kind.arguments with unit in changing lowering
+            made: Int or nothing = nothing
+            result = nothing_type
+            if can_fail or (count of results is 0 and call.type is not nothing_type)
+                value = new_value in changing lowering
+                made = value
+                result = call.type
+                if can_fail, result = bool_type
+            push CallValue(made: made, results: copy of results, function: function, type: call.kind.called.type, result: result, arguments: give passed.arguments) to changing lowering
+            after_call passed.temporaries about passed.taken with unit in changing lowering
+            if made is nothing, return nothing
+            return ValueOf(value: made)
+        else, return nothing
+
+# What a call gets, and what has to go after it.
+thing Passed
+    arguments: List of LowArgument = []
+    temporaries: List of Temporary = []
+    # Slots of values that the function took.
+    taken: List of Int = []
+
+to after_call temporaries: List of Temporary about taken: List of Int with unit: Unit in changing lowering: Lowering
+    free_all temporaries with unit in changing lowering
+    for slot in taken
+        give_back slot to changing lowering
+
+to lower_arguments arguments: List of Argument with unit: Unit in changing lowering: Lowering returns Passed
+    changed: List of Int = []
+    for argument in arguments
+        if argument.mode is Change
+            root = root_of argument.value
+            if root is not nothing, add root to changing changed
+    passed = Passed()
+    for argument in arguments
+        if argument.mode is not Change and is_single argument.value.type in unit.types
+            value = single_value argument.value with unit in changing lowering
+            add PassValue(value: value, type: argument.value.type) to changing passed.arguments
+            continue
+        if argument.mode is Take
+            if argument.value.kind is TypedGive
+                slot = given_slot argument.value.kind.inner with unit in changing lowering
+                add PassPlace(slot: slot) to changing passed.arguments
+            else
+                slot = temporary_slot argument.value.type in changing lowering
+                build_value argument.value into slot with unit in changing lowering
+                add slot to changing passed.taken
+                add PassPlace(slot: slot) to changing passed.arguments
+            continue
+        # What is copied freely has to stay the same while the original changes.
+        root = root_of argument.value
+        has_changed = false
+        if root is not nothing, has_changed = root is in changed
+        if argument.mode is Look and is_place argument.value and copies_freely argument.value.type in unit.types and has_changed
+            slot = new_value_slot argument.value about changing passed.temporaries with unit in changing lowering
+            add PassPlace(slot: slot) to changing passed.arguments
+            continue
+        slot = borrow_slot argument.value about changing passed.temporaries with unit in changing lowering
+        add PassPlace(slot: slot) to changing passed.arguments
+    return passed
+
+# "and" and "or": the right side only runs if the left side isn't already the answer.
+to either_side left: Typed to right: Typed about answer: Bool with unit: Unit in changing lowering: Lowering returns Operand
+    more = new_block in changing lowering
+    after = new_block in changing lowering
+    first = single_value left with unit in changing lowering
+    result = temporary_slot bool_type in changing lowering
+    push StoreValue(place: result, value: first) to changing lowering
+    if answer
+        end_block GoesEither(condition: first, yes: after, no: more) in changing lowering
+    else
+        end_block GoesEither(condition: first, yes: more, no: after) in changing lowering
+    lowering.current = more
+    second = single_value right with unit in changing lowering
+    push StoreValue(place: result, value: second) to changing lowering
+    go_on_at after in changing lowering
+    value = load_slot result in changing lowering
+    give_back result to changing lowering
+    return value
+
+# Built-in functions on lists
+
+to is_adding which: BuiltIn returns Bool
+    return which is Sum or which is Average
+
+# What a built-in function does with each item.
+thing Fold
+    which: BuiltIn
+    type: Int
+    item_type: Int
+    span: Span
+
+# The same as "over_list" for a list that is written out, such as "smallest of [a, b]". That
+# needs no list.
+to over_items which: BuiltIn about items: List of Typed by type: Int at span: Span with unit: Unit in changing lowering: Lowering returns Operand
+    item_type = items[0].type
+    # All of them are worked out before the math starts, as in a list.
+    slots: List of Int = []
+    for item in items
+        value = single_value item with unit in changing lowering
+        slot = temporary_slot item_type in changing lowering
+        push StoreValue(place: slot, value: value) to changing lowering
+        add slot to changing slots
+    size = WholeOf(number: wide_of (count of items))
+    if which is Count
+        for slot in slots
+            give_back slot to changing lowering
+        return size
+    fold = Fold(which: which, type: type, item_type: item_type, span: span)
+    result = temporary_slot type in changing lowering
+    first = load_slot slots[0] in changing lowering
+    if is_adding which and item_type is not type
+        converted = convert_value first from item_type to type at span with unit in changing lowering
+        first = converted
+    if is_adding which and is_decimal type in unit.types
+        # The sum of a list starts at 0.0, which matters for -0.0.
+        sum = decimal_math Plus about type from DecimalOf(number: 0.0) to first in changing lowering
+        first = sum
+    push StoreValue(place: result, value: first) to changing lowering
+    for i, slot in slots
+        if i is 0, continue
+        value = load_slot slot in changing lowering
+        so_far = load_slot result in changing lowering
+        next = new_block in changing lowering
+        better = joined_value fold about value to so_far by next with unit in changing lowering
+        push StoreValue(place: result, value: better) to changing lowering
+        go_on_at next in changing lowering
+    value = load_slot result in changing lowering
+    give_back result to changing lowering
+    for slot in slots
+        give_back slot to changing lowering
+    average = average_of value by size about fold with unit in changing lowering
+    return average
+
+to over_list which: BuiltIn about list: Int by type: Int at span: Span with unit: Unit in changing lowering: Lowering returns Operand
+    size = count_items list in changing lowering
+    if which is Count, return size
+    if which is not Sum
+        condition = compare_with Is about int_type from size to WholeOf(number: wide_zero) in changing lowering
+        stop = new_stop EmptyList(which: which) at span in changing lowering
+        push StopIf(condition: condition, stop: stop) to changing lowering
+    result = temporary_slot type in changing lowering
+    start = DecimalOf(number: 0.0)
+    from_item = 0
+    if is_adding which
+        if is_whole type in unit.types, start = WholeOf(number: wide_zero)
+    else
+        # The first item is the best one so far.
+        from_item = 1
+        item = find_item list at WholeOf(number: wide_zero) about int_type by nothing with unit in changing lowering
+        first = load_slot item in changing lowering
+        start = first
+    push StoreValue(place: result, value: start) to changing lowering
+    next = new_block in changing lowering
+    after = new_block in changing lowering
+    round = start_items list from from_item to after with unit in changing lowering
+    fold = Fold(which: which, type: type, item_type: type_of round.item in lowering, span: span)
+    value = load_slot round.item in changing lowering
+    so_far = load_slot result in changing lowering
+    better = joined_value fold about value to so_far by next with unit in changing lowering
+    push StoreValue(place: result, value: better) to changing lowering
+    end_items round about next to after in changing lowering
+    value = load_slot result in changing lowering
+    give_back result to changing lowering
+    average = average_of value by size about fold with unit in changing lowering
+    return average
+
+# A sum with one more value, or the better of two. If that is the one so far, this goes to
+# the next block right away.
+to joined_value fold: Fold about value: Operand to so_far: Operand by next: Int with unit: Unit in changing lowering: Lowering returns Operand
+    if not (is_adding fold.which)
+        keep_better fold about value to so_far by next with unit in changing lowering
+        return value
+    added = value
+    if fold.item_type is not fold.type
+        converted = convert_value value from fold.item_type to fold.type at fold.span with unit in changing lowering
+        added = converted
+    if is_whole fold.type in unit.types
+        sum = whole_math Plus about fold.type from so_far to added at fold.span in changing lowering
+        return sum
+    sum = decimal_math Plus about fold.type from so_far to added in changing lowering
+    return sum
+
+to average_of value: Operand by size: Operand about fold: Fold with unit: Unit in changing lowering: Lowering returns Operand
+    if fold.which is not Average, return value
+    divisor = convert_value size from int_type to fold.type at fold.span with unit in changing lowering
+    average = decimal_math Divided about fold.type from value to divisor in changing lowering
+    return average
+
+# Goes on only if a value takes the place of the best one so far, and to the next block if
+# not. A nan always does, and nothing takes its place, because no comparison with it is true.
+to keep_better fold: Fold about value: Operand to so_far: Operand by next: Int with unit: Unit in changing lowering: Lowering
+    take_it = new_block in changing lowering
+    if is_decimal fold.type in unit.types
+        number = new_block in changing lowering
+        condition = compare_with Is about fold.type from value to value in changing lowering
+        end_block GoesEither(condition: condition, yes: number, no: take_it) in changing lowering
+        lowering.current = number
+    compare = Greater
+    if fold.which is Smallest, compare = Less
+    condition = compare_with compare about fold.type from value to so_far in changing lowering
+    end_block GoesEither(condition: condition, yes: take_it, no: next) in changing lowering
+    lowering.current = take_it
+
+# Values made of parts: text, lists and things
+
+to compare_parts left: Typed by compare: Compare to right: Typed with unit: Unit in changing lowering: Lowering returns Operand
+    temporaries: List of Temporary = []
+    first = borrow_slot left about changing temporaries with unit in changing lowering
+    second = borrow_slot right about changing temporaries with unit in changing lowering
+    made = new_value in changing lowering
+    if compare is not Is and compare is not IsNot
+        push OrderTexts(made: made, left: first, right: second) to changing lowering
+        free_all temporaries with unit in changing lowering
+        result = compare_with compare about int_type from ValueOf(value: made) to WholeOf(number: wide_zero) in changing lowering
+        return result
+    push AreEqual(made: made, left: first, right: second) to changing lowering
+    free_all temporaries with unit in changing lowering
+    if compare is Is, return ValueOf(value: made)
+    opposite = not_value ValueOf(value: made) in changing lowering
+    return opposite
+
+# Brings a value to a slot that has none yet.
+to put_value value: Typed into place: Int by how: How with unit: Unit in changing lowering: Lowering
+    if value.kind is TypedThere
+        room = room_for value.kind.inner.type in place with unit by changing lowering
+        put_value value.kind.inner into room by how with unit in changing lowering
+        return
+    if value.kind is TypedOtherwise
+        lower_otherwise value into place by how with unit in changing lowering
+        return
+    is_name = is_place value and (root_of value) is not nothing and not (copies_freely value.type in unit.types)
+    if is_name and (how is AsMove or how is AsLoan)
+        move_out value into place with unit in changing lowering
+        was_lent how with true in changing lowering
+        return
+    build_value value into place with unit in changing lowering
+    was_lent how with false in changing lowering
+
+# Makes a value in a slot that has none yet.
+to build_value value: Typed into place: Int with unit: Unit in changing lowering: Lowering
+    if is_single value.type in unit.types
+        single = single_value value with unit in changing lowering
+        push StoreValue(place: place, value: single) to changing lowering
+        return
+    match value.kind
+        TypedText, build_text value.kind.pieces into place with unit in changing lowering
+        # A new value needs no copy.
+        TypedCopy, build_value value.kind.inner into place with unit in changing lowering
+        TypedGive, move_out value.kind.inner into place with unit in changing lowering
+        TypedHandOver
+            push MoveValue(place: place, source: lowering.places[value.kind.local]) to changing lowering
+        TypedNothing
+            push SetThere(maybe: place, there: false) to changing lowering
+        TypedThere or TypedOtherwise, put_value value into place by AsNew with unit in changing lowering
+        TypedLocal or TypedFieldOf or TypedItem or TypedEntryOf or TypedInside
+            temporaries: List of Temporary = []
+            source = borrow_slot value about changing temporaries with unit in changing lowering
+            push CopyValue(place: place, source: source) to changing lowering
+            free_all temporaries with unit in changing lowering
+        TypedCall or TypedValueCall
+            ignored = lower_call value into [place] by false with unit in changing lowering
+        TypedRemove
+            temporaries: List of Temporary = []
+            found = find_removed value.kind.inner about changing temporaries with unit in changing lowering
+            push MoveValue(place: place, source: found.item) to changing lowering
+            push CloseGap(list: found.list, item: found.item) to changing lowering
+            free_all temporaries with unit in changing lowering
+        TypedList
+            push MakeList(place: place, size: count of value.kind.items) to changing lowering
+            for i, item in value.kind.items
+                slot = find_item place at WholeOf(number: wide_of i) about int_type by nothing with unit in changing lowering
+                build_value item into slot with unit in changing lowering
+        TypedThing, build_fields value.kind.fields into place with unit in changing lowering
+        TypedMap
+            push MakeMap(place: place) to changing lowering
+            for entry in value.kind.entries
+                temporaries: List of Temporary = []
+                key = key_slot entry.key about changing temporaries with unit in changing lowering
+                source = temporary_slot (known_maybe entry.value.type in unit.types) in changing lowering
+                room = room_for entry.value.type in source with unit by changing lowering
+                build_value entry.value into room with unit in changing lowering
+                push StoreInMap(map: place, key: key, value: source) to changing lowering
+                give_back source to changing lowering
+                free_all temporaries with unit in changing lowering
+        TypedSet
+            push MakeMap(place: place) to changing lowering
+            for item in value.kind.items
+                own: List of Temporary = []
+                slot = new_value_slot item about changing own with unit in changing lowering
+                push AddToSet(set: place, item: slot) to changing lowering
+                give_back slot to changing lowering
+        TypedShape
+            push SetShape(choice_slot: place, shape: value.kind.shape) to changing lowering
+            build_fields value.kind.fields into place with unit in changing lowering
+        # Everything else is a single value.
+        else, return
+
+to build_fields fields: List of TypedField into place: Int with unit: Unit in changing lowering: Lowering
+    for field in fields
+        slot = find_field place at field.field by true with unit in changing lowering
+        build_value field.value into slot with unit in changing lowering
+
+to build_text pieces: List of TypedPiece into place: Int with unit: Unit in changing lowering: Lowering
+    letters = ""
+    is_known = true
+    for piece in pieces
+        if piece is TypedLetters
+            letters = "{letters}{piece.letters}"
+        else
+            is_known = false
+    if is_known
+        number = letters_number letters in changing lowering
+        push PointAtLetters(place: place, letters: number) to changing lowering
+        return
+    temporaries: List of Temporary = []
+    lowered = lower_pieces pieces from 0 about changing temporaries with unit in changing lowering
+    push BuildText(place: place, pieces: give lowered) to changing lowering
+    free_all temporaries with unit in changing lowering
+
+# Works out every piece before any of them is written, so a line that stops the program
+# prints nothing.
+to lower_pieces pieces: List of TypedPiece from first: Int about changing temporaries: List of Temporary with unit: Unit in changing lowering: Lowering returns List of LowPiece
+    lowered: List of LowPiece = []
+    for i, piece in pieces
+        if i < first, continue
+        match piece
+            TypedLetters
+                number = letters_number piece.letters in changing lowering
+                add ShowLetters(letters: number) to changing lowered
+            TypedRounded
+                value = single_value piece.value with unit in changing lowering
+                if is_whole piece.value.type in unit.types
+                    add ShowValue(value: value, type: piece.value.type) to changing lowered
+                    zeros = ""
+                    if piece.decimals > 0
+                        zeros = ".{repeated "0" by piece.decimals}"
+                    number = letters_number zeros in changing lowering
+                    add ShowLetters(letters: number) to changing lowered
+                else
+                    add ShowRounded(value: value, type: piece.value.type, decimals: piece.decimals) to changing lowered
+            TypedValue
+                type = piece.value.type
+                if is_pointer type in unit.types
+                    # What it does can't be shown, so this says what it is.
+                    ignored = single_value piece.value with unit in changing lowering
+                    number = letters_number (name_of_type type in unit.types) in changing lowering
+                    add ShowLetters(letters: number) to changing lowered
+                else if is_single type in unit.types
+                    value = single_value piece.value with unit in changing lowering
+                    add ShowValue(value: value, type: type) to changing lowered
+                else
+                    slot = borrow_slot piece.value about changing temporaries with unit in changing lowering
+                    if type is text_type
+                        add ShowText(slot: slot) to changing lowered
+                    else
+                        shown = temporary_slot text_type in changing lowering
+                        push BuildText(place: shown, pieces: [ShowParts(slot: slot)]) to changing lowering
+                        add Temporary(slot: shown) to changing temporaries
+                        add ShowText(slot: shown) to changing lowered
+    return lowered
+
+# Endless recursion
+
+# The functions that a value of each type of function can be.
+to functions_in_values program: LowProgram returns Map of Int to List of Int
+    values: Map of Int to List of Int = []
+    for function in program.functions
+        for block in function.blocks
+            for step in block.steps
+                if step is not FunctionValue, continue
+                known = copy of values[step.type] otherwise []
+                add step.function to changing known
+                values[step.type] = give known
+    return values
+
+# C can call what it is given, right away or during a later call.
+to given_functions arguments: List of LowArgument from values: Map of Int to List of Int in types: Types returns List of Int
+    given: List of Int = []
+    for argument in arguments
+        if argument is not PassValue, continue
+        if types.entries[argument.type].kind is not FunctionKind, continue
+        known = copy of values[argument.type] otherwise []
+        for function in known
+            add function to changing given
+    return given
+
+# The functions that each function calls.
+to calls_of program: LowProgram from values: Map of Int to List of Int about given_to_c: List of Int in types: Types returns List of List of Int
+    calls: List of List of Int = []
+    for function in program.functions
+        called: List of Int = []
+        for block in function.blocks
+            for step in block.steps
+                more: List of Int = []
+                match step
+                    CallFunction, more = [step.function]
+                    RunRounds, more = [step.function]
+                    CallValue, more = copy of values[step.type] otherwise []
+                    CallRuntime, more = given_functions step.arguments from values in types
+                    CallC, more = copy of given_to_c
+                    else, continue
+                for one in more
+                    add one to changing called
+        add give called to changing calls
+    return calls
+
+choice WalkState
+    NotWalked
+    OnTheWay
+    IsWalked
+
+thing PathStep
+    function: Int
+    next: Int
+
+constant far_away = 1000000000
+
+# Finds a function in every cycle of calls and makes it check for room.
+to check_room names: List of Span with types: Types in changing program: LowProgram
+    values = functions_in_values program
+    given_to_c: List of Int = []
+    for function in program.functions
+        for block in function.blocks
+            for step in block.steps
+                if step is not CallC, continue
+                for one in given_functions step.arguments from values in types
+                    add one to changing given_to_c
+    program.gives_functions = count of given_to_c > 0
+    calls = calls_of program from values about given_to_c in types
+    for export in program.exports
+        add export to changing calls[0]
+
+    # Walk the calls from the top level. A call to a function that is still being walked
+    # closes a cycle, and every cycle has one.
+    #
+    # "earliest" is the first function of the walk that each one leads back to, as far as is
+    # known. One that only leads back to itself comes first in its cycle, and the rest of
+    # that are the "waiting" ones after it.
+    numbers = filled with far_away by (count of calls)
+    earliest = filled with far_away by (count of calls)
+    state: List of WalkState = []
+    for function in calls
+        add NotWalked to changing state
+    waiting = [0]
+    counted = 1
+    numbers[0] = 0
+    earliest[0] = 0
+    state[0] = OnTheWay
+    path = [PathStep(function: 0, next: 0)]
+    while count of path > 0
+        last = count of path - 1
+        function = path[last].function
+        next = path[last].next
+        if next >= count of calls[function]
+            state[function] = IsWalked
+            remove at last from changing path
+            if last > 0
+                caller = path[last - 1].function
+                earliest[caller] = smallest of [earliest[caller], earliest[function]]
+            if earliest[function] is numbers[function]
+                is_done = false
+                while not is_done and count of waiting > 0
+                    one = remove at (count of waiting - 1) from changing waiting
+                    program.functions[one].cycle = function
+                    # Calls to it from now on are not part of this cycle.
+                    numbers[one] = far_away
+                    is_done = one is function
+            continue
+        called = calls[function][next]
+        path[last].next = next + 1
+        earliest[function] = smallest of [earliest[function], numbers[called]]
+        if state[called] is NotWalked
+            state[called] = OnTheWay
+            numbers[called] = counted
+            earliest[called] = counted
+            counted = counted + 1
+            add called to changing waiting
+            add PathStep(function: called, next: 0) to changing path
+        else if state[called] is OnTheWay and program.functions[called].checks_room is nothing
+            # This is never the body of a parallel loop. Only the function around it calls
+            # that, and so comes first.
+            add Stop(reason: NoRoom, span: names[called - 1]) to changing program.stops
+            program.functions[called].checks_room = count of program.stops - 1

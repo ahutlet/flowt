@@ -1,6 +1,7 @@
 # Reads a program, the files that it uses, and the parts of the library.
 
 use files
+use lists
 use text
 use "errors.flowt"
 use "headers.flowt"
@@ -62,14 +63,39 @@ to joined_path folder: Text with name: Text returns Text
     if folder is "/", return "/{name}"
     return "{folder}/{name}"
 
+# The reason when a file isn't text. That is a mistake in the file, with a line of its own.
+public constant not_text = ""
+
 # Reads a file with source code, and returns its number.
 public to read_source from path: Text in changing loader: Loader returns Int or fails
     page = contents of path otherwise
         if not (is_file at path) and not (is_folder at path)
             fail "There is no file called {path}."
-        fail
+        data = file_bytes of path otherwise fail
+        page = text_before_mistake in data
+        if count of (text_bytes of page) is count of data, fail
+        # The part before the mistake is enough to show its line.
+        number = add_file (new_file from path with page) to changing loader.reader.sources
+        end = count of loader.reader.sources.files[number].letters
+        span = Span(file: number, start: end, end: end)
+        add Report(code: "E0100", span: span, message: "This file has something in it that isn't UTF-8 text.", fix: "save the file as UTF-8 in your editor.") to changing loader.mistakes
+        fail copy of not_text
     number = add_file (new_file from path with page) to changing loader.reader.sources
     return number
+
+# As much of a file as is text. A letter has up to four bytes.
+to text_before_mistake in data: List of UInt8 returns Text
+    page = ""
+    place = 0
+    while place < count of data
+        letter = ""
+        for size in 1 to 4
+            if letter is not "" or place + size > count of data, break
+            letter = text_from (items of data from place to (place + size - 1)) otherwise ""
+        if letter is "", return page
+        page = "{page}{letter}"
+        place = place + count of (text_bytes of letter)
+    return page
 
 # The error for a file that should only have definitions.
 to does_things span: Span with message: Text returns Report
@@ -154,6 +180,7 @@ to find_file line: UseLine from file: Int in changing loader: Loader returns Int
             add Report(code: "E0140", span: line.span, message: "This is the file itself, which knows everything in it already.", fix: "leave out this line.") to changing loader.mistakes
             return nothing
     number = read_source from path in changing loader otherwise
+        if problem is not_text, return nothing
         add (no_file problem at line.span) to changing loader.mistakes
         return nothing
     load_file number at whole in changing loader

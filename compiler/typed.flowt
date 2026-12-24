@@ -319,3 +319,132 @@ public choice TypedPiece
     TypedRounded
         value: Typed
         decimals: Int
+
+# Whether it is an existing value, or part of one, and not a new one.
+public to is_place value: Typed returns Bool
+    match value.kind
+        TypedLocal or TypedFieldOf or TypedItem or TypedEntryOf or TypedInside, return true
+        else, return false
+
+# The name that a place is in, if it is in one.
+public to root_of value: Typed returns Int or nothing
+    match value.kind
+        TypedLocal, return value.kind.local
+        TypedFieldOf, return root_of value.kind.inner
+        TypedItem, return root_of value.kind.inner
+        TypedEntryOf, return root_of value.kind.inner
+        TypedInside, return root_of value.kind.inner
+        else, return nothing
+
+# Whether both are the same place, or the same math with those.
+to is_alike one: Typed with other: Typed returns Bool
+    if one.kind is TypedWhole and other.kind is TypedWhole
+        return one.kind.number is other.kind.number
+    if one.kind is TypedLocal and other.kind is TypedLocal
+        return one.kind.local is other.kind.local
+    if one.kind is TypedInside and other.kind is TypedInside
+        return is_alike one.kind.inner with other.kind.inner
+    if one.kind is TypedFieldOf and other.kind is TypedFieldOf
+        return one.kind.field is other.kind.field and is_alike one.kind.inner with other.kind.inner
+    if one.kind is TypedItem and other.kind is TypedItem
+        return is_alike one.kind.inner with other.kind.inner and is_alike one.kind.position with other.kind.position
+    if one.kind is TypedEntryOf and other.kind is TypedEntryOf
+        return is_alike one.kind.inner with other.kind.inner and is_alike one.kind.key with other.kind.key
+    if one.kind is TypedMath and other.kind is TypedMath
+        return one.kind.math is other.kind.math and is_alike one.kind.left with other.kind.left and is_alike one.kind.right with other.kind.right
+    return false
+
+# Whether working this out changes nothing and calls nothing.
+to is_quiet value: Typed returns Bool
+    match value.kind
+        TypedWhole or TypedDecimal or TypedBool or TypedLocal, return true
+        TypedConvert, return is_quiet value.kind.inner
+        TypedNegate, return is_quiet value.kind.inner
+        TypedFieldOf, return is_quiet value.kind.inner
+        TypedThere, return is_quiet value.kind.inner
+        TypedInside, return is_quiet value.kind.inner
+        TypedMath, return is_quiet value.kind.left and is_quiet value.kind.right
+        TypedItem, return is_quiet value.kind.inner and is_quiet value.kind.position
+        TypedEntryOf, return is_quiet value.kind.inner and is_quiet value.kind.key
+        TypedOtherwise
+            if value.kind.instead is not TypedInsteadValue, return false
+            return is_quiet value.kind.instead.value and is_quiet value.kind.value
+        else, return false
+
+# Where a value that will be stored in a map looks up what the map has there now, as in
+# "counts[name] = (counts[name] otherwise 0) + 1".
+public to looks_up value: Typed in map: Typed at key: Typed returns Span or nothing
+    if not (is_quiet value), return nothing
+    return found_entry value in map at key
+
+to found_entry value: Typed in map: Typed at key: Typed returns Span or nothing
+    match value.kind
+        TypedEntryOf
+            if is_alike value.kind.inner with map and is_alike value.kind.key with key
+                return value.span
+            return nothing
+        TypedConvert, return found_entry value.kind.inner in map at key
+        TypedNegate, return found_entry value.kind.inner in map at key
+        TypedThere, return found_entry value.kind.inner in map at key
+        TypedInside, return found_entry value.kind.inner in map at key
+        TypedMath
+            left = found_entry value.kind.left in map at key
+            if left is not nothing, return left
+            return found_entry value.kind.right in map at key
+        TypedOtherwise, return found_entry value.kind.value in map at key
+        else, return nothing
+
+# Whether this is the text in a place with more after it. What is added is worked out first,
+# so only something that is still in the same place would get in the way.
+public to is_added_to place: Typed by value: Typed returns Bool
+    if value.kind is not TypedText, return false
+    if count of value.kind.pieces is 0, return false
+    if value.kind.pieces[0] is not TypedValue, return false
+    if not (is_alike value.kind.pieces[0].value with place), return false
+    for i, piece in value.kind.pieces
+        if i is 0, continue
+        if piece is TypedValue
+            if may_overlap piece.value with place, return false
+        if piece is TypedRounded
+            if may_overlap piece.value with place, return false
+    return true
+
+# Whether a value may lead into a place, or to something around it. A new value never does.
+to may_overlap value: Typed with place: Typed returns Bool
+    if value.kind is TypedThere, return may_overlap value.kind.inner with place
+    if value.kind is TypedOtherwise, return true
+    if not (is_place value), return false
+    mine = way_into value
+    other = way_into place
+    if mine is nothing or other is nothing, return true
+    for i, step in mine
+        if i >= count of other, return true
+        # Two items of a list may be the same one, and two fields aren't.
+        if step is not other[i] and step is not any_item and other[i] is not any_item
+            return false
+    return true
+
+constant any_item = -1
+
+# The name that a place is in, and the fields on the way from there. An item or an entry has
+# no number.
+to way_into value: Typed returns List of Int or nothing
+    match value.kind
+        TypedLocal, return [value.kind.local]
+        TypedInside, return way_into value.kind.inner
+        TypedFieldOf
+            path = way_into value.kind.inner
+            if path is nothing, return nothing
+            add value.kind.field to changing path
+            return path
+        TypedItem
+            path = way_into value.kind.inner
+            if path is nothing, return nothing
+            add any_item to changing path
+            return path
+        TypedEntryOf
+            path = way_into value.kind.inner
+            if path is nothing, return nothing
+            add any_item to changing path
+            return path
+        else, return nothing

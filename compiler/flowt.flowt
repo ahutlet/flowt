@@ -5,7 +5,10 @@ use input
 use text
 use "checker.flowt"
 use "errors.flowt"
+use "llvm.flowt"
+use "llvm_types.flowt"
 use "load.flowt"
+use "lower.flowt"
 use "ownership.flowt"
 use "parallel.flowt"
 use "source.flowt"
@@ -24,42 +27,68 @@ to library_folder returns Text
 
 # Does what the command says, and returns the status to end with.
 to do_command of words: List of Text returns Int or fails
-    if count of words < 2, fail "Usage: flowt check <file.flowt>"
+    usage = "Usage: flowt check <file.flowt>\n       flowt llvm <file.flowt> <output>"
+    if count of words < 2, fail "{usage}"
+    is_json = false
     path = copy of words[1]
     loader = new_loader from library_folder otherwise fail
-    file = read_source from path in changing loader otherwise fail
+    file = read_source from path in changing loader otherwise
+        if problem is not not_text, fail
+        for mistake in loader.mistakes
+            complain (rendered mistake in loader.reader.sources with is_json)
+        return 1
     program = load_program from file with false in changing loader
     if count of loader.mistakes > 0
         for mistake in in_order copy of loader.mistakes
-            complain (rendered mistake in loader.reader.sources with false)
+            complain (rendered mistake in loader.reader.sources with is_json)
         return 1
     world = new_world give loader about give program in file
-    mistakes = mistakes_in world
+    others: List of Report = []
     if count of world.program.tests > 0
         # The tests are checked too, whichever of them this is about.
         world.runs_tests = true
-        others = mistakes_in world
-        while count of others > 0
-            mistake = remove at 0 from changing others
-            add give mistake to changing mistakes
-    if count of mistakes > 0
-        for mistake in in_order give mistakes
-            complain (rendered mistake in world.sources with false)
+        tested = meaning_of world
+        world.runs_tests = false
+        others = give tested.mistakes
+    meaning = meaning_of world
+    while count of others > 0
+        mistake = remove at 0 from changing others
+        add give mistake to changing meaning.mistakes
+    if count of meaning.mistakes > 0
+        for mistake in in_order copy of meaning.mistakes
+            complain (rendered mistake in world.sources with is_json)
         return 1
-    return 0
+    if words[0] is "check", return 0
+    if words[0] is "llvm" and count of words is 3
+        options = Options(path: copy of path, is_json: is_json)
+        lowered = lower_program give meaning.program with give meaning.frees in give meaning.types
+        machine = new_machine give lowered.program with give lowered.types in give world.sources by give options
+        save (llvm_text machine) to words[2] otherwise fail
+        return 0
+    fail "{usage}"
 
-# What the stages after the parser find wrong. Each needs the one before it to be content.
-to mistakes_in world: World returns List of Report
+# A program after the stages that look for mistakes.
+thing Meaning
+    program: TypedProgram
+    types: Types
+    # What each function has to free, the top level first.
+    frees: List of Frees = []
+    mistakes: List of Report = []
+
+# Each stage needs the one before it to be content.
+to meaning_of world: World returns Meaning
     checked = check_program world
-    if count of checked.errors > 0, return checked.errors
+    if count of checked.errors > 0
+        return Meaning(program: give checked.program, types: give checked.types, mistakes: give checked.errors)
     view = View(types: give checked.types, sources: copy of world.sources)
     mistakes: List of Report = []
-    look_for_mistakes checked.program.main in view to changing mistakes
+    frees: List of Frees = []
+    look_for_mistakes checked.program.main in view to changing mistakes into changing frees
     for body in checked.program.functions
-        look_for_mistakes body in view to changing mistakes
-    return mistakes
+        look_for_mistakes body in view to changing mistakes into changing frees
+    return Meaning(program: give checked.program, types: give view.types, frees: give frees, mistakes: give mistakes)
 
-to look_for_mistakes body: Body in view: View to changing mistakes: List of Report
+to look_for_mistakes body: Body in view: View to changing mistakes: List of Report into changing frees: List of Frees
     owned = check_ownership of body in view
     rounds = check_parallel of body with view.types
     while count of owned.errors > 0
@@ -68,6 +97,7 @@ to look_for_mistakes body: Body in view: View to changing mistakes: List of Repo
     while count of rounds > 0
         mistake = remove at 0 from changing rounds
         add give mistake to changing mistakes
+    add give owned.frees to changing frees
 
 # What the later stages look at, from a program that was read.
 to new_world take loader: Loader about take program: Program in file: Int returns World

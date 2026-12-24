@@ -181,12 +181,6 @@ to owned_place of value: Typed returns OwnedPlace or nothing
             return place
         else, return nothing
 
-# Whether it is an existing value, or part of one, and not a new one.
-public to is_place value: Typed returns Bool
-    match value.kind
-        TypedLocal or TypedFieldOf or TypedItem or TypedEntryOf or TypedInside, return true
-        else, return false
-
 # Adds a place to those that are empty.
 to add_empty place: OwnedPlace by given: Given to changing empty: List of EmptyPlace
     kept: List of EmptyPlace = []

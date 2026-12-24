@@ -1,0 +1,438 @@
+# The program in small steps, in blocks that end by going to other blocks. Every check and
+# every free is written out. This knows nothing about the machine the program runs on.
+
+use text
+use "source.flowt"
+use "tree.flowt"
+use "types.flowt"
+use "wide.flowt"
+
+public thing LowProgram
+    # The first one is the top level, where the program starts.
+    functions: List of LowFunction
+    # Text known while compiling.
+    letters: List of Text
+    # Places where the program can stop with an error.
+    stops: List of Stop
+    # The types of the constants that have a place of their own.
+    constants: List of Int
+    # In a library for C programs, the functions that they can call.
+    exports: List of Int
+    # Whether it gives functions to C, which can call them on any thread.
+    gives_functions: Bool = false
+
+public thing Stop
+    reason: StopReason
+    span: Span
+
+public choice StopReason
+    # The answer doesn't fit in this type.
+    Overflow
+        type: Int
+    # The right side of "//" or "%" is zero.
+    DividesByZero
+        math: Math
+    # Functions kept calling each other until the stack was nearly full.
+    NoRoom
+    # The list has no item at this position.
+    NotInList
+    # The number doesn't fit in this type.
+    DoesNotFit
+        type: Int
+    # The list is empty, and this needs an item.
+    EmptyList
+        which: BuiltIn
+    # The program itself says "fail", with a reason.
+    Failed
+    # The program itself says why, in a sentence for the person who runs it.
+    Finished
+    # Something in a test isn't true.
+    Untrue
+
+public thing LowFunction
+    name: Text
+    # The slots its arguments go into.
+    parameters: List of LowParameter
+    # The type of the value it returns. For a function that can fail that is whether it
+    # failed.
+    result: Int
+    # Where the caller wants what isn't returned as a value: a result that is too large for
+    # one, or any result of a function that can fail, and then the reason. Only the one that
+    # goes with how it ended has something.
+    result_slots: List of Int
+    slots: List of SlotInfo
+    # How many values its steps make.
+    values: Int
+    blocks: List of LowBlock
+    # Set for a function in every cycle of calls. It checks how much room is left before a
+    # call that goes on with the cycle, so endless recursion stops with an error.
+    checks_room: Int or nothing = nothing
+    # Functions have the same number if each of them can lead to the others.
+    cycle: Int = 0
+
+public thing LowParameter
+    slot: Int
+    mode: Mode
+
+# A slot is a place in memory that holds one value.
+public thing SlotInfo
+    type: Int
+    # The slot is a place inside something else: the caller's value, or part of a list or
+    # thing. A view is set once, by the step that finds the place.
+    is_view: Bool
+
+public thing LowBlock
+    steps: List of Step = []
+    # Without one it never gets there.
+    end: End or nothing = nothing
+
+public choice End
+    GoesTo
+        block: Int
+    GoesEither
+        condition: Operand
+        yes: Int
+        no: Int
+    # Results that aren't values are in the result slots of the function.
+    GivesBack
+        value: Operand or nothing
+    # Never runs.
+    NeverEnds
+
+# A number, a Bool, a function or a handle. Everything larger stays in its slot.
+public choice Operand
+    # The result of a step, which never changes.
+    ValueOf
+        value: Int
+    WholeOf
+        number: Wide
+    DecimalOf
+        number: Float
+    BoolOf
+        value: Bool
+
+# The value that a step makes is called "made", and the slot it fills or finds "place".
+public choice Step
+    LoadValue
+        made: Int
+        source: Int
+    StoreValue
+        place: Int
+        value: Operand
+    # Whole-number math, which stops the program if it has no right answer.
+    WholeMath
+        made: Int
+        math: Math
+        type: Int
+        left: Operand
+        right: Operand
+        # Missing when the answer is known to fit.
+        overflow: Int or nothing
+        # Only for "//" and "%", and missing when the right side is known not to be zero.
+        zero: Int or nothing
+        # Neither side can be below zero.
+        never_negative: Bool
+    DecimalMath
+        made: Int
+        math: Math
+        type: Int
+        left: Operand
+        right: Operand
+    # Adds one to a whole number that is known to have room.
+    CountUp
+        made: Int
+        type: Int
+        source: Operand
+    NegateValue
+        made: Int
+        type: Int
+        source: Operand
+    NotValue
+        made: Int
+        source: Operand
+    # Any number as another type of number.
+    ConvertValue
+        made: Int
+        type: Int
+        source: Operand
+        source_type: Int
+        # Missing when the number is known to fit.
+        too_large: Int or nothing
+    TakeRoot
+        made: Int
+        type: Int
+        source: Operand
+    CompareValues
+        made: Int
+        compare: Compare
+        type: Int
+        left: Operand
+        right: Operand
+    # Whether a whole number is no further from zero than "small_most". What comes after a
+    # yes needs fewer checks.
+    IsSmallNumber
+        made: Int
+        type: Int
+        number: Operand
+    StopIf
+        condition: Operand
+        stop: Int
+    # Stops the program with the text in this slot as the reason.
+    StopWith
+        stop: Int
+        reason: Int
+    # Whether a value that may be missing is there.
+    AskThere
+        made: Int
+        maybe: Int
+    # Says whether a value that may be missing is there. The value itself goes inside.
+    SetThere
+        maybe: Int
+        there: Bool
+    # Finds the value in one that may be missing.
+    FindInside
+        place: Int
+        maybe: Int
+    # Finds a value that is in memory of its own. A new one gets that memory first.
+    FindApart
+        place: Int
+        source: Int
+        is_new: Bool
+    # Frees only that memory, because the value itself is gone.
+    FreeApart
+        slot: Int
+    # Whether a choice has one of these shapes.
+    AskShape
+        made: Int
+        choice_slot: Int
+        shapes: List of Int
+    # Makes a map or a set without anything in it.
+    MakeMap
+        place: Int
+    # Finds the value with this key in a map. If there is none, it finds a place that has
+    # nothing.
+    FindEntry
+        place: Int
+        map: Int
+        key: Int
+    # Moves a value into a map, which makes a copy of the key if it is new. If the value
+    # isn't there, this takes out the key.
+    StoreInMap
+        map: Int
+        key: Int
+        value: Int
+    # Moves a value into a set.
+    AddToSet
+        set: Int
+        item: Int
+    # Takes a value out of a set.
+    TakeFromSet
+        set: Int
+        item: Int
+    # Finds the next key at or after the position in a slot, and what goes with it. Moves
+    # that position on.
+    NextEntry
+        # Whether there was one.
+        made: Int
+        map: Int
+        position: Int
+        key: Int
+        value: Int or nothing
+    # Gives a choice its shape. The fields are built after that.
+    SetShape
+        choice_slot: Int
+        shape: Int
+    # Finds the place of a constant.
+    FindConstant
+        place: Int
+        constant_number: Int
+    # Whether two values that are made of parts have the same parts.
+    AreEqual
+        made: Int
+        left: Int
+        right: Int
+    # Whether a list has an item that is equal to this value, or a text has this text in it.
+    AskIn
+        made: Int
+        wanted: Int
+        within: Int
+    # Finds the letter that starts at the position in a slot, and moves that to the next one.
+    # The letter still belongs to the text.
+    NextLetter
+        # Whether there was one.
+        made: Int
+        page: Int
+        position: Int
+        letter: Int
+    # Calls a function of the runtime, which is written in C.
+    CallRuntime
+        # Nothing for a function that returns no value.
+        made: Int or nothing
+        type: Int
+        results: List of Int
+        function: Text
+        arguments: List of LowArgument
+    # Calls any other function in C, with values the way C has them.
+    CallC
+        made: Int or nothing
+        type: Int
+        # Where a result goes that isn't one value.
+        result: Int or nothing
+        function: Text
+        arguments: List of LowArgument
+    # Which of two texts comes first: below zero for the left one, above zero for the right
+    # one, and zero if they are the same.
+    OrderTexts
+        made: Int
+        left: Int
+        right: Int
+    CallFunction
+        # Where a result that is a value goes.
+        made: Int or nothing
+        # Where the result slots of the function are.
+        results: List of Int
+        function: Int
+        arguments: List of LowArgument
+    # Makes a value of this type from a function of the program.
+    FunctionValue
+        made: Int
+        function: Int
+        type: Int
+    # Calls the function in a value. The rest is as for any call.
+    CallValue
+        made: Int or nothing
+        results: List of Int
+        function: Operand
+        # The type of the function.
+        type: Int
+        # The type of the value that it makes.
+        result: Int
+        arguments: List of LowArgument
+    # Calls a function for each round of a parallel loop, on several threads. After the
+    # arguments it gets the places of new lists, one for each of "added", and then the
+    # number of its round. What it puts in those lists goes to the end of the ones in
+    # "added", in the order of the rounds.
+    RunRounds
+        # For names in the code that this becomes. No other one has it here.
+        number: Int
+        function: Int
+        first: Operand
+        last: Operand
+        # The type of the numbers of the rounds.
+        type: Int
+        arguments: List of LowArgument
+        added: List of Int
+    # Points a slot at letters built into the program.
+    PointAtLetters
+        place: Int
+        letters: Int
+    BuildText
+        place: Int
+        pieces: List of LowPiece
+    # Adds to the end of a text. None of the pieces is part of it.
+    AddToText
+        place: Int
+        pieces: List of LowPiece
+    # Finds a field of a thing.
+    FindField
+        place: Int
+        whole: Int
+        field: Int
+    # Finds an item of a list.
+    FindItem
+        place: Int
+        list: Int
+        position: Operand
+        position_type: Int
+        # Missing when the position is known to be in the list.
+        outside: Int or nothing
+    # Makes a list with this many items, which are then built in their places.
+    MakeList
+        place: Int
+        size: Int
+    CountItems
+        made: Int
+        list: Int
+    # Makes a list one item longer, and finds the place of the new item.
+    AddItem
+        place: Int
+        list: Int
+    # Closes the gap that an item leaves when it moves out of its list.
+    CloseGap
+        list: Int
+        item: Int
+    # Copies a value and everything in it.
+    CopyValue
+        place: Int
+        source: Int
+    # Moves a value. The old slot no longer owns anything.
+    MoveValue
+        place: Int
+        source: Int
+    # Frees everything a value holds.
+    FreeValue
+        slot: Int
+    # Writes one line of output.
+    PrintOut
+        pieces: List of LowPiece
+
+# Numbers up to this are small. Two sums of two of them can still be multiplied.
+public constant small_most = 1073741824
+
+public choice LowArgument
+    PassValue
+        value: Operand
+        type: Int
+    # Where the value is. What the function does with it is in its parameters.
+    PassPlace
+        slot: Int
+    # How large a value of this type is, and how to compare two of them if that is needed.
+    # Only for functions in C.
+    PassType
+        type: Int
+        compares: Bool
+
+public choice LowPiece
+    ShowLetters
+        letters: Int
+    ShowValue
+        value: Operand
+        type: Int
+    # A decimal number shown with this many decimals.
+    ShowRounded
+        value: Operand
+        type: Int
+        decimals: Int
+    ShowText
+        slot: Int
+    # A list or a thing, shown the way it is written in code.
+    ShowParts
+        slot: Int
+
+# Whether it answers visitors of a web site, and goes on when an answer stops.
+public to is_guarded program: LowProgram returns Bool
+    return calls_runtime program with "flowt_net_guarded"
+
+# Whether it calls a function of the runtime whose name starts like this.
+public to calls_runtime program: LowProgram with start: Text returns Bool
+    for function in program.functions
+        for block in function.blocks
+            for step in block.steps
+                if step is CallRuntime
+                    if starts step.function with start, return true
+    return false
+
+# Whether it has a parallel loop, and so more than one thread.
+public to is_parallel program: LowProgram returns Bool
+    for function in program.functions
+        for block in function.blocks
+            for step in block.steps
+                if step is RunRounds, return true
+    return false
+
+public to calls_c program: LowProgram returns Bool
+    for function in program.functions
+        for block in function.blocks
+            for step in block.steps
+                if step is CallC, return true
+    return false

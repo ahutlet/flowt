@@ -1,0 +1,491 @@
+# Functions that copy, free, compare and show values made of parts, one for each type that
+# needs it.
+
+use text
+use "llvm_types.flowt"
+use "tree.flowt"
+use "types.flowt"
+
+# What can be done with a value made of parts. The order decides what is written first.
+public choice Action
+    Copies
+    Frees
+    Equals
+    # Adds it to a text, the way it is written in code.
+    Shows
+    # Works out a number for a map to find it by.
+    Hashes
+    # Which of two comes first.
+    Orders
+    # Not a function, but a constant that says what a type is made of.
+    Describes
+
+constant actions = [Copies, Frees, Equals, Shows, Hashes, Orders, Describes]
+
+# More than there are types in any program.
+constant most_types = 1000000000
+
+to action_name of what: Action returns Text
+    match what
+        Copies, return "copy"
+        Frees, return "free"
+        Equals, return "equal"
+        Shows, return "show"
+        Hashes, return "hash"
+        Orders, return "order"
+        Describes, return "described"
+
+# Asks for the function that does this to one value of a type.
+public to ask_for what: Action about type: Int in changing writer: Writer
+    number = 0
+    for i, action in actions
+        if action is what, number = i * most_types + type
+    if number is in writer.known, return
+    add number to changing writer.known
+    add number to changing writer.waiting
+
+# The function that does this to one value of a type, given pointers to it.
+public to helper what: Action about type: Int in changing writer: Writer returns Text
+    ask_for what about type in changing writer
+    return "@{action_name of what}.{type}"
+
+# The call that does this to one value. The values are pointers, such as "ptr %a, ptr %b".
+public to action_call what: Action about type: Int with values: Text in machine: Machine by changing writer: Writer returns Text
+    result = "void"
+    if what is Equals, result = "i1"
+    if what is Hashes or what is Orders, result = "i64"
+    name = action_name of what
+    kind = kind_of type in machine.types
+    match kind
+        TextKind, return "call {result} @flowt_text_{name}({values})"
+        ListKind
+            # Without a function for its items, a list is one piece of memory.
+            for_items = "null"
+            if not ((what is Copies or what is Frees) and copies_freely kind.item in machine.types)
+                does = helper what about kind.item in changing writer
+                for_items = give does
+            return "call {result} @flowt_list_{name}({values}, {size_words kind.item in machine}, ptr {for_items})"
+        ApartKind
+            does = helper what about kind.inner in changing writer
+            return "call {result} @flowt_apart_{name}({values}, {size_words kind.inner in machine}, ptr {does})"
+        MapKind or SetKind
+            ask_for Hashes about type in changing writer
+            return "call {result} @flowt_map_{name}({values}, ptr {map_words type})"
+        else
+            is_other = true
+    if what is Copies and copies_freely type in machine.types
+        return "call void @llvm.memcpy.p0.p0.i64({values}, {size_words type in machine}, i1 false)"
+    does = helper what about type in changing writer
+    return "call {result} {does}({values})"
+
+# The constant that says what is in a map or a set, and what to do with that.
+public to map_words type: Int returns Text
+    return "@map.{type}"
+
+# The type of one entry: its hash, its key, and its value for a map.
+public to entry_type type: Int in machine: Machine returns Text
+    kind = kind_of type in machine.types
+    if kind is MapKind
+        return "{{ i64, {machine.names[kind.key]}, {machine.names[known_maybe kind.value in machine.types]} }}"
+    if kind is SetKind, return "{{ i64, {machine.names[kind.item]} }}"
+    return ""
+
+# Where a part starts, in bytes, for LLVM to work out.
+to offset_words type: Text at place: Int returns Text
+    return "i64 ptrtoint (ptr getelementptr ({type}, ptr null, i32 0, i32 {place}) to i64)"
+
+# Defines what "map_words" names, which is MapKind in runtime/flowt.c.
+to write_map_kind type: Int in machine: Machine with changing writer: Writer
+    entry = entry_type type in machine
+    kind = kind_of type in machine.types
+    key = 0
+    value: Int or nothing = nothing
+    if kind is MapKind
+        key = kind.key
+        value = known_maybe kind.value in machine.types
+    if kind is SetKind, key = kind.item
+    parts = [
+        "i64 ptrtoint (ptr getelementptr ({entry}, ptr null, i64 1) to i64)",
+        offset_words entry at 1,
+    ]
+    if value is nothing
+        add "i64 0" to changing parts
+        add (size_words key in machine) to changing parts
+        add "i64 0" to changing parts
+    else
+        add (offset_words entry at 2) to changing parts
+        add (size_words key in machine) to changing parts
+        add (size_words value in machine) to changing parts
+    for what in [Hashes, Equals, Copies, Frees, Shows]
+        does = pointer_to what about key in machine by changing writer
+        add give does to changing parts
+    for what in [Equals, Copies, Frees, Shows]
+        does = "ptr null"
+        if value is not nothing
+            found = pointer_to what about value in machine by changing writer
+            does = give found
+        add give does to changing parts
+    has_number_keys = 0
+    key_kind = kind_of key in machine.types
+    if key_kind is WholeKind
+        if key_kind.bits is 64, has_number_keys = 1
+    add "i64 {has_number_keys}" to changing parts
+    put "\n{map_words type} = internal constant %MapKind {{ {joined from parts with ", "} }}" to changing writer
+
+# The function that does this to a value, or none if that is only its memory.
+to pointer_to what: Action about type: Int in machine: Machine by changing writer: Writer returns Text
+    if (what is Copies or what is Frees) and copies_freely type in machine.types
+        return "ptr null"
+    does = helper what about type in changing writer
+    return "ptr {does}"
+
+to described_part type: Int in changing writer: Writer returns Text
+    does = helper Describes about type in changing writer
+    return "ptr {does}"
+
+# Defines what a type is made of, for JSON. That is Description in runtime/json.c.
+to describe type: Int in machine: Machine with changing writer: Writer
+    me = "@described.{type}"
+    item = "ptr null"
+    value = "ptr null"
+    map_kind = "ptr null"
+    detail = "i64 0"
+    # In the order of the names in C.
+    what = 11
+    kind = kind_of type in machine.types
+    match kind
+        WholeKind
+            what = 1
+            if kind.is_signed, what = 0
+        DecimalKind, what = 2
+        BoolKind, what = 3
+        TextKind, what = 4
+        ListKind
+            what = 5
+            part = described_part kind.item in changing writer
+            item = give part
+        MapKind
+            what = 6
+            part = described_part kind.key in changing writer
+            item = give part
+            part = described_part (known_maybe kind.value in machine.types) in changing writer
+            value = give part
+            ask_for Hashes about type in changing writer
+            map_kind = "ptr {map_words type}"
+        SetKind
+            what = 7
+            part = described_part kind.item in changing writer
+            item = give part
+            ask_for Hashes about type in changing writer
+            map_kind = "ptr {map_words type}"
+        MaybeKind
+            what = 8
+            part = described_part kind.inner in changing writer
+            item = give part
+            detail = offset_words machine.names[type] at 1
+        ThingKind, what = 9
+        ChoiceKind
+            what = 10
+            detail = "i64 8"
+            if (tag_of type in machine.types) is "i16", detail = "i64 2"
+        ApartKind
+            what = 12
+            part = described_part kind.inner in changing writer
+            item = give part
+        else, what = 11
+    # The names come first.
+    name_count = 0
+    fields: List of Text = []
+    shapes: List of Text = []
+    if what is 9 or what is 10
+        for i, field in machine.types.entries[type].fields
+            put "{me}.name.{name_count} = private unnamed_addr constant {letters_constant field.name}" to changing writer
+            place = field_place type at i in machine
+            part = described_part (kept_type of field) in changing writer
+            add "%FieldDescription {{ ptr {me}.name.{name_count}, i64 {size_of_text field.name}, {offset_words place.type at place.place}, {part} }}" to changing fields
+            name_count = name_count + 1
+    if what is 10
+        for shape in machine.types.entries[type].shapes
+            put "{me}.name.{name_count} = private unnamed_addr constant {letters_constant shape.name}" to changing writer
+            add "%ShapeDescription {{ ptr {me}.name.{name_count}, i64 {size_of_text shape.name}, i64 {shape.first}, i64 {shape.end - shape.first} }}" to changing shapes
+            name_count = name_count + 1
+    free_words = "ptr null"
+    if not (copies_freely type in machine.types)
+        does = helper Frees about type in changing writer
+        free_words = "ptr {does}"
+    field_list = described_list fields about "FieldDescription" at "{me}.fields" in changing writer
+    shape_list = described_list shapes about "ShapeDescription" at "{me}.shapes" in changing writer
+    put "{me} = internal constant %Description {{ i64 {what}, {size_words type in machine}, {detail}, {item}, {value}, {field_list}, i64 {count of fields}, {shape_list}, i64 {count of shapes}, {map_kind}, {free_words} }}" to changing writer
+
+to described_list parts: List of Text about what: Text at name: Text in changing writer: Writer returns Text
+    if count of parts is 0, return "ptr null"
+    put "{name} = internal constant [{count of parts} x %{what}] [{joined from parts with ", "}]" to changing writer
+    return "ptr {name}"
+
+# Writes everything that was asked for, and what that asks for.
+public to write_helpers in machine: Machine with changing writer: Writer
+    while count of writer.waiting > 0
+        next = 0
+        for i, number in writer.waiting
+            if number < writer.waiting[next], next = i
+        number = writer.waiting[next]
+        last = remove at (count of writer.waiting - 1) from changing writer.waiting
+        if next < count of writer.waiting, writer.waiting[next] = last
+        write_helper actions[number // most_types] about number % most_types in machine with changing writer
+
+# What a helper gets, and what it gives back.
+to parameters_of what: Action returns Text
+    if what is Frees or what is Hashes, return "ptr %a"
+    return "ptr %a, ptr %b"
+
+to result_of what: Action returns Text
+    if what is Equals, return "zeroext i1"
+    if what is Hashes or what is Orders, return "i64"
+    return "void"
+
+to write_helper what: Action about type: Int in machine: Machine with changing writer: Writer
+    if what is Describes
+        describe type in machine with changing writer
+        return
+    if what is Hashes and (key_of type in machine.types) is not nothing
+        # A map is never a key itself. This asks for what it needs.
+        write_map_kind type in machine with changing writer
+        return
+    put "\ndefine internal {result_of what} @{action_name of what}.{type}({parameters_of what}) nounwind{sanitize_words machine.options} {{" to changing writer
+    kind = kind_of type in machine.types
+    name = copy of machine.names[type]
+    is_one = is_single type in machine.types
+    if kind is ChoiceKind
+        write_choice what about type in machine with changing writer
+        return
+    if what is Shows and (is_one or kind is ThingKind)
+        write_show type in machine with changing writer
+        return
+    if kind is MaybeKind
+        write_maybe what about type by kind.inner in machine with changing writer
+        return
+    if is_one
+        match what
+            Hashes, write_single_hash type in machine with changing writer
+            Orders, write_single_order type in machine with changing writer
+            Equals
+                put "  %left = load {name}, ptr %a" to changing writer
+                put "  %right = load {name}, ptr %b" to changing writer
+                put "  %equal = {comparison Is about type in machine.types} {name} %left, %right" to changing writer
+                put "  ret i1 %equal\n}}" to changing writer
+            # Only lists and maps ask for these, for plain items.
+            Copies, put "  %value = load {name}, ptr %b\n  store {name} %value, ptr %a\n  ret void\n}}" to changing writer
+            else, put "  ret void\n}}" to changing writer
+        return
+    if kind is not ThingKind
+        call = action_call what about type with (parameters_of what) in machine by changing writer
+        match what
+            Equals, put "  %equal = {call}\n  ret i1 %equal\n}}" to changing writer
+            Hashes or Orders, put "  %result = {call}\n  ret i64 %result\n}}" to changing writer
+            else, put "  {call}\n  ret void\n}}" to changing writer
+        return
+    write_parts what about type from 0 to (count of machine.types.entries[type].fields) in machine with changing writer
+
+# The rest of a helper for a choice. It finds out the shape, and leaves the rest to a helper
+# for that shape.
+to write_choice what: Action about type: Int in machine: Machine with changing writer: Writer
+    tag = tag_of type in machine.types
+    values = parameters_of what
+    result = result_of what
+    # Copying and showing take the value second.
+    source = "a"
+    if what is Copies or what is Shows, source = "b"
+    put "  %shape = load {tag}, ptr %{source}{number_mark}" to changing writer
+    if what is Copies
+        put "  store {tag} %shape, ptr %a{number_mark}" to changing writer
+    if what is Equals
+        put "  %other = load {tag}, ptr %b{number_mark}" to changing writer
+        put "  %alike = icmp eq {tag} %shape, %other" to changing writer
+        put "  br i1 %alike, label %both, label %different" to changing writer
+        put "different:\n  ret i1 false\nboth:" to changing writer
+    if what is Hashes
+        wide = "%shape"
+        if tag is not "i64"
+            wide = "%wide"
+            put "  %wide = zext {tag} %shape to i64" to changing writer
+        put "  %first = call i64 @flowt_hash_whole(i64 {wide})" to changing writer
+    # Every shape shows its name, but only fields need anything else.
+    busy: List of Int = []
+    cases: List of Text = []
+    for i, shape in machine.types.entries[type].shapes
+        if what is Shows or shape.first < shape.end
+            add i to changing busy
+            add "{tag} {i}, label %shape{i}" to changing cases
+    put "  switch {tag} %shape, label %done [ {joined from cases with " "} ]" to changing writer
+    start = "@{action_name of what}.{type}"
+    for i in busy
+        match what
+            Equals, put "shape{i}:\n  %equal{i} = call {result} {start}.{i}({values})\n  ret i1 %equal{i}" to changing writer
+            Hashes, put "shape{i}:\n  %hash{i} = call {result} {start}.{i}({values})\n  %both{i} = call i64 @flowt_hash_both(i64 %first, i64 %hash{i})\n  ret i64 %both{i}" to changing writer
+            else, put "shape{i}:\n  call void {start}.{i}({values})\n  br label %done" to changing writer
+    match what
+        Equals, put "done:\n  ret i1 true\n}}" to changing writer
+        Hashes, put "done:\n  ret i64 %first\n}}" to changing writer
+        else, put "done:\n  ret void\n}}" to changing writer
+    for i in busy
+        put "\ndefine internal {result} {start}.{i}({values}) nounwind{sanitize_words machine.options} {{" to changing writer
+        shape = copy of machine.types.entries[type].shapes[i]
+        if what is Shows
+            write_shown_parts shape.name by "{type}.{i}" about type from shape.first to shape.end in machine with changing writer
+        else
+            write_parts what about type from shape.first to shape.end in machine with changing writer
+
+# The rest of a helper that goes through fields: all of a thing, or the ones of one shape.
+to write_parts what: Action about type: Int from first: Int to end: Int in machine: Machine with changing writer: Writer
+    # The hash of the fields before this one.
+    so_far = "0"
+    has_two = what is not Frees and what is not Hashes
+    for i in first to end - 1
+        kept = kept_type of machine.types.entries[type].fields[i]
+        if what is Frees and copies_freely kept in machine.types, continue
+        place = field_place type at i in machine
+        put "  %a{i} = getelementptr inbounds {place.type}, ptr %a, i32 0, i32 {place.place}" to changing writer
+        if has_two
+            put "  %b{i} = getelementptr inbounds {place.type}, ptr %b, i32 0, i32 {place.place}" to changing writer
+        name = copy of machine.names[kept]
+        is_one = is_single kept in machine.types
+        if what is Equals and is_one
+            put "  %left{i} = load {name}, ptr %a{i}" to changing writer
+            put "  %right{i} = load {name}, ptr %b{i}" to changing writer
+            put "  %equal{i} = {comparison Is about kept in machine.types} {name} %left{i}, %right{i}" to changing writer
+        else if what is Copies and is_one
+            put "  %value{i} = load {name}, ptr %b{i}" to changing writer
+            put "  store {name} %value{i}, ptr %a{i}" to changing writer
+        else
+            values = "ptr %a{i}"
+            if has_two, values = "ptr %a{i}, ptr %b{i}"
+            call = action_call what about kept with values in machine by changing writer
+            match what
+                Equals, put "  %equal{i} = {call}" to changing writer
+                Hashes, put "  %hash{i} = {call}\n  %both{i} = call i64 @flowt_hash_both(i64 {so_far}, i64 %hash{i})" to changing writer
+                else, put "  {call}" to changing writer
+        so_far = "%both{i}"
+        if what is Equals
+            put "  br i1 %equal{i}, label %same{i}, label %different\nsame{i}:" to changing writer
+    match what
+        Equals, put "  ret i1 true\ndifferent:\n  ret i1 false\n}}" to changing writer
+        Hashes, put "  ret i64 {so_far}\n}}" to changing writer
+        else, put "  ret void\n}}" to changing writer
+
+# The rest of the helper that compares two numbers.
+to write_single_order type: Int in machine: Machine with changing writer: Writer
+    name = copy of machine.names[type]
+    put "  %left = load {name}, ptr %a" to changing writer
+    put "  %right = load {name}, ptr %b" to changing writer
+    put "  %less = {comparison Less about type in machine.types} {name} %left, %right" to changing writer
+    put "  %more = {comparison Greater about type in machine.types} {name} %left, %right" to changing writer
+    put "  %after = zext i1 %more to i64" to changing writer
+    put "  %order = select i1 %less, i64 -1, i64 %after" to changing writer
+    put "  ret i64 %order\n}}" to changing writer
+
+# The rest of the helper that hashes one number or a Bool.
+to write_single_hash type: Int in machine: Machine with changing writer: Writer
+    name = copy of machine.names[type]
+    put "  %value = load {name}, ptr %a" to changing writer
+    call = "@flowt_hash_whole(i64 %wide)"
+    if name is "double"
+        call = "@flowt_hash_decimal(double %value)"
+    else if name is "float"
+        put "  %wide = fpext {name} %value to double" to changing writer
+        call = "@flowt_hash_decimal(double %wide)"
+    else if name is "i64"
+        call = "@flowt_hash_whole(i64 %value)"
+    else if name is "ptr"
+        put "  %wide = ptrtoint ptr %value to i64" to changing writer
+    else
+        put "  %wide = zext {name} %value to i64" to changing writer
+    put "  %hash = call i64 {call}\n  ret i64 %hash\n}}" to changing writer
+
+# The rest of a helper for a value that may be missing. Only what is there matters, because
+# the memory for what isn't can hold anything.
+to write_maybe what: Action about type: Int by inner: Int in machine: Machine with changing writer: Writer
+    name = copy of machine.names[type]
+    # Copying and showing take the value second.
+    source = "a"
+    values = "ptr %a.inside, ptr %b.inside"
+    if what is Copies or what is Shows, source = "b"
+    if what is Frees or what is Hashes, values = "ptr %a.inside"
+    if what is Shows, values = "ptr %a, ptr %b.inside"
+    put "  %there = load i1, ptr %{source}{number_mark}" to changing writer
+    if what is Copies
+        put "  store i1 %there, ptr %a{number_mark}" to changing writer
+    if what is Equals
+        put "  %other = load i1, ptr %b{number_mark}" to changing writer
+        put "  %alike = icmp eq i1 %there, %other" to changing writer
+        put "  br i1 %alike, label %both, label %different" to changing writer
+        put "different:\n  ret i1 false\nboth:" to changing writer
+    put "  br i1 %there, label %inside, label %missing\ninside:" to changing writer
+    for side in ["a", "b"]
+        if "%{side}.inside" is in values
+            put "  %{side}.inside = getelementptr inbounds {name}, ptr %{side}, i32 0, i32 1" to changing writer
+    if what is Equals and is_single inner in machine.types
+        inner_name = copy of machine.names[inner]
+        put "  %left = load {inner_name}, ptr %a.inside" to changing writer
+        put "  %right = load {inner_name}, ptr %b.inside" to changing writer
+        put "  %equal = {comparison Is about inner in machine.types} {inner_name} %left, %right" to changing writer
+        put "  ret i1 %equal\nmissing:\n  ret i1 true\n}}" to changing writer
+        return
+    call = action_call what about inner with values in machine by changing writer
+    match what
+        Equals, put "  %equal = {call}\n  ret i1 %equal\nmissing:\n  ret i1 true\n}}" to changing writer
+        Hashes, put "  %hash = {call}\n  ret i64 %hash\nmissing:\n  ret i64 1\n}}" to changing writer
+        Shows
+            letters = "@show.{type}.nothing"
+            put "  {call}\n  ret void\nmissing:\n  call void @flowt_text_add_letters(ptr %a, ptr {letters}, i64 7)\n  ret void\n}}\n{letters} = private unnamed_addr constant {letters_constant "nothing"}" to changing writer
+        else, put "  {call}\n  ret void\nmissing:\n  ret void\n}}" to changing writer
+
+# The rest of a helper that adds a number, a Bool or a thing at %b to the text at %a.
+to write_show type: Int in machine: Machine with changing writer: Writer
+    if is_pointer type in machine.types
+        write_shown_parts (name_of_type type in machine.types) by "{type}" about type from 0 to 0 in machine with changing writer
+        return
+    if not (is_single type in machine.types)
+        write_shown_parts (base_name type in machine.types) by "{type}" about type from 0 to (count of machine.types.entries[type].fields) in machine with changing writer
+        return
+    name = copy of machine.names[type]
+    put "  %value = load {name}, ptr %b" to changing writer
+    call = "bool(ptr %a, i1 zeroext %value)"
+    kind = kind_of type in machine.types
+    if kind is WholeKind
+        wide = "%value"
+        if kind.bits is not 64
+            extend = "zext"
+            if kind.is_signed, extend = "sext"
+            put "  %wide = {extend} {name} %value to i64" to changing writer
+            wide = "%wide"
+        call = "whole(ptr %a, i64 {wide}, i1 zeroext {kind.is_signed})"
+    if kind is DecimalKind
+        wide = "%value"
+        if kind.bits is 32
+            put "  %wide = fpext {name} %value to double" to changing writer
+            wide = "%wide"
+        call = "decimal(ptr %a, double {wide}, i1 zeroext {kind.bits is 32})"
+    put "  call void @flowt_text_add_{call}\n  ret void\n}}" to changing writer
+
+# Shows these fields after the name of their thing or shape. The number is for the names of
+# the letters, which nothing else may have.
+to write_shown_parts shown: Text by number: Text about type: Int from first: Int to end: Int in machine: Machine with changing writer: Writer
+    letters: List of Text = []
+    before = "{shown}("
+    if first is end
+        add_letters shown by number to changing letters in changing writer
+    for i in first to end - 1
+        place = field_place type at i in machine
+        add_letters "{before}{machine.types.entries[type].fields[i].name}: " by number to changing letters in changing writer
+        before = ", "
+        put "  %b{i} = getelementptr inbounds {place.type}, ptr %b, i32 0, i32 {place.place}" to changing writer
+        call = action_call Shows about (kept_type of machine.types.entries[type].fields[i]) with "ptr %a, ptr %b{i}" in machine by changing writer
+        put "  {call}" to changing writer
+    if first < end
+        add_letters ")" by number to changing letters in changing writer
+    put "  ret void\n}}\n{joined from letters with "\n"}" to changing writer
+
+to add_letters shown: Text by number: Text to changing letters: List of Text in changing writer: Writer
+    name = "@shown.{number}.{count of letters}"
+    put "  call void @flowt_text_add_letters(ptr %a, ptr {name}, i64 {size_of_text shown})" to changing writer
+    add "{name} = private unnamed_addr constant {letters_constant shown}" to changing letters

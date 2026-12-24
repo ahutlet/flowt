@@ -1,0 +1,1032 @@
+# Writes the small steps of a program as text for LLVM. The functions it calls are in
+# runtime/flowt.c.
+
+use lists
+use text
+use "errors.flowt"
+use "llvm_parts.flowt"
+use "llvm_runtime.flowt"
+use "llvm_types.flowt"
+use "source.flowt"
+use "steps.flowt"
+use "tree.flowt"
+use "types.flowt"
+use "wide.flowt"
+
+# What the marks behind loads and stores mean.
+constant mark_lines = "!0 = !{{!2, !2, i64 0}}\n!1 = !{{!3, !3, i64 0}}\n!2 = !{{!\"list header\", !4}}\n!3 = !{{!\"number or Bool\", !4}}\n!4 = !{{!\"Flowt\"}}\n"
+
+public to new_machine take program: LowProgram with take types: Types in take sources: Sources by take options: Options returns Machine
+    guarded = is_guarded program
+    names = machine_names types
+    return Machine(
+        program: give program,
+        types: give types,
+        sources: give sources,
+        options: give options,
+        is_guarded: guarded,
+        names: give names,
+        position_mark: letter from 57344 otherwise "",
+        count_mark: letter from 57345 otherwise "",
+        reason_mark: letter from 57346 otherwise "",
+    )
+
+# The whole program.
+public to llvm_text machine: Machine returns Text
+    writer = Writer(globals: runtime_declarations)
+    # Each thread has a stack of its own.
+    is_each = ""
+    if is_parallel machine.program or machine.program.gives_functions
+        is_each = "thread_local "
+    put_global "@flowt_stack_limit = external {is_each}global ptr" to changing writer
+    # Two libraries in one program each have their own.
+    hidden = ""
+    if machine.options.library is not nothing, hidden = "hidden "
+    write_message "E0903" at "memory" about "The program ran out of memory, so it stopped." by hidden in machine with changing writer
+    write_message "E0904" at "output" about "The program's output couldn't be written, so it stopped." by hidden in machine with changing writer
+    write_message "E0909" at "nested" about "Lists are inside each other too deeply to follow, so the program stopped." by hidden in machine with changing writer
+    for type in 0 to count of machine.types.entries - 1
+        kind = kind_of type in machine.types
+        if (kind is ThingKind or kind is ChoiceKind) and not (is_open type in machine.types)
+            write_type type in machine with changing writer
+    for i, type in machine.program.constants
+        put_global "@constant{i} = internal global {machine.names[type]} zeroinitializer" to changing writer
+    for i, letters in machine.program.letters
+        put_global "@letters{i} = private unnamed_addr constant {letters_constant letters}" to changing writer
+    for i in 0 to count of machine.program.functions - 1
+        writer.function = i
+        writer.stops = []
+        writer.traps = false
+        writer.extra = 0
+        write_function machine.program.functions[i] in machine with changing writer
+    if machine.options.library is not nothing
+        for function in machine.program.exports
+            write_export machine.options.library about function in machine with changing writer
+        declare "ptr @flowt_c_text(ptr)" in changing writer
+        declare "void @flowt_c_free(ptr)" in changing writer
+        declare "void @flowt_c_text_back(ptr, ptr)" in changing writer
+    write_helpers in machine with changing writer
+    declared: List of Text = []
+    for function in writer.declared
+        add copy of function to changing declared
+    for function in sorted of declared
+        put_global "declare {function}" to changing writer
+    return "{writer.globals}{writer.page}\n{mark_lines}"
+
+# Writes one line before the functions.
+to put_global line: Text to changing writer: Writer
+    writer.globals = "{writer.globals}{line}\n"
+
+# An error that the runtime writes itself.
+to write_message code: Text at name: Text about message: Text by hidden: Text in machine: Machine with changing writer: Writer
+    message_text = rendered_without_line code about machine.options.path with message by machine.options.is_json
+    put_global "@flowt_{name}_message = {hidden}constant {letters_constant message_text}" to changing writer
+    put_global "@flowt_{name}_message_length = {hidden}constant i64 {size_of_text message_text}" to changing writer
+
+# The function that C calls. It turns text from C into text of Flowt, and back.
+to write_export library: Text about number: Int in machine: Machine with changing writer: Writer
+    function = copy of machine.program.functions[number]
+    taken: List of Text = []
+    passed: List of Text = []
+    before = ""
+    after = ""
+    returns_text = count of function.result_slots > 0
+    if returns_text
+        before = "  %result = alloca %Text\n"
+        add "ptr %result" to changing passed
+    for i, parameter in function.parameters
+        type = function.slots[parameter.slot].type
+        if type is text_type
+            add "ptr %a{i}" to changing taken
+            add "ptr %t{i}" to changing passed
+            before = "{before}  %t{i} = alloca %Text\n  call void @flowt_c_text_back(ptr %t{i}, ptr %a{i})\n"
+            after = "{after}  call void @flowt_text_free(ptr %t{i})\n"
+            continue
+        shown = "ptr"
+        extended = ""
+        if is_single type in machine.types and parameter.mode is not Change
+            shown = copy of machine.names[type]
+            extended = extension type in machine.types
+        add "{shown} %a{i}" to changing taken
+        add "{shown}{extended} %a{i}" to changing passed
+    name = "@f{number}.{function.name}"
+    arguments = joined from passed with ", "
+    result = copy of machine.names[function.result]
+    given = "{trimmed of (extension function.result in machine.types)} {result}"
+    call = "  %value = call {result} {name}({arguments})\n"
+    last = "  ret {result} %value"
+    if returns_text
+        given = "ptr"
+        call = "  call void {name}({arguments})\n  %text = call ptr @flowt_c_text(ptr %result)\n  call void @flowt_text_free(ptr %result)\n"
+        last = "  ret ptr %text"
+    else if function.result is nothing_type
+        given = "void"
+        call = "  call void {name}({arguments})\n"
+        last = "  ret void"
+    put "\ndefine {given} @{library}_{function.name}({joined from taken with ", "}) nounwind {{\n{before}{call}{after}{last}\n}}" to changing writer
+
+# Stops
+
+# What a person sees when the program stops.
+to explained stop: Stop in machine: Machine returns Report
+    match stop.reason
+        Overflow
+            return Report(code: "E0901", span: stop.span, message: "The answer doesn't fit in {with_article stop.reason.type in machine.types}, so the program stopped. {limit_words stop.reason.type in machine.types}")
+        DoesNotFit
+            return Report(code: "E0907", span: stop.span, message: "This number doesn't fit in {with_article stop.reason.type in machine.types}, so the program stopped. {limit_words stop.reason.type in machine.types}")
+        NotInList
+            return Report(code: "E0906", span: stop.span, message: "This asks for item {machine.position_mark} of a list that holds {machine.count_mark}, so the program stopped. The first item is number 0.")
+        EmptyList
+            what = "largest number"
+            if stop.reason.which is Average, what = "average"
+            if stop.reason.which is Smallest, what = "smallest number"
+            return Report(code: "E0908", span: stop.span, message: "This list is empty, so it has no {what}, and the program stopped.", fix: "check that the \"count of\" the list is not 0 first.")
+        DividesByZero
+            return Report(code: "E0902", span: stop.span, message: "This divides by zero, which has no answer, so the program stopped.", fix: "check that the number after {math_symbol of stop.reason.math} is not 0 first.")
+        NoRoom
+            return Report(code: "E0905", span: stop.span, message: "{source_of stop.span in machine.sources} kept calling itself until there was no room left, so the program stopped.", fix: "make sure there is always a point where it stops calling itself, or use a loop.")
+        Failed or Finished
+            return Report(code: "E0910", span: stop.span, message: "The program stopped: {machine.reason_mark}")
+        Untrue
+            return Report(code: "E0911", span: stop.span, message: copy of machine.reason_mark)
+
+# How far a type of number goes, as a sentence.
+to limit_words type: Int in types: Types returns Text
+    name = capital of (with_article type in types)
+    limits = limits_of type in types
+    if limits is nothing, return "{name} goes up to about 3.4e38."
+    return "{name} goes from {wide_text of limits.low} to {wide_text of limits.high}."
+
+# A message without the last of these marks, and where that was, in bytes.
+thing CutMessage
+    message: Text
+    place: Int
+
+to without_mark mark: Text in message: Text returns CutMessage
+    pieces = parts of message by mark
+    last = remove at (count of pieces - 1) from changing pieces
+    before = joined from pieces with mark
+    return CutMessage(message: "{before}{last}", place: size_of_text before)
+
+to put_stop number: Int with message: Text to changing writer: Writer
+    put_global "@stop{number} = private unnamed_addr constant {letters_constant message}" to changing writer
+
+to write_stops in machine: Machine with changing writer: Writer
+    stops = give writer.stops
+    writer.stops = []
+    for needed in stops
+        message = rendered (explained machine.program.stops[needed.stop] in machine) in machine.sources with machine.options.is_json
+        put "stop{needed.stop}:" to changing writer
+        if needed.item is nothing
+            put "  call void @flowt_stop(ptr @stop{needed.stop}, i64 {size_of_text message})" to changing writer
+        else
+            # Both come after the source line, which could have them too.
+            counted = without_mark machine.count_mark in message
+            cut = without_mark machine.position_mark in counted.message
+            count_place = counted.place - size_of_text machine.position_mark
+            message = copy of cut.message
+            put "  call void @flowt_stop_item(ptr @stop{needed.stop}, i64 {size_of_text message}, i64 {cut.place}, i64 {count_place}, i64 {needed.item.position}, i1 zeroext {needed.item.has_sign}, i64 {needed.item.size})" to changing writer
+        put "  unreachable" to changing writer
+        put_stop needed.stop with message to changing writer
+
+# Goes to the block for a stop when the condition holds.
+to stop_if condition: Text to stop: Int at go_on: Text with changing writer: Writer
+    add NeededStop(stop: stop) to changing writer.stops
+    go_to_stop condition to stop at go_on with changing writer
+
+to go_to_stop condition: Text to stop: Int at go_on: Text with changing writer: Writer
+    put "  br i1 {condition}, label %stop{stop}, label %{go_on}" to changing writer
+    put "{go_on}:" to changing writer
+
+# Stops when the condition holds. Without a stop it can't, and with the memory checker a
+# trap makes sure of that.
+to stop_or_trap condition: Text to stop: Int or nothing at go_on: Text with changing writer: Writer
+    if stop is nothing
+        trap_when condition at go_on with changing writer
+    else
+        stop_if condition to stop at go_on with changing writer
+
+to trap_when condition: Text at go_on: Text with changing writer: Writer
+    writer.traps = true
+    declare "void @llvm.trap()" in changing writer
+    put "  br i1 {condition}, label %trap, label %{go_on}" to changing writer
+    put "{go_on}:" to changing writer
+
+# Functions
+
+# The name of a function. The runtime calls the first one.
+to function_name number: Int in machine: Machine returns Text
+    if number is 0, return "@flowt_{machine.program.functions[number].name}"
+    return "@f{number}.{machine.program.functions[number].name}"
+
+# What a function says about its own result.
+to result_words type: Int in machine: Machine returns Text
+    extended = extension type in machine.types
+    if extended is "", return copy of machine.names[type]
+    return "{trimmed of extended} {machine.names[type]}"
+
+to write_function function: LowFunction in machine: Machine with changing writer: Writer
+    # The ownership checker made sure of what these promise. A caller always gives each
+    # result a new place, nothing else in a call can use what is changed or taken, and
+    # nobody writes to what is looked at.
+    parameters: List of Text = []
+    for slot in function.result_slots
+        add "ptr noalias %s{slot}" to changing parameters
+    for parameter in function.parameters
+        if not function.slots[parameter.slot].is_view
+            add "{machine.names[function.slots[parameter.slot].type]} %p{parameter.slot}" to changing parameters
+        else if parameter.mode is Look
+            add "ptr noalias readonly %s{parameter.slot}" to changing parameters
+        else
+            add "ptr noalias %s{parameter.slot}" to changing parameters
+    # Nothing outside the program calls the others.
+    scope = "internal "
+    if writer.function is 0
+        scope = ""
+        if machine.options.library is not nothing, scope = "hidden "
+    put "\ndefine {scope}{result_words function.result in machine} {function_name writer.function in machine}({joined from parameters with ", "}) nounwind{sanitize_words machine.options} {{\nentry:" to changing writer
+    for i, slot in function.slots
+        if not slot.is_view
+            put "  %s{i} = alloca {machine.names[slot.type]}" to changing writer
+    if function.checks_room is not nothing and machine.options.sanitizer is Unwatched
+        put "  %here = alloca i8" to changing writer
+    for parameter in function.parameters
+        if not function.slots[parameter.slot].is_view
+            put "  store {machine.names[function.slots[parameter.slot].type]} %p{parameter.slot}, ptr %s{parameter.slot}" to changing writer
+    for block in function.blocks
+        for step in block.steps
+            if step is not RunRounds, continue
+            put "  %context{step.number} = alloca {context_type step in machine}" to changing writer
+            put "  %added{step.number} = alloca [{count of step.added} x {{ ptr, i64 }}]" to changing writer
+    put "  br label %b0" to changing writer
+    for i, block in function.blocks
+        put "b{i}:" to changing writer
+        for step in block.steps
+            write_step step from function in machine with changing writer
+        if block.end is nothing
+            put "  unreachable" to changing writer
+            continue
+        match block.end
+            GoesTo, put "  br label %b{block.end.block}" to changing writer
+            GoesEither, put "  br i1 {operand_words block.end.condition about bool_type in machine}, label %b{block.end.yes}, label %b{block.end.no}" to changing writer
+            GivesBack
+                if block.end.value is nothing
+                    put "  ret void" to changing writer
+                else
+                    put "  ret {machine.names[function.result]} {operand_words block.end.value about function.result in machine}" to changing writer
+            NeverEnds, put "  unreachable" to changing writer
+    write_stops in machine with changing writer
+    if writer.traps
+        put "trap:\n  call void @llvm.trap()\n  unreachable" to changing writer
+    put "}}" to changing writer
+
+# A name that nothing else in this function has.
+to extra_name in changing writer: Writer returns Text
+    writer.extra = writer.extra + 1
+    return "%x{writer.extra}"
+
+to operand_words operand: Operand about type: Int in machine: Machine returns Text
+    kind = kind_of type in machine.types
+    match operand
+        ValueOf, return "%v{operand.value}"
+        WholeOf
+            # LLVM reads whole numbers as signed.
+            if kind is WholeKind
+                if not (is_wide_less operand.number by (wide_power of (kind.bits - 1)))
+                    return wide_text of (wide_difference of operand.number with (wide_power of kind.bits))
+            return wide_text of operand.number
+        DecimalOf
+            # LLVM writes both sizes as the bits of the larger one.
+            if kind is DecimalKind
+                if kind.bits is 32
+                    return bits_of_decimal (Float of (Float32 of operand.number))
+            return bits_of_decimal operand.number
+        BoolOf, return "{operand.value}"
+
+# A whole number of any size as 64 bits.
+to widened value: Operand about type: Int in machine: Machine with changing writer: Writer returns Text
+    if value is WholeOf
+        # What the number is, and not how its own type writes it.
+        small = narrow value.number
+        if small is not nothing, return "{small}"
+        return wide_text of (wide_difference of value.number with (wide_power of 64))
+    written = operand_words value about type in machine
+    if machine.names[type] is "i64", return written
+    name = extra_name in changing writer
+    extend = "zext"
+    if is_signed type in machine.types, extend = "sext"
+    put "  {name} = {extend} {machine.names[type]} {written} to i64" to changing writer
+    return name
+
+# A decimal number of any size as 64 bits.
+to widened_decimal value: Operand about type: Int in machine: Machine with changing writer: Writer returns Text
+    written = operand_words value about type in machine
+    # LLVM writes a constant of either size the same way.
+    if machine.names[type] is not "float" or value is DecimalOf, return written
+    name = extra_name in changing writer
+    put "  {name} = fpext float {written} to double" to changing writer
+    return name
+
+# What each step becomes. The types of its slots are in the function.
+to write_step step: Step from function: LowFunction in machine: Machine with changing writer: Writer
+    match step
+        LoadValue
+            put "  %v{step.made} = load {machine.names[function.slots[step.source].type]}, ptr %s{step.source}{number_mark}" to changing writer
+        StoreValue
+            type = function.slots[step.place].type
+            put "  store {machine.names[type]} {operand_words step.value about type in machine}, ptr %s{step.place}{number_mark}" to changing writer
+        WholeMath, write_whole_math step in machine with changing writer
+        DecimalMath
+            operation = "fadd"
+            if step.math is Minus, operation = "fsub"
+            if step.math is Times, operation = "fmul"
+            if step.math is Divided, operation = "fdiv"
+            put "  %v{step.made} = {operation} {machine.names[step.type]} {operand_words step.left about step.type in machine}, {operand_words step.right about step.type in machine}" to changing writer
+        CountUp
+            wrap = "nuw"
+            if is_signed step.type in machine.types, wrap = "nsw"
+            put "  %v{step.made} = add {wrap} {machine.names[step.type]} {operand_words step.source about step.type in machine}, 1" to changing writer
+        NegateValue
+            put "  %v{step.made} = fneg {machine.names[step.type]} {operand_words step.source about step.type in machine}" to changing writer
+        NotValue
+            put "  %v{step.made} = xor i1 {operand_words step.source about bool_type in machine}, true" to changing writer
+        ConvertValue, write_conversion step in machine with changing writer
+        TakeRoot
+            name = copy of machine.names[step.type]
+            bits = bits_of step.type in machine.types
+            declare "{name} @llvm.sqrt.f{bits}({name})" in changing writer
+            put "  %v{step.made} = call {name} @llvm.sqrt.f{bits}({name} {operand_words step.source about step.type in machine})" to changing writer
+        IsSmallNumber
+            name = copy of machine.names[step.type]
+            number = operand_words step.number about step.type in machine
+            most = small_most
+            if is_signed step.type in machine.types
+                moved = extra_name in changing writer
+                put "  {moved} = add {name} {number}, {small_most}" to changing writer
+                number = give moved
+                most = 2 * small_most
+            put "  %v{step.made} = icmp ule {name} {number}, {most}" to changing writer
+        StopIf
+            stop_if (operand_words step.condition about bool_type in machine) to step.stop at "after{step.stop}" with changing writer
+        StopWith
+            # It comes last, so it needs no block of its own.
+            stop = machine.program.stops[step.stop]
+            message = "{machine.reason_mark}\n"
+            if stop.reason is not Finished or machine.options.is_json
+                message = rendered (explained stop in machine) in machine.sources with machine.options.is_json
+            cut = without_mark machine.reason_mark in message
+            put "  call void @flowt_stop_reason(ptr @stop{step.stop}, i64 {size_of_text cut.message}, i64 {cut.place}, ptr %s{step.reason}, i1 zeroext {machine.options.is_json})" to changing writer
+            put_stop step.stop with cut.message to changing writer
+        CompareValues
+            put "  %v{step.made} = {comparison step.compare about step.type in machine.types} {machine.names[step.type]} {operand_words step.left about step.type in machine}, {operand_words step.right about step.type in machine}" to changing writer
+        AreEqual
+            call = action_call Equals about function.slots[step.left].type with "ptr %s{step.left}, ptr %s{step.right}" in machine by changing writer
+            put "  %v{step.made} = {call}" to changing writer
+        CallFunction, write_call step about function in machine with changing writer
+        RunRounds
+            check_for_room function in machine with changing writer
+            write_rounds step about function in machine with changing writer
+        FunctionValue
+            put "  %v{step.made} = getelementptr i8, ptr {function_name step.function in machine}, i64 0" to changing writer
+        CallValue
+            check_for_room function in machine with changing writer
+            passed = passed_words step.arguments about step.results by "" in machine with changing writer
+            made = ""
+            if step.made is not nothing, made = "%v{step.made} = "
+            # It may be a call to this function again, as for any call.
+            put "  {made}notail call {machine.names[step.result]} {operand_words step.function about step.type in machine}({passed})" to changing writer
+        AskThere
+            put "  %v{step.made} = load i1, ptr %s{step.maybe}{number_mark}" to changing writer
+        SetThere
+            put "  store i1 {step.there}, ptr %s{step.maybe}{number_mark}" to changing writer
+        FindInside
+            put "  %s{step.place} = getelementptr inbounds {machine.names[function.slots[step.maybe].type]}, ptr %s{step.maybe}, i32 0, i32 1" to changing writer
+        FindApart
+            if step.is_new
+                put "  %s{step.place} = call ptr @flowt_list_memory(i64 1, {size_words function.slots[step.place].type in machine})" to changing writer
+                put "  store ptr %s{step.place}, ptr %s{step.source}{header_mark}" to changing writer
+            else
+                put "  %s{step.place} = load ptr, ptr %s{step.source}{header_mark}" to changing writer
+        FreeApart
+            put "  call void @flowt_apart_free(ptr %s{step.slot}, i64 0, ptr null)" to changing writer
+        SetShape
+            put "  store {tag_of function.slots[step.choice_slot].type in machine.types} {step.shape}, ptr %s{step.choice_slot}{number_mark}" to changing writer
+        AskShape
+            tag = tag_of function.slots[step.choice_slot].type in machine.types
+            put "  %v{step.made}.shape = load {tag}, ptr %s{step.choice_slot}{number_mark}" to changing writer
+            any_so_far = "false"
+            for shape in step.shapes
+                next = "%v{step.made}.{shape}"
+                put "  {next}.is = icmp eq {tag} %v{step.made}.shape, {shape}" to changing writer
+                put "  {next} = or i1 {any_so_far}, {next}.is" to changing writer
+                any_so_far = give next
+            put "  %v{step.made} = or i1 {any_so_far}, false" to changing writer
+        FindConstant
+            put "  %s{step.place} = getelementptr inbounds {machine.names[function.slots[step.place].type]}, ptr @constant{step.constant_number}, i32 0" to changing writer
+        PointAtLetters
+            put "  store %Text {{ ptr @letters{step.letters}, i64 {size_of_text machine.program.letters[step.letters]}, i64 0 }}, ptr %s{step.place}" to changing writer
+        AddToText, write_pieces step.pieces by "text_add" about "ptr %s{step.place}, " from function in machine with changing writer
+        OrderTexts
+            put "  %v{step.made} = call i64 @flowt_text_order(ptr %s{step.left}, ptr %s{step.right})" to changing writer
+        NextLetter
+            put "  %v{step.made} = call i1 @flowt_text_next(ptr %s{step.page}, ptr %s{step.position}, ptr %s{step.letter})" to changing writer
+        MakeMap
+            put "  store %Map zeroinitializer, ptr %s{step.place}" to changing writer
+        FindEntry
+            kind = kind_of_map function.slots[step.map].type in changing writer
+            put "  %s{step.place} = call ptr @flowt_map_find(ptr %s{step.map}, ptr %s{step.key}, ptr {kind})" to changing writer
+        StoreInMap
+            kind = kind_of_map function.slots[step.map].type in changing writer
+            put "  call void @flowt_map_store(ptr %s{step.map}, ptr %s{step.key}, ptr %s{step.value}, ptr {kind})" to changing writer
+        AddToSet
+            kind = kind_of_map function.slots[step.set].type in changing writer
+            put "  call void @flowt_set_add(ptr %s{step.set}, ptr %s{step.item}, ptr {kind})" to changing writer
+        TakeFromSet
+            kind = kind_of_map function.slots[step.set].type in changing writer
+            put "  call void @flowt_map_remove(ptr %s{step.set}, ptr %s{step.item}, ptr {kind})" to changing writer
+        NextEntry
+            type = function.slots[step.map].type
+            kind = kind_of_map type in changing writer
+            entry = entry_type type in machine
+            put "  %v{step.made}.entry = call ptr @flowt_map_next(ptr %s{step.map}, ptr %s{step.position}, ptr {kind})" to changing writer
+            put "  %v{step.made} = icmp ne ptr %v{step.made}.entry, null" to changing writer
+            # At the end these are never looked at.
+            put "  %s{step.key} = getelementptr {entry}, ptr %v{step.made}.entry, i32 0, i32 1" to changing writer
+            if step.value is not nothing
+                put "  %s{step.value} = getelementptr {entry}, ptr %v{step.made}.entry, i32 0, i32 2, i32 1" to changing writer
+        AskIn, write_ask_in step about function in machine with changing writer
+        CallRuntime
+            check_for_room function in machine with changing writer
+            result = "void"
+            made = ""
+            if step.made is not nothing
+                result = copy of machine.names[step.type]
+                made = "%v{step.made} = "
+            types: List of Text = []
+            for slot in step.results
+                add "ptr nocapture" to changing types
+            for argument in step.arguments
+                match argument
+                    PassValue, add (taken_type argument.type in machine) to changing types
+                    PassPlace, add "ptr nocapture" to changing types
+                    PassType, add "i64, ptr nocapture" to changing types
+            declare "{result} @{step.function}({joined from types with ", "}) nounwind" in changing writer
+            passed = passed_words step.arguments about step.results by step.function in machine with changing writer
+            put "  {made}call {result} @{step.function}({passed})" to changing writer
+        CallC, write_c_call step about function in machine with changing writer
+        BuildText
+            put "  call void @flowt_text_start(ptr %s{step.place})" to changing writer
+            write_pieces step.pieces by "text_add" about "ptr %s{step.place}, " from function in machine with changing writer
+        FindField
+            place = field_place function.slots[step.whole].type at step.field in machine
+            put "  %s{step.place} = getelementptr inbounds {place.type}, ptr %s{step.whole}, i32 0, i32 {place.place}" to changing writer
+        FindItem, write_item step about function in machine with changing writer
+        MakeList
+            size = size_words (item_type function.slots[step.place].type in machine) in machine
+            items = "null"
+            if step.size > 0
+                name = extra_name in changing writer
+                items = give name
+                put "  {items} = call ptr @flowt_list_memory(i64 {step.size}, {size})" to changing writer
+            # Written out here, so that LLVM knows how many items there are. The leak
+            # checker has to find it, even if the program stops before anything reads it.
+            keep = ""
+            if machine.options.sanitizer is not Unwatched, keep = "volatile "
+            put "  store {keep}ptr {items}, ptr %s{step.place}{header_mark}" to changing writer
+            count_place = header_place step.place at 1 with changing writer
+            room_place = header_place step.place at 2 with changing writer
+            put "  store i64 {step.size}, ptr {count_place}{header_mark}" to changing writer
+            put "  store i64 {step.size}, ptr {room_place}{header_mark}" to changing writer
+        CountItems
+            place = header_place step.list at 1 with changing writer
+            put "  %v{step.made} = load i64, ptr {place}{header_mark}" to changing writer
+        AddItem, write_added_item step about function in machine with changing writer
+        CloseGap
+            put "  call void @flowt_list_close(ptr %s{step.list}, ptr %s{step.item}, {size_words (item_type function.slots[step.list].type in machine) in machine})" to changing writer
+        CopyValue
+            call = action_call Copies about function.slots[step.place].type with "ptr %s{step.place}, ptr %s{step.source}" in machine by changing writer
+            put "  {call}" to changing writer
+        MoveValue
+            put "  call void @llvm.memcpy.p0.p0.i64(ptr %s{step.place}, ptr %s{step.source}, {size_words function.slots[step.place].type in machine}, i1 false)" to changing writer
+        FreeValue
+            call = action_call Frees about function.slots[step.slot].type with "ptr %s{step.slot}" in machine by changing writer
+            put "  {call}" to changing writer
+        PrintOut
+            write_pieces step.pieces by "print" about "" from function in machine with changing writer
+            put "  call void @flowt_print_end()" to changing writer
+
+# The constant for a map or a set, which has to be written then.
+to kind_of_map type: Int in changing writer: Writer returns Text
+    ask_for Hashes about type in changing writer
+    return map_words type
+
+to write_ask_in step: Step about function: LowFunction in machine: Machine with changing writer: Writer
+    if step is not AskIn, return
+    type = function.slots[step.within].type
+    values = "ptr %s{step.within}, ptr %s{step.wanted}"
+    if (key_of type in machine.types) is not nothing
+        kind = kind_of_map type in changing writer
+        put "  %v{step.made} = call i1 @flowt_map_has({values}, ptr {kind})" to changing writer
+        return
+    item = item_of type in machine.types
+    if item is nothing
+        put "  %v{step.made} = call i1 @flowt_text_has({values})" to changing writer
+        return
+    equal = helper Equals about item in changing writer
+    put "  %v{step.made} = call i1 @flowt_list_has({values}, {size_words item in machine}, ptr {equal})" to changing writer
+
+# Lists
+
+to item_type list_type: Int in machine: Machine returns Int
+    return item_of list_type in machine.types otherwise unknown_type
+
+# Where a list keeps how many items it has, which is part 1, or how many it has memory for,
+# which is part 2.
+to header_place list: Int at part_number: Int with changing writer: Writer returns Text
+    place = extra_name in changing writer
+    put "  {place} = getelementptr inbounds %List, ptr %s{list}, i32 0, i32 {part_number}" to changing writer
+    return place
+
+to write_item step: Step about function: LowFunction in machine: Machine with changing writer: Writer
+    if step is not FindItem, return
+    position = widened step.position about step.position_type in machine with changing writer
+    if step.outside is not nothing
+        place = header_place step.list at 1 with changing writer
+        size = extra_name in changing writer
+        put "  {size} = load i64, ptr {place}{header_mark}" to changing writer
+        # Seen as unsigned, a negative position is a very large one.
+        is_outside = extra_name in changing writer
+        put "  {is_outside} = icmp uge i64 {position}, {size}" to changing writer
+        go_to_stop is_outside to step.outside at "inside{step.outside}" with changing writer
+        missing = MissingItem(position: copy of position, has_sign: is_signed step.position_type in machine.types, size: give size)
+        add NeededStop(stop: step.outside, item: give missing) to changing writer.stops
+    items = extra_name in changing writer
+    put "  {items} = load ptr, ptr %s{step.list}{header_mark}" to changing writer
+    put "  %s{step.place} = getelementptr inbounds {machine.names[item_type function.slots[step.list].type in machine]}, ptr {items}, i64 {position}" to changing writer
+
+to write_added_item step: Step about function: LowFunction in machine: Machine with changing writer: Writer
+    if step is not AddItem, return
+    item = item_type function.slots[step.list].type in machine
+    place = step.place
+    count_place = header_place step.list at 1 with changing writer
+    size = extra_name in changing writer
+    put "  {size} = load i64, ptr {count_place}{header_mark}" to changing writer
+    room_place = header_place step.list at 2 with changing writer
+    room = extra_name in changing writer
+    full = extra_name in changing writer
+    put "  {room} = load i64, ptr {room_place}{header_mark}" to changing writer
+    put "  {full} = icmp eq i64 {size}, {room}" to changing writer
+    put "  br i1 {full}, label %grow{place}, label %ready{place}" to changing writer
+    put "grow{place}:" to changing writer
+    put "  call void @flowt_list_grow(ptr %s{step.list}, {size_words item in machine})" to changing writer
+    put "  br label %ready{place}" to changing writer
+    put "ready{place}:" to changing writer
+    items = extra_name in changing writer
+    more = extra_name in changing writer
+    put "  {items} = load ptr, ptr %s{step.list}{header_mark}" to changing writer
+    put "  {more} = add nuw nsw i64 {size}, 1" to changing writer
+    put "  store i64 {more}, ptr {count_place}{header_mark}" to changing writer
+    put "  %s{place} = getelementptr inbounds {machine.names[item]}, ptr {items}, i64 {size}" to changing writer
+
+# Conversions
+
+to write_conversion step: Step in machine: Machine with changing writer: Writer
+    if step is not ConvertValue, return
+    limits = limits_of step.type in machine.types
+    from_limits = limits_of step.source_type in machine.types
+    made = step.made
+    name = copy of machine.names[step.type]
+    from_name = copy of machine.names[step.source_type]
+    if limits is nothing and from_limits is nothing
+        write_resized step in machine with changing writer
+        return
+    if limits is nothing
+        operation = "uitofp"
+        if is_signed step.source_type in machine.types, operation = "sitofp"
+        put "  %v{made} = {operation} {from_name} {operand_words step.source about step.source_type in machine} to {name}" to changing writer
+        return
+    if from_limits is nothing
+        write_whole_part step in machine with changing writer
+        return
+    # Compare in the type it comes from, where both limits exist.
+    value = operand_words step.source about step.source_type in machine
+    if step.too_large is not nothing or machine.options.sanitizer is not Unwatched
+        outside: List of Text = []
+        if is_wide_less from_limits.low by limits.low
+            past = extra_name in changing writer
+            put "  {past} = {comparison Less about step.source_type in machine.types} {from_name} {value}, {operand_words WholeOf(number: limits.low) about step.source_type in machine}" to changing writer
+            add give past to changing outside
+        if is_wide_less limits.high by from_limits.high
+            past = extra_name in changing writer
+            put "  {past} = {comparison Greater about step.source_type in machine.types} {from_name} {value}, {operand_words WholeOf(number: limits.high) about step.source_type in machine}" to changing writer
+            add give past to changing outside
+        if count of outside > 0
+            condition = copy of outside[0]
+            if count of outside > 1
+                both = extra_name in changing writer
+                put "  {both} = or i1 {outside[0]}, {outside[1]}" to changing writer
+                condition = give both
+            stop_or_trap condition to step.too_large at "v{made}.fits" with changing writer
+    bits = bits_of step.type in machine.types
+    from_bits = bits_of step.source_type in machine.types
+    # The same bits mean the same number, because it fits.
+    operation = "bitcast"
+    if bits < from_bits, operation = "trunc"
+    if bits > from_bits
+        operation = "zext"
+        if is_signed step.source_type in machine.types, operation = "sext"
+    put "  %v{made} = {operation} {from_name} {value} to {name}" to changing writer
+
+# A decimal number as a whole one: drops the part after the point.
+to write_whole_part step: Step in machine: Machine with changing writer: Writer
+    if step is not ConvertValue, return
+    value = widened_decimal step.source about step.source_type in machine with changing writer
+    # Everything between these fits once the part after the point is gone. One less than the
+    # lowest 64-bit number isn't a decimal of its own, so that one is the limit itself. A
+    # nan is never between them.
+    bits = bits_of step.type in machine.types
+    below = -1.0
+    above = decimal_power of bits
+    test_words = "ogt"
+    operation = "fptoui"
+    if is_signed step.type in machine.types
+        above = decimal_power of (bits - 1)
+        below = -above - 1.0
+        operation = "fptosi"
+        if bits is 64, test_words = "oge"
+    over_low = extra_name in changing writer
+    under_high = extra_name in changing writer
+    fits = extra_name in changing writer
+    outside = extra_name in changing writer
+    put "  {over_low} = fcmp {test_words} double {value}, {bits_of_decimal below}" to changing writer
+    put "  {under_high} = fcmp olt double {value}, {bits_of_decimal above}" to changing writer
+    put "  {fits} = and i1 {over_low}, {under_high}" to changing writer
+    put "  {outside} = xor i1 {fits}, true" to changing writer
+    if step.too_large is not nothing
+        stop_if outside to step.too_large at "v{step.made}.fits" with changing writer
+    put "  %v{step.made} = {operation} double {value} to {machine.names[step.type]}" to changing writer
+
+# Two raised to this.
+to decimal_power of exponent: Int returns Float
+    number = 1.0
+    for i in 1 to exponent
+        number = number * 2.0
+    return number
+
+# Between the two sizes of decimal numbers.
+to write_resized step: Step in machine: Machine with changing writer: Writer
+    if step is not ConvertValue, return
+    value = operand_words step.source about step.source_type in machine
+    name = copy of machine.names[step.type]
+    from_name = copy of machine.names[step.source_type]
+    if step.too_large is nothing
+        put "  %v{step.made} = fpext {from_name} {value} to {name}" to changing writer
+        return
+    put "  %v{step.made} = fptrunc {from_name} {value} to {name}" to changing writer
+    # It became infinity, and wasn't already.
+    first = is_infinite value about from_name with changing writer
+    second = is_infinite "%v{step.made}" about name with changing writer
+    became = extra_name in changing writer
+    put "  {became} = xor i1 {first}, {second}" to changing writer
+    stop_if became to step.too_large at "v{step.made}.fits" with changing writer
+
+to is_infinite value: Text about name: Text with changing writer: Writer returns Text
+    bits = 64
+    if name is "float", bits = 32
+    declare "{name} @llvm.fabs.f{bits}({name})" in changing writer
+    size = extra_name in changing writer
+    infinite = extra_name in changing writer
+    put "  {size} = call {name} @llvm.fabs.f{bits}({name} {value})" to changing writer
+    put "  {infinite} = fcmp oeq {name} {size}, 0x7FF0000000000000" to changing writer
+    return infinite
+
+# Calls
+
+# Before a call that may lead back to this function: stops if there isn't much room left.
+# Most calls of a function that calls itself return before they get here, and those are as
+# fast as any others.
+to check_for_room function: LowFunction in machine: Machine with changing writer: Writer
+    if function.checks_room is nothing, return
+    limit = extra_name in changing writer
+    full = extra_name in changing writer
+    room = extra_name in changing writer
+    # The memory checker can keep what is on the stack somewhere else. Asking for the
+    # address of the frame makes LLVM set one up for every call, also for those that return
+    # right away.
+    here = "%here"
+    if machine.options.sanitizer is not Unwatched
+        declare "ptr @llvm.frameaddress.p0(i32 immarg)" in changing writer
+        frame = extra_name in changing writer
+        put "  {frame} = call ptr @llvm.frameaddress.p0(i32 0)" to changing writer
+        here = give frame
+    # The limit is there before the program starts and never changes.
+    put "  {limit} = load ptr, ptr @flowt_stack_limit, !invariant.load !{{}}" to changing writer
+    put "  {full} = icmp ult ptr {here}, {limit}" to changing writer
+    is_new = true
+    for needed in writer.stops
+        if needed.stop is function.checks_room, is_new = false
+    if is_new
+        add NeededStop(stop: function.checks_room) to changing writer.stops
+    go_to_stop full to function.checks_room at (rest of room from 1) with changing writer
+
+to write_call step: Step about function: LowFunction in machine: Machine with changing writer: Writer
+    if step is not CallFunction, return
+    if machine.program.functions[step.function].cycle is function.cycle
+        check_for_room function in machine with changing writer
+    passed = passed_words step.arguments about step.results by "" in machine with changing writer
+    made = ""
+    if step.made is not nothing, made = "%v{step.made} = "
+    # LLVM would turn some recursion into loops, and a loop never runs out of room. Endless
+    # recursion has to stop, so it may not do that here.
+    keep = ""
+    if machine.program.functions[step.function].checks_room is not nothing
+        keep = "notail "
+    put "  {made}{keep}call {machine.names[machine.program.functions[step.function].result]} {function_name step.function in machine}({passed})" to changing writer
+
+# What goes between the parentheses of a call.
+to passed_words arguments: List of LowArgument about results: List of Int by function: Text in machine: Machine with changing writer: Writer returns Text
+    passed: List of Text = []
+    for slot in results
+        add "ptr %s{slot}" to changing passed
+    for argument in arguments
+        match argument
+            PassValue, add "{taken_type argument.type in machine} {operand_words argument.value about argument.type in machine}" to changing passed
+            PassPlace, add "ptr %s{argument.slot}" to changing passed
+            PassType
+                does = "null"
+                if starts function with "flowt_json_" or starts function with "flowt_database_"
+                    made_of = helper Describes about argument.type in changing writer
+                    does = give made_of
+                else if argument.compares
+                    compared = helper Orders about argument.type in changing writer
+                    does = give compared
+                add "{size_words argument.type in machine}, ptr {does}" to changing passed
+    return joined from passed with ", "
+
+# Calls a function in C that knows nothing about Flowt.
+to write_c_call step: Step about function: LowFunction in machine: Machine with changing writer: Writer
+    if step is not CallC, return
+    check_for_room function in machine with changing writer
+    types: List of Text = []
+    passed: List of Text = []
+    copies: List of Text = []
+    for argument in step.arguments
+        if argument is PassValue
+            type = taken_type argument.type in machine
+            add "{type} {operand_words argument.value about argument.type in machine}" to changing passed
+            add give type to changing types
+        if argument is PassPlace
+            pointer = pointer_for_c argument.slot about function.slots[argument.slot].type to changing copies in machine with changing writer
+            add "ptr {pointer}" to changing passed
+            add "ptr" to changing types
+    result = "void"
+    back = ""
+    if step.made is not nothing
+        result = copy of machine.names[step.type]
+    else if step.result is not nothing
+        result = "ptr"
+    declare "{result} @{step.function}({joined from types with ", "})" in changing writer
+    if step.made is not nothing
+        back = "%v{step.made}"
+    else if step.result is not nothing
+        name = extra_name in changing writer
+        back = give name
+    start = ""
+    if back is not "", start = " = "
+    # An answer of a web site can't be left while C is in the middle of something.
+    if machine.is_guarded
+        declare "void @flowt_c_enter()" in changing writer
+        declare "void @flowt_c_leave()" in changing writer
+        put "  call void @flowt_c_enter()" to changing writer
+    put "  {back}{start}call {result} @{step.function}({joined from passed with ", "})" to changing writer
+    if machine.is_guarded, put "  call void @flowt_c_leave()" to changing writer
+    if step.result is not nothing
+        keep_from_c back into step.result about function.slots[step.result].type in machine with changing writer
+    for one in copies
+        put "  call void @flowt_c_free(ptr {one})" to changing writer
+
+# What C gets for a value that Flowt keeps in a place. Copies have to be freed after the
+# call.
+to pointer_for_c slot: Int about type: Int to changing copies: List of Text in machine: Machine with changing writer: Writer returns Text
+    place = "%s{slot}"
+    kind = kind_of type in machine.types
+    match kind
+        TextKind
+            declare "ptr @flowt_c_text(ptr)" in changing writer
+            declare "void @flowt_c_free(ptr)" in changing writer
+            pointer = extra_name in changing writer
+            put "  {pointer} = call ptr @flowt_c_text(ptr {place})" to changing writer
+            add copy of pointer to changing copies
+            return pointer
+        ListKind
+            items = extra_name in changing writer
+            put "  {items} = load ptr, ptr {place}" to changing writer
+            return items
+        MaybeKind
+            there = extra_name in changing writer
+            inner = extra_name in changing writer
+            value = extra_name in changing writer
+            pointer = extra_name in changing writer
+            put "  {there} = load i1, ptr {place}" to changing writer
+            put "  {inner} = getelementptr inbounds {machine.names[type]}, ptr {place}, i32 0, i32 1" to changing writer
+            if kind.inner is text_type
+                declare "ptr @flowt_c_text_if_any(i1 zeroext, ptr)" in changing writer
+                declare "void @flowt_c_free(ptr)" in changing writer
+                put "  {pointer} = call ptr @flowt_c_text_if_any(i1 zeroext {there}, ptr {inner})" to changing writer
+                add copy of pointer to changing copies
+                return pointer
+            put "  {value} = load ptr, ptr {inner}" to changing writer
+            put "  {pointer} = select i1 {there}, ptr {value}, ptr null" to changing writer
+            return pointer
+        # A thing looks the same to both of them.
+        else, return place
+
+# Keeps a text, or something that may be missing, from C.
+to keep_from_c pointer: Text into slot: Int about type: Int in machine: Machine with changing writer: Writer
+    place = "%s{slot}"
+    if (inside_of type in machine.types) is not nothing
+        there = extra_name in changing writer
+        inner = extra_name in changing writer
+        put "  {there} = icmp ne ptr {pointer}, null" to changing writer
+        put "  store i1 {there}, ptr {place}" to changing writer
+        put "  {inner} = getelementptr inbounds {machine.names[type]}, ptr {place}, i32 0, i32 1" to changing writer
+        place = give inner
+    if (present_type type in machine.types) is text_type
+        declare "void @flowt_c_text_back(ptr, ptr)" in changing writer
+        put "  call void @flowt_c_text_back(ptr {place}, ptr {pointer})" to changing writer
+    else
+        put "  store ptr {pointer}, ptr {place}" to changing writer
+
+# Parallel loops
+
+# The type of what the rounds of a parallel loop share: the arguments, and the number of the
+# first round.
+to context_type step: Step in machine: Machine returns Text
+    if step is not RunRounds, return ""
+    types: List of Text = []
+    for argument in step.arguments
+        if argument is PassValue
+            add copy of machine.names[argument.type] to changing types
+        else
+            add "ptr" to changing types
+    add copy of machine.names[step.type] to changing types
+    return "{{ {joined from types with ", "} }}"
+
+# Hands the runtime a function that does one round.
+to write_rounds step: Step about function: LowFunction in machine: Machine with changing writer: Writer
+    if step is not RunRounds, return
+    context = context_type step in machine
+    number = step.number
+    type_name = copy of machine.names[step.type]
+    round = ""
+    passed: List of Text = []
+    for i in 0 to count of step.arguments
+        # The number of the first round comes after the arguments.
+        type = copy of type_name
+        value = ""
+        extended = ""
+        if i is count of step.arguments
+            value = operand_words step.first about step.type in machine
+        else
+            argument = step.arguments[i]
+            if argument is PassValue
+                type = copy of machine.names[argument.type]
+                value = operand_words argument.value about argument.type in machine
+                extended = extension argument.type in machine.types
+            if argument is PassPlace
+                type = "ptr"
+                value = "%s{argument.slot}"
+        place = extra_name in changing writer
+        put "  {place} = getelementptr inbounds {context}, ptr %context{number}, i32 0, i32 {i}" to changing writer
+        put "  store {type} {value}, ptr {place}" to changing writer
+        round = "{round}  %p{i} = getelementptr inbounds {context}, ptr %context, i32 0, i32 {i}\n  %a{i} = load {type}, ptr %p{i}\n"
+        if i < count of step.arguments
+            add "{type}{extended} %a{i}" to changing passed
+    for i, slot in step.added
+        size = size_words (item_type function.slots[slot].type in machine) in machine
+        place = extra_name in changing writer
+        put "  {place} = getelementptr inbounds {{ ptr, i64 }}, ptr %added{number}, i64 {i}" to changing writer
+        put "  store ptr %s{slot}, ptr {place}" to changing writer
+        size_place = extra_name in changing writer
+        put "  {size_place} = getelementptr inbounds {{ ptr, i64 }}, ptr %added{number}, i64 {i}, i32 1" to changing writer
+        put "  store {size}, ptr {size_place}" to changing writer
+        round = "{round}  %l{i} = getelementptr inbounds %List, ptr %parts, i64 {i}\n"
+        add "ptr %l{i}" to changing passed
+    # The runtime counts the rounds from 0.
+    counted = "%round"
+    if type_name is not "i64"
+        round = "{round}  %small = trunc i64 %round to {type_name}\n"
+        counted = "%small"
+    round = "{round}  %number = add {type_name} %a{count of step.arguments}, {counted}\n"
+    add "{taken_type step.type in machine} %number" to changing passed
+    put_global "\ndefine internal void @round{number}(ptr %context, ptr %parts, i64 %round) nounwind{sanitize_words machine.options} {{\n{round}  call void {function_name step.function in machine}({joined from passed with ", "})\n  ret void\n}}\n" to changing writer
+
+    low = widened step.first about step.type in machine with changing writer
+    high = widened step.last about step.type in machine with changing writer
+    is_none = extra_name in changing writer
+    less = extra_name in changing writer
+    size = extra_name in changing writer
+    rounds = extra_name in changing writer
+    sign = "u"
+    if is_signed step.type in machine.types, sign = "s"
+    put "  {is_none} = icmp {sign}gt i64 {low}, {high}" to changing writer
+    put "  {less} = sub i64 {high}, {low}" to changing writer
+    put "  {size} = add i64 {less}, 1" to changing writer
+    put "  {rounds} = select i1 {is_none}, i64 0, i64 {size}" to changing writer
+    declare "void @flowt_parallel(i64, ptr, ptr, i64, ptr)" in changing writer
+    put "  call void @flowt_parallel(i64 {rounds}, ptr @round{number}, ptr %context{number}, i64 {count of step.added}, ptr %added{number})" to changing writer
+
+# Text
+
+# Hands each piece to the runtime function "flowt_(action)_(kind)".
+to write_pieces pieces: List of LowPiece by action: Text about first: Text from function: LowFunction in machine: Machine with changing writer: Writer
+    for piece in pieces
+        match piece
+            ShowParts
+                call = action_call Shows about function.slots[piece.slot].type with "{first}ptr %s{piece.slot}" in machine by changing writer
+                put "  {call}" to changing writer
+            ShowLetters
+                put "  call void @flowt_{action}_letters({first}ptr @letters{piece.letters}, i64 {size_of_text machine.program.letters[piece.letters]})" to changing writer
+            ShowText
+                put "  call void @flowt_{action}_text({first}ptr %s{piece.slot})" to changing writer
+            ShowRounded
+                value = widened_decimal piece.value about piece.type in machine with changing writer
+                put "  call void @flowt_{action}_rounded({first}double {value}, i1 zeroext {machine.names[piece.type] is "float"}, i64 {piece.decimals})" to changing writer
+            ShowValue
+                if is_whole piece.type in machine.types
+                    value = widened piece.value about piece.type in machine with changing writer
+                    put "  call void @flowt_{action}_whole({first}i64 {value}, i1 zeroext {is_signed piece.type in machine.types})" to changing writer
+                else if is_decimal piece.type in machine.types
+                    value = widened_decimal piece.value about piece.type in machine with changing writer
+                    put "  call void @flowt_{action}_decimal({first}double {value}, i1 zeroext {machine.names[piece.type] is "float"})" to changing writer
+                else
+                    put "  call void @flowt_{action}_bool({first}i1 zeroext {operand_words piece.value about piece.type in machine})" to changing writer
+
+# Whole-number math
+
+to write_whole_math step: Step in machine: Machine with changing writer: Writer
+    if step is not WholeMath, return
+    left = operand_words step.left about step.type in machine
+    right = operand_words step.right about step.type in machine
+    made = step.made
+    name = copy of machine.names[step.type]
+    signed = is_signed step.type in machine.types
+    is_watched = machine.options.sanitizer is not Unwatched
+    if is_watched and step.never_negative and signed
+        put "  %v{made}.left.below = icmp slt {name} {left}, 0" to changing writer
+        trap_when "%v{made}.left.below" at "v{made}.left.right" with changing writer
+        put "  %v{made}.right.below = icmp slt {name} {right}, 0" to changing writer
+        trap_when "%v{made}.right.below" at "v{made}.right.right" with changing writer
+    if step.math is WholeDivided or step.math is Remainder
+        write_division step from left to right in machine with changing writer
+        return
+    operation = "mul"
+    if step.math is Plus, operation = "add"
+    if step.math is Minus, operation = "sub"
+    if step.overflow is nothing and not is_watched
+        wrap = "nuw"
+        if signed, wrap = "nsw"
+        if signed and step.never_negative and step.math is not Minus
+            wrap = "nuw nsw"
+        put "  %v{made} = {operation} {wrap} {name} {left}, {right}" to changing writer
+        return
+    sign = "u"
+    if signed, sign = "s"
+    function = "{{ {name}, i1 }} @llvm.{sign}{operation}.with.overflow.{name}"
+    declare "{function}({name}, {name})" in changing writer
+    put "  %v{made}.both = call {function}({name} {left}, {name} {right})" to changing writer
+    put "  %v{made} = extractvalue {{ {name}, i1 }} %v{made}.both, 0" to changing writer
+    put "  %v{made}.over = extractvalue {{ {name}, i1 }} %v{made}.both, 1" to changing writer
+    stop_or_trap "%v{made}.over" to step.overflow at "v{made}.fits" with changing writer
+
+# "//" and "%"
+to write_division step: Step from left: Text to right: Text in machine: Machine with changing writer: Writer
+    if step is not WholeMath, return
+    made = step.made
+    name = copy of machine.names[step.type]
+    is_remainder = step.math is Remainder
+    is_watched = machine.options.sanitizer is not Unwatched
+    if step.zero is not nothing or is_watched
+        put "  %v{made}.zero = icmp eq {name} {right}, 0" to changing writer
+        stop_or_trap "%v{made}.zero" to step.zero at "v{made}.divides" with changing writer
+    if step.never_negative or not (is_signed step.type in machine.types)
+        operation = "udiv"
+        if is_remainder, operation = "urem"
+        put "  %v{made} = {operation} {name} {left}, {right}" to changing writer
+        return
+    if is_remainder
+        # Dividing by -1 leaves nothing over, but the machine's instruction can fail on it.
+        # Dividing by 1 gives the same.
+        put "  %v{made}.negates = icmp eq {name} {right}, -1" to changing writer
+        put "  %v{made}.by = select i1 %v{made}.negates, {name} 1, {name} {right}" to changing writer
+        put "  %v{made} = srem {name} {left}, %v{made}.by" to changing writer
+        return
+    if step.overflow is not nothing or is_watched
+        lowest = "0"
+        limits = limits_of step.type in machine.types
+        if limits is not nothing, lowest = wide_text of limits.low
+        put "  %v{made}.negates = icmp eq {name} {right}, -1" to changing writer
+        put "  %v{made}.lowest = icmp eq {name} {left}, {lowest}" to changing writer
+        put "  %v{made}.over = and i1 %v{made}.negates, %v{made}.lowest" to changing writer
+        stop_or_trap "%v{made}.over" to step.overflow at "v{made}.fits" with changing writer
+    put "  %v{made} = sdiv {name} {left}, {right}" to changing writer

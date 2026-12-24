@@ -1,0 +1,317 @@
+# How values look on the machine, and what the parts of the last stage share. That stage
+# writes the program as text for LLVM, which clang turns into a program.
+
+use text
+use "source.flowt"
+use "steps.flowt"
+use "tree.flowt"
+use "types.flowt"
+
+public choice Sanitizer
+    Unwatched
+    # Finds mistakes with memory.
+    WatchesMemory
+    # Finds two threads that use the same place.
+    WatchesThreads
+
+public thing Options
+    # The file of the program, for errors that belong to no line.
+    path: Text
+    # Whether a program that stops writes its error as JSON.
+    is_json: Bool = false
+    sanitizer: Sanitizer = Unwatched
+    # The name of the library, if this is one for C programs.
+    library: Text or nothing = nothing
+
+# What only gets looked at.
+public thing Machine
+    program: LowProgram
+    types: Types
+    sources: Sources
+    options: Options
+    # Whether the answers of a web site can stop without the program.
+    is_guarded: Bool
+    # The name of each type in LLVM.
+    names: List of Text
+    # Letters that no program has in its own text. They stand for the position, the count
+    # and the reason in an error until the runtime puts those there.
+    position_mark: Text
+    count_mark: Text
+    reason_mark: Text
+
+public thing Writer
+    # The functions.
+    page: Text = ""
+    # What comes before them.
+    globals: Text = ""
+    # Functions from outside that are in use.
+    declared: Set of Text = []
+    # Functions for values made of parts that still have to be written, and all of those
+    # that were ever asked for.
+    waiting: List of Int = []
+    known: Set of Int = []
+    # The number of the function that is being written.
+    function: Int = 0
+    # The stops that it needs a block for.
+    stops: List of NeededStop = []
+    # Whether it needs a block for what can't happen.
+    traps: Bool = false
+    # How many extra names it has so far, to make each one new.
+    extra: Int = 0
+
+public thing NeededStop
+    stop: Int
+    # For an item that isn't in its list.
+    item: MissingItem or nothing = nothing
+
+public thing MissingItem
+    position: Text
+    # Whether the position can be negative.
+    has_sign: Bool
+    # How many items there are.
+    size: Text
+
+# Writes one line of a function.
+public to put line: Text to changing writer: Writer
+    writer.page = "{writer.page}{line}\n"
+
+public to declare function: Text in changing writer: Writer
+    add copy of function to changing writer.declared
+
+# Marks what is read and written, so that LLVM knows storing a number never changes how many
+# items a list has or where they are.
+public constant header_mark = ", !tbaa !0"
+public constant number_mark = ", !tbaa !1"
+
+# What the functions of the memory checker need after their first line.
+public to sanitize_words options: Options returns Text
+    match options.sanitizer
+        Unwatched, return ""
+        WatchesMemory, return " sanitize_address"
+        WatchesThreads, return " sanitize_thread"
+
+# The names of all types.
+public to machine_names types: Types returns List of Text
+    names: List of Text = []
+    for type in 0 to count of types.entries - 1
+        add (machine_name type in types) to changing names
+    return names
+
+to machine_name type: Int in types: Types returns Text
+    if is_open type in types, return "void"
+    kind = kind_of type in types
+    match kind
+        WholeKind, return "i{kind.bits}"
+        DecimalKind
+            if kind.bits is 32, return "float"
+            return "double"
+        BoolKind, return "i1"
+        FunctionKind or HandleKind or ApartKind, return "ptr"
+        TextKind, return "%Text"
+        ListKind, return "%List"
+        MapKind or SetKind, return "%Map"
+        ThingKind or ChoiceKind, return "%thing.{base_name type in types}.{type}"
+        # Whether it is there, and what it is.
+        MaybeKind, return "{{ i1, {machine_name kind.inner in types} }}"
+        # Programs that run have real types.
+        NothingKind or UnknownKind or AnyKind, return "void"
+
+# A number that is smaller than a register fills all of it when a function here gives it to
+# another one or returns it, because C counts on that on some machines. On others C leaves
+# the rest of the register as it is. So nothing here counts on it: what a function gets, or
+# a call gives back, never has this.
+public to extension type: Int in types: Types returns Text
+    kind = kind_of type in types
+    match kind
+        WholeKind
+            if kind.bits >= 32, return ""
+            if kind.is_signed, return " signext"
+            return " zeroext"
+        BoolKind, return " zeroext"
+        else, return ""
+
+# The type of a value that a call hands over.
+public to taken_type type: Int in machine: Machine returns Text
+    return "{machine.names[type]}{extension type in machine.types}"
+
+# Defines the type of a thing, or the types of a choice: one for each of its shapes, and one
+# that has room for all of them.
+public to write_type type: Int in machine: Machine with changing writer: Writer
+    name = copy of machine.names[type]
+    fields = count of machine.types.entries[type].fields
+    if machine.types.entries[type].kind is ThingKind
+        writer.globals = "{writer.globals}{name} = type {{ {field_names type from 0 to fields in machine} }}\n"
+        return
+    tag = tag_of type in machine.types
+    room = 0
+    for i, shape in machine.types.entries[type].shapes
+        if shape.first is shape.end, continue
+        writer.globals = "{writer.globals}{name}.{i} = type {{ {tag}, {field_names type from shape.first to shape.end in machine} }}\n"
+        size = (laid_out type from shape.first to shape.end in machine.types).size
+        room = largest of [room, (size + 7) // 8]
+    if room is 0
+        writer.globals = "{writer.globals}{name} = type {{ {tag} }}\n"
+    else
+        writer.globals = "{writer.globals}{name} = type {{ {tag}, [{room} x i64] }}\n"
+
+to field_names type: Int from first: Int to end: Int in machine: Machine returns Text
+    names: List of Text = []
+    for field in first to end - 1
+        add copy of machine.names[kept_type of machine.types.entries[type].fields[field]] to changing names
+    return joined from names with ", "
+
+# The number that says which shape a choice has. What is after it starts at a multiple of 8
+# bytes.
+public to tag_of choice_type: Int in types: Types returns Text
+    if count of types.entries[choice_type].fields is 0, return "i16"
+    return "i64"
+
+# How many bytes a value takes, and what its place is a multiple of. LLVM lays types out the
+# same way on every machine that Flowt builds for.
+thing Layout
+    size: Int
+    multiple: Int
+
+to layout_of type: Int in types: Types returns Layout
+    kind = kind_of type in types
+    match kind
+        WholeKind, return Layout(size: kind.bits // 8, multiple: kind.bits // 8)
+        DecimalKind, return Layout(size: kind.bits // 8, multiple: kind.bits // 8)
+        BoolKind, return Layout(size: 1, multiple: 1)
+        FunctionKind or HandleKind or ApartKind, return Layout(size: 8, multiple: 8)
+        TextKind or ListKind, return Layout(size: 24, multiple: 8)
+        MapKind or SetKind, return Layout(size: 40, multiple: 8)
+        MaybeKind
+            inner = layout_of kind.inner in types
+            return Layout(size: whole_multiple (inner.multiple + inner.size) by inner.multiple, multiple: inner.multiple)
+        ThingKind, return laid_out type from 0 to (count of types.entries[type].fields) in types
+        ChoiceKind
+            if count of types.entries[type].fields is 0
+                return Layout(size: 2, multiple: 2)
+            room = 0
+            for shape in types.entries[type].shapes
+                room = largest of [room, (laid_out type from shape.first to shape.end in types).size]
+            return Layout(size: 8 + (whole_multiple room by 8), multiple: 8)
+        else, return Layout(size: 0, multiple: 1)
+
+# The layout of these fields, one after the other.
+to laid_out type: Int from first: Int to end: Int in types: Types returns Layout
+    size = 0
+    multiple = 1
+    for field in first to end - 1
+        part = layout_of (kept_type of types.entries[type].fields[field]) in types
+        size = (whole_multiple size by part.multiple) + part.size
+        multiple = largest of [multiple, part.multiple]
+    return Layout(size: whole_multiple size by multiple, multiple: multiple)
+
+# The first multiple of a size that is no smaller than the number.
+to whole_multiple number: Int by size: Int returns Int
+    return (number + size - 1) // size * size
+
+# Where a field is: in what type, and at which place in it.
+public thing FieldPlace
+    type: Text
+    place: Int
+
+public to field_place type: Int at field: Int in machine: Machine returns FieldPlace
+    shape = shape_with field from type in machine.types
+    name = copy of machine.names[type]
+    if shape is nothing, return FieldPlace(type: give name, place: field)
+    first = machine.types.entries[type].shapes[shape].first
+    return FieldPlace(type: "{name}.{shape}", place: field - first + 1)
+
+# How many bytes one item of this type takes in a list, for LLVM to work out.
+public to size_words type: Int in machine: Machine returns Text
+    return "i64 ptrtoint (ptr getelementptr ({machine.names[type]}, ptr null, i64 1) to i64)"
+
+# The LLVM operation that compares two numbers or Bools.
+public to comparison compare: Compare about type: Int in types: Types returns Text
+    if is_decimal type in types
+        match compare
+            Is, return "fcmp oeq"
+            IsNot, return "fcmp une"
+            Less, return "fcmp olt"
+            LessEqual, return "fcmp ole"
+            Greater, return "fcmp ogt"
+            GreaterEqual, return "fcmp oge"
+    sign = "u"
+    if is_signed type in types, sign = "s"
+    match compare
+        Is, return "icmp eq"
+        IsNot, return "icmp ne"
+        Less, return "icmp {sign}lt"
+        LessEqual, return "icmp {sign}le"
+        Greater, return "icmp {sign}gt"
+        GreaterEqual, return "icmp {sign}ge"
+
+constant hex_digits = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "A", "B", "C", "D", "E", "F"]
+
+# How many bytes a text takes.
+public to size_of_text words: Text returns Int
+    return count of (text_bytes of words)
+
+# A text as a constant of LLVM.
+public to letters_constant words: Text returns Text
+    data = text_bytes of words
+    page = "[{count of data} x i8] c\""
+    # Most letters stay as they are, so they go in together.
+    kept: List of UInt8 = []
+    for byte in data
+        if byte >= 32 and byte < 127 and byte is not 34 and byte is not 92
+            add byte to changing kept
+            continue
+        if count of kept > 0
+            page = "{page}{text_from kept otherwise ""}"
+            kept = []
+        number = Int of byte
+        page = "{page}\\{hex_digits[number // 16]}{hex_digits[number % 16]}"
+    return "{page}{text_from kept otherwise ""}\""
+
+# The bits of a decimal number, the way LLVM wants them: 16 digits, each for 4 bits.
+public to bits_of_decimal number: Float returns Text
+    # A number that isn't one is the only thing that isn't itself.
+    if number is not number, return "0x7FF8000000000000"
+    sign = 0
+    size = number
+    if number < 0.0 or (number is 0.0 and 1.0 / number < 0.0)
+        sign = 2048
+        size = -number
+    # The size is a number from 1 to 2, times two raised to this. Halving and doubling lose
+    # nothing.
+    power = 0
+    if size > 1.7976931348623157e308
+        return "0x{hex_of (sign + 2047) by 3}{hex_of 0 by 13}"
+    while size >= 2.0
+        size = size / 2.0
+        power = power + 1
+    while size < 1.0 and power > -1022
+        size = size * 2.0
+        power = power - 1
+    # The smallest numbers of all don't get to 1.
+    if size < 1.0
+        return "0x{hex_of sign by 3}{hex_of (Int of (size * 4503599627370496.0)) by 13}"
+    return "0x{hex_of (sign + power + 1023) by 3}{hex_of (Int of ((size - 1.0) * 4503599627370496.0)) by 13}"
+
+# A number with this many digits of 4 bits each.
+to hex_of number: Int by digits: Int returns Text
+    page = ""
+    rest = number
+    for i in 1 to digits
+        page = "{hex_digits[rest % 16]}{page}"
+        rest = rest // 16
+    return page
+
+test "the bits of decimal numbers"
+    check bits_of_decimal 0.0 is "0x0000000000000000"
+    check bits_of_decimal -0.0 is "0x8000000000000000"
+    check bits_of_decimal 1.0 is "0x3FF0000000000000"
+    check bits_of_decimal -2.5 is "0xC004000000000000"
+    check bits_of_decimal 0.1 is "0x3FB999999999999A"
+    check bits_of_decimal 1.7976931348623157e308 is "0x7FEFFFFFFFFFFFFF"
+    check bits_of_decimal 5.0e-324 is "0x0000000000000001"
+    check bits_of_decimal 2.2250738585072014e-308 is "0x0010000000000000"
+    check bits_of_decimal (1.0 / 0.0) is "0x7FF0000000000000"
+
+test "text as a constant"
+    check letters_constant "a \"b\"\n" is "[6 x i8] c\"a \\22b\\22\\0A\""
+    check letters_constant "é" is "[2 x i8] c\"\\C3\\A9\""
