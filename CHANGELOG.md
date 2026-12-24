@@ -6,6 +6,9 @@
   puts a thing or a list of them in, and `read_rows` fills a list from a table. SQLite
   comes with Flowt and goes into your program, so nothing has to be installed. The
   first program with a database takes about 20 seconds longer to build.
+- **Settings:** `setting "FARM_PASSWORD"` reads an environment variable.
+- `save` replaces a file in one step, so nobody ever sees half of it, and the old one
+  stays if the disk is full.
 
 ## 0.3.0
 

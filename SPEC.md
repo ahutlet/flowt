@@ -629,7 +629,7 @@ age = Int from "42" otherwise 0
 | Function | Does |
 |---|---|
 | `contents of path` | gives all the text in a file, or fails |
-| `save page to path` | makes a file with this text, or replaces what is in it, or fails |
+| `save page to path` | makes a file with this text, or replaces what is in it in one step, or fails. Nobody ever sees half a file |
 | `file_bytes of path`, `save_bytes list to path` | the same for files that aren't text. A byte is a number from 0 to 255, and the list is a `List of UInt8` |
 | `append line to path` | adds this text to the end of a file, or fails |
 | `files in folder`, `folders in folder` | gives the names in a folder, in order, or fails |
@@ -652,6 +652,7 @@ age = Int from "42" otherwise 0
 | `answer to "Name? "` | the line typed after this question, or nothing |
 | `next_line` | the next line of the input, or nothing |
 | `arguments` | what was written after the program's name, as a list |
+| `setting "FARM_PASSWORD"` | an environment variable, or nothing. Passwords belong there, and never into the code |
 
 - `nothing` means that the input is at its end, so `line = next_line otherwise break` goes through all of it.
 - What the program printed before goes out while it waits for a line, so a person or another program can answer it.

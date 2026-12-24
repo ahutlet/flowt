@@ -3,7 +3,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 
 fn root() -> &'static Path {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -730,4 +730,88 @@ fn skills_go_where_agents_look() {
     assert_eq!(output.status.code(), Some(1));
     let kept = fs::read_to_string(folder.join(".claude/skills/flowt/SKILL.md")).unwrap();
     assert_eq!(kept, "mine");
+}
+
+#[test]
+fn a_program_reads_its_settings() {
+    let folder = folder("settings");
+    let source = r#"use input
+
+print setting "FARM_NAME" otherwise "no name"
+print setting "FARM_EMPTY" otherwise "nothing there"
+for name in ["", "A=B", "FARM_BROKEN"]
+    print setting name otherwise "nothing there"
+"#;
+    fs::write(folder.join("farm.flowt"), source).unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_flowt"));
+    command.args(["run", "farm.flowt"]).current_dir(&folder);
+    command.env("FARM_NAME", "Zoë's farm").env("FARM_EMPTY", "");
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        command.env("FARM_BROKEN", std::ffi::OsStr::from_bytes(b"a\xff"));
+    }
+    let output = command.output().unwrap();
+    assert_eq!(text(&output.stderr), "");
+    let expected = "Zoë's farm\n\nnothing there\nnothing there\na\u{FFFD}\n";
+    assert_eq!(text(&output.stdout), expected);
+}
+
+/// Whoever reads a file while it is saved gets the old one or the new one, and
+/// never a part.
+#[cfg(unix)]
+#[test]
+fn saving_a_file_happens_all_at_once() {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = folder("saving");
+    let source = r#"use files
+use text
+
+a = repeated "a" by 300000
+b = repeated "b" by 200000
+for turn in 1 to 300
+    save a to "link.txt" otherwise fail
+    save b to "link.txt" otherwise fail
+save "new" to "new.txt" otherwise fail
+save "shown\n" to "/dev/stdout" otherwise fail
+"#;
+    fs::write(folder.join("saving.flowt"), source).unwrap();
+    // It goes through links, and the file keeps its rights.
+    fs::write(folder.join("real.txt"), "a").unwrap();
+    fs::set_permissions(folder.join("real.txt"), fs::Permissions::from_mode(0o640)).unwrap();
+    std::os::unix::fs::symlink("real.txt", folder.join("link.txt")).unwrap();
+    let built = flowt(&["build", "saving.flowt"], &folder);
+    assert_eq!(text(&built.stderr), "");
+    let mut child = Command::new(folder.join("saving"))
+        .current_dir(&folder)
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut seen = 0;
+    while child.try_wait().unwrap().is_none() {
+        let page = fs::read(folder.join("real.txt")).unwrap();
+        let first = page[0];
+        let length = if first == b'a' { 300_000 } else { 200_000 };
+        assert!(
+            page.len() == length || page == b"a",
+            "{} letters",
+            page.len()
+        );
+        assert!(page.iter().all(|letter| *letter == first));
+        seen += 1;
+    }
+    assert!(seen > 10, "{seen}");
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(text(&output.stdout), "shown\n");
+    let is_link = fs::symlink_metadata(folder.join("link.txt")).unwrap();
+    assert!(is_link.is_symlink());
+    let mode = fs::metadata(folder.join("real.txt")).unwrap().permissions();
+    assert_eq!(mode.mode() & 0o777, 0o640);
+    // Nothing else is left behind.
+    let mut names: Vec<String> = (fs::read_dir(&folder).unwrap())
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    let expected = ["link.txt", "new.txt", "real.txt", "saving", "saving.flowt"];
+    assert_eq!(names, expected);
 }

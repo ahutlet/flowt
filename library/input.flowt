@@ -1,5 +1,5 @@
-# What comes in from outside: lines that are typed or sent in, and the words
-# after the program's name.
+# What comes in from outside: lines that are typed or sent in, the words after the
+# program's name, and settings.
 
 # Nothing at the end of the input.
 public to next_line returns Text or nothing
@@ -12,3 +12,8 @@ public to answer to question: Text returns Text or nothing
 # What was written after the program's name.
 public to arguments returns List of Text
     foreign flowt_arguments
+
+# A setting from outside of the program, which is an environment variable. That is
+# the place for passwords, because they never belong into the code.
+public to setting name: Text returns Text or nothing
+    foreign flowt_setting

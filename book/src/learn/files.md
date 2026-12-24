@@ -19,6 +19,9 @@ while true
 question. Both give nothing at the end of the input. What stands after the file name in
 `flowt run program.flowt a b` is in the list `arguments`.
 
+A password never belongs into the code. `setting "FARM_PASSWORD"` reads it from outside, where
+`FARM_PASSWORD=secret flowt run program.flowt` puts it.
+
 ## Files
 
 ```flowt

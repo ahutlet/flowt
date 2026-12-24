@@ -9,7 +9,8 @@ public to program_folder returns Text
 public to contents of path: Text returns Text or fails
     foreign flowt_file_contents
 
-# Replaces what is in the file, if there is one.
+# Replaces what is in the file, if there is one. That happens in one step, so
+# nobody ever sees half of it.
 public to save page: Text to path: Text returns nothing or fails
     foreign flowt_file_save
 

@@ -8,6 +8,7 @@
 
 #include <dirent.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <limits.h>
 #include <poll.h>
 #include <sys/random.h>
@@ -623,22 +624,72 @@ bool flowt_file_bytes(List *result, Text *reason, const Text *path) {
     return failed;
 }
 
+/* These two return the number of an error, or 0. */
+static int write_and_close(FILE *file, const char *letters, int64_t count) {
+    size_t length = (size_t)count;
+    int error = length > 0 && fwrite(letters, 1, length, file) != length ? errno : 0;
+    if (fclose(file) != 0 && error == 0) {
+        error = errno;
+    }
+    return error;
+}
+
+/* Writes a file beside the real one, which then takes its place in one step. So
+ * nobody ever sees half a file, and the old one stays if there is no room for
+ * the new one. -1 if this isn't possible here, for example because the folder
+ * takes no new files. */
+static int replace_file(const char *path, const char *letters, int64_t count) {
+    static int64_t number;
+    struct stat old;
+    bool is_new = lstat(path, &old) != 0 && errno == ENOENT;
+    char *real = NULL;
+    if (!is_new) {
+        /* The place that a link leads to. Devices are written as they are, and
+         * so are files that would lose their owner or another name. */
+        real = realpath(path, NULL);
+        if (real == NULL || stat(real, &old) != 0 || !S_ISREG(old.st_mode) ||
+            old.st_nlink != 1 || old.st_uid != geteuid() || access(real, W_OK) != 0) {
+            free(real);
+            return -1;
+        }
+    }
+    const char *target = is_new ? path : real;
+    int64_t room = (int64_t)strlen(target) + 64;
+    char *beside = resize(NULL, room);
+    snprintf(beside, (size_t)room, "%s.%lld-%lld.new", target, (long long)getpid(),
+             (long long)__atomic_add_fetch(&number, 1, __ATOMIC_RELAXED));
+    int error = -1;
+    int opened = open(beside, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
+    FILE *file = opened < 0 ? NULL : fdopen(opened, "wb");
+    if (file != NULL) {
+        bool is_like_old = is_new || (fchmod(opened, old.st_mode & 07777) == 0 &&
+                                      (fchown(opened, (uid_t)-1, old.st_gid) == 0));
+        error = write_and_close(file, letters, count);
+        if (error == 0 && (!is_like_old || rename(beside, target) != 0)) {
+            error = -1;
+        }
+        if (error != 0) {
+            unlink(beside);
+        }
+    } else if (opened >= 0) {
+        close(opened);
+        unlink(beside);
+    }
+    release(beside);
+    free(real);
+    return error;
+}
+
 static bool write_file(Text *reason, const char *letters, int64_t count, const Text *path,
                        const char *how) {
     char *name = system_path(path, reason);
     if (name == NULL) {
         return true;
     }
-    FILE *file = fopen(name, how);
-    int error = file == NULL ? errno : 0;
-    if (file != NULL) {
-        size_t length = (size_t)count;
-        if (length > 0 && fwrite(letters, 1, length, file) != length) {
-            error = errno;
-        }
-        if (fclose(file) != 0 && error == 0) {
-            error = errno;
-        }
+    int error = *how == 'w' ? replace_file(name, letters, count) : -1;
+    if (error == -1) {
+        FILE *file = fopen(name, how);
+        error = file == NULL ? errno : write_and_close(file, letters, count);
     }
     if (error != 0) {
         refuse_new(reason, name, "written", error);
@@ -958,6 +1009,24 @@ void flowt_arguments(List *result) {
 bool flowt_is_test(int64_t number) {
     const char *said = getenv("FLOWT_TEST_NUMBER");
     return said != NULL && strtoll(said, NULL, 10) == number;
+}
+
+/* A value from the environment of the program. */
+void flowt_setting(MaybeText *result, const Text *name) {
+    result->there = false;
+    if (name->length == 0 || memchr(name->letters, 0, (size_t)name->length) != NULL ||
+        memchr(name->letters, '=', (size_t)name->length) != NULL) {
+        return;
+    }
+    char *wanted = resize(NULL, name->length + 1);
+    memcpy(wanted, name->letters, (size_t)name->length);
+    wanted[name->length] = '\0';
+    const char *found = getenv(wanted);
+    release(wanted);
+    if (found != NULL) {
+        result->there = true;
+        copy_outside(&result->value, found, (int64_t)strlen(found));
+    }
 }
 
 /* The folder of the file that the program is in. "flowt run" says which one it

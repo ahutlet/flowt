@@ -68,7 +68,7 @@ Files and folders. A path is a text, such as `"photos/2026/hen.jpg"`.
 |---|---|---|
 | `program_folder` | Text | Where the program itself is, for files that belong to it. With "flowt run" that is the folder of its ".flowt" file, wherever it was started from. |
 | `contents of path` | Text or fails | All the text in a file. It fails if that isn't text. |
-| `save page to path` | or fails | Replaces what is in the file, if there is one. |
+| `save page to path` | or fails | Replaces what is in the file, if there is one. That happens in one step, so nobody ever sees half of it. |
 | `file_bytes of path` | List of UInt8 or fails | What is in a file that isn't text, such as a picture. Each byte is a number from 0 to 255. |
 | `save_bytes data to path` | or fails |  |
 | `append line to path` | or fails | Adds to the end of a file, and makes it if there is none. |
@@ -107,6 +107,7 @@ What a person types, and the words after the program's name.
 | `next_line` | Text or nothing | Nothing at the end of the input. |
 | `answer to question` | Text or nothing | Shows the question first, and waits on the same line. |
 | `arguments` | List of Text | What was written after the program's name. |
+| `setting name` | Text or nothing | A setting from outside of the program, which is an environment variable. That is the place for passwords, because they never belong into the code. |
 
 ## time
 
