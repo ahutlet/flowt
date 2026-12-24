@@ -12,7 +12,7 @@ E0218 tests/reject/misleading_words.flowt line 18
     exit
     ^^^^
 There is no function called exit.
-Fix: a program ends after its last line. To end it earlier, write "fail" and the reason, and "return" in a function.
+Fix: a program ends after its last line. To leave earlier, write "break" in a loop, "return" in a function, or "fail" and the reason.
 E0218 tests/reject/misleading_words.flowt line 19
     print "{lowercase of player.name}"
             ^^^^^^^^^

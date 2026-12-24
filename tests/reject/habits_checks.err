@@ -1,0 +1,15 @@
+E0201 tests/reject/habits_checks.flowt line 7
+    if names is empty, print "nobody"
+                ^^^^^
+There is no value called empty.
+Fix: write "count of numbers is 0" for a list, or "line is """ for a text.
+E0246 tests/reject/habits_checks.flowt line 8
+    if age, print "Bo is here"
+       ^^^
+age may be nothing, so it needs a check before this.
+Fix: write "age is not nothing" to ask whether it is there.
+E0246 tests/reject/habits_checks.flowt line 9
+    if not age, print "Bo is not here"
+           ^^^
+age may be nothing, so it needs a check before this.
+Fix: write "age is not nothing" to ask whether it is there.

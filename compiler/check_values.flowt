@@ -648,7 +648,10 @@ to field_value name: Named from inner: Expression at span: Span with world: Worl
             source = source_of typed.span in world.sources
             report = Report(code: "E0235", span: name.span, message: "Only a thing has fields, but {source} is {described type in checker.types}.")
             if name.text is in ["count", "len", "length", "size"] and (item_of type in checker.types) is not nothing
-                report.fix = "write \"count of {as_argument typed.span in world.sources}\"."
+                new = "count of {as_argument typed.span in world.sources}"
+                report.fix = "write \"{new}\"."
+                whole = Span(file: span.file, start: typed.span.start, end: name.span.end)
+                report.edits = [WriteEdit(span: whole, words: give new)]
             add_error give report in changing checker
             return unknown_value at span
 

@@ -1,0 +1,10 @@
+E0121 tests/reject/habits_calls.flowt line 17
+    hen.call("Here")
+        ^^^^
+Functions aren't called with a dot. A dot only reads a field.
+Fix: write "call _ with _", with hen in the place that fits.
+E0218 tests/reject/habits_calls.flowt line 18
+    other = new Hen(name: "Bo")
+            ^^^
+There is no function called new.
+Fix: leave it out: "Hen(name: "Bella")".

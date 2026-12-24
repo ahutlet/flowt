@@ -239,7 +239,10 @@ to read_statement in changing lexer: Lexer returns nothing or fails
         else if count of lexer.tokens is lexer.line_first and is_here "//" in lexer
             start = lexer.position
             lexer.position = start + 2
-            explain "E0101" from start to (start + 2) with "A line can't start with //, which divides whole numbers." by "start a comment with #." in changing lexer otherwise fail
+            explain "E0101" from start to (start + 2) with "A line can't start with //, which divides whole numbers." by "start a comment with #." in changing lexer otherwise
+                span = Span(file: lexer.file, start: start, end: start + 2)
+                add_edit WriteEdit(span: span, words: "#") to changing lexer
+                fail "reported"
         else
             read_token in changing lexer otherwise fail
 
@@ -356,8 +359,7 @@ to read_token in changing lexer: Lexer returns nothing or fails
     if not (is_here "!=" in lexer)
         for i, symbol in foreign_symbols
             if is_here symbol in lexer
-                lexer.position = start + (length of symbol)
-                explain "E0101" from start to lexer.position with "Flowt doesn't use {symbol} here." by symbol_fixes[i] in changing lexer otherwise fail
+                explain_symbol i in changing lexer otherwise fail
     for symbol in symbols
         if is_here symbol in lexer
             lexer.position = start + (length of symbol)
@@ -372,8 +374,15 @@ to read_token in changing lexer: Lexer returns nothing or fails
     message = "Flowt doesn't use the symbol {escaped of c}."
     if c is "?" and is_here "?" in lexer
         explain "E0101" from start to lexer.position with message by "write \"otherwise\" before the value to use instead." in changing lexer otherwise fail
+    if c is "?" and is_after_type lexer
+        explain "E0101" from start to lexer.position with message by "write \"or nothing\" after the type of a value that may be missing." in changing lexer otherwise
+            span = Span(file: lexer.file, start: start, end: start + 1)
+            add_edit WriteEdit(span: span, words: " or nothing") to changing lexer
+            fail "reported"
     if c is "?"
-        explain "E0101" from start to lexer.position with message by "write \"or nothing\" after the type of a value that may be missing." in changing lexer otherwise fail
+        explain "E0101" from start to lexer.position with message by "choose with \"if\": store the usual value first, and the other one under the \"if\"." in changing lexer otherwise fail
+    if c is "^"
+        explain "E0101" from start to lexer.position with message by "multiply the number by itself, like \"x * x\"." in changing lexer otherwise fail
     report "E0101" from start to lexer.position with message in changing lexer otherwise fail
 
 # A letter that may be one that nobody can see.
@@ -405,6 +414,94 @@ to hexadecimal of number: Int returns Text
         out = "{digits[left % 16]}{out}"
         left = left // 16
     return out
+
+# Whether what comes now follows a type, as in "Int?".
+to is_after_type lexer: Lexer returns Bool
+    size = count of lexer.tokens
+    if size is lexer.line_first, return false
+    return lexer.tokens[size - 1].kind is TypeName
+
+# Whether a value should come now, going by what is before this place on the line.
+to is_value_next lexer: Lexer returns Bool
+    size = count of lexer.tokens
+    if size is lexer.line_first, return false
+    last = size - 1
+    match lexer.tokens[last].kind
+        Symbol, return lexer.tokens[last].kind.symbol is in ["=", "(", "[", ",", ":"]
+        Word, return lexer.tokens[last].kind.word is in ["return", "in", "print", "otherwise", "is"]
+        else, return false
+
+# A symbol of other languages, with what "flowt fix" can write for it.
+to explain_symbol i: Int in changing lexer: Lexer returns nothing or fails
+    start = lexer.position
+    symbol = copy of foreign_symbols[i]
+    lexer.position = start + (length of symbol)
+    end = lexer.position
+    fix = copy of symbol_fixes[i]
+    words: Text or nothing = nothing
+    if symbol is "&&" or symbol is "||"
+        words = "and"
+        if symbol is "||", words = "or"
+        if start > 0 and lexer.letters[start - 1] is not " "
+            words = " {words otherwise ""}"
+        if not (is_here " " in lexer), words = "{words otherwise ""} "
+    else if symbol is "!"
+        words = "not "
+    else if symbol is ";"
+        next = end
+        while next < count of lexer.letters and is_space lexer.letters[next]
+            next = next + 1
+        if is_line_end at next in lexer, words = ""
+    else if symbol is "'"
+        text = quoted_from start in lexer
+        if text is not nothing
+            words = "\"{text}\""
+            end = start + (length of text) + 2
+    else if symbol is "{{" and is_value_next lexer
+        fix = "put [ and ] around a list or a map: \"[1, 2]\" or \"[\"a\": 1]\"."
+        value = braced_from start in lexer
+        if value is not nothing
+            end = start + (length of value)
+            words = give value
+    lexer.position = end
+    explain "E0101" from start to (start + (length of symbol)) with "Flowt doesn't use {symbol} here." by fix in changing lexer otherwise
+        if words is not nothing
+            span = Span(file: lexer.file, start: start, end: end)
+            add_edit WriteEdit(span: span, words: copy of words) to changing lexer
+        fail "reported"
+
+# What is between two single quotes, if it can go between double ones.
+to quoted_from start: Int in lexer: Lexer returns Text or nothing
+    text = ""
+    place = start + 1
+    while not (is_line_end at place in lexer)
+        c = copy of lexer.letters[place]
+        if c is "'", return text
+        if c is in ["\"", "\\", "{{", "}}"], return nothing
+        text = "{text}{c}"
+        place = place + 1
+    return nothing
+
+# What is between a brace and the one that closes it, with [ and ] in their place.
+to braced_from start: Int in lexer: Lexer returns Text or nothing
+    out = ""
+    depth = 0
+    in_text = false
+    for place in start to count of lexer.letters - 1
+        c = copy of lexer.letters[place]
+        if c is "\"" and lexer.letters[place - 1] is not "\\"
+            in_text = not in_text
+        else if c is "\n" and in_text
+            return nothing
+        else if c is "{{" and not in_text
+            depth = depth + 1
+            c = "["
+        else if c is "}}" and not in_text
+            depth = depth - 1
+            c = "]"
+        out = "{out}{c}"
+        if depth is 0, return out
+    return nothing
 
 # "total += 5" and the like, which Flowt writes out in full.
 to explain_update symbol: Text in changing lexer: Lexer returns nothing or fails
@@ -510,6 +607,15 @@ to number_fix written: Text returns Text or nothing
             unit = "decimals"
             if places is 1, unit = "decimal"
             return "to show {places} {unit}, write \"with {places} {unit}\" instead of \":{written}\"."
+    # "0..10" and "0..=10".
+    dots = place of ".." in written
+    if dots is not nothing
+        last = rest of written from (dots + 2)
+        if starts last with ".", last = rest of last from 1
+        if last is "", last = "10"
+        first = "0"
+        if dots > 0, first = part of written from 0 to (dots - 1)
+        return "write \"{first} to {last}\" for a loop. It goes up to the last number and has that one too."
     digits = ""
     after = ""
     only_letters = true

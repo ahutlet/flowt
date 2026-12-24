@@ -451,17 +451,6 @@ to made_type name: Text to parts: List of TypePart at span: Span with world: Wor
 to not_for_any name: Text at span: Span in changing checker: Checker
     add_error Report(code: "E0265", span: span, message: "{name} isn't made for other types, so nothing goes after it.", fix: "write only \"{name}\".") in changing checker
 
-# What other languages call a type.
-to meant_by name: Text returns Text or nothing
-    word = lowercase of name
-    if word is in ["integer", "long", "number", "int64"], return "Int"
-    if word is in ["double", "real", "decimal", "float64"], return "Float"
-    if word is "boolean", return "Bool"
-    if word is in ["string", "str", "char"], return "Text"
-    if word is in ["array", "vector", "vec"]
-        return "a type such as List of Int"
-    return nothing
-
 # The type with this name. Reports an error if there is none.
 public to find_type name: Text at span: Span with world: World in changing checker: Checker returns Int
     built_in = built_in_type name
@@ -496,13 +485,16 @@ public to find_type name: Text at span: Span with world: World in changing check
         add_error Report(code: "E0214", span: span, message: "{name} is a shape of {own}, and not a type by itself.", fix: "write {own}.") in changing checker
         return unknown_type
     report = Report(code: "E0214", span: span, message: "There is no type called {name}.", fix: "use a type such as Int, Float, Bool or Text, or define this one with \"thing {name}\".")
-    meant = meant_by name
+    meant = type_meant_by name
     if meant is nothing
         names = written_type_names
         for other in thing_names of world.headers from span.file
             add copy of other to changing names
         meant = similar_to name in names
-    if meant is not nothing, report.fix = "write {meant}."
+    if meant is not nothing
+        report.fix = "write {meant}."
+        if not (starts meant with "a ")
+            report.edits = [WriteEdit(span: span, words: copy of meant)]
     part = part_with name in world.sources
     if part is not nothing
         report.fix = missing_use of part about name

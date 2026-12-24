@@ -1,0 +1,26 @@
+# error: E0218 line 10
+# error: E0218 line 12
+# error: E0218 line 16
+# error: E0218 line 18
+# error: E0218 line 21
+# error: E0218 line 23
+# error: E0127 line 24
+# Lines that start the way they do in other languages.
+size = 3
+import json
+if size is 3
+    pass
+else
+    print "no"
+print "next"
+until size is 5
+    size = size + 1
+loop
+    size = size + 1
+    stop
+foreach item in [1, 2]
+    print item
+switch size
+enum Colour
+    Red
+    Blue

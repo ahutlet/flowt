@@ -2,7 +2,7 @@ E0121 tests/reject/dot_calls.flowt line 4
     names.append("cow")
           ^^^^^^
 Functions aren't called with a dot. A dot only reads a field.
-Fix: write "add _ to changing names".
+Fix: write "add "cow" to changing names".
 E0121 tests/reject/dot_calls.flowt line 5
     print names.size()
                 ^^^^

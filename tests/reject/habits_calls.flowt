@@ -1,0 +1,18 @@
+# error: E0121 line 17
+# error: E0218 line 18
+# Calls that look the way they do in other languages.
+thing Hen
+    name: Text
+
+to call hen: Hen with word: Text
+    print "{word}, {hen.name}!"
+
+to double of n: Int returns Int
+    return n * 2
+
+names = ["Ann"]
+hen = Hen(name: "Bella")
+print double of 2
+
+hen.call("Here")
+other = new Hen(name: "Bo")

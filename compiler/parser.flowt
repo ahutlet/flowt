@@ -571,12 +571,38 @@ to read_other_name name: Text in changing reader: Reader returns StatementKind o
         kind = read_remove_value in changing reader otherwise fail
         return kind
     if name is in ["elif", "elseif", "elsif"]
-        note Report(code: "E0117", span: start, message: "Flowt has no \"{name}\".", fix: "write \"else if\".") in changing reader
+        note Report(code: "E0117", span: start, message: "Flowt has no \"{name}\".", fix: "write \"else if\".", edits: [WriteEdit(span: start, words: "else if")]) in changing reader
         fail "reported"
     if name is in ["let", "var", "const", "set"] and next_name is not ""
-        note Report(code: "E0111", span: start, message: "Storing a value doesn't need \"{name}\".", fix: "leave it out: \"x = 5\".") in changing reader
+        note Report(code: "E0111", span: start, message: "Storing a value doesn't need \"{name}\".", fix: "leave it out: \"x = 5\".", edits: [leave_out reader.place in reader]) in changing reader
         fail "reported"
     next_ends = (word_at next in reader) is not "" or next_is_symbol or reader.tokens[next].kind is NewLine
+    if name is in ["import", "include", "using", "require"] and not next_is_symbol
+        note Report(code: "E0218", span: start, message: "There is no function called {name}.", fix: "write \"use\" and a part of the library, such as \"use json\", or \"use\" and the name of a file, such as \"use \"prices.flowt\"\". These lines come first.") in changing reader
+        fail "reported"
+    if name is in ["switch", "case", "when"] and not next_is_symbol and not (name is in reader.stored)
+        note Report(code: "E0218", span: start, message: "There is no function called {name}.", fix: "write \"match\" for the shapes of a choice, and \"if\" and \"else if\" for other values.") in changing reader
+        skip_definition in changing reader
+        fail "reported"
+    if name is "until" and next_name is not ""
+        note Report(code: "E0218", span: start, message: "There is no function called until.", fix: "write \"while not\" and the condition.") in changing reader
+        skip_definition in changing reader
+        fail "reported"
+    if name is in ["loop", "forever"] and reader.tokens[next].kind is NewLine and not (name is in reader.stored)
+        note Report(code: "E0218", span: start, message: "There is no function called {name}.", fix: "write \"while true\", and leave the loop with \"break\".", edits: [WriteEdit(span: start, words: "while true")]) in changing reader
+        skip_definition in changing reader
+        fail "reported"
+    if name is "foreach" and next_name is not ""
+        note Report(code: "E0218", span: start, message: "There is no function called foreach.", fix: "write \"for\".", edits: [WriteEdit(span: start, words: "for")]) in changing reader
+        skip_definition in changing reader
+        fail "reported"
+    if name is "pass" and reader.tokens[next].kind is NewLine and not (name is in reader.stored)
+        note Report(code: "E0218", span: start, message: "There is no function called pass.", fix: "leave out this block, or turn its condition around with \"not\".") in changing reader
+        fail "reported"
+    if name is in ["enum", "union", "variant"] and next_type is not ""
+        note Report(code: "E0127", span: start, message: "Flowt has no \"{name}\". A value that is one of several kinds is a \"choice\".", fix: "write \"choice {next_type}\", with the name of each kind on a line of its own under it.", edits: [WriteEdit(span: start, words: "choice")]) in changing reader
+        skip_definition in changing reader
+        fail "reported"
     if name is in ["raise", "throw"] and not next_ends
         note Report(code: "E0111", span: start, message: "Flowt has no \"{name}\".", fix: "write \"fail\" and then the reason, as text.") in changing reader
         fail "reported"
@@ -642,7 +668,7 @@ to read_unused_value in changing reader: Reader returns StatementKind or fails
                 note (unfinished reader.headers.list[number] at value.span about 0) in changing reader
                 fail "reported"
         if value.kind.name is in ending_words
-            note Report(code: "E0218", span: value.span, message: "There is no function called {value.kind.name}.", fix: "a program ends after its last line. To end it earlier, write \"fail\" and the reason, and \"return\" in a function.") in changing reader
+            note Report(code: "E0218", span: value.span, message: "There is no function called {value.kind.name}.", fix: "a program ends after its last line. To leave earlier, write \"break\" in a loop, \"return\" in a function, or \"fail\" and the reason.") in changing reader
             fail "reported"
     last = last_of_call value
     report = does_nothing value.span with reader.in_function
@@ -827,7 +853,12 @@ to read_for with is_parallel: Bool in changing reader: Reader returns StatementK
             fail "reported"
     has_in = eat_word "in" in changing reader
     if not has_in
-        note Report(code: "E0111", span: span_here reader, message: "\"in\" is missing between the name and what the loop goes through.", fix: "write \"for {name.text} in 1 to 10\".") in changing reader
+        fix = "write \"for {name.text} in 1 to 10\"."
+        edits: List of Edit = []
+        if name.text is "each" and (name_at reader.place in reader) is not ""
+            fix = "leave out \"each\"."
+            add (leave_out (reader.place - 1) in reader) to changing edits
+        note Report(code: "E0111", span: span_here reader, message: "\"in\" is missing between the name and what the loop goes through.", fix: give fix, edits: give edits) in changing reader
         fail "reported"
     first = read_expression in changing reader otherwise fail
     is_range = eat_word "to" in changing reader
@@ -912,6 +943,40 @@ to check_line_end in changing reader: Reader returns nothing or fails
 
 # Mistakes at the end of something
 
+# Takes out a token and the space after it.
+to leave_out place: Int in reader: Reader returns Edit
+    first = span_at place in reader
+    second = span_at (place + 1) in reader
+    return WriteEdit(span: Span(file: first.file, start: first.start, end: second.start), words: "")
+
+# Takes out a token and the space before it.
+to leave_out_after place: Int in reader: Reader returns Edit
+    first = span_at (place - 1) in reader
+    second = span_at place in reader
+    return WriteEdit(span: Span(file: second.file, start: first.end, end: second.end), words: "")
+
+# Whether this line starts with "print".
+to is_print_line reader: Reader returns Bool
+    place = reader.place
+    while place > 0
+        place = place - 1
+        if reader.tokens[place].kind is NewLine, return false
+        if (word_at place in reader) is "print", return true
+    return false
+
+# Words between two values that Flowt has another way to say.
+to habit_between name: Text at span: Span in reader: Reader returns Report or nothing
+    message = "{name} doesn't belong here: the line was already complete before it."
+    if name is "mod"
+        return Report(code: "E0111", span: span, message: give message, fix: "write \"%\" for what is left after dividing.", edits: [WriteEdit(span: span, words: "%")])
+    if name is "div"
+        return Report(code: "E0111", span: span, message: give message, fix: "write \"//\" to divide and leave out what is after the point.", edits: [WriteEdit(span: span, words: "//")])
+    if name is in ["equals", "eq"]
+        return Report(code: "E0111", span: span, message: give message, fix: "write \"is\" to compare.", edits: [WriteEdit(span: span, words: "is")])
+    if name is in ["contains", "includes", "has"]
+        return Report(code: "E0111", span: span, message: give message, fix: "write it the other way around: \"5 is in numbers\".")
+    return nothing
+
 # The error for a token after something that was already complete.
 to left_over about complete: Text in reader: Reader returns Report
     span = span_here reader
@@ -926,7 +991,15 @@ to left_over about complete: Text in reader: Reader returns Report
     if word is "else"
         return Report(code: "E0130", span: span, message: "\"else\" only goes with \"if\".", fix: "write \"otherwise\" for a value to use instead.")
     if (name_at here in reader) is "then"
-        return Report(code: "E0111", span: span, message: "Flowt has no \"then\".", fix: "leave it out.")
+        rest = here + 1
+        if reader.tokens[rest].kind is NewLine
+            return Report(code: "E0111", span: span, message: "Flowt has no \"then\".", fix: "leave it out.", edits: [leave_out_after here in reader])
+        comma = WriteEdit(span: Span(file: span.file, start: (span_at (here - 1) in reader).end, end: span.end), words: ",")
+        return Report(code: "E0111", span: span, message: "Flowt has no \"then\".", fix: "write a comma in its place: \"if x > 5, print x\".", edits: [give comma])
+    other = habit_between (name_at here in reader) at span in reader
+    if other is not nothing, return other
+    if symbol is "," and is_print_line reader
+        return Report(code: "E0111", span: span, message: "\"print\" shows one value.", fix: "put them all in one text: \"{{name}}: {{age}}\".")
     missing = unknown_before reader
     if missing is not nothing, return missing
     before = function_before reader
@@ -1789,6 +1862,27 @@ to read_after_value take value: Expression in changing reader: Reader returns Ex
     note Report(code: "E0118", span: value.span, message: "This goes too deep to follow.", fix: "store the first part in a name.") in changing reader
     fail "reported"
 
+# What a call after a dot is given, as it is written, and where it ends.
+thing Given
+    words: Text
+    end: Int
+
+to given_after_dot reader: Reader returns Given or nothing
+    if not (is_symbol "(" in reader), return nothing
+    open = span_here reader
+    depth = 0
+    place = reader.place
+    while reader.tokens[place].kind is not NewLine and place + 1 < count of reader.tokens
+        symbol = symbol_at place in reader
+        if symbol is "(", depth = depth + 1
+        if symbol is ")", depth = depth - 1
+        if depth is 0
+            close = span_at place in reader
+            words = source_of Span(file: open.file, start: open.end, end: close.start) in reader.sources
+            return Given(words: trimmed of words, end: close.end)
+        place = place + 1
+    return nothing
+
 to read_field_after_dot about value: Span in changing reader: Reader returns Named or fails
     span = span_here reader
     here = reader.place
@@ -1807,13 +1901,29 @@ to read_field_after_dot about value: Span in changing reader: Reader returns Nam
     if is_symbol "(" in reader
         source = source_of value in reader.sources
         fix = "start with the function's name, like \"count of temps\"."
-        if text is in ["append", "push", "add", "insert"]
+        given = given_after_dot reader
+        edits: List of Edit = []
+        number = header_number of text in reader.headers from reader.file
+        if text is in ["append", "push", "add"]
+            fix = "write \"add _ to changing {source}\"."
+            if given is not nothing
+                if given.words is not "" and (place of "," in given.words) is nothing
+                    fix = "write \"add {given.words} to changing {source}\"."
+                    whole = Span(file: value.file, start: value.start, end: given.end)
+                    add WriteEdit(span: whole, words: "add {given.words} to changing {source}") to changing edits
+        else if text is "insert"
             fix = "write \"add _ to changing {source}\"."
         else if text is in ["pop", "remove", "delete"]
             fix = "write \"remove at _ from changing {source}\"."
         else if text is in ["count", "len", "length", "size"]
             fix = "write \"count of {source}\"."
-        note Report(code: "E0121", span: span, message: "Functions aren't called with a dot. A dot only reads a field.", fix: give fix) in changing reader
+            if given is not nothing
+                if given.words is ""
+                    whole = Span(file: value.file, start: value.start, end: given.end)
+                    add WriteEdit(span: whole, words: "count of {source}") to changing edits
+        else if number is not nothing
+            fix = "write \"{pattern_of reader.headers.list[number]}\", with {source} in the place that fits."
+        note Report(code: "E0121", span: span, message: "Functions aren't called with a dot. A dot only reads a field.", fix: give fix, edits: give edits) in changing reader
         fail "reported"
     return Named(text: give text, span: span)
 
@@ -1854,6 +1964,12 @@ to explain_minus in changing reader: Reader
     reader.place = here
     note give report in changing reader
 
+# What to write for a symbol where a value should be.
+to habit_of symbol: Text in reader: Reader returns Text or nothing
+    if symbol is "*" and reader.place > 0 and (symbol_at (reader.place - 1) in reader) is "*"
+        return "multiply the number by itself, like \"x * x\"."
+    return nothing
+
 to explain_missing_value in changing reader: Reader
     span = span_here reader
     here = reader.place
@@ -1861,14 +1977,16 @@ to explain_missing_value in changing reader: Reader
     name = type_at here in reader
     if word is "changing"
         note Report(code: "E0111", span: span, message: "\"changing\" only goes inside a call, before the value that the function changes.", fix: "write it like \"add 5 to changing numbers\".") in changing reader
+    else if word is "if" and here > 0 and (symbol_at (here - 1) in reader) is "="
+        note Report(code: "E0111", span: span, message: "An \"if\" doesn't give a value.", fix: "store the usual value first, and the other one under the \"if\": \"size = 2\", and then \"if x is 3, size = 1\".") in changing reader
     else if word is in ["print", "if", "is", "and", "or", "not", "else", "otherwise"]
         note Report(code: "E0111", span: span, message: "A value is missing here, before \"{word}\".") in changing reader
     else if word is not ""
         note (reserved word at span about "a value") in changing reader
     else if name is in ["None", "Null", "Nil"]
-        note Report(code: "E0110", span: span, message: "Flowt has no {name}. What isn't there is \"nothing\".", fix: "write \"nothing\".") in changing reader
+        note Report(code: "E0110", span: span, message: "Flowt has no {name}. What isn't there is \"nothing\".", fix: "write \"nothing\".", edits: [WriteEdit(span: span, words: "nothing")]) in changing reader
     else if name is "True" or name is "False"
-        note Report(code: "E0110", span: span, message: "{name} is written with a small letter in Flowt.", fix: "write {small of name}.") in changing reader
+        note Report(code: "E0110", span: span, message: "{name} is written with a small letter in Flowt.", fix: "write {small of name}.", edits: [WriteEdit(span: span, words: small of name)]) in changing reader
     else if name is not "" and is_next_word "from" in reader
         note Report(code: "E0111", span: span, message: "Only a number can be read from a text, and {name} isn't a type of number.", fix: "write it like \"Int from line\".") in changing reader
     else if name is not ""
@@ -1883,7 +2001,7 @@ to explain_missing_value in changing reader: Reader
     else
         text = source_of span in reader.sources
         if text is ",", text = "a comma"
-        note Report(code: "E0111", span: span, message: "A value should come here, not {text}.") in changing reader
+        note Report(code: "E0111", span: span, message: "A value should come here, not {text}.", fix: habit_of text in reader) in changing reader
 
 # Texts
 

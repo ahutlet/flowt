@@ -11,6 +11,9 @@
   farm.corn`.
 - A function that changes something can stand alone on its line, also if it returns
   something that nobody needs.
+- Habits from other languages, such as `x == 1 && y`, `{"a": 1}`, `list.append(3)`, `f"{x}"`,
+  `null` or `enum`, get an error that says what to write in Flowt. `flowt fix` writes it
+  where there is only one way to mean it.
 - `flowt fix` puts parentheses where they were meant in more cases, and several errors say
   something that works at once.
 - Web sites answer strange and slow requests more strictly.

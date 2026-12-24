@@ -1,0 +1,35 @@
+E0218 tests/reject/habits_lines.flowt line 10
+    import json
+    ^^^^^^
+There is no function called import.
+Fix: write "use" and a part of the library, such as "use json", or "use" and the name of a file, such as "use "prices.flowt"". These lines come first.
+E0218 tests/reject/habits_lines.flowt line 12
+        pass
+        ^^^^
+There is no function called pass.
+Fix: leave out this block, or turn its condition around with "not".
+E0218 tests/reject/habits_lines.flowt line 16
+    until size is 5
+    ^^^^^
+There is no function called until.
+Fix: write "while not" and the condition.
+E0218 tests/reject/habits_lines.flowt line 18
+    loop
+    ^^^^
+There is no function called loop.
+Fix: write "while true", and leave the loop with "break".
+E0218 tests/reject/habits_lines.flowt line 21
+    foreach item in [1, 2]
+    ^^^^^^^
+There is no function called foreach.
+Fix: write "for".
+E0218 tests/reject/habits_lines.flowt line 23
+    switch size
+    ^^^^^^
+There is no function called switch.
+Fix: write "match" for the shapes of a choice, and "if" and "else if" for other values.
+E0127 tests/reject/habits_lines.flowt line 24
+    enum Colour
+    ^^^^
+Flowt has no "enum". A value that is one of several kinds is a "choice".
+Fix: write "choice Colour", with the name of each kind on a line of its own under it.

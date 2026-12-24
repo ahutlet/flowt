@@ -1,0 +1,60 @@
+E0101 tests/reject/habits_values.flowt line 15
+    print size > 2 ? "large" : "small"
+                   ^
+Flowt doesn't use the symbol ?.
+Fix: choose with "if": store the usual value first, and the other one under the "if".
+E0101 tests/reject/habits_values.flowt line 16
+    squared = size ^ 2
+                   ^
+Flowt doesn't use the symbol ^.
+Fix: multiply the number by itself, like "x * x".
+E0101 tests/reject/habits_values.flowt line 17
+    grid = {"a": {"b": 1}, "c": {}}
+           ^
+Flowt doesn't use { here.
+Fix: put [ and ] around a list or a map: "[1, 2]" or "["a": 1]".
+E0105 tests/reject/habits_values.flowt line 18
+    for i in 0..size, print i
+             ^^^^^^^
+0..size isn't a number Flowt can read.
+Fix: write "0 to size" for a loop. It goes up to the last number and has that one too.
+E0111 tests/reject/habits_values.flowt line 19
+    answer = if size is 3 then 1 else 2
+             ^^
+An "if" doesn't give a value.
+Fix: store the usual value first, and the other one under the "if": "size = 2", and then "if x is 3, size = 1".
+E0218 tests/reject/habits_values.flowt line 20
+    print str(size)
+          ^^^
+There is no function called str.
+Fix: put the value in a text: "{size}".
+E0218 tests/reject/habits_values.flowt line 21
+    for i in range(3), print i
+             ^^^^^
+There is no function called range.
+Fix: count with "to": "for i in 0 to 9".
+E0218 tests/reject/habits_values.flowt line 22
+    for i, item in enumerate([1, 2]), print item
+                   ^^^^^^^^^
+There is no function called enumerate.
+Fix: write both names in the loop: "for i, item in list".
+E0111 tests/reject/habits_values.flowt line 23
+    print size ** 2
+                ^
+A value should come here, not *.
+Fix: multiply the number by itself, like "x * x".
+E0111 tests/reject/habits_values.flowt line 24
+    print "size", size
+                ^
+"print" shows one value.
+Fix: put them all in one text: "{name}: {age}".
+E0111 tests/reject/habits_values.flowt line 25
+    if [1, 2] contains 1, print "yes"
+              ^^^^^^^^
+contains doesn't belong here: the line was already complete before it.
+Fix: write it the other way around: "5 is in numbers".
+E0111 tests/reject/habits_values.flowt line 26
+    if size equals 3, print "yes"
+            ^^^^^^
+equals doesn't belong here: the line was already complete before it.
+Fix: write "is" to compare.

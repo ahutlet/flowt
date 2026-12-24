@@ -1,0 +1,7 @@
+# error: E0122 line 3
+# error: E0122 line 5
+to price of eggs: Int = 12 returns Int
+    return eggs * 2
+to sum_of numbers: list returns Int
+    return 0
+print "done"

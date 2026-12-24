@@ -1,0 +1,32 @@
+// Slips from other languages with one clear meaning.
+const size = 3
+list = [1, 2, size];
+if size > 2 && size < 5 then print "between"
+if !(size is 2) || size is 9, print 'other'
+label: Text or nothing = null
+other: Text? = None
+if label is nothing then
+    print f"nothing in {size}"
+elif size is 3
+    print "three"
+is_open = True
+while is_open
+    is_open = False
+ages = {"Ann": 41, "Bo": 7}
+print ages
+none: List of Int = {}
+print none
+list.append(size + 1)
+print list.length
+print list.count()
+print size mod 2
+for each item in list
+    println(item)
+to half of n: int -> Int
+    return n // 2
+to shout of words: String -> str
+    return "{words}!"
+print half of size
+print shout of "hey"
+found = ages["Ann"]
+if found, print found

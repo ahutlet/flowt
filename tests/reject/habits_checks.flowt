@@ -1,0 +1,9 @@
+# error: E0201 line 7
+# error: E0246 line 8
+# error: E0246 line 9
+# Questions about a value the way other languages ask them.
+names = ["Ann": 41]
+age = names["Bo"]
+if names is empty, print "nobody"
+if age, print "Bo is here"
+if not age, print "Bo is not here"

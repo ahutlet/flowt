@@ -252,6 +252,25 @@ to own_name_for name: Text returns Text or nothing
     if name is in ["del", "delete", "pop"], return "remove at _ from changing _"
     return nothing
 
+# What to do in place of calling what other languages have.
+to habit_for name: Text returns Text or nothing
+    word = lowercase of name
+    if word is "range", return "count with \"to\": \"for i in 0 to 9\"."
+    if word is "enumerate"
+        return "write both names in the loop: \"for i, item in list\"."
+    if word is in ["str", "string", "tostring", "to_string", "repr"]
+        return "put the value in a text: \"{{size}}\"."
+    if word is in ["int", "integer", "parseint"]
+        return "write \"Int from\" to read a number from a text."
+    if word is in ["float", "double", "parsefloat"]
+        return "write \"Float of\" for a whole number, or \"Float from\" for a text."
+    if word is in ["pow", "power"]
+        return "multiply the number by itself, like \"x * x\"."
+    if word is in ["println", "printf", "echo", "puts", "console", "printline", "cout"]
+        return "write \"print\"."
+    if word is "new", return "leave it out: \"Hen(name: \"Bella\")\"."
+    return nothing
+
 # The error for a function that doesn't exist.
 public to unknown_name name: Text at span: Span in headers: Headers with sources: Sources returns Report
     hidden = hidden_function of name in headers from span.file
@@ -262,6 +281,22 @@ public to unknown_name name: Text at span: Span in headers: Headers with sources
     part = part_with name in sources
     if part is not nothing
         return Report(code: "E0218", span: span, message: give message, fix: missing_use of part about name, edits: [UseEdit(part: copy of part)])
+    habit = habit_for name
+    if habit is not nothing
+        edits: List of Edit = []
+        if name is in ["println", "echo", "puts"]
+            add WriteEdit(span: span, words: "print") to changing edits
+        # The space after it goes too.
+        if name is "new"
+            gap = Span(file: span.file, start: span.start, end: span.end + 1)
+            if ends (source_of gap in sources) with " "
+                add WriteEdit(span: gap, words: "") to changing edits
+        return Report(code: "E0218", span: span, message: give message, fix: give habit, edits: give edits)
+    if name is in ["f", "r", "b", "fr", "rf"]
+        # The letter before a text in other languages.
+        quote = Span(file: span.file, start: span.start, end: span.end + 1)
+        if ends (source_of quote in sources) with "\""
+            return Report(code: "E0218", span: span, message: "A text needs no {name} before it.", fix: "leave it out. Every text can have values between {{ and }}.", edits: [WriteEdit(span: span, words: "")])
     own = own_name_for name
     if own is not nothing
         return Report(code: "E0218", span: span, message: give message, fix: "write \"{own}\".")
@@ -804,6 +839,13 @@ to check_header_end about function: Text in changing reader: Reader returns noth
         give_in_header in changing reader
     else if symbol is "," or word is in ["and", "changing", "take"] or reader.tokens[here].kind is Name
         header_error with "Each parameter after the first needs one of these words before it: of, about, to, from, with, in, by, into, at." by "write it like \"to area of width by height\"." in changing reader
+    else if symbol is "-" and (symbol_at (here + 1) in reader) is ">"
+        first = span_here reader
+        last = span_at (here + 1) in reader
+        arrow = Span(file: first.file, start: first.start, end: last.end)
+        note Report(code: "E0122", span: arrow, message: "Flowt has a word for ->.", fix: "write \"returns\" before the type of the answer.", edits: [WriteEdit(span: arrow, words: "returns")]) in changing reader
+    else if symbol is "="
+        header_error with "A parameter can't have a usual value." by "leave it out, and give the value in each call." in changing reader
     else
         text = source_here reader
         header_error with "\"{text}\" doesn't belong in the first line of a function." by "write it like \"to area of width by height\"." in changing reader

@@ -472,7 +472,16 @@ to last_compared value: Typed returns Span or nothing
         else, return nothing
 
 public to true_or_false take value: Typed about word: Text by code: Text with world: World in changing checker: Checker returns Typed
+    source = source_of value.span in world.sources
+    end = Span(file: value.span.file, start: value.span.end, end: value.span.end)
+    inner = inside_of value.type in checker.types
+    # "if x", to ask whether it is there.
+    asks = inner is not nothing and inner is not bool_type
+    first = count of checker.errors
     typed = present give value with world in changing checker
+    if asks and count of checker.errors > first
+        checker.errors[first].fix = "write \"{source} is not nothing\" to ask whether it is there."
+        checker.errors[first].edits = [WriteEdit(span: end, words: " is not nothing")]
     if typed.type is not bool_type and typed.type is not unknown_type
         what = described typed.type in checker.types
         message = "\"{word}\" works on true and false, but this is {what}."

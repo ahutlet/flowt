@@ -17,4 +17,4 @@ E0121 tests/reject/method_remove.flowt line 9
     names.append("c")
           ^^^^^^
 Functions aren't called with a dot. A dot only reads a field.
-Fix: write "add _ to changing names".
+Fix: write "add "c" to changing names".

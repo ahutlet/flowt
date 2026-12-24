@@ -1,0 +1,26 @@
+# error: E0101 line 15
+# error: E0101 line 16
+# error: E0101 line 17
+# error: E0105 line 18
+# error: E0111 line 19
+# error: E0218 line 20
+# error: E0218 line 21
+# error: E0218 line 22
+# error: E0111 line 23
+# error: E0111 line 24
+# error: E0111 line 25
+# error: E0111 line 26
+# Values written the way other languages have them.
+size = 3
+print size > 2 ? "large" : "small"
+squared = size ^ 2
+grid = {"a": {"b": 1}, "c": {}}
+for i in 0..size, print i
+answer = if size is 3 then 1 else 2
+print str(size)
+for i in range(3), print i
+for i, item in enumerate([1, 2]), print item
+print size ** 2
+print "size", size
+if [1, 2] contains 1, print "yes"
+if size equals 3, print "yes"

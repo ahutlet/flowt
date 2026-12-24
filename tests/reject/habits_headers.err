@@ -1,0 +1,10 @@
+E0122 tests/reject/habits_headers.flowt line 3
+    to price of eggs: Int = 12 returns Int
+                          ^
+A parameter can't have a usual value.
+Fix: leave it out, and give the value in each call.
+E0122 tests/reject/habits_headers.flowt line 5
+    to sum_of numbers: list returns Int
+                       ^^^^
+A type should follow the colon.
+Fix: write a type such as List of Int.

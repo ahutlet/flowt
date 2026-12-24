@@ -16,4 +16,4 @@ E0218 tests/reject/number_from_forms.flowt line 8
     b = int from "3" otherwise 3
         ^^^
 There is no function called int.
-Fix: did you mean Int?
+Fix: write "Int from" to read a number from a text.

@@ -255,6 +255,9 @@ to checked_top from start: Span with world: World in changing checker: Checker r
 # Errors
 
 # Errors about types, which can depend on what a function was called with.
+# What other languages call what isn't there.
+constant nothing_elsewhere = ["null", "none", "nil", "undefined"]
+
 constant codes_about_types = [
     "E0203", "E0205", "E0206", "E0207", "E0208", "E0209", "E0210", "E0213", "E0216",
     "E0223", "E0226", "E0230", "E0233", "E0235", "E0236", "E0237", "E0238", "E0241",
@@ -340,6 +343,8 @@ public to note_missing_name name: Text at span: Span with world: World in changi
         report.fix = lonely_fix about name with world in checker
         part = part_with name in world.sources
         if part is not nothing, report.edits = [UseEdit(part: give part)]
+        if name is in nothing_elsewhere
+            report.edits = [WriteEdit(span: span, words: "nothing")]
     add_error give report in changing checker
     if waits
         add Waiting(error: count of checker.errors - 1, name: copy of name, depth: checker.frame.depth) to changing checker.waiting
@@ -371,8 +376,10 @@ to lonely_fix about name: Text with world: World in checker: Checker returns Tex
     part = part_with name in world.sources
     if part is not nothing, return missing_use of part about name
     # What other languages call it.
-    if name is in ["null", "none", "nil", "undefined"]
+    if name is in nothing_elsewhere
         return "write \"nothing\" for what isn't there."
+    if name is "empty"
+        return "write \"count of numbers is 0\" for a list, or \"line is \"\"\" for a text."
     names: List of Text = []
     for scope in checker.frame.scopes
         for other, binding in scope

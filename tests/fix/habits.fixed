@@ -1,0 +1,35 @@
+# Slips from other languages with one clear meaning.
+size = 3
+list = [1, 2, size]
+if size > 2 and size < 5, print "between"
+if not (size is 2) or size is 9, print "other"
+label: Text or nothing = nothing
+other: Text or nothing = nothing
+if label is nothing
+    print "nothing in {size}"
+else if size is 3
+    print "three"
+is_open = true
+while is_open
+    is_open = false
+ages = ["Ann": 41, "Bo": 7]
+print ages
+none: List of Int = []
+print none
+add size + 1 to changing list
+print count of list
+print count of list
+print size % 2
+for item in list
+    print (item)
+
+to half of n: Int returns Int
+    return n // 2
+
+to shout of words: Text returns Text
+    return "{words}!"
+
+print half of size
+print shout of "hey"
+found = ages["Ann"]
+if found is not nothing, print found

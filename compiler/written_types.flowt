@@ -4,6 +4,7 @@ use text
 use "errors.flowt"
 use "lexer.flowt"
 use "reader.flowt"
+use "similar.flowt"
 use "source.flowt"
 use "tree.flowt"
 
@@ -187,7 +188,14 @@ to read_single about before: Text by code: Text at depth: Int in changing reader
     fix = "write a type such as Int, Float, Bool or Text."
     if is_symbol "[" in reader
         fix = "write a type for lists like \"List of Int\"."
-    note Report(code: copy of code, span: here_or_before reader, message: give message, fix: give fix) in changing reader
+    # "int", "str" and the like.
+    edits: List of Edit = []
+    meant = type_meant_by (name_at here in reader)
+    if meant is not nothing
+        fix = "write {meant}."
+        if not (starts meant with "a ")
+            add WriteEdit(span: span, words: copy of meant) to changing edits
+    note Report(code: copy of code, span: here_or_before reader, message: give message, fix: give fix, edits: give edits) in changing reader
     fail "reported"
 
 # "(Int or nothing)", as what a list holds.
