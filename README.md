@@ -111,6 +111,7 @@ Claude Code, Codex, Cursor and others. Claude Code also has a plugin:
 | `flowt fix file.flowt` | writes what is only forgotten into a file, such as a `use` line or parentheses, and much of what [other languages](https://ahutlet.github.io/flowt/start/other-languages) write differently |
 | `flowt test` | does the tests in a file, or in every file of a folder |
 | `flowt outline file.flowt` | shows what is in a file, without the bodies of its functions |
+| `flowt add github.com/someone/charts` | puts a [library](https://ahutlet.github.io/flowt/learn/libraries) from somebody else beside your program, and says first what it is and what it uses. `flowt update` and `flowt remove` go with it |
 | `flowt lsp` | helps an editor, which starts it by itself |
 | `flowt skills` | teaches your agents Flowt |
 

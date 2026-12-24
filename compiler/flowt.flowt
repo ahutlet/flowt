@@ -3,6 +3,7 @@
 use files
 use input
 use text
+use "add.flowt"
 use "build.flowt"
 use "c_header.flowt"
 use "check.flowt"
@@ -33,6 +34,8 @@ thing Request
     is_json: Bool = false
     is_library: Bool = false
     only_checks: Bool = false
+    # Whether to go on without asking.
+    says_yes: Bool = false
     # What follows the file of "flowt run" goes to the program.
     for_program: List of Text = []
 
@@ -51,6 +54,11 @@ constant usage = """
       fix      write into a file what its errors say to write, where they say it
                exactly, such as a missing copy or "use" line, and format it
       outline  show what is in a file, without the bodies of its functions
+      add      put a library from somebody else beside your program, from an address
+               such as github.com/someone/charts. Without one it looks whether the
+               libraries are still as they were added
+      update   go to the newest version of a library
+      remove   take a library out again
       lsp      help an editor: a language server, for Zed, Neovim and others
       skills   teach your agents Flowt: puts skills where Claude Code, Codex, Cursor
                and others find them. A folder after it is for that project alone
@@ -69,6 +77,8 @@ to read_request words: List of Text returns Request or fails
             request.is_library = true
         else if word is "--check" and request.command is "fmt"
             request.only_checks = true
+        else if word is "--yes" and request.command is in ["add", "update", "remove"]
+            request.says_yes = true
         else if word is "--help" or word is "help" or word is "--version"
             request.command = copy of word
             return request
@@ -114,6 +124,20 @@ to do_command of words: List of Text returns Int or fails
         folder: Text or nothing = nothing
         if size is 1, folder = copy of request.paths[0]
         status = put_skills in folder from library otherwise fail
+        return status
+    if request.command is "add" and size is 0
+        status = check_libraries otherwise fail
+        return status
+    if request.command is "add" and size <= 2
+        wanted = ""
+        if size is 2, wanted = copy of request.paths[1]
+        status = add_library request.paths[0] by wanted with request.says_yes from library otherwise fail
+        return status
+    if request.command is "update" and size is 1
+        status = update_library request.paths[0] with request.says_yes from library otherwise fail
+        return status
+    if request.command is "remove" and size is 1
+        status = remove_library request.paths[0] with request.says_yes otherwise fail
         return status
     # This one is for work on the compiler: it writes the text for LLVM into a file, and
     # into another one the part of the runtime that goes with it.

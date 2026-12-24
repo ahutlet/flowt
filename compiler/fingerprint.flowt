@@ -1,0 +1,87 @@
+# The fingerprint of some bytes, SHA-256. Nobody knows how to make other bytes with the same
+# one. This follows FIPS 180-4, with its names in the comments.
+
+use bits
+use text
+
+public to fingerprint_of data: List of UInt8 returns Text
+    # The bytes, a mark, zeros up to a full block, and the length in bits.
+    page = copy of data
+    add 128 to changing page
+    while count of page % 64 is not 56
+        add 0 to changing page
+    size = UInt64 of (count of data) * 8
+    for i in 0 to 7
+        byte = UInt8 of (shared_bits of (moved_down size by (56 - i * 8)) with 255)
+        add byte to changing page
+    # H0 to H7
+    state = copy of first_state
+    start = 0
+    while start < count of page
+        take_block of page from start into changing state
+        start = start + 64
+    digits = letters of "0123456789abcdef"
+    line = ""
+    for word in state
+        for i in 0 to 7
+            line = "{line}{digits[Int of (shared_bits of (moved_down word by (28 - i * 4)) with 15)]}"
+    return line
+
+test "the fingerprints in the standard"
+    check fingerprint_of (text_bytes of "") is "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    check fingerprint_of (text_bytes of "abc") is "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    two_blocks = "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"
+    check fingerprint_of (text_bytes of two_blocks) is "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
+
+# One block of 64 bytes. Every number has 32 bits, in the lower half of a UInt64.
+to take_block of page: List of UInt8 from start: Int into changing state: List of UInt64
+    # W
+    words_here: List of UInt64 = []
+    for i in 0 to 15
+        here = start + i * 4
+        word = UInt64 of page[here] * 16777216 + UInt64 of page[here + 1] * 65536 + UInt64 of page[here + 2] * 256 + UInt64 of page[here + 3]
+        add word to changing words_here
+    for i in 16 to 63
+        early = words_here[i - 15]
+        late = words_here[i - 2]
+        # The small sigma 0 and 1.
+        first = different_bits of (different_bits of (turned_right early by 7) with (turned_right early by 18)) with (moved_down early by 3)
+        second = different_bits of (different_bits of (turned_right late by 17) with (turned_right late by 19)) with (moved_down late by 10)
+        add ((words_here[i - 16] + first + words_here[i - 7] + second) % 4294967296) to changing words_here
+    # a to h
+    now = copy of state
+    for i in 0 to 63
+        a = now[0]
+        e = now[4]
+        # The large sigma 1, and "choose".
+        turned_e = different_bits of (different_bits of (turned_right e by 6) with (turned_right e by 11)) with (turned_right e by 25)
+        chosen = different_bits of (shared_bits of e with now[5]) with (shared_bits of (4294967295 - e) with now[6])
+        first = now[7] + turned_e + chosen + round_numbers[i] + words_here[i]
+        # The large sigma 0, and "majority".
+        turned_a = different_bits of (different_bits of (turned_right a by 2) with (turned_right a by 13)) with (turned_right a by 22)
+        most = different_bits of (different_bits of (shared_bits of a with now[1]) with (shared_bits of a with now[2])) with (shared_bits of now[1] with now[2])
+        second = turned_a + most
+        now = [(first + second) % 4294967296, a, now[1], now[2], (now[3] + first) % 4294967296, e, now[5], now[6]]
+    for i in 0 to 7
+        state[i] = (state[i] + now[i]) % 4294967296
+
+to turned_right word: UInt64 by places: Int returns UInt64
+    return shared_bits of (all_bits of (moved_down word by places) with (moved_up word by (32 - places))) with 4294967295
+
+# The first 32 bits after the point of the square roots of the first 8 primes.
+constant first_state: List of UInt64 = [
+    1779033703, 3144134277, 1013904242, 2773480762,
+    1359893119, 2600822924,  528734635, 1541459225,
+]
+
+# The same of the cube roots of the first 64 primes, K.
+constant round_numbers: List of UInt64 = [
+    1116352408, 1899447441, 3049323471, 3921009573,  961987163, 1508970993, 2453635748, 2870763221,
+    3624381080,  310598401,  607225278, 1426881987, 1925078388, 2162078206, 2614888103, 3248222580,
+    3835390401, 4022224774,  264347078,  604807628,  770255983, 1249150122, 1555081692, 1996064986,
+    2554220882, 2821834349, 2952996808, 3210313671, 3336571891, 3584528711,  113926993,  338241895,
+     666307205,  773529912, 1294757372, 1396182291, 1695183700, 1986661051, 2177026350, 2456956037,
+    2730485921, 2820302411, 3259730800, 3345764771, 3516065817, 3600352804, 4094571909,  275423344,
+     430227734,  506948616,  659060556,  883997877,  958139571, 1322822218, 1537002063, 1747873779,
+    1955562222, 2024104815, 2227730452, 2361852424, 2428436474, 2756734187, 3204031479, 3329325298,
+]

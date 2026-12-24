@@ -1005,7 +1005,7 @@ print area of Box(width: 2.0, height: 3.0)
 - Two files can use each other, so the parts of a large program can be split up in any way. Their constants are worked out one file after the other, so those can't need each other in a circle.
 - Two files that one file uses can't both have the same public name. That is an error.
 
-**Libraries.** `use chess` looks for a library of one's own if Flowt has none with that name: `libraries/chess/chess.flowt` or `libraries/chess.flowt`, next to the program that is run. There is nothing to install. A library is a folder that is copied there, and the program works as long as that folder does.
+**Libraries.** `use chess` looks for a library of one's own if Flowt has none with that name: `libraries/chess/chess.flowt` or `libraries/chess.flowt`, next to the program that is run. There is nothing to install. A library is a folder that is copied there, and the program works as long as that folder does. `flowt add` copies those of other people (section 29).
 
 **More in `lists`:**
 
@@ -1392,3 +1392,37 @@ print item_at 2 in others otherwise 0   # 11
 - So the function that frees takes out every value, and then resizes the memory to 0. Nothing in it is freed by itself.
 - `put` doesn't free what was in the place before, and after `taken` there is nothing in it.
 - A copy of a `Memory` alone is the same memory, like a copy of a `Handle`.
+
+## 29. Libraries from other people
+
+`flowt add github.com/someone/charts` puts a library beside the program, and says first what it is:
+
+```
+charts 1.2.0, from github.com/someone/charts
+  Its author says: Draws charts as pictures for web pages.
+  800 lines of Flowt, no C, nothing unsafe
+  It uses files. It doesn't use the network or databases.
+  It needs colours 1.0.3, from github.com/someone/colours
+
+Add both to this program? (yes or no)
+```
+
+| Command | Does |
+|---|---|
+| `flowt add github.com/someone/charts` | adds the newest version |
+| `flowt add github.com/someone/charts 1.2.0` | adds exactly this one |
+| `flowt add` | looks whether every library is still as it was added |
+| `flowt update charts` | goes to the newest version, and says first what is different |
+| `flowt remove charts` | takes it out again |
+
+- The library is a folder in `libraries`, next to the program, and `use charts` finds it there (section 21). The commands work in the folder that they are started in. With `--yes` they don't ask, for agents and scripts.
+- **The copy belongs to the program.** Building never uses the network, and a program works as long as its folder does, also if the library is gone from where it was.
+- `libraries/list.txt` says for each library which version it is, where it is from, and the fingerprint of its files. People can read it, and Flowt compares the files with it.
+- **Nothing from a library runs while it is added.** Only its files are copied: Flowt, C, and what tells people about it. A link, or a name that leads out of the folder, is an error.
+- What a library uses comes from its code, and not from what its author says. C can do anything, so if there is some, Flowt says that and promises nothing else.
+- **There is no central place.** An address is that of a folder in git, on any site that has `https://`. Nobody needs an account to use a library or to make one.
+- A version has three numbers, such as 1.2.0, and is a tag in git: `v1.2.0`. If the first number is the same, the newer version can be used in place of the older one. The author promises that by the number.
+- A program has one version of each library. If two libraries need different ones, it is the newer one if the first number is the same. Otherwise nothing is added, and the error names both.
+- **To make a library,** put its folder in git: `charts.flowt` with the public functions, any other files it needs, a `README.md` whose first plain line says what it does, a `LICENSE`, and tests. What it needs itself is added to it with `flowt add` too. Then give it a version, such as `git tag v1.0.0`.
+- The name of a library is the last part of its address. It has to be a name that `use` can have, and none that Flowt's own library has.
+- This needs `git`, which is on nearly every computer with clang.

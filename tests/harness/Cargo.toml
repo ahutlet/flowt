@@ -13,6 +13,10 @@ autobenches = false
 path = "lib.rs"
 
 [[test]]
+name = "add"
+path = "add.rs"
+
+[[test]]
 name = "book"
 path = "book.rs"
 

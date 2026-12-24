@@ -1,0 +1,164 @@
+# The list of the libraries that "flowt add" put into a program, "libraries/list.txt": what a
+# line in it means, versions, and addresses.
+
+use files
+use text
+
+# Such as 1.2.0.
+public thing Version
+    first: Int
+    second: Int
+    third: Int
+
+# That one library needs another one.
+public thing Need
+    name: Text
+    version: Version
+
+# A library in the list.
+public thing Entry
+    name: Text
+    version: Version
+    # Without "https://".
+    address: Text
+    fingerprint: Text = ""
+    # The library that this one came with, if nobody asked for it alone.
+    came_with: Text = ""
+    needed: List of Need = []
+
+constant top_lines = "# The libraries from other people in this program. \"flowt add\" writes this list, and\n# without a name it looks whether they are still as they were added.\n"
+
+public to shown_version version: Version returns Text
+    return "{version.first}.{version.second}.{version.third}"
+
+public to version_from word: Text returns Version or nothing
+    numbers: List of Int = []
+    for piece in parts of word by "."
+        # One way to write each version: no signs, and no zeros in front.
+        if length of piece is 0 or length of piece > 9, return nothing
+        if starts piece with "0" and piece is not "0", return nothing
+        for letter in piece
+            if not (is_digit letter), return nothing
+        number = Int from piece otherwise return nothing
+        add number to changing numbers
+    if count of numbers is not 3, return nothing
+    return Version(first: numbers[0], second: numbers[1], third: numbers[2])
+
+# Whether this version is newer than the other one.
+public to is_newer version: Version to other: Version returns Bool
+    if version.first is not other.first, return version.first > other.first
+    if version.second is not other.second, return version.second > other.second
+    return version.third > other.third
+
+# Whether this version can be used where the other one is needed.
+public to can_replace other: Version by version: Version returns Bool
+    return version.first is other.first and not (is_newer other to version)
+
+# Whether this could be the name of a library.
+public to is_library_name word: Text returns Bool
+    for i, letter in word
+        is_fine = is_plain_letter letter or letter is "_" or (is_digit letter and i > 0)
+        if not is_fine, return false
+    return word is not ""
+
+to is_plain_letter letter: Text returns Bool
+    return is_letter letter and unicode of letter < 128
+
+# The address without what people copy along with it, or nothing if it isn't one. It goes to
+# git and into names of folders, so it can only have plain signs.
+public to plain_address word: Text returns Text or nothing
+    address = copy of word
+    if starts address with "https://", address = rest of address from 8
+    if ends address with "/"
+        address = part of address from 0 to (length of address - 2)
+    if ends address with ".git"
+        address = part of address from 0 to (length of address - 5)
+    pieces = parts of address by "/"
+    if count of pieces < 2, return nothing
+    for i, piece in pieces
+        if piece is "" or starts piece with "." or starts piece with "-"
+            return nothing
+        for letter in piece
+            # A site can have a port.
+            is_fine = is_plain_letter letter or is_digit letter or letter is in ["-", "_", "."] or (letter is ":" and i is 0)
+            if not is_fine, return nothing
+    if "." is not in pieces[0] and ":" is not in pieces[0], return nothing
+    return address
+
+public to name_in address: Text returns Text
+    pieces = parts of address by "/"
+    return copy of pieces[count of pieces - 1]
+
+public to entry_place of name: Text in entries: List of Entry returns Int or nothing
+    for i, entry in entries
+        if entry.name is name, return i
+    return nothing
+
+# Reads a list. The path is for the error.
+public to entries_in page: Text at path: Text returns List of Entry or fails
+    entries: List of Entry = []
+    for i, line in lines of page
+        pieces = words of line
+        if count of pieces is 0 or starts line with "#", continue
+        wrong = "{path} has a line that Flowt can't read, line {i + 1}: {line}\nOnly \"flowt add\" should change that file."
+        if not (starts line with " ")
+            if count of pieces is not 4, fail copy of wrong
+            version = version_from pieces[1]
+            address = plain_address pieces[3]
+            if version is nothing or address is nothing or pieces[2] is not "from"
+                fail copy of wrong
+            if name_in address is not pieces[0] or not (is_library_name pieces[0])
+                fail copy of wrong
+            if (entry_place of pieces[0] in entries) is not nothing
+                fail copy of wrong
+            add Entry(name: copy of pieces[0], version: version, address: give address) to changing entries
+            continue
+        last = count of entries - 1
+        if last < 0, fail copy of wrong
+        if pieces[0] is "fingerprint" and count of pieces is 2
+            entries[last].fingerprint = copy of pieces[1]
+        else if pieces[0] is "came" and count of pieces is 3
+            entries[last].came_with = copy of pieces[2]
+        else if pieces[0] is "needs" and count of pieces is 3
+            wanted = version_from pieces[2]
+            if wanted is nothing, fail copy of wrong
+            add Need(name: copy of pieces[1], version: wanted) to changing entries[last].needed
+        else
+            fail copy of wrong
+    return entries
+
+# The list in a folder with libraries, or none if there is no such file.
+public to list_at folder: Text returns List of Entry or fails
+    path = "{folder}/list.txt"
+    if not (is_file at path), return []
+    page = contents of path otherwise fail
+    entries = entries_in page at path otherwise fail
+    return entries
+
+public to list_page entries: List of Entry returns Text
+    page = copy of top_lines
+    for entry in entries
+        page = "{page}\n{entry.name} {shown_version entry.version} from {entry.address}\n    fingerprint {entry.fingerprint}\n"
+        if entry.came_with is not ""
+            page = "{page}    came with {entry.came_with}\n"
+        for need in entry.needed
+            page = "{page}    needs {need.name} {shown_version need.version}\n"
+    return page
+
+test "versions"
+    for word in ["", "1", "1.2", "1.2.3.4", "01.2.3", "1.2.x", "-1.2.3", "1.2.3 ", "v1.2.3", "1..3", "1.2.9999999999"]
+        check version_from word is nothing
+    old = Version(first: 1, second: 9, third: 0)
+    new = Version(first: 1, second: 10, third: 0)
+    next = Version(first: 2, second: 0, third: 0)
+    check version_from "1.10.0" is new and shown_version new is "1.10.0"
+    check is_newer new to old and not (is_newer old to new) and not (is_newer old to old)
+    check can_replace old by new and can_replace old by old
+    check not (can_replace new by old) and not (can_replace old by next)
+
+test "addresses"
+    for word in ["github.com/a/b", "https://github.com/a/b", "github.com/a/b.git", "https://github.com/a/b/"]
+        check plain_address word is "github.com/a/b"
+    check plain_address "localhost:3000/a_b" is "localhost:3000/a_b"
+    for word in ["", "b", "a/b", "http://a.b/c", "git@github.com:a/b", "a.b//c", "a.b/../c", "a.b/-c", "-a.b/c", "a.b/c d", "a.b/c;d", "a.b/$c", "a.b/c?d", "a.b/é", "a.b/.git", "file:///a/b"]
+        check plain_address word is nothing

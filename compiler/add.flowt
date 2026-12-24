@@ -1,0 +1,557 @@
+# "flowt add", "flowt update" and "flowt remove": libraries from other people.
+#
+# Everything is put together and looked at in a folder of its own first. Only if all of it is
+# fine, and the person says yes, the program's own folder changes.
+
+use files
+use input
+use lists
+use text
+use "check.flowt"
+use "compile.flowt"
+use "fetch_library.flowt"
+use "fingerprint.flowt"
+use "library_list.flowt"
+use "load.flowt"
+use "source.flowt"
+use "system.flowt"
+
+# What a library can do, as far as its code says.
+thing Abilities
+    lines: Int = 0
+    lines_of_c: Int = 0
+    # Files with "unsafe" in them.
+    unsafe_files: Int = 0
+    # Whether it calls something in C, of its own or of the system.
+    calls_c: Bool = false
+    # The parts of Flowt's library that matter to whoever adds it.
+    parts: Set of Text = []
+    # Its files of code that "use" leads to, inside of its folder.
+    reached: List of Text = []
+
+# A library that is about to come into the program.
+thing Coming
+    entry: Entry
+    # What was there before.
+    old: Entry or nothing
+    can: Abilities
+    could: Abilities or nothing = nothing
+
+# A library that has to come, and which other one needs it. The fingerprint is that of the
+# files that the other one was made with.
+thing Wish
+    entry: Entry
+    needed_by: Text = ""
+
+# What is happening. The folder looks like the program's own, with its libraries.
+thing Work
+    folder: Text
+    library: Text
+    entries: List of Entry
+    coming: List of Coming = []
+
+constant own_folder = "libraries"
+constant watched_parts = ["files", "network", "database"]
+
+# "flowt add" with an address, and maybe a version.
+public to add_library address_word: Text by version_word: Text with says_yes: Bool from library: Text returns Int or fails
+    address = plain_address address_word
+    if address is nothing
+        fail "\"{plain_line address_word}\" isn't the address of a library. It looks like github.com/someone/charts."
+    name = name_in address
+    if not (is_library_name name)
+        fail "{name} can't be the name of a library, because \"use {name}\" has to work. A name has letters, digits and _."
+    loader = new_loader from library otherwise fail
+    for part in loader.reader.sources.parts
+        if part.name is name
+            fail "Flowt has a part called {name} itself, so a library can't have that name."
+    asked: Version or nothing = nothing
+    if version_word is not ""
+        asked = version_from version_word
+        if asked is nothing
+            fail "A version has three numbers, such as 1.2.0, and \"{plain_line version_word}\" isn't one."
+    entries = list_at own_folder otherwise fail
+    place = entry_place of name in entries
+    if place is not nothing
+        old = copy of entries[place]
+        if old.address is not address
+            fail "This program has another library called {name}, from {old.address}. Two can't have the same name."
+        is_same = asked is nothing
+        if asked is not nothing, is_same = asked is old.version
+        if is_same
+            say "{name} {shown_version old.version} is here already.\n"
+            return 0
+    return bring address by asked with says_yes from library into entries otherwise fail
+
+# "flowt update"
+public to update_library name: Text with says_yes: Bool from library: Text returns Int or fails
+    entries = list_at own_folder otherwise fail
+    place = entry_place of name in entries
+    if place is nothing, fail not_here name in entries
+    return bring entries[place].address by nothing with says_yes from library into entries otherwise fail
+
+to not_here name: Text in entries: List of Entry returns Text
+    if count of entries is 0
+        return "This program has no libraries that \"flowt add\" put there."
+    names: List of Text = []
+    for entry in entries
+        add copy of entry.name to changing names
+    return "This program has no library called {plain_line name} that \"flowt add\" put there. It has {listed names by "and"}."
+
+# Gets a library with everything it needs, says what that is, and puts it into the program.
+to bring address: Text by asked: (Version or nothing) with says_yes: Bool from library: Text into entries: List of Entry returns Int or fails
+    folder = new_folder otherwise fail
+    status = bring_in folder at address by asked with says_yes from library into entries otherwise
+        ignored = run "rm -rf {quoted folder}"
+        fail
+    ignored = run "rm -rf {quoted folder}"
+    return status
+
+to bring_in folder: Text at address: Text by asked: (Version or nothing) with says_yes: Bool from library: Text into entries: List of Entry returns Int or fails
+    name = name_in address
+    versions = versions_at address in folder otherwise fail
+    wanted = copy of versions[0]
+    if asked is not nothing
+        if asked is not in versions
+            fail "{address} has no version {shown_version asked}. The newest one is {shown_version versions[0]}."
+        wanted = copy of asked
+    else
+        place = entry_place of name in entries
+        if place is not nothing
+            if entries[place].version is wanted
+                say "{name} {shown_version wanted} is the newest version.\n"
+                return 0
+    work = Work(folder: copy of folder, library: copy of library, entries: copy of entries)
+    copy_own_libraries to changing work otherwise fail
+    take_in (Entry(name: copy of name, version: wanted, address: copy of address)) to changing work otherwise fail
+    check_versions in work otherwise fail
+    check_code in work otherwise fail
+    for coming in work.coming
+        describe coming in work
+    size = count of work.coming
+    if not says_yes
+        question = "Add this to the program?"
+        if size is 2, question = "Add both to this program?"
+        if size > 2, question = "Add all {size} to this program?"
+        said = answer to "{question} (yes or no) "
+        if said is nothing
+            fail "Nothing was added. With --yes this doesn't ask."
+        if lowercase of (trimmed of said) is not in ["yes", "y"]
+            fail "Nothing was added."
+    put_in_place work otherwise fail
+    hint = ""
+    if (entry_place of name in entries) is nothing
+        hint = " A program that says \"use {name}\" can use it now."
+    say "{what_changed work}{hint}\n"
+    return 0
+
+# The libraries that are here already, as they are.
+to copy_own_libraries to changing work: Work returns nothing or fails
+    ignored = run "mkdir -p {quoted "{work.folder}/{own_folder}"}"
+    for entry in work.entries
+        if not (is_folder at "{own_folder}/{entry.name}"), continue
+        if (run "cp -R {quoted "{own_folder}/{entry.name}"} {quoted "{work.folder}/{own_folder}/"}") is not 0
+            fail "The folder {own_folder}/{entry.name} couldn't be read."
+
+# Fetches a library, and whatever it needs that isn't there yet.
+to take_in take first: Entry to changing work: Work returns nothing or fails
+    wishes = [Wish(entry: give first)]
+    while count of wishes > 0
+        wish = copy of wishes[0]
+        remove at 0 from changing wishes
+        entry = copy of wish.entry
+        if wish.needed_by is not ""
+            is_here = has_what_it_needs wish in work otherwise fail
+            if is_here, continue
+            entry.came_with = copy of wish.needed_by
+        old: Entry or nothing = nothing
+        place = entry_place of entry.name in work.entries
+        if place is not nothing
+            old = copy of work.entries[place]
+            entry.came_with = copy of work.entries[place].came_with
+        check_place entry with old otherwise fail
+        target = "{work.folder}/{own_folder}/{entry.name}"
+        could: Abilities or nothing = nothing
+        if old is not nothing and is_folder at target
+            could = abilities_of entry.name in work otherwise fail
+        if (run "rm -rf {quoted target} && mkdir -p {quoted target}") is not 0
+            fail "{target} couldn't be written."
+        fetch entry.name at entry.address with entry.version to target in work.folder otherwise fail
+        needed: List of Entry = []
+        list_path = "{target}.list"
+        if is_file at list_path
+            page = contents of list_path otherwise fail
+            needed = entries_in page at "The list of {entry.name}" otherwise fail
+        entry.needed = []
+        for other in needed
+            add Need(name: copy of other.name, version: copy of other.version) to changing entry.needed
+        can = abilities_of entry.name in work otherwise fail
+        keep_only can.reached in target with (can.lines_of_c > 0) otherwise fail
+        entry.fingerprint = folder_fingerprint of target otherwise fail
+        if wish.entry.fingerprint is not "" and wish.entry.fingerprint is not entry.fingerprint
+            fail other_files wish
+        if place is nothing
+            add copy of entry to changing work.entries
+        else
+            work.entries[place] = copy of entry
+        coming = Coming(entry: copy of entry, old: give old, can: give can, could: give could)
+        add_coming give coming to changing work
+        for other in needed
+            add Wish(entry: copy of other, needed_by: copy of entry.name) to changing wishes
+
+to other_files wish: Wish returns Text
+    return "{wish.entry.name} {shown_version wish.entry.version} isn't what {wish.needed_by} was made with. Its files changed, although the version stayed the same. So nothing was added."
+
+# Two libraries can need the same one, each a newer version of it.
+to add_coming take coming: Coming to changing work: Work
+    for i in 0 to count of work.coming - 1
+        if work.coming[i].entry.name is not coming.entry.name, continue
+        coming.old = copy of work.coming[i].old
+        coming.could = copy of work.coming[i].could
+        work.coming[i] = give coming
+        return
+    add give coming to changing work.coming
+
+# Whether the version that is there will do for the library that needs it.
+to has_what_it_needs wish: Wish in work: Work returns Bool or fails
+    place = entry_place of wish.entry.name in work.entries
+    if place is nothing, return false
+    here = copy of work.entries[place]
+    wanted = copy of wish.entry
+    if here.address is not wanted.address
+        fail "{wish.needed_by} needs {wanted.name} from {wanted.address}, and this program has another one with that name, from {here.address}. So nothing was added."
+    if here.version is wanted.version and here.fingerprint is not wanted.fingerprint
+        fail other_files wish
+    if here.version.first is not wanted.version.first
+        fail dont_fit wish with here in work
+    return can_replace wanted.version by here.version
+
+to dont_fit wish: Wish with here: Entry in work: Work returns Text
+    other = "this program has {here.name} {shown_version here.version}"
+    for entry in work.entries
+        for need in entry.needed
+            if need.name is here.name and entry.name is not wish.needed_by
+                other = "{entry.name} needs {need.name} {shown_version need.version}"
+    return "{wish.needed_by} needs {wish.entry.name} {shown_version wish.entry.version}, and {other}. The first number says that those don't fit together, and a program has one version of each library. So nothing was added."
+
+# Nothing that somebody made or changed by hand gets lost.
+to check_place entry: Entry with old: (Entry or nothing) returns nothing or fails
+    folder = "{own_folder}/{entry.name}"
+    if old is nothing
+        for path in [copy of folder, "{folder}.flowt"]
+            if is_folder at path or is_file at path or is_link at path
+                fail "There is a {path} already that \"flowt add\" didn't put there. Give it another name, or delete it, and try again."
+        return
+    if not (is_folder at folder), return
+    now = folder_fingerprint of folder otherwise fail
+    if now is not old.fingerprint
+        fail "{entry.name} isn't as it was added, and this would lose what was changed in {folder}. To go on without that, remove it first."
+
+# Each library has to fit together with what the others need.
+to check_versions in work: Work returns nothing or fails
+    for entry in work.entries
+        for need in entry.needed
+            place = entry_place of need.name in work.entries
+            if place is nothing
+                fail "{entry.name} needs {need.name} {shown_version need.version}, and that isn't here."
+            here = work.entries[place].version
+            if can_replace need.version by here, continue
+            reason = "that is older"
+            if here.first is not need.version.first
+                reason = "the first number says that those don't fit together"
+            fail "{entry.name} needs {need.name} {shown_version need.version}, and this would be {shown_version here}: {reason}. So nothing was added."
+
+# A program that does nothing but use this library.
+to loader_for name: Text in work: Work returns Loader or fails
+    loader = new_loader from work.library otherwise fail
+    ignored = add_file (new_file from "{work.folder}/program.flowt" with "use {name}\n") to changing loader.reader.sources
+    return loader
+
+# Looks for mistakes in what is new, and in what needs something new.
+to check_code in work: Work returns nothing or fails
+    names: List of Text = []
+    for coming in work.coming
+        add copy of coming.entry.name to changing names
+    for entry in work.entries
+        is_new = entry.name is in names
+        is_near = is_new
+        for need in entry.needed
+            if need.name is in names, is_near = true
+        if not is_near, continue
+        loader = loader_for entry.name in work otherwise fail
+        checked = check_file 0 from give loader about Purpose()
+        if count of checked.mistakes is 0, continue
+        # The lines in it are from somebody else.
+        page = plain_lines (replace "{work.folder}/" with "" in (mistake_page checked.mistakes in checked.sources with false))
+        if is_new
+            fail "{entry.name} {shown_version entry.version} has a mistake, so it wasn't added.\n{page}"
+        fail "{entry.name} {shown_version entry.version} doesn't work with what is new here, so nothing was added.\n{page}"
+
+# Abilities
+
+# What a library can do. The files of others that it uses don't count.
+to abilities_of name: Text in work: Work returns Abilities or fails
+    loader = loader_for name in work otherwise fail
+    ignored = load_program from 0 with false in changing loader
+    folder = "{work.folder}/{own_folder}/{name}"
+    start = "{whole_path of folder otherwise copy of folder}/"
+    can = Abilities()
+    has_own_c = false
+    for loaded in loader.files
+        if not (starts loaded.path with start), continue
+        add (rest of loaded.path from (length of start)) to changing can.reached
+        for used in loaded.uses
+            source = copy of loader.reader.sources.files[used.file].path
+            if loader.reader.sources.files[used.file].is_library and source is in watched_parts
+                add copy of source to changing can.parts
+        page = contents of loaded.path otherwise ""
+        is_unsafe = false
+        for line in lines of page
+            can.lines = can.lines + 1
+            if starts (trimmed of line) with "unsafe", is_unsafe = true
+            if starts line with "foreign"
+                can.calls_c = true
+                if ".c\"" is in line, has_own_c = true
+        if is_unsafe, can.unsafe_files = can.unsafe_files + 1
+    if not has_own_c, return can
+    paths = paths_in folder at "" otherwise fail
+    for path in paths
+        if not (is_code_in_c path), continue
+        page = contents of "{folder}/{path}" otherwise ""
+        can.lines_of_c = can.lines_of_c + count of (lines of page)
+    return can
+
+to is_code_in_c path: Text returns Bool
+    return ends path with ".c" or ends path with ".h"
+
+# Every file in a folder and in those inside it, in order, without hidden ones.
+to paths_in folder: Text at start: Text returns List of Text or fails
+    found: List of Text = []
+    here = "{folder}/{start}"
+    names = files in here otherwise fail
+    for name in names
+        if not (starts name with "."), add "{start}{name}" to changing found
+    inner = folders in here otherwise fail
+    for name in inner
+        if starts name with ".", continue
+        if is_link at "{here}{name}"
+            add "{start}{name}" to changing found
+            continue
+        deeper = paths_in folder at "{start}{name}/" otherwise fail
+        for path in deeper
+            add copy of path to changing found
+    sort changing found
+    return found
+
+# Takes out the code that a program can't get at, so that what was said is about all there is.
+to keep_only reached: List of Text in folder: Text with has_c: Bool returns nothing or fails
+    paths = paths_in folder at "" otherwise fail
+    for path in paths
+        is_kept = true
+        if ends path with ".flowt", is_kept = path is in reached
+        if is_code_in_c path, is_kept = has_c
+        if not is_kept
+            delete_file at "{folder}/{path}" otherwise fail
+    ignored = run "find {quoted folder} -depth -type d -empty -exec rmdir {{}} \\;"
+
+# One for all files in a folder, with their names.
+to folder_fingerprint of folder: Text returns Text or fails
+    paths = paths_in folder at "" otherwise fail
+    whole: List of UInt8 = []
+    for path in paths
+        # A link was never put there.
+        if is_link at "{folder}/{path}", return "a link"
+        data = file_bytes of "{folder}/{path}" otherwise fail
+        for byte in text_bytes of "{path}\n{count of data}\n"
+            add byte to changing whole
+        for byte in data
+            add byte to changing whole
+    return fingerprint_of whole
+
+# What people read
+
+to describe coming: Coming in work: Work
+    entry = copy of coming.entry
+    say "{entry.name} {shown_version entry.version}, from {entry.address}\n"
+    if coming.old is not nothing
+        say "  In place of {shown_version coming.old.version}{what_is_new_in coming}.\n"
+    said = author_says "{work.folder}/{own_folder}/{entry.name}"
+    if said is not "", say "  Its author says: {said}\n"
+    can = copy of coming.can
+    c_words = "no C"
+    if can.calls_c, c_words = "calls C libraries of the system"
+    if can.lines_of_c > 0, c_words = "{counted can.lines_of_c by "line"} of C"
+    unsafe_words = "nothing unsafe"
+    if can.unsafe_files > 0
+        unsafe_words = "{counted can.unsafe_files by "file"} with unsafe code"
+    say "  {counted can.lines by "line"} of Flowt, {c_words}, {unsafe_words}\n"
+    if can.calls_c
+        say "  C can do anything, also with files and the network, and Flowt can't check it.\n"
+    else
+        say "  {what_it_uses can}\n"
+    for need in entry.needed
+        for other in work.entries
+            if other.name is need.name
+                say "  It needs {need.name} {shown_version need.version}, from {other.address}\n"
+    say "\n"
+
+to counted number: Int by word: Text returns Text
+    if number is 1, return "1 {word}"
+    return "{number} {word}s"
+
+to shown_part part: Text returns Text
+    if part is "network", return "the network"
+    if part is "database", return "databases"
+    return copy of part
+
+to what_it_uses can: Abilities returns Text
+    used: List of Text = []
+    unused: List of Text = []
+    for part in watched_parts
+        shown = shown_part part
+        if part is in can.parts
+            add give shown to changing used
+        else
+            add give shown to changing unused
+    if count of unused is 0, return "It uses {listed used by "and"}."
+    if count of used is 0, return "It doesn't use {listed unused by "or"}."
+    return "It uses {listed used by "and"}. It doesn't use {listed unused by "or"}."
+
+to listed names: List of Text by word: Text returns Text
+    page = ""
+    for i, name in names
+        between = ", "
+        if i is 0, between = ""
+        if i > 0 and i is count of names - 1, between = " {word} "
+        page = "{page}{between}{name}"
+    return page
+
+# Such as ", which didn't use files and had no C".
+to what_is_new_in coming: Coming returns Text
+    could = copy of coming.could
+    if could is nothing, return ""
+    new: List of Text = []
+    parts_new: List of Text = []
+    for part in watched_parts
+        if part is in coming.can.parts and part is not in could.parts
+            add (shown_part part) to changing parts_new
+    if count of parts_new > 0
+        add "didn't use {listed parts_new by "or"}" to changing new
+    if coming.can.calls_c and not could.calls_c, add "had no C" to changing new
+    if coming.can.unsafe_files > 0 and could.unsafe_files is 0
+        add "had nothing unsafe" to changing new
+    if count of new is 0, return ""
+    return ", which {listed new by "and"}"
+
+# The first line of the README that isn't a title, a picture or the like.
+to author_says folder: Text returns Text
+    for name in ["README.md", "README", "README.txt"]
+        page = contents of "{folder}/{name}" otherwise continue
+        for line in lines of page
+            said = trimmed of line
+            if said is "" or part of said from 0 to 0 is in ["#", "!", "[", "<", "|", "=", "-", "`", "*", ">"]
+                continue
+            return plain_line said
+    return ""
+
+to what_changed work: Work returns Text
+    new: List of Text = []
+    changed: List of Text = []
+    for coming in work.coming
+        name = "{coming.entry.name}"
+        version = shown_version coming.entry.version
+        if coming.old is nothing
+            add "{name} {version}" to changing new
+        else
+            add "{name} from {shown_version coming.old.version} to {version}" to changing changed
+    if count of new is 0, return "Changed {listed changed by "and"}."
+    if count of changed is 0, return "Added {listed new by "and"}."
+    return "Added {listed new by "and"} and changed {listed changed by "and"}."
+
+# The program's own folder
+
+to put_in_place work: Work returns nothing or fails
+    script = "set -e\nmkdir -p {own_folder}\n"
+    for coming in work.coming
+        name = "{coming.entry.name}"
+        script = "{script}rm -rf {own_folder}/.new-{name}\ncp -R {quoted "{work.folder}/{own_folder}/{name}"} {own_folder}/.new-{name}\n"
+    # From here on nothing can go wrong because a disk is full.
+    for coming in work.coming
+        name = "{coming.entry.name}"
+        script = "{script}rm -rf {own_folder}/{name}\nmv {own_folder}/.new-{name} {own_folder}/{name}\n"
+    save script to "{work.folder}/place.sh" otherwise fail
+    save (list_page work.entries) to "{work.folder}/list.txt" otherwise fail
+    if (run "sh {quoted "{work.folder}/place.sh"}") is not 0
+        for coming in work.coming
+            ignored = run "rm -rf {own_folder}/.new-{coming.entry.name}"
+        fail "The folder {own_folder} couldn't be written."
+    save (list_page work.entries) to "{own_folder}/list.txt" otherwise fail
+
+# "flowt add" alone: whether everything is still as it was added.
+public to check_libraries returns Int or fails
+    entries = list_at own_folder otherwise fail
+    if count of entries is 0
+        say "This program has no libraries that \"flowt add\" put there.\n"
+        return 0
+    status = 0
+    for entry in entries
+        folder = "{own_folder}/{entry.name}"
+        if not (is_folder at folder)
+            complain "{entry.name} is gone: there is no {folder}. \"flowt remove {entry.name}\" and adding it again brings it back.\n"
+            status = 1
+            continue
+        now = folder_fingerprint of folder otherwise fail
+        if now is not entry.fingerprint
+            complain "{entry.name} isn't as it was added. Somebody changed, added or deleted a file in {folder}.\n"
+            status = 1
+    if status is not 0, return status
+    size = count of entries
+    if size is 1
+        say "{entries[0].name} is as it was added.\n"
+    else if size is 2
+        say "Both libraries are as they were added.\n"
+    else
+        say "All {size} libraries are as they were added.\n"
+    return 0
+
+# "flowt remove"
+public to remove_library name: Text with says_yes: Bool returns Int or fails
+    entries = list_at own_folder otherwise fail
+    place = entry_place of name in entries
+    if place is nothing, fail not_here name in entries
+    for entry in entries
+        for need in entry.needed
+            if need.name is name
+                fail "{entry.name} needs {name}, so it can't be removed alone."
+    folder = "{own_folder}/{name}"
+    if is_folder at folder and not says_yes
+        now = folder_fingerprint of folder otherwise fail
+        if now is not entries[place].fingerprint
+            said = answer to "{folder} was changed since it was added, and this deletes it. Delete it? (yes or no) "
+            if lowercase of (trimmed of (said otherwise "")) is not in ["yes", "y"]
+                fail "Nothing was removed."
+    gone = copy of entries[place]
+    remove at place from changing entries
+    if (run "rm -rf {quoted folder}") is not 0
+        fail "{folder} couldn't be deleted."
+    if count of entries is 0
+        delete_file at "{own_folder}/list.txt" otherwise fail
+        # Only if nothing else is in there.
+        ignored = run "rmdir {own_folder} 2> /dev/null"
+    else
+        save (list_page entries) to "{own_folder}/list.txt" otherwise fail
+    free: List of Text = []
+    for need in gone.needed
+        other = entry_place of need.name in entries
+        if other is nothing, continue
+        if entries[other].came_with is "", continue
+        is_needed = false
+        for entry in entries
+            for more in entry.needed
+                if more.name is need.name, is_needed = true
+        if not is_needed, add copy of need.name to changing free
+    say "Removed {name}."
+    for other in free
+        say " Nothing else needs {other}, which came with it, so \"flowt remove {other}\" can take that out too."
+    say "\n"
+    return 0

@@ -96,6 +96,7 @@ export default defineConfig({
           { text: "Databases", link: "/learn/database" },
           { text: "A web page", link: "/learn/web" },
           { text: "Larger programs", link: "/learn/larger" },
+          { text: "Libraries", link: "/learn/libraries" },
         ],
       },
       {

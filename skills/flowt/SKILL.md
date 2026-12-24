@@ -27,6 +27,13 @@ the network.
 
 `flowt outline program.flowt` shows what is in a large file without the bodies.
 
+## Libraries of other people
+
+`flowt add github.com/someone/charts` says what a library is and what it uses, and then
+asks. Show that to the person, and add it with `--yes` only after they agree. Say it
+clearly if it has C or uses the network. Don't guess addresses: use one that the person
+gave you, or that you have seen.
+
 ## Errors that `flowt fix` leaves to you
 
 They are there because something may not do what you think:

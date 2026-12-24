@@ -1,0 +1,163 @@
+# Getting a library from where its author keeps it, with git. Nothing of it runs: git only
+# hands over the names and the bytes of its files, and Flowt writes those that a program can
+# need.
+
+use files
+use input
+use text
+use "library_list.flowt"
+use "system.flowt"
+
+# A file as git has it.
+thing GitFile
+    # Such as "100644", and "120000" for a link.
+    kind: Text
+    number: Text
+    path: Text
+
+# How git is started. It asks for no password, runs nothing of its own, and uses only https.
+to git_words returns Text
+    way = "https"
+    # The tests keep their libraries in folders.
+    if starts site_start with "file://", way = "file"
+    return "GIT_TERMINAL_PROMPT=0 GIT_ALLOW_PROTOCOL={way} git -c core.hooksPath=/dev/null"
+
+to site_start returns Text
+    return setting "FLOWT_ADD_FROM" otherwise "https://"
+
+# Every version that a library has, the newest one first.
+public to versions_at address: Text in work: Text returns List of Version or fails
+    if (run "git --version > /dev/null 2>&1") is not 0
+        fail "\"flowt add\" gets libraries with git, and that isn't installed. On Ubuntu and Debian, \"sudo apt install git\" gets it, and on a Mac \"xcode-select --install\"."
+    status = run "{git_words} ls-remote --tags --refs -- {quoted "{site_start}{address}"} > {quoted "{work}/tags"} 2> {quoted "{work}/errors"}"
+    if status is not 0
+        said = contents of "{work}/errors" otherwise ""
+        fail "There is no library at {address}, or it can't be reached.\n{plain_lines said}"
+    page = contents of "{work}/tags" otherwise fail
+    versions: List of Version = []
+    for line in lines of page
+        pieces = parts of line by "refs/tags/v"
+        if count of pieces is not 2, continue
+        version = version_from pieces[1]
+        if version is nothing, continue
+        # The newest one goes first.
+        place = 0
+        while place < count of versions
+            if is_newer version to versions[place], break
+            place = place + 1
+        insert version at place in changing versions
+    if count of versions is 0
+        fail "{address} has no version yet. A version is a tag in git such as v1.0.0."
+    return versions
+
+to insert version: Version at place: Int in changing versions: List of Version
+    new: List of Version = []
+    for i, other in versions
+        if i is place, add copy of version to changing new
+        add copy of other to changing new
+    if place is count of versions, add copy of version to changing new
+    versions = give new
+
+# Puts the files of this version into a folder: code, and what tells people about it. What
+# the library itself needs is in its own list, which goes beside it.
+public to fetch name: Text at address: Text with version: Version to folder: Text in work: Text returns nothing or fails
+    clone = "{work}/git-{name}-{shown_version version}"
+    # A branch can have the name of a version too, so this asks for the tag.
+    start = "{git_words} init -q --template= {quoted clone} && {git_words} -C {quoted clone} fetch -q --no-tags --depth 1"
+    status = run "({start} -- {quoted "{site_start}{address}"} refs/tags/v{shown_version version}) 2> {quoted "{work}/errors"}"
+    if status is not 0
+        said = contents of "{work}/errors" otherwise ""
+        fail "{address} couldn't be fetched.\n{plain_lines said}"
+    found = files_of clone in work otherwise fail
+    script = "set -e\ncd {quoted clone}\n"
+    made: Set of Text = []
+    for file in found
+        target = "{folder}/{file.path}"
+        if file.path is "libraries/list.txt"
+            target = "{folder}.list"
+        else if not (is_wanted file.path)
+            continue
+        if file.kind is "120000"
+            if is_about_page file.path, continue
+            fail "{name} {shown_version version} has a link in it, {plain_line file.path}, and a link can lead anywhere. So it wasn't added."
+        # Part of another place in git, which has no files here.
+        if not (starts file.kind with "100"), continue
+        inside = folder_part target
+        if inside is not in made
+            script = "{script}mkdir -p {quoted inside}\n"
+            add copy of inside to changing made
+        script = "{script}git cat-file blob {file.number} > {quoted target}\n"
+    save script to "{work}/copy.sh" otherwise fail
+    if (run "sh {quoted "{work}/copy.sh"} 2> {quoted "{work}/errors"}") is not 0
+        said = contents of "{work}/errors" otherwise ""
+        fail "The files of {name} couldn't be copied.\n{plain_lines said}"
+    if not (is_file at "{folder}/{name}.flowt")
+        fail "{address} isn't a library for Flowt: it has no file {name}.flowt."
+
+to folder_part path: Text returns Text
+    pieces = parts of path by "/"
+    remove at (count of pieces - 1) from changing pieces
+    return joined from pieces with "/"
+
+# What git says is in this version. Names can have any letters, so a zero ends each one.
+to files_of clone: Text in work: Text returns List of GitFile or fails
+    if (run "git -C {quoted clone} ls-tree -r -z FETCH_HEAD > {quoted "{work}/names"} 2> {quoted "{work}/errors"}") is not 0
+        said = contents of "{work}/errors" otherwise ""
+        fail "git couldn't say what is in this library.\n{plain_lines said}"
+    data = file_bytes of "{work}/names" otherwise fail
+    found: List of GitFile = []
+    line: List of UInt8 = []
+    for byte in data
+        if byte is not 0
+            add byte to changing line
+            continue
+        page = text_from line otherwise ""
+        line = []
+        # "100644 blob 3b18e5... name"
+        halves = parts of page by "\t"
+        if count of halves < 2, continue
+        described = words of halves[0]
+        if count of described is not 3, continue
+        path = rest of page from (length of halves[0] + 1)
+        add GitFile(kind: copy of described[0], number: copy of described[2], path: give path) to changing found
+    return found
+
+# Whether a program can need this file. Tests, examples and hidden files stay where they are.
+to is_wanted path: Text returns Bool
+    pieces = parts of path by "/"
+    for piece in pieces
+        if piece is "" or starts piece with ".", return false
+    if count of pieces > 1 and pieces[0] is in ["libraries", "tests", "examples"]
+        return false
+    if is_about_page path, return true
+    for ending in [".flowt", ".c", ".h"]
+        if ends path with ending, return true
+    return false
+
+# Whether this tells people about the library: what it is, and what they may do with it.
+to is_about_page path: Text returns Bool
+    if "/" is in path, return false
+    for start in ["README", "LICENSE", "LICENCE", "COPYING", "NOTICE"]
+        if starts path with start and not (ends path with ".flowt"), return true
+    return false
+
+# Lines from outside, without letters that could do something to the screen.
+public to plain_line line: Text returns Text
+    shown = ""
+    for letter in line
+        number = unicode of letter
+        if number < 32 or (number >= 127 and number < 160)
+            shown = "{shown} "
+        else
+            shown = "{shown}{letter}"
+        if length of shown >= 200, return "{shown}..."
+    return shown
+
+# The same for a few lines, without empty ones.
+public to plain_lines page: Text returns Text
+    shown = ""
+    for line in lines of page
+        if (trimmed of line) is not "", shown = "{shown}{plain_line line}\n"
+    if ends shown with "\n"
+        shown = part of shown from 0 to (length of shown - 2)
+    return shown

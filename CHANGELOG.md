@@ -1,5 +1,12 @@
 # Changes
 
+## Not released yet
+
+- **`flowt add github.com/someone/charts`** puts a library from somebody else beside your
+  program. It says first what the library is, and whether it has C or uses files, the
+  network or databases. `flowt update` and `flowt remove` go with it, and anybody can
+  [make a library](https://ahutlet.github.io/flowt/learn/libraries).
+
 ## 0.6.0
 
 - **Programs start much sooner.** What is under every program is built once and kept, so
