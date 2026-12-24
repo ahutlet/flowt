@@ -1,0 +1,22 @@
+# Asking for a shape of a value that may be missing. What is missing has none of them.
+choice Payment
+    Cash
+        amount: Float
+    Card
+        digits: Text
+    Unpaid
+
+to is_unpaid payment: Payment or nothing returns Bool
+    return payment is Unpaid
+
+to is_other payment: Payment or nothing returns Bool
+    return payment is not Unpaid
+
+to amount_of payment: Payment or nothing returns Float
+    # After this it is there, and its fields can be used.
+    if payment is Cash, return payment.amount
+    return 0.0
+
+print "{is_unpaid Unpaid} {is_unpaid nothing} {is_unpaid Cash(amount: 1.0)}"
+print "{is_other Unpaid} {is_other nothing} {is_other Cash(amount: 1.0)}"
+print "{amount_of Cash(amount: 2.5)} {amount_of nothing} {amount_of Unpaid}"

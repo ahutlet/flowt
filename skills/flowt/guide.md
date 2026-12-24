@@ -68,7 +68,7 @@ test "a dozen eggs"
     check price of -1 at 45 fails with "There are no -1 eggs."
 ```
 
-**More.** `to first of list: List of any Item returns Item or nothing`. Functions are values: `ordered of animals by weight_of`, or a parameter `is_right: (function of Int returns Bool)`. `parallel for x in list` may only `add` to outside lists. `use "shapes.flowt"` brings in its `public to` and `public thing`.
+**More.** `to first of list: List of any Item returns Item or nothing`, with `needs Item to compare` at its end to use `<`. Functions are values: `ordered of animals by weight_of`, or a parameter `is_right: (function of Int returns Bool)`. `parallel for x in list` may only `add` to outside lists. `use "shapes.flowt"` brings in its `public to` and `public thing`.
 
 **Library.**
 

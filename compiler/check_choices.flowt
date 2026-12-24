@@ -83,6 +83,14 @@ public to is_shape_value value: Expression to names: List of Named at span: Span
 
 # The same for a value that is typed already.
 public to has_shape_value take value: Typed to names: List of Named at span: Span with world: World in changing checker: Checker returns Typed
+    # What is missing has none of the shapes.
+    inner = inside_of value.type in checker.types
+    if inner is not nothing and (fact_key value) is not nothing
+        place = value.span
+        is_there = Typed(kind: TypedIsThere(inner: copy of value), type: bool_type, span: place)
+        inside = Typed(kind: TypedInside(inner: give value), type: inner, span: place)
+        asked = has_shape_value give inside to names at span with world in changing checker
+        return Typed(kind: TypedAnd(left: give is_there, right: give asked), type: bool_type, span: span)
     typed = present give value with world in changing checker
     type = typed.type
     if count of checker.types.entries[type].shapes is 0
@@ -479,6 +487,10 @@ public to constant_value name: Text at span: Span with world: World in changing 
         errors = count of checker.errors
         value = typed_for world.program.constants[known.value].value about known.type with world in changing checker
         forget_errors from errors in changing checker
+        type = value.type
+        # If its math goes wrong, that is where the constant is written.
+        if value.kind is TypedMath or value.kind is TypedItem or value.kind is TypedBuiltIn
+            return Typed(kind: TypedCopy(inner: give value), type: type, span: span)
         value.span = span
         return value
     # Usual values bring constants from other files, and names that are written the same can

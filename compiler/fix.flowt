@@ -182,6 +182,11 @@ to is_defining line: Text returns Bool
         if starts line with start, return true
     return false
 
+# Parts of the library come before the program's own files.
+to use_key line: Text returns Text
+    if starts line with "use \"", return "~{line}"
+    return copy of line
+
 # Adds a "use" line where it belongs: among the others in order, or above the first line of
 # code.
 to with_use page: Text about part_name: Text returns Text
@@ -194,7 +199,7 @@ to with_use page: Text about part_name: Text returns Text
     for i, line in lines
         if place >= 0, break
         if last_use >= 0
-            if starts line with "use " and line > new, place = i
+            if starts line with "use " and use_key line > use_key new, place = i
         else if (trimmed of line) is not "" and not (starts line with "#")
             place = i
     if place < 0 and last_use >= 0, place = last_use + 1

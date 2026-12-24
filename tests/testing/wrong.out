@@ -21,6 +21,10 @@ wrong.flowt
   FAILED  a position
   passed  this one is right
   FAILED  own words
+  FAILED  is not
+  FAILED  not is
+  FAILED  the second question
+  FAILED  it fails inside
 
 wrong.flowt line 27, "decimals"
 E0911 wrong.flowt line 29
@@ -105,8 +109,8 @@ This isn't true.
 wrong.flowt line 70, "and"
 E0911 wrong.flowt line 71
         check 1 < 2 and 3 < 2
-              ^^^^^^^^^^^^^^^
-This isn't true.
+                        ^
+This is 3, which isn't less than 2.
 
 wrong.flowt line 73, "it fails"
 E0911 wrong.flowt line 74
@@ -150,4 +154,28 @@ E0910 wrong.flowt line 97
                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 The program stopped: Only even numbers work so far.
 
-21 of 22 tests failed.
+wrong.flowt line 100, "is not"
+E0911 wrong.flowt line 101
+        check 0.1 + 0.2 is not 0.3
+              ^^^^^^^^^
+This is 0.30000000000000004, and it shouldn't be.
+
+wrong.flowt line 103, "not is"
+E0911 wrong.flowt line 104
+        check not (0.1 + 0.2 is 0.3)
+                   ^^^^^^^^^
+This is 0.30000000000000004, and it shouldn't be.
+
+wrong.flowt line 106, "the second question"
+E0911 wrong.flowt line 107
+        check 1 is 1 and 0.1 + 0.2 is 0.4
+                         ^^^^^^^^^
+This is 0.30000000000000004, and not 0.4.
+
+wrong.flowt line 109, "it fails inside"
+E0911 wrong.flowt line 110
+        check (half of 7) + 1 is 4
+              ^^^^^^^^^^^
+This fails: 7 can't be halved.
+
+25 of 26 tests failed.

@@ -30,6 +30,10 @@
   wrong place for its error to explain.
 - Dates in a parallel loop don't wait for each other any more.
 - In JSON a shape is its name as the key of a map too: `{"Sunday": 2}`.
+- `is` with a shape works for a choice that may be missing. In a `check`, a call that can fail
+  needs no `otherwise` anywhere, and `check a and b` says which of the two is wrong.
+- **Queues:** `remove at 0` takes no longer for a long list than for a short one. A queue of
+  300,000 numbers took 3.7 seconds, and now a few thousandths of one.
 - **Speed:** a loop over a picture or a board looks once before it starts whether every
   position is in the list, and maps with number keys find a key faster. The benchmark that
   blurs a picture takes a third less time, and the one with a map a quarter less.

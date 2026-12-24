@@ -561,6 +561,15 @@ public to outcomes_of value: Typed in changing checker: Checker returns Outcomes
             learn HasShapes(shapes: copy of halves.these) about key at span into changing yes in changing checker
             if count of halves.others > 0
                 learn HasShapes(shapes: copy of halves.others) about key at span into changing no in changing checker
+        TypedAnd
+            # "payment is Cash", where payment may be missing.
+            left = outcomes_of value.kind.left in changing checker
+            before = give checker.frame.facts
+            checker.frame.facts = give left.yes
+            right = outcomes_of value.kind.right in changing checker
+            checker.frame.facts = give before
+            neither = (meeting of left.no with right.no) otherwise Facts()
+            return Outcomes(yes: give right.yes, no: give neither)
         TypedNot
             inner = outcomes_of value.kind.inner in changing checker
             return Outcomes(yes: give inner.no, no: give inner.yes)

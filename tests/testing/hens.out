@@ -5,5 +5,6 @@ hens.flowt
   passed  what can fail
   passed  choices
   passed  in a loop, and after a comma
+  passed  calls inside longer values, and more than one question
 
-All 6 tests passed.
+All 7 tests passed.

@@ -96,3 +96,15 @@ test "this one is right"
 test "own words"
     number = half of 5 otherwise fail "Only even numbers work so far."
     check number is 2
+
+test "is not"
+    check 0.1 + 0.2 is not 0.3
+
+test "not is"
+    check not (0.1 + 0.2 is 0.3)
+
+test "the second question"
+    check 1 is 1 and 0.1 + 0.2 is 0.4
+
+test "it fails inside"
+    check (half of 7) + 1 is 4

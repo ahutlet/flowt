@@ -4,6 +4,7 @@
 use text
 use "errors.flowt"
 use "lexer.flowt"
+use "load.flowt"
 use "names.flowt"
 use "reader.flowt"
 use "similar.flowt"
@@ -238,6 +239,28 @@ public to hidden_thing of name: Text in headers: Headers from file: Int returns 
             return definition.name.span
     return nothing
 
+# The file with a public function, thing or choice of this name, if this file could use it,
+# as it goes behind "use".
+public to file_with name: Text from user: Int in headers: Headers with sources: Sources returns Text or nothing
+    found: Int or nothing = nothing
+    for header in headers.list
+        if header.name is name and header.is_public and header.span is not nothing
+            if not (sources.files[header.span.file].is_library)
+                found = header.span.file
+    for definition in headers.things
+        file = definition.name.span.file
+        if definition.name.text is name and definition.is_public and not (sources.files[file].is_library)
+            found = file
+    if found is nothing, return nothing
+    if found is user, return nothing
+    # Its path goes on from the folder of this file.
+    folder = folder_of (path_of user in sources)
+    path = path_of found in sources
+    if folder is not "" and folder is not "."
+        if not (starts path with "{folder}/"), return nothing
+        path = rest of path from (length of folder + 1)
+    return "\"{path}\""
+
 # The error for something that another file keeps to itself.
 public to not_public name: Text at span: Span with word: Text by code: Text from hidden: Span in sources: Sources returns Report
     path = path_of hidden.file in sources
@@ -303,6 +326,9 @@ public to unknown_name name: Text at span: Span in headers: Headers with sources
     own = own_name_for name
     if own is not nothing
         return Report(code: "E0218", span: span, message: give message, fix: "write \"{own}\".")
+    file = file_with name from span.file in headers with sources
+    if file is not nothing
+        return Report(code: "E0218", span: span, message: give message, fix: "write \"use {file}\" at the top of the file. That file has {name}.", edits: [UseEdit(part: copy of file)])
     similar = similar_to name in (names_in headers.scopes[span.file].functions)
     if similar is nothing
         return Report(code: "E0218", span: span, message: give message)

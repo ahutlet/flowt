@@ -125,3 +125,17 @@ public to part_with name: Text in sources: Sources returns Text or nothing
 # How to fix a program that uses a name without its part.
 public to missing_use of part: Text about name: Text returns Text
     return "write \"use {part}\" at the top of the file. That part of the library has {name}."
+
+# "(a + b)" without the ( ) around all of it. "(a) + (b)" stays.
+public to without_brackets source: Text returns Text
+    letters = letters of source
+    size = count of letters
+    if size < 2, return copy of source
+    if letters[0] is not "(" or letters[size - 1] is not ")"
+        return copy of source
+    depth = 0
+    for i, letter in letters
+        if letter is "(", depth = depth + 1
+        if letter is ")", depth = depth - 1
+        if depth is 0 and i < size - 1, return copy of source
+    return without_brackets (part of source from 1 to (size - 2))

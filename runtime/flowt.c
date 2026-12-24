@@ -33,7 +33,10 @@ enum { LETTERS_IN_PROGRAM = 0, LETTERS_IN_TEXT = -1 };
 typedef struct {
     void *items;
     int64_t count;
-    int64_t room; /* 0 when there is no memory to free */
+    /* For how many items it has memory, or 0 when there is none to free. Taking out the
+     * first item of a long list only moves `items`. Then this is below zero, and right
+     * before the items is where the memory starts. */
+    int64_t room;
 } List;
 
 /* What the compiler writes for items that are more than plain numbers. */
@@ -998,8 +1001,46 @@ static void check_depth(void) {
     }
 }
 
+/* Where the memory of a list starts. */
+static char *list_start(const List *list) {
+    char *start = list->items;
+    if (list->room < 0) {
+        memcpy(&start, start - sizeof start, sizeof start);
+    }
+    return start;
+}
+
+/* Moves the items back to the start of their memory. */
+static void settle(List *list, int64_t size) {
+    if (list->room < 0) {
+        char *start = list_start(list);
+        int64_t gone = ((char *)list->items - start) / size;
+        memmove(start, list->items, (size_t)(list->count * size));
+        list->items = start;
+        list->room = gone - list->room;
+    }
+}
+
 /* Makes room for at least one more item. */
 void flowt_list_grow(List *list, int64_t size) {
+    if (list->room < 0) {
+        if (list->count < -list->room) {
+            return;
+        }
+        int64_t gone = ((char *)list->items - list_start(list)) / size;
+        /* Moving them now and then is as good as moving none, if there is much to gain. */
+        if (gone < list->count / 2) {
+            int64_t larger = list->count * 2;
+            char *memory = list_memory(NULL, larger, size);
+            memcpy(memory, list->items, (size_t)(list->count * size));
+            release(list_start(list));
+            list->items = memory;
+            list->room = larger;
+            return;
+        }
+        settle(list, size);
+        return;
+    }
     int64_t room = list->room < 4 ? 4 : list->room * 2;
     list->items = list_memory(list->items, room, size);
     list->room = room;
@@ -1106,6 +1147,16 @@ int64_t flowt_apart_hash(void *const *from, int64_t size, HashItem *hash_item) {
 /* Moves the items after a gap up by one. The item that was there has already
  * been moved out or freed. */
 void flowt_list_close(List *list, void *gap, int64_t size) {
+    enum { MANY_ITEMS = 32 };
+    char *start;
+    if (gap == list->items && list->count > MANY_ITEMS && size >= (int64_t)sizeof start) {
+        start = list_start(list);
+        list->items = (char *)gap + size;
+        memcpy((char *)list->items - sizeof start, &start, sizeof start);
+        list->room = list->room < 0 ? list->room + 1 : 1 - list->room;
+        list->count--;
+        return;
+    }
     char *next = (char *)gap + size;
     char *end = (char *)list->items + list->count * size;
     memmove(gap, next, (size_t)(end - next));
@@ -1528,7 +1579,7 @@ static void free_items(const List *list, int64_t size, FreeItem *free_item) {
     for (int64_t at = 0; at < list->count; at++) {
         free_item((char *)list->items + at * size);
     }
-    release(list->items);
+    release(list_start(list));
 }
 
 static void free_entries(const Map *map, const MapKind *kind) {
@@ -1588,7 +1639,7 @@ void flowt_list_free(List *list, int64_t size, FreeItem *free_item) {
         return;
     }
     if (free_item == NULL) {
-        release(list->items);
+        release(list_start(list));
         return;
     }
     free_inside(&(Waiting){.list = *list, .size = size, .free_item = free_item});

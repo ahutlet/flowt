@@ -536,6 +536,13 @@ to stored_into lexer: Lexer from end: Int returns Text or nothing
     first = lexer.line_first
     last = count of lexer.tokens - 1
     if last < first or lexer.inserts > 0, return nothing
+    # "if x is 1, total += 5"
+    if lexer.tokens[first].kind is Word
+        if lexer.tokens[first].kind.word is "if"
+            for i in first to last
+                if lexer.tokens[i].kind is Symbol
+                    if lexer.tokens[i].kind.symbol is "," and i < last
+                        first = i + 1
     if lexer.tokens[first].kind is not Name, return nothing
     ends_well = lexer.tokens[last].kind is Name
     if lexer.tokens[last].kind is Symbol

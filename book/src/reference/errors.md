@@ -596,10 +596,10 @@ This compares a First with a Second, which can never be equal.
 `&lt;` and its relatives on something that isn't a number.
 
 ```text
-E0208 any_bodies.flowt line 12
-        return x < y
-               ^
-< compares two numbers or two texts, but this is an Item.
+E0208 text_order_wrong.flowt line 7
+    print 1 < "a"
+              ^^^
+< compares two numbers or two texts, but this is Text.
 ```
 
 ### E0209

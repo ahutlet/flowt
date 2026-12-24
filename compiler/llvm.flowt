@@ -667,7 +667,8 @@ to write_added_item step: Step about function: LowFunction in machine: Machine w
     room = extra_name in changing writer
     full = extra_name in changing writer
     put "  {room} = load i64, ptr {room_place}{header_mark}" to changing writer
-    put "  {full} = icmp eq i64 {size}, {room}" to changing writer
+    # The runtime has a room below zero for a list that needs a closer look.
+    put "  {full} = icmp sge i64 {size}, {room}" to changing writer
     put "  br i1 {full}, label %grow{place}, label %ready{place}" to changing writer
     put "grow{place}:" to changing writer
     put "  call void @flowt_list_grow(ptr %s{step.list}, {size_words item in machine})" to changing writer

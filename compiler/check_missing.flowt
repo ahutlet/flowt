@@ -181,19 +181,6 @@ to is_after_changing span: Span in sources: Sources returns Bool
     before = Span(file: span.file, start: place - 8, end: place)
     return (source_of before in sources) is "changing"
 
-to without_brackets source: Text returns Text
-    letters = letters of source
-    first = 0
-    last = count of letters - 1
-    while first <= last and (letters[first] is "(" or letters[first] is ")")
-        first = first + 1
-    while last >= first and (letters[last] is "(" or letters[last] is ")")
-        last = last - 1
-    inside = ""
-    for i in first to last
-        inside = "{inside}{letters[i]}"
-    return inside
-
 # A value of this type to show in a fix.
 to example_of type: Int in types: Types returns Text
     match types.entries[type].kind

@@ -17,7 +17,7 @@ enum {
     IS_OTHER,
     IS_APART,
     /* How many lists and things can be inside each other. */
-    DEEPEST_JSON = 200,
+    DEEPEST_JSON = 10000,
     /* The last whole number that every decimal can be. */
     EXACT_BITS = 53,
 };
@@ -519,7 +519,10 @@ static bool read_text(Json *json, Text *text) {
 }
 
 static bool goes_deeper(Json *json, const JsonStep *step) {
-    return ++json->depth > DEEPEST_JSON && unfit(json, step, "has too much inside each other.");
+    json->depth++;
+    bool is_full = (char *)__builtin_frame_address(0) < flowt_stack_limit;
+    return (is_full || json->depth > DEEPEST_JSON) &&
+           unfit(json, step, "has too much inside each other.");
 }
 
 /* Goes past any value, and makes sure that it is right. */

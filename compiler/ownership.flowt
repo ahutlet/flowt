@@ -635,21 +635,8 @@ to change_before_math left: Typed with right: Typed in view: View returns Report
 
 # The error for a call that changes something in the middle of a line.
 to hidden_change call: Typed in view: View by changing owner: Owner
-    source = without_outer_brackets (source_of call.span in view.sources)
+    source = without_brackets (source_of call.span in view.sources)
     add Report(code: "E0310", span: call.span, message: "This call changes something, so it can't be in the middle of a line, where that is easy to miss.", fix: "store what it returns first, on a line like \"result = {source}\".") to changing owner.errors
-
-to without_outer_brackets source: Text returns Text
-    letters = letters of source
-    first = 0
-    last = count of letters - 1
-    while first <= last and (letters[first] is "(" or letters[first] is ")")
-        first = first + 1
-    while last >= first and (letters[last] is "(" or letters[last] is ")")
-        last = last - 1
-    inside = ""
-    for i in first to last
-        inside = "{inside}{letters[i]}"
-    return inside
 
 # Takes back what was in use after this many.
 to stop_using from start: Int in changing owner: Owner

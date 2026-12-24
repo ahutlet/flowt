@@ -212,6 +212,7 @@ static void join_parts(const Added *added, const List *parts, int64_t count, int
     for (int64_t at = 0; at < count; at++) {
         total += parts[at * step].count;
     }
+    settle(list, added->size);
     if (total > list->room) {
         list->items = list_memory(list->items, total, added->size);
         list->room = total;
@@ -223,8 +224,8 @@ static void join_parts(const Added *added, const List *parts, int64_t count, int
                    (size_t)(part->count * added->size));
             list->count += part->count;
         }
-        if (part->room > 0) {
-            release(part->items);
+        if (part->room != 0) {
+            release(list_start(part));
         }
     }
 }

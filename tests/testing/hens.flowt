@@ -91,3 +91,13 @@ test "in a loop, and after a comma"
         if n > 2, check n is 3
 
 print "This only comes when the program runs."
+
+to hen_with eggs: Int returns Hen or fails
+    if eggs < 0, fail "There are no {eggs} eggs."
+    return Hen(name: "Bella", eggs: eggs, owner: nothing)
+
+test "calls inside longer values, and more than one question"
+    check (hen_with 5).name is "Bella"
+    check (hen_with 5).eggs + 1 is 6 and not (is_good (hen_with 4))
+    check not (0.1 + 0.2 is not 0.3)
+    check 0.1 + 0.2 is 0.3 and 0.7 + 0.1 is 0.8

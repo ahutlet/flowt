@@ -6,6 +6,7 @@ use "check_choices.flowt"
 use "check_facts.flowt"
 use "check_functions.flowt"
 use "check_missing.flowt"
+use "check_tests.flowt"
 use "check_things.flowt"
 use "checker.flowt"
 use "errors.flowt"
@@ -75,9 +76,15 @@ public to typed_for value: Expression about wanted: Int or nothing with world: W
             typed = pair_value value with world in changing checker
             return typed
         WrittenCall
+            if checker.frame.in_check and can_fail value with world in checker
+                typed = has_to_work value with world in changing checker
+                return typed
             typed = call_value value about goal with world in changing checker
             return typed
         WrittenValueCall
+            if checker.frame.in_check and can_fail value with world in checker
+                typed = has_to_work value with world in changing checker
+                return typed
             typed = check_any_call value by Handles() with world in changing checker
             return typed
         WrittenGive
@@ -973,7 +980,10 @@ public to check_compare take left: Typed with take right: Typed by compare: Comp
             if first_has_order
                 wrong = second.type
                 wrong_span = second.span
-            add_error Report(code: "E0208", span: wrong_span, message: "{compare_words of compare} compares two numbers or two texts, but this is {described wrong in checker.types}.") in changing checker
+            report = Report(code: "E0208", span: wrong_span, message: "{compare_words of compare} compares two numbers or two texts, but this is {described wrong in checker.types}.")
+            if checker.types.entries[wrong].kind is AnyKind
+                report.fix = "write \"needs {name_of_type wrong in checker.types} to compare\" at the end of the first line of this function."
+            add_error give report in changing checker
     if are_numbers and first.type is not second.type
         fits = check_sizes first with second at span by world in changing checker
         if fits

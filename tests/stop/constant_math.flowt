@@ -1,0 +1,6 @@
+# error: E0902 line 3
+# The error is about the constant, and not about the line that uses it.
+constant part = 1 // 0
+
+print "start"
+print part

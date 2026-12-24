@@ -179,6 +179,8 @@ public thing Frame
     before_otherwise: Bool = false
     # After the "otherwise" of a missing value, which has no reason.
     after_missing: Bool = false
+    # In what a "check" looks at. A call there that fails ends the test.
+    in_check: Bool = false
     # The constants that it uses, by the name that stands for each.
     constants: List of UsedConstant = []
     # How many blocks, stores and leaving statements have been numbered.

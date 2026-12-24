@@ -1088,6 +1088,14 @@ to stray_connector word: Text in reader: Reader returns Report
     if word is "with" and chooses_decimals reader
         end = span_at (here + 2) in reader
         first = value_start before in reader
+        # "print average of numbers with 1 decimal" is about the average.
+        place = before
+        while place > 0
+            if reader.tokens[place].kind is NewLine or reader.tokens[place].kind is Indent
+                break
+            place = place - 1
+            if (word_at place in reader) is "print"
+                first = span_at (place + 1) in reader
         value = source_of (join of first to (span_at before in reader)) in reader.sources
         whole = join of span to end
         chosen = source_of whole in reader.sources

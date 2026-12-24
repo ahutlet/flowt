@@ -24,17 +24,28 @@ public to check_test number: Int at span: Span to body: Block with world: World 
 # values are kept, and worked out only once.
 public to check_check value: Expression with world: World in changing checker: Checker returns TypedLineKind
     errors = count of checker.errors
+    checker.frame.in_check = true
     condition = checked_value value with world in changing checker
+    checker.frame.in_check = false
     condition = true_or_false give condition about "check" by "E0209" with world in changing checker
     if count of checker.errors > errors, return DoPrint(pieces: [])
     outcomes = outcomes_of condition in changing checker
     lines: List of TypedLine = []
-    apart = taken_apart give condition into changing lines in changing checker
-    line = unless give apart.condition about give apart.reason at apart.place in changing checker
-    add give line to changing lines
+    add_checks give condition to changing lines in changing checker
     checker.frame.facts = give outcomes.yes
     together_line = together give lines at value.span in changing checker
     return together_line
+
+# "check a and b" is the same as a check of each, and says which of them isn't true.
+to add_checks take condition: Typed to changing lines: List of TypedLine in changing checker: Checker
+    if condition.kind is TypedAnd
+        right = give condition.kind.right
+        add_checks give condition.kind.left to changing lines in changing checker
+        add_checks give right to changing lines in changing checker
+        return
+    apart = taken_apart give condition into changing lines in changing checker
+    line = unless give apart.condition about give apart.reason at apart.place in changing checker
+    add give line to changing lines
 
 # The value after "check". A call in it that can fail needs no "otherwise": if it does, the
 # check isn't true either.
@@ -81,7 +92,7 @@ to is_special value: Expression returns Bool
     return value.kind is WrittenNothing or value.kind is WrittenShape
 
 # A call that can fail, and ends the test if it does.
-to has_to_work call: Expression with world: World in changing checker: Checker returns Typed
+public to has_to_work call: Expression with world: World in changing checker: Checker returns Typed
     value = check_any_call call by Handles(failure: true) with world in changing checker
     problem_local = new_local problem_name with text_type in changing checker
     reason = [TypedLetters(letters: "This fails: "), TypedValue(value: local_value problem_local with text_type at call.span)]
@@ -159,9 +170,14 @@ to taken_apart take condition: Typed into changing lines: List of TypedLine in c
     if inner.kind is TypedNot
         inner = give inner.kind.inner
         is_not = true
-    if inner.kind is TypedCompare and not is_not
-        if inner.kind is TypedCompare
+    if inner.kind is TypedCompare
+        turns = is_not and (inner.kind.compare is Is or inner.kind.compare is IsNot)
+        if not is_not or turns
             compare = inner.kind.compare
+            # "not (a is b)" is "a is not b".
+            if turns
+                compare = IsNot
+                if inner.kind.compare is IsNot, compare = Is
             left_span = inner.kind.left.span
             right_span = inner.kind.right.span
             left_type = inner.kind.left.type
@@ -176,8 +192,9 @@ to taken_apart take condition: Typed into changing lines: List of TypedLine in c
                 show_local right with right_type at right_span into changing reason
                 add TypedLetters(letters: ".") to changing reason
             tested = compare_values (local_value left with left_type at left_span) by compare to (local_value right with right_type at right_span)
-            if compare is Is and is_decimal left_type in checker.types
+            if (compare is Is or compare is IsNot) and is_decimal left_type in checker.types
                 tested = nearly left to right with left_type at left_span in checker.types
+                if compare is IsNot, tested = not_true give tested
             return TakenApart(condition: give tested, reason: give reason, place: left_span)
     if inner.kind is TypedIsThere
         place = inner.kind.inner.span

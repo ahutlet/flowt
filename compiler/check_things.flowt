@@ -496,8 +496,12 @@ public to find_type name: Text at span: Span with world: World in changing check
         if not (starts meant with "a ")
             report.edits = [WriteEdit(span: span, words: copy of meant)]
     part = part_with name in world.sources
+    file = file_with name from span.file in world.headers with world.sources
     if part is not nothing
         report.fix = missing_use of part about name
         report.edits = [UseEdit(part: copy of part)]
+    else if file is not nothing
+        report.fix = "write \"use {file}\" at the top of the file. That file has {name}."
+        report.edits = [UseEdit(part: copy of file)]
     add_error give report in changing checker
     return unknown_type
