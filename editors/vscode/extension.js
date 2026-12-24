@@ -122,12 +122,14 @@ const about = (document) => ({ textDocument: { uri: document.uri.toString() } })
 async function activate(context) {
   const mistakes = vscode.languages.createDiagnosticCollection("flowt");
   let server;
+  // Ends when the server knows every open file. Until then it can't answer.
+  let ready = new Promise(() => {});
 
   const opened = (document) => {
     if (isOurs(document)) {
       const { uri } = about(document).textDocument;
       const text = document.getText();
-      server.send({
+      server?.send({
         method: "textDocument/didOpen",
         params: { textDocument: { uri, languageId: "flowt", version: document.version, text } },
       });
@@ -135,11 +137,15 @@ async function activate(context) {
   };
   const told = (method) => (document) => {
     if (isOurs(document)) {
-      server.send({ method, params: about(document) });
+      server?.send({ method, params: about(document) });
     }
   };
 
-  const start = async () => {
+  const start = () => {
+    ready = begin();
+    return ready;
+  };
+  const begin = async () => {
     server?.stop();
     mistakes.clear();
     server = new Server(
@@ -160,7 +166,14 @@ async function activate(context) {
   };
 
   const flowt = { language: "flowt", scheme: "file" };
-  const ask = (method, document, more) => server.ask(`textDocument/${method}`, { ...about(document), ...more });
+  const ask = async (method, document, more) => {
+    let started;
+    do {
+      started = ready;
+      await started;
+    } while (started !== ready);
+    return server.ask(`textDocument/${method}`, { ...about(document), ...more });
+  };
   context.subscriptions.push(
     mistakes,
     { dispose: () => server?.stop() },
@@ -170,7 +183,7 @@ async function activate(context) {
     vscode.workspace.onDidChangeTextDocument(({ document }) => {
       if (isOurs(document)) {
         const contentChanges = [{ text: document.getText() }];
-        server.send({ method: "textDocument/didChange", params: { ...about(document), contentChanges } });
+        server?.send({ method: "textDocument/didChange", params: { ...about(document), contentChanges } });
       }
     }),
     vscode.workspace.onDidChangeConfiguration((change) => {
