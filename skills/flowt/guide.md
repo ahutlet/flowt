@@ -33,7 +33,7 @@ print "Total: {total of items with tax with 2 decimals}"
 
 **Lists.** From 0. `count of list`, `add x to changing list`, `x = remove at 0 from changing list`, `list[i] = x`, `x is in list`, `sum of`, `average of`, `smallest of`, `largest of`. An empty one needs its type: `names: List of Text = []`.
 
-**Maps.** `ages = ["Ann": 41]`, `ages["Bo"] = 7`, `ages["Bo"] = nothing` removes, `for name, age in ages`. `ages[name]` may be nothing: `ages[name] otherwise 0`.
+**Maps.** `ages = ["Ann": 41]`, `ages["Bo"] = 7`, `ages["Bo"] = nothing` removes, `for name, age in ages`. `ages[name]` may be nothing: `ages[name] otherwise 0`, or use it under `if name is in ages`.
 
 **Changing.** A function that changes something says `changing` in its first line and in the call, which stands alone on its line or after `=`: `to double changing list: List of Int`, `double changing numbers`.
 
