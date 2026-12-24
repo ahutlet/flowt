@@ -1,0 +1,35 @@
+# The Flowt compiler, written in Flowt.
+
+use files
+use input
+use text
+use "errors.flowt"
+use "load.flowt"
+use "system.flowt"
+
+# The folder with the library, which is next to the compiler or above it.
+to library_folder returns Text
+    given = setting "FLOWT_LIBRARY"
+    if given is not nothing, return given
+    here = "{program_folder}/library"
+    if is_folder at here, return here
+    return "{program_folder}/../library"
+
+# Does what the command says, and returns the status to end with.
+to do_command of words: List of Text returns Int or fails
+    if count of words < 2, fail "Usage: flowt check <file.flowt>"
+    path = copy of words[1]
+    loader = new_loader from library_folder otherwise fail
+    file = read_source from path in changing loader otherwise fail
+    program = load_program from file with false in changing loader
+    if count of loader.mistakes > 0
+        for mistake in in_order copy of loader.mistakes
+            complain (rendered mistake in loader.reader.sources with false)
+        return 1
+    return 0
+
+status = do_command of arguments otherwise
+    complain "{problem}\n"
+    leave with 1
+    fail
+if status is not 0, leave with status

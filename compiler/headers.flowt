@@ -1,0 +1,1188 @@
+# The header pass: every function's pattern and every thing's fields, known before
+# bodies are parsed.
+
+use text
+use "errors.flowt"
+use "lexer.flowt"
+use "names.flowt"
+use "reader.flowt"
+use "similar.flowt"
+use "source.flowt"
+use "tree.flowt"
+use "written_types.flowt"
+
+public thing Header
+    name: Text
+    parameters: List of Parameter
+    written_result: WrittenType or nothing = nothing
+    # The names it gives to types that can be anything.
+    any: List of Named = []
+    # The ones that it needs to compare with "<".
+    compares: List of Named = []
+    # Whether it says "or fails". Without a written result it says "returns nothing
+    # or fails".
+    can_fail: Bool = false
+    is_public: Bool = false
+    # The name of the function in C that this is.
+    c_name: Text or nothing = nothing
+    function: Called
+    # Where the name is written. Built-in functions have no place.
+    span: Span or nothing = nothing
+
+public thing Parameter
+    # Only the first parameter can go without one.
+    connector: Text or nothing
+    mode: Mode = Look
+    name: Text = "value"
+    span: Span or nothing = nothing
+    written_type: WrittenType or nothing = nothing
+
+# A name for a type that can be anything, and the word before it.
+public thing AnyName
+    word: Text
+    name: Named
+
+# A thing or a choice, as it was written.
+public thing Definition
+    is_public: Bool
+    name: Named
+    any: List of AnyName = []
+    # For a choice, the fields of all its shapes, one shape after the other.
+    fields: List of FieldLine = []
+    # Only a choice has these.
+    shapes: List of ShapeLine = []
+
+public thing FieldLine
+    name: Named
+    written_type: WrittenType
+    # Whether things can be made without it. The parser reads that value.
+    has_usual: Bool
+
+# A shape of a choice, with the first of its fields and the one after its last.
+public thing ShapeLine
+    name: Named
+    first: Int
+    end: Int
+
+# Where a function starts and ends in the tokens.
+public thing FunctionStart
+    # Missing when the header has a mistake in it.
+    function: Int or nothing
+    # The token after the header.
+    end: Int
+
+public thing TokenPlace
+    file: Int
+    token: Int
+
+# What the names in one file stand for.
+public thing NameScope
+    functions: Map of Text to Int = []
+    things: Map of Text to Int = []
+    # The choice that each shape belongs to.
+    shapes: Map of Text to Int = []
+    uses: List of UsedFile = []
+
+# A file that another one uses.
+public thing UsedFile
+    file: Int
+    # Where it says so. Every file uses the functions for numbers.
+    span: Span or nothing
+
+# The headers of every file of a program and of the library. Every file is read by
+# itself first, because files can use each other. Then each of them gets what the
+# others make public.
+public thing Headers
+    list: List of Header = []
+    # The numbers of those that the program and the library define.
+    defined: List of Int = []
+    things: List of Definition = []
+    # By the number of the file.
+    scopes: List of NameScope = []
+    function_starts: Map of TokenPlace to FunctionStart = []
+    thing_starts: Set of TokenPlace = []
+    foreign_starts: Set of TokenPlace = []
+    # The libraries and files with functions in C, and which file says so.
+    libraries: List of Named = []
+
+# Questions about headers
+
+public to first_connector of header: Header returns Text or nothing
+    if count of header.parameters is 0, return nothing
+    return copy of header.parameters[0].connector
+
+# A function that doesn't start with a connector keeps its name to itself. Others can
+# share it with a value: "count = count of temps".
+public to owns_name header: Header returns Bool
+    return (first_connector of header) is nothing
+
+# The name as errors show it. "Int" alone would look like the type.
+public to shown_name of header: Header returns Text
+    first = part of header.name from 0 to 0
+    if first >= "A" and first <= "Z", return "\"{header.name} from\""
+    return copy of header.name
+
+# Whether it changes one of the values it is given.
+public to changes_something header: Header returns Bool
+    for parameter in header.parameters
+        if parameter.mode is Change, return true
+    return false
+
+# Whether it is only ever checked for one set of types.
+public to has_one_form header: Header returns Bool
+    if count of header.any > 0, return false
+    for parameter in header.parameters
+        if parameter.written_type is nothing, return false
+    return true
+
+# How a call looks, such as "area of _ by _".
+public to pattern_of header: Header returns Text
+    pattern = copy of header.name
+    for parameter in header.parameters
+        if parameter.connector is not nothing
+            pattern = "{pattern} {parameter.connector}"
+        if parameter.mode is Change, pattern = "{pattern} changing"
+        pattern = "{pattern} _"
+    return pattern
+
+# The error for a call that ends before a parameter.
+public to unfinished header: Header at span: Span about parameter: Int returns Report
+    missing = "a value"
+    if header.parameters[parameter].connector is not nothing
+        missing = "\"{header.parameters[parameter].connector}\" and a value"
+    return Report(code: "E0121", span: span, message: "{header.name} is written \"{pattern_of header}\", so {missing} should follow here.")
+
+# What to write for each of these fields that has no usual value.
+public to needed_fields of definition: Definition from first: Int to end: Int returns Text
+    needed: List of Text = []
+    for i in first to end - 1
+        if not definition.fields[i].has_usual
+            add "{definition.fields[i].name.text}: ..." to changing needed
+    return joined from needed with ", "
+
+# How the function in a name is called.
+public to header_of_value name: Named with parameters: List of TypeParameter by can_fail: Bool returns Header
+    own: List of Parameter = []
+    for parameter in parameters
+        add Parameter(connector: copy of parameter.word, mode: parameter.mode) to changing own
+    return Header(name: copy of name.text, parameters: give own, can_fail: can_fail, function: CallsValue, span: name.span)
+
+public to thing_number of name: Text in headers: Headers from file: Int returns Int or nothing
+    return headers.scopes[file].things[name]
+
+# The names of the things and choices that a file knows.
+public to thing_names of headers: Headers from file: Int returns List of Text
+    return names_in headers.scopes[file].things
+
+# The choice that has a shape with this name.
+public to choice_with name: Text in headers: Headers from file: Int returns Int or nothing
+    return headers.scopes[file].shapes[name]
+
+# The number of the function that a file calls by this name.
+public to header_number of name: Text in headers: Headers from file: Int returns Int or nothing
+    return headers.scopes[file].functions[name]
+
+public to is_function name: Text in headers: Headers from file: Int returns Bool
+    return name is in headers.scopes[file].functions
+
+to names_in map: Map of Text to Int returns List of Text
+    names: List of Text = []
+    for name, number in map
+        add copy of name to changing names
+    return names
+
+# The error for a type used as a value, if this is one of the program's own, or looks
+# like one of its shapes.
+public to type_as_value name: Text at span: Span in headers: Headers returns Report or nothing
+    number = thing_number of name in headers from span.file
+    if number is nothing
+        similar = similar_to name in (names_in headers.scopes[span.file].shapes)
+        if similar is nothing, return nothing
+        return Report(code: "E0110", span: span, message: "There is no shape called {name}.", fix: "did you mean {similar}?")
+    if count of headers.things[number].shapes is 0
+        fields = needed_fields of headers.things[number] from 0 to (count of headers.things[number].fields)
+        return Report(code: "E0110", span: span, message: "{name} is a kind of thing, and not a value by itself.", fix: "make one: \"{name}({fields})\".")
+    shapes: List of Text = []
+    for shape in headers.things[number].shapes
+        add copy of shape.name.text to changing shapes
+    return Report(code: "E0110", span: span, message: "{name} is a choice, and not a value by itself.", fix: "use one of its shapes: {joined from shapes with ", "}.")
+
+# Whether one file uses another.
+public to is_used file: Int by user: Int in headers: Headers returns Bool
+    for used in headers.scopes[user].uses
+        if used.file is file, return true
+    return false
+
+# Where a function with this name is, if a file that this one uses has it and it isn't
+# public.
+to hidden_function of name: Text in headers: Headers from file: Int returns Span or nothing
+    for header in headers.list
+        if header.name is name and header.span is not nothing and header.function is not CallsValue
+            if is_used header.span.file by file in headers, return header.span
+    return nothing
+
+# The same for a thing or a choice.
+public to hidden_thing of name: Text in headers: Headers from file: Int returns Span or nothing
+    for definition in headers.things
+        if definition.name.text is name and is_used definition.name.span.file by file in headers
+            return definition.name.span
+    return nothing
+
+# The error for something that another file keeps to itself.
+public to not_public name: Text at span: Span with word: Text by code: Text from hidden: Span in sources: Sources returns Report
+    path = path_of hidden.file in sources
+    line = line_of hidden in sources
+    return Report(code: copy of code, span: span, message: "{name} is in {path}, but it isn't public, so only that file can use it.", fix: "write \"public {word} {name}\" on line {line} of that file.")
+
+# What other languages call the built-in functions.
+to own_name_for name: Text returns Text or nothing
+    if name is in ["len", "length", "size"], return "count of _"
+    if name is in ["avg", "mean"], return "average of _"
+    if name is in ["min", "minimum"], return "smallest of _"
+    if name is in ["max", "maximum"], return "largest of _"
+    if name is "sqrt", return "root of _"
+    if name is in ["append", "push", "insert"], return "add _ to changing _"
+    if name is in ["del", "delete", "pop"], return "remove at _ from changing _"
+    return nothing
+
+# The error for a function that doesn't exist.
+public to unknown_name name: Text at span: Span in headers: Headers with sources: Sources returns Report
+    hidden = hidden_function of name in headers from span.file
+    if hidden is not nothing
+        if not sources.files[hidden.file].is_library
+            return not_public name at span with "to" by "E0218" from hidden in sources
+    message = "There is no function called {name}."
+    part = part_with name in sources
+    if part is not nothing
+        return Report(code: "E0218", span: span, message: give message, fix: missing_use of part about name, edits: [UseEdit(part: copy of part)])
+    own = own_name_for name
+    if own is not nothing
+        return Report(code: "E0218", span: span, message: give message, fix: "write \"{own}\".")
+    similar = similar_to name in (names_in headers.scopes[span.file].functions)
+    if similar is nothing
+        return Report(code: "E0218", span: span, message: give message)
+    return Report(code: "E0218", span: span, message: give message, fix: "did you mean {similar}?")
+
+# The error for a "use" of the same file or part again.
+public to used_twice first: Span at again: Span in sources: Sources returns Report
+    line = line_of first in sources
+    return Report(code: "E0134", span: again, message: "Line {line} already says to use {source_of first in sources}.", fix: "leave out this line.")
+
+# The error for a "use" of a library that nobody has. The file is where one of the
+# program's own would be.
+public to no_such_library name: Text at span: Span with file: Text in sources: Sources returns Report
+    names: List of Text = []
+    for part in sources.parts
+        add copy of part.name to changing names
+    similar = similar_to name in names
+    fix = "use \"database\", \"files\", \"input\", \"json\", \"lists\", \"network\", \"random\", \"text\" or \"time\"."
+    if similar is not nothing, fix = "did you mean {similar}?"
+    return Report(code: "E0133", span: span, message: "There is no library called {name}, and no file {file}.", fix: give fix)
+
+# How a file says that it uses this one.
+to brought_in_by file: Int in sources: Sources returns Text
+    path = path_of file in sources
+    if sources.files[file].is_library, return "\"use {path}\""
+    return "{path}, which this file uses,"
+
+# The functions that every program has.
+to built_in_headers returns List of Header
+    headers = [Header(name: "copy", parameters: [Parameter(connector: "of")], function: CallsCopy)]
+    for which in [Count, Sum, Average, Smallest, Largest, Root]
+        add Header(name: built_in_name of which, parameters: [Parameter(connector: "of")], function: CallsBuiltIn(which: which)) to changing headers
+    add Header(name: "add", parameters: [Parameter(connector: nothing, mode: Take), Parameter(connector: "to", mode: Change)], function: CallsAdd) to changing headers
+    add Header(name: "remove", parameters: [Parameter(connector: "at"), Parameter(connector: "from", mode: Change)], function: CallsRemove) to changing headers
+    return headers
+
+# Reading the headers of one file
+
+# Reads the headers in the reader's file. It can't see any other file yet.
+public to read_headers in changing reader: Reader
+    if count of reader.headers.list is 0, reader.headers.list = built_in_headers
+    scope = NameScope()
+    for i, header in reader.headers.list
+        if header.span is nothing, scope.functions[header.name] = i
+    while count of reader.headers.scopes <= reader.file
+        add NameScope() to changing reader.headers.scopes
+    file = reader.file
+    reader.headers.scopes[file] = give scope
+    reader.place = 0
+    depth = 0
+    line_start = true
+    while true
+        start = reader.place
+        if reader.tokens[start].kind is End, return
+        starts_here = line_start and depth is 0 and not (next_is_store reader)
+        if reader.tokens[start].kind is Indent
+            depth = depth + 1
+        else if reader.tokens[start].kind is Outdent
+            depth = depth - 1
+        else if reader.tokens[start].kind is NewLine
+            line_start = true
+            reader.place = start + 1
+            continue
+        else if starts_here
+            word = word_at start in reader
+            if word is "public"
+                next = word_at (start + 1) in reader
+                if next is "thing" or next is "choice" or next is "constant"
+                    reader.place = start + 1
+                    word = give next
+            if word is "thing"
+                read_thing from start in changing reader
+            else if word is "choice"
+                read_choice from start in changing reader
+            else if word is "constant" and reader.place > start
+                # The parser reads these.
+                skip_to_line_end in changing reader
+            else if word is "to" or word is "public"
+                read_definition from start in changing reader
+            else if word is "foreign"
+                read_foreign from start in changing reader
+        if reader.place is start
+            line_start = reader.tokens[start].kind is Indent or reader.tokens[start].kind is Outdent
+            reader.place = start + 1
+
+# The "use" lines at the start of a file.
+public thing UseLine
+    # A part of the library or a library of one's own, or else a file.
+    name: Text
+    is_file: Bool
+    # What comes after "use".
+    span: Span
+
+public to read_uses in changing reader: Reader returns List of UseLine
+    uses: List of UseLine = []
+    reader.place = 0
+    while is_word "use" in reader and not (next_is_store reader)
+        found = read_use about uses in changing reader otherwise nothing
+        if found is not nothing, add give found to changing uses
+        skip_to_line_end in changing reader
+        here = reader.place
+        if reader.tokens[here].kind is NewLine, reader.place = here + 1
+    return uses
+
+constant use_form = "write one part of the library on each line, like \"use files\"."
+
+# "use files"
+to read_use about before: List of UseLine in changing reader: Reader returns UseLine or fails
+    reader.place = reader.place + 1
+    here = reader.place
+    span = span_here reader
+    name = ""
+    is_file = false
+    if reader.tokens[here].kind is Quoted
+        is_file = true
+        name = read_file_name in changing reader otherwise fail
+    else
+        name = "{name_at here in reader}{type_at here in reader}"
+        if name is ""
+            note Report(code: "E0132", span: here_or_before reader, message: "The name of a part of the library should follow \"use\".", fix: copy of use_form) in changing reader
+            fail "reported"
+    reader.place = here + 1
+    if not (is_line_end_here reader)
+        note Report(code: "E0132", span: span_here reader, message: "Only one name goes after \"use\", and {source_of span in reader.sources} is it.", fix: copy of use_form) in changing reader
+        fail "reported"
+    for other in before
+        if other.name is name and other.is_file is is_file
+            note (used_twice other.span at span in reader.sources) in changing reader
+            fail "reported"
+    return UseLine(name: give name, is_file: is_file, span: span)
+
+# The letters of a text without values in it, or nothing.
+to plain_text at place: Int in reader: Reader returns Text
+    if reader.tokens[place].kind is Quoted and count of reader.tokens[place].kind.pieces is 1
+        if reader.tokens[place].kind.pieces[0] is Letters
+            return copy of reader.tokens[place].kind.pieces[0].letters
+    return ""
+
+# "shapes.flowt", between its quotes
+to read_file_name in changing reader: Reader returns Text or fails
+    name = plain_text at reader.place in reader
+    message = ""
+    if not (ends name with ".flowt")
+        message = "This should be the name of a file with Flowt code, which ends in .flowt."
+    else if starts name with "/" or (place of "\\" in name) is not nothing
+        message = "A file is found from the folder of this one, so that the program also works on another computer."
+    else
+        return name
+    note Report(code: "E0132", span: span_here reader, message: give message, fix: "write it like this: use \"shapes.flowt\". For a file in a folder: use \"parts/shapes.flowt\".") in changing reader
+    fail "reported"
+
+# Functions in C
+
+to foreign_error at span: Span with message: Text in changing reader: Reader
+    note Report(code: "E0143", span: span, message: copy of message, fix: "write \"foreign\" and the library, like \"foreign \"SDL3\"\", and under it a line for each function, like \"to pause of time: UInt32 as SDL_Delay\".") in changing reader
+
+# "foreign "SDL3"", and the functions under it.
+to read_foreign from start: Int in changing reader: Reader
+    add TokenPlace(file: reader.file, token: start) to changing reader.headers.foreign_starts
+    reader.place = reader.place + 1
+    read_library in changing reader
+    skip_to_line_end in changing reader
+    here = reader.place
+    if reader.tokens[here].kind is NewLine, here = here + 1
+    reader.place = here
+    if reader.tokens[here].kind is not Indent
+        foreign_error at reader.tokens[start].span with "There is no function under this." in changing reader
+        return
+    reader.place = here + 1
+    depth = 0
+    while true
+        at_token = reader.place
+        if reader.tokens[at_token].kind is End, return
+        word = word_at at_token in reader
+        if reader.tokens[at_token].kind is Outdent
+            if depth is 0
+                reader.place = at_token + 1
+                return
+            depth = depth - 1
+        else if reader.tokens[at_token].kind is Indent
+            if depth is 0
+                foreign_error at reader.tokens[at_token + 1].span with "A function in C has no lines under it here." in changing reader
+            depth = depth + 1
+        else if (word is "to" or word is "public") and depth is 0
+            reader.is_foreign = true
+            read_definition from at_token in changing reader
+            reader.is_foreign = false
+        else if reader.tokens[at_token].kind is not NewLine
+            if depth is 0
+                foreign_error at (span_here reader) with "Only the first lines of functions go under \"foreign\"." in changing reader
+            skip_to_line_end in changing reader
+        at_token = reader.place
+        if reader.tokens[at_token].kind is not End, reader.place = at_token + 1
+
+to is_plain_letter c: Text returns Bool
+    return (is_letter c and unicode of c < 128) or is_digit c
+
+# The library after "foreign". Without one the functions are in the library of C
+# itself.
+to read_library in changing reader: Reader
+    if is_line_end_here reader, return
+    span = span_here reader
+    here = reader.place
+    if reader.tokens[here].kind is not Quoted
+        foreign_error at span with "The name of a library goes between quotes." in changing reader
+        return
+    name = plain_text at here in reader
+    has_letter = false
+    is_fine = name is not ""
+    for i, c in name
+        if is_plain_letter c
+            has_letter = true
+        else if not (c is in ["_", ".", "+", "-", "/"])
+            is_fine = false
+        if i is 0 and not (is_plain_letter c or c is "." or c is "_")
+            is_fine = false
+    if not is_fine or not has_letter
+        foreign_error at span with "This can't be the name of a library, or of a file with C code." in changing reader
+        return
+    reader.place = here + 1
+    if not (is_line_end_here reader)
+        foreign_error at (span_here reader) with "Only one library goes after \"foreign\"." in changing reader
+        return
+    add Named(text: give name, span: span) to changing reader.headers.libraries
+
+# The name in C, after "as". It is the same as the one here without that.
+to read_name_in_c about name: Text in changing reader: Reader returns Text or fails
+    span = span_here reader
+    has_other = eat_word "as" in changing reader
+    if not has_other, return copy of name
+    here = reader.place
+    other = "{name_at here in reader}{type_at here in reader}{word_at here in reader}"
+    if other is ""
+        note Report(code: "E0143", span: here_or_before reader, message: "The name that the function has in C comes after \"as\".", fix: "write it without quotes, like \"as SDL_Delay\".") in changing reader
+        fail "reported"
+    reader.place = here + 1
+    if other is "main" or starts other with "flowt_"
+        whole = join of span to (span_before reader)
+        note Report(code: "E0143", span: whole, message: "{other} is a part of every Flowt program already.") in changing reader
+        fail "reported"
+    return other
+
+# What a function in C can't have in its first line.
+to check_foreign header: Header at span: Span in changing reader: Reader returns nothing or fails
+    for parameter in header.parameters
+        place = parameter.span otherwise span
+        if parameter.written_type is nothing
+            note Report(code: "E0143", span: place, message: "C has to know what {parameter.name} is, so it needs a type.", fix: "write it like \"{parameter.name}: Int32\".") in changing reader
+            fail "reported"
+        if parameter.mode is Take
+            note Report(code: "E0143", span: place, message: "C doesn't know when a value of Flowt has to go, so it can't take one.", fix: "leave out \"take\".") in changing reader
+            fail "reported"
+    if count of header.any > 0
+        note Report(code: "E0143", span: header.any[0].span, message: "A function in C is for the types it was written for, and not for any.") in changing reader
+        fail "reported"
+    if header.can_fail
+        note Report(code: "E0143", span: span, message: "A function in C has no reason to fail with. Many return a number or a Bool that says how it went.", fix: "leave out \"or fails\", and check what it returns.") in changing reader
+        fail "reported"
+
+# Functions
+
+# The first line of a function, as far as it was read.
+thing FirstLine
+    name: Text = ""
+    span: Span or nothing = nothing
+
+to read_definition from start: Int in changing reader: Reader
+    line = FirstLine()
+    found = read_header into changing line in changing reader otherwise nothing
+    skip_to_line_end in changing reader
+    result = FunctionStart(function: nothing, end: reader.place)
+    span = line.span
+    if span is not nothing
+        header = give found otherwise Header(name: copy of line.name, parameters: [], function: CallsBroken, span: span)
+        number = header_number of line.name in reader.headers from reader.file
+        makes_way = false
+        first: Span or nothing = nothing
+        if number is not nothing
+            first = reader.headers.list[number].span
+            makes_way = first is nothing
+            message = "{line.name} is built into Flowt, so it can't be defined again."
+            if first is not nothing
+                message = "There is already a function called {line.name}, on line {line_of first in reader.sources}."
+            add Report(code: "E0220", span: span, message: give message, fix: "give this one another name.") to changing reader.reports
+            header.function = CallsBroken
+        # Calls follow the first function with a name. Only a built-in one makes way,
+        # so that calls meant for this one aren't errors too.
+        if number is nothing or makes_way
+            if header.function is not CallsBroken
+                id = count of reader.headers.defined
+                header.function = CallsDefined(number: id)
+                result.function = id
+                add (count of reader.headers.list) to changing reader.headers.defined
+            add_header give header in changing reader
+    place = TokenPlace(file: reader.file, token: start)
+    reader.headers.function_starts[place] = result
+
+to add_header take header: Header in changing reader: Reader
+    file = reader.file
+    number = count of reader.headers.list
+    reader.headers.scopes[file].functions[header.name] = number
+    add give header to changing reader.headers.list
+
+to header_error with message: Text by fix: Text in changing reader: Reader
+    note Report(code: "E0122", span: here_or_before reader, message: copy of message, fix: copy of fix) in changing reader
+
+# "to area of width: Float by height: Float returns Float"
+to read_header into changing line: FirstLine in changing reader: Reader returns Header or fails
+    is_public = eat_word "public" in changing reader
+    has_to = eat_word "to" in changing reader
+    if not has_to
+        header_error with "\"public\" goes before a function, a thing, a choice or a constant." by "write \"public to\" and then its name." in changing reader
+        fail "reported"
+    span = span_here reader
+    here = reader.place
+    name = name_at here in reader
+    if name is ""
+        word = word_at here in reader
+        if word is not ""
+            note (reserved word at span about "a function") in changing reader
+            fail "reported"
+        # "Int from line" is a function in the library.
+        name = type_at here in reader
+        if name is ""
+            header_error with "A function's name should follow \"to\"." by "write it like \"to area of width by height\"." in changing reader
+            fail "reported"
+        if not reader.sources.files[span.file].is_library
+            note (capital_letter name at span) in changing reader
+            fail "reported"
+    reader.place = here + 1
+    line.name = copy of name
+    line.span = span
+    parameters: List of Parameter = []
+    while true
+        here = reader.place
+        connector: Text or nothing = nothing
+        word = word_at here in reader
+        if is_connector word
+            reader.place = here + 1
+            connector = give word
+        else
+            is_plain = word is "changing" or word is "take" or reader.tokens[here].kind is Name
+            if not is_plain or count of parameters > 0, break
+        parameter = read_parameter about connector in changing reader otherwise fail
+        for other in parameters
+            if other.name is parameter.name
+                add Report(code: "E0221", span: parameter.span otherwise span, message: "{name} already has a parameter called {parameter.name}.", fix: "give each parameter its own name.") to changing reader.reports
+                break
+        add give parameter to changing parameters
+    result = FunctionResult()
+    returns_something = eat_word "returns" in changing reader
+    if returns_something, result = read_result in changing reader otherwise fail
+    any: List of Named = []
+    for parameter in parameters
+        if parameter.written_type is not nothing
+            find_any parameter.written_type into changing any in changing reader otherwise fail
+    if result.written is not nothing
+        known = count of any
+        find_any result.written into changing any in changing reader otherwise fail
+        if count of any > known
+            note Report(code: "E0138", span: any[known].span, message: "Nothing in a call says what {any[known].text} is.", fix: "use \"any\" in the type of a parameter.") in changing reader
+            fail "reported"
+    compares: List of Named = []
+    needs_something = eat_word "needs" in changing reader
+    if needs_something
+        compares = read_needs about any in changing reader otherwise fail
+    header = Header(name: copy of name, parameters: give parameters, written_result: give result.written, any: give any, compares: give compares, can_fail: result.can_fail, is_public: is_public, function: CallsDefined(number: 0), span: span)
+    if reader.is_foreign
+        check_foreign header at span in changing reader otherwise fail
+        c_name = read_name_in_c about name in changing reader otherwise fail
+        header.c_name = give c_name
+    check_header_end about name in changing reader otherwise fail
+    return header
+
+# Collects the names that "any" gives to types.
+to find_any written: WrittenType into changing found: List of Named in changing reader: Reader returns nothing or fails
+    match written.kind
+        NamedType, return
+        AnyType
+            name = Named(text: copy of written.kind.name, span: written.span)
+            check_any name about found in changing reader otherwise fail
+            add give name to changing found
+        ListType
+            find_any written.kind.item into changing found in changing reader otherwise fail
+        MaybeType
+            find_any written.kind.inner into changing found in changing reader otherwise fail
+        MadeType
+            for part in written.kind.parts
+                find_any part.part into changing found in changing reader otherwise fail
+        FunctionType
+            for parameter in written.kind.parameters
+                find_any parameter.part into changing found in changing reader otherwise fail
+            if written.kind.result is not nothing
+                find_any written.kind.result into changing found in changing reader otherwise fail
+
+# Whether a type that can be anything can have this name.
+to check_any name: Named about before: List of Named in changing reader: Reader returns nothing or fails
+    if is_built_in name.text
+        note Report(code: "E0138", span: name.span, message: "{name.text} is a type already, so it can't stand for any type.", fix: "use another name, such as \"any Item\".") in changing reader
+        fail "reported"
+    for other in before
+        if other.text is name.text
+            note Report(code: "E0138", span: name.span, message: "\"any\" goes only before the first {name.text}.", fix: "leave it out here, or use another name for another type.") in changing reader
+            fail "reported"
+
+constant needs_form = "write it like \"needs Item to compare\"."
+
+# "needs Item to compare"
+to read_needs about any: List of Named in changing reader: Reader returns List of Named or fails
+    compares: List of Named = []
+    while true
+        span = span_here reader
+        text = type_at reader.place in reader
+        if text is ""
+            note Report(code: "E0138", span: here_or_before reader, message: "\"needs\" says which type has to have something.", fix: copy of needs_form) in changing reader
+            fail "reported"
+        is_known = false
+        for name in any
+            if name.text is text, is_known = true
+        if not is_known
+            note Report(code: "E0138", span: span, message: "{text} isn't a type that can be anything here.", fix: "write \"any {text}\" where it first comes in the parameters.") in changing reader
+            fail "reported"
+        reader.place = reader.place + 1
+        has_to = eat_word "to" in changing reader
+        if not has_to or (name_at reader.place in reader) is not "compare"
+            note Report(code: "E0138", span: here_or_before reader, message: "The only thing to need from {text} is \"to compare\".", fix: copy of needs_form) in changing reader
+            fail "reported"
+        reader.place = reader.place + 1
+        add Named(text: give text, span: span) to changing compares
+        has_more = eat_word "and" in changing reader
+        if not has_more, return compares
+
+# What a function gives back, and whether it says "or fails".
+thing FunctionResult
+    written: WrittenType or nothing = nothing
+    can_fail: Bool = false
+
+to read_result in changing reader: Reader returns FunctionResult or fails
+    start = span_here reader
+    written: WrittenType or nothing = nothing
+    if is_word "nothing" in reader
+        reader.place = reader.place + 1
+        if not (is_or "fails" at reader.place in reader)
+            message = "A function that returns nothing just leaves out \"returns\"."
+            fix = "leave it out, or write \"returns nothing or fails\" if it can fail."
+            if is_word "or" in reader
+                message = "The type comes first, and then \"or nothing\"."
+                fix = "write it like \"returns Int or nothing\"."
+            note Report(code: "E0131", span: start, message: give message, fix: give fix) in changing reader
+            fail "reported"
+    else if is_word "fails" in reader
+        note Report(code: "E0131", span: start, message: "What the function returns when it doesn't fail is missing here.", fix: "write \"returns nothing or fails\".") in changing reader
+        fail "reported"
+    else
+        result = read_maybe about "\"returns\"" by "E0122" at 0 in changing reader otherwise fail
+        written = give result
+    if not (is_or "fails" at reader.place in reader)
+        return FunctionResult(written: give written)
+    or_span = span_here reader
+    reader.place = reader.place + 2
+    is_maybe = false
+    if written is not nothing, is_maybe = written.kind is MaybeType
+    if is_maybe or is_or "nothing" at reader.place in reader
+        note (both_ways at or_span) in changing reader
+        fail "reported"
+    return FunctionResult(written: give written, can_fail: true)
+
+to read_parameter about connector: Text or nothing in changing reader: Reader returns Parameter or fails
+    before = copy of connector otherwise "to"
+    if is_word "changing" in reader or is_word "take" in reader
+        before = word_at reader.place in reader
+    mode = Look
+    changes = eat_word "changing" in changing reader
+    if changes
+        mode = Change
+    else
+        takes = eat_word "take" in changing reader
+        if takes, mode = Take
+    word = word_at reader.place in reader
+    if word is "changing" or word is "take"
+        header_error with "Only one of \"changing\" and \"take\" can go before a parameter." by "keep \"take\" if the function keeps the value. It can also change what it takes." in changing reader
+        fail "reported"
+    if word is "give"
+        give_in_header in changing reader
+        fail "reported"
+    span = span_here reader
+    name = name_at reader.place in reader
+    if name is ""
+        type_name = type_at reader.place in reader
+        if word is not ""
+            note (reserved word at span about "a parameter") in changing reader
+        else if type_name is not ""
+            note (capital_letter type_name at span) in changing reader
+        else
+            example = "to area of width by height"
+            if before is "changing", example = "to reset changing reading"
+            if before is "take", example = "to archive take log"
+            header_error with "A parameter's name should follow \"{before}\"." by "write it like \"{example}\"." in changing reader
+        fail "reported"
+    reader.place = reader.place + 1
+    written_type: WrittenType or nothing = nothing
+    if is_symbol ":" in reader
+        next = reader.place + 1
+        if reader.tokens[next].kind is NewLine
+            header_error with "This colon doesn't belong here." by "leave it out. Indentation alone marks a block." in changing reader
+            fail "reported"
+        reader.place = next
+        is_open = is_symbol "(" in reader
+        written = read_type about "the colon" by "E0122" in changing reader otherwise fail
+        if written.kind is FunctionType and not is_open
+            source = source_of written.span in reader.sources
+            note Report(code: "E0122", span: written.span, message: "The type of a function needs ( ) around it here, so that it is clear where it ends.", fix: "write \"{name}: ({source})\".") in changing reader
+            fail "reported"
+        written_type = give written
+    return Parameter(connector: copy of connector, mode: mode, name: give name, span: span, written_type: give written_type)
+
+to give_in_header in changing reader: Reader
+    header_error with "\"give\" goes where a function is called. The function itself says \"take\"." by "write \"take\" here." in changing reader
+
+to check_header_end about function: Text in changing reader: Reader returns nothing or fails
+    if is_line_end_here reader, return
+    here = reader.place
+    symbol = symbol_at here in reader
+    word = word_at here in reader
+    if symbol is "("
+        header_error with "Flowt doesn't put parameters between ( and )." by "write a word before each one: \"to {function} of width by height\"." in changing reader
+    else if symbol is ":"
+        header_error with "This colon doesn't belong here." by "leave it out. Indentation alone marks a block." in changing reader
+    else if word is "give"
+        give_in_header in changing reader
+    else if symbol is "," or word is in ["and", "changing", "take"] or reader.tokens[here].kind is Name
+        header_error with "Each parameter after the first needs one of these words before it: of, about, to, from, with, in, by, into, at." by "write it like \"to area of width by height\"." in changing reader
+    else
+        text = source_here reader
+        header_error with "\"{text}\" doesn't belong in the first line of a function." by "write it like \"to area of width by height\"." in changing reader
+    fail "reported"
+
+# Things and choices
+
+# "thing Reading" and the lines under it.
+to read_thing from start: Int in changing reader: Reader
+    add TokenPlace(file: reader.file, token: start) to changing reader.headers.thing_starts
+    is_public = reader.place > start
+    found = read_thing_name about "thing" in changing reader otherwise nothing
+    skip_to_line_end in changing reader
+    here = reader.place
+    if reader.tokens[here].kind is NewLine, here = here + 1
+    reader.place = here
+    fields: List of FieldLine = []
+    if reader.tokens[here].kind is Indent
+        reader.place = here + 1
+        fields = read_fields in changing reader
+    else if found is not nothing
+        add Report(code: "E0127", span: found.name.span, message: "{found.name.text} has no fields: nothing is indented under it.", fix: "write each field on its own line under it, like \"temp: Float\".") to changing reader.reports
+    if found is nothing, return
+    thing_line = give found
+    is_free = check_type_name thing_line.name about "a thing" in changing reader
+    if not is_free, return
+    number = count of reader.headers.things
+    file = reader.file
+    reader.headers.scopes[file].things[thing_line.name.text] = number
+    add Definition(is_public: is_public, name: give thing_line.name, any: give thing_line.any, fields: give fields) to changing reader.headers.things
+
+# Whether a thing, a choice or a shape can have this name.
+to check_type_name name: Named about what: Text in changing reader: Reader returns Bool
+    first: Span or nothing = nothing
+    kind = "a thing"
+    number = thing_number of name.text in reader.headers from reader.file
+    choice_number = choice_with name.text in reader.headers from reader.file
+    if number is not nothing
+        first = reader.headers.things[number].name.span
+        if count of reader.headers.things[number].shapes > 0, kind = "a choice"
+    else if choice_number is not nothing
+        kind = "a shape"
+        for shape in reader.headers.things[choice_number].shapes
+            if shape.name.text is name.text, first = shape.name.span
+    message = ""
+    if first is not nothing
+        message = "There is already {kind} called {name.text}, on line {line_of first in reader.sources}."
+    else if is_built_in name.text
+        message = "{name.text} is a type built into Flowt, so {what} can't have that name."
+    else
+        return true
+    add Report(code: "E0231", span: name.span, message: give message, fix: "give this one another name.") to changing reader.reports
+    return false
+
+constant choice_form = "write each shape on its own line under it, like \"Cash\", and the fields of a shape under that."
+
+# "choice Payment", its shapes under it, and their fields under them.
+to read_choice from start: Int in changing reader: Reader
+    add TokenPlace(file: reader.file, token: start) to changing reader.headers.thing_starts
+    is_public = reader.place > start
+    found = read_thing_name about "choice" in changing reader otherwise nothing
+    has_name = found is not nothing
+    line = give found otherwise ThingLine(name: Named(text: "", span: reader.tokens[start].span))
+    skip_to_line_end in changing reader
+    here = reader.place
+    if reader.tokens[here].kind is NewLine, here = here + 1
+    reader.place = here
+    if reader.tokens[here].kind is not Indent
+        if has_name
+            add Report(code: "E0135", span: line.name.span, message: "{line.name.text} has no shapes: nothing is indented under it.", fix: copy of choice_form) to changing reader.reports
+        return
+    reader.place = here + 1
+    choice_line = Definition(is_public: is_public, name: give line.name, any: give line.any)
+    while true
+        here = reader.place
+        if reader.tokens[here].kind is Outdent or reader.tokens[here].kind is End
+            break
+        shape = read_shape_name in changing reader otherwise nothing
+        skip_to_line_end in changing reader
+        here = reader.place
+        if reader.tokens[here].kind is NewLine, here = here + 1
+        reader.place = here
+        fields: List of FieldLine = []
+        if reader.tokens[here].kind is Indent
+            reader.place = here + 1
+            fields = read_fields in changing reader
+        if shape is nothing, continue
+        add_shape give shape with give fields to changing choice_line in changing reader
+    here = reader.place
+    if reader.tokens[here].kind is Outdent, reader.place = here + 1
+    if not has_name or count of choice_line.shapes is 0, return
+    is_free = check_type_name choice_line.name about "a choice" in changing reader
+    if not is_free, return
+    number = count of reader.headers.things
+    file = reader.file
+    reader.headers.scopes[file].things[choice_line.name.text] = number
+    for shape in choice_line.shapes
+        reader.headers.scopes[file].shapes[shape.name.text] = number
+    add give choice_line to changing reader.headers.things
+
+to add_shape take name: Named with take fields: List of FieldLine to changing choice_line: Definition in changing reader: Reader
+    for other in choice_line.shapes
+        if other.name.text is name.text
+            line = line_of other.name.span in reader.sources
+            add Report(code: "E0231", span: name.span, message: "There is already a shape called {name.text}, on line {line}.", fix: "give this one another name.") to changing reader.reports
+            return
+    if name.text is choice_line.name.text
+        add Report(code: "E0231", span: name.span, message: "{name.text} is the name of the choice itself.", fix: "give this shape another name.") to changing reader.reports
+        return
+    is_free = check_type_name name about "a shape" in changing reader
+    if not is_free, return
+    first = count of choice_line.fields
+    while count of fields > 0
+        field = remove at 0 from changing fields
+        add give field to changing choice_line.fields
+    add ShapeLine(name: give name, first: first, end: count of choice_line.fields) to changing choice_line.shapes
+
+to read_shape_name in changing reader: Reader returns Named or fails
+    span = span_here reader
+    here = reader.place
+    text = type_at here in reader
+    if text is ""
+        name = name_at here in reader
+        word = word_at here in reader
+        if name is not "" and next_is_store reader
+            note Report(code: "E0135", span: span, message: "{name} is a field, and it isn't under a shape here.", fix: "indent it under the shape that it belongs to.") in changing reader
+        else if name is not ""
+            note Report(code: "E0135", span: span, message: "Shapes start with a capital letter, and {name} doesn't.", fix: "write {capital of name}.") in changing reader
+        else if word is not ""
+            note (reserved word at span about "a shape") in changing reader
+        else
+            note Report(code: "E0135", span: span, message: "A shape's name should be here.", fix: "write it like \"Cash\", with its fields under it.") in changing reader
+        fail "reported"
+    reader.place = here + 1
+    if is_line_end_here reader, return Named(text: give text, span: span)
+    note Report(code: "E0135", span: span_here reader, message: "Only the name of one shape goes on this line.", fix: "write the fields of {text} on their own lines under it, like \"amount: Float\", and other shapes on lines of their own.") in changing reader
+    fail "reported"
+
+# "of any Item", after the name of a thing.
+to read_any_types about name: Text in changing reader: Reader returns List of AnyName or fails
+    any: List of AnyName = []
+    names: List of Named = []
+    while true
+        word = word_at reader.place in reader
+        if not (is_connector word), return any
+        if count of any is 0 and word is not "of"
+            note Report(code: "E0138", span: span_here reader, message: "The first of these words is \"of\".", fix: "write it like \"{name} of any Item\".") in changing reader
+            fail "reported"
+        reader.place = reader.place + 1
+        if not (is_any at reader.place in reader)
+            note Report(code: "E0138", span: here_or_before reader, message: "Here comes a name for a type that can be anything.", fix: "write it like \"{name} of any Item\".") in changing reader
+            fail "reported"
+        reader.place = reader.place + 1
+        found = Named(text: type_at reader.place in reader, span: span_here reader)
+        reader.place = reader.place + 1
+        check_any found about names in changing reader otherwise fail
+        add copy of found to changing names
+        add AnyName(word: give word, name: give found) to changing any
+
+# What the first line of a thing or a choice says.
+thing ThingLine
+    name: Named
+    any: List of AnyName = []
+
+# The name after "thing" or "choice", with any "of any Item".
+to read_thing_name about word: Text in changing reader: Reader returns ThingLine or fails
+    code = "E0127"
+    kinds = "Things"
+    own = "field"
+    example = "temp: Float"
+    if word is "choice"
+        code = "E0135"
+        kinds = "Choices"
+        own = "shape"
+        example = "Cash"
+    reader.place = reader.place + 1
+    span = span_here reader
+    here = reader.place
+    text = type_at here in reader
+    if text is ""
+        name = name_at here in reader
+        other = word_at here in reader
+        if name is not ""
+            note Report(code: "E0110", span: span, message: "{kinds} start with a capital letter, and {name} doesn't.", fix: "write {capital of name}.") in changing reader
+        else if other is not ""
+            note (reserved other at span about "a {word}") in changing reader
+        else
+            note Report(code: give code, span: here_or_before reader, message: "The {word}'s name should follow \"{word}\".", fix: "write it like \"{word} Reading\", with its {own}s under it.") in changing reader
+        fail "reported"
+    reader.place = here + 1
+    any = read_any_types about text in changing reader otherwise fail
+    if is_line_end_here reader
+        return ThingLine(name: Named(text: give text, span: span), any: give any)
+    after = span_here reader
+    if is_symbol ":" in reader
+        note Report(code: give code, span: after, message: "This colon doesn't belong here.", fix: "leave it out. Indentation alone marks a block.") in changing reader
+    else
+        note Report(code: give code, span: after, message: "Only the {word}'s name goes on this line.", fix: "write each {own} on its own line under it, like \"{example}\".") in changing reader
+    fail "reported"
+
+to thing_error with message: Text by fix: Text in changing reader: Reader
+    note Report(code: "E0127", span: here_or_before reader, message: copy of message, fix: copy of fix) in changing reader
+
+# The lines under a thing, up to and including the last one's end.
+to read_fields in changing reader: Reader returns List of FieldLine
+    fields: List of FieldLine = []
+    depth = 0
+    is_explained = false
+    while true
+        here = reader.place
+        if reader.tokens[here].kind is End, return fields
+        if reader.tokens[here].kind is Outdent
+            reader.place = here + 1
+            if depth is 0, return fields
+            depth = depth - 1
+        else if reader.tokens[here].kind is Indent
+            depth = depth + 1
+            reader.place = here + 1
+            if not is_explained
+                is_explained = true
+                thing_error with "This line is indented deeper than the field above it." by "line it up with the other fields." in changing reader
+        else
+            if depth is 0
+                field = read_field in changing reader otherwise nothing
+                is_explained = field is nothing
+                if field is not nothing
+                    check_twice field.name in fields with changing reader
+                    add give field to changing fields
+            skip_to_line_end in changing reader
+            here = reader.place
+            if reader.tokens[here].kind is NewLine, reader.place = here + 1
+
+to check_twice name: Named in fields: List of FieldLine with changing reader: Reader
+    for other in fields
+        if other.name.text is name.text
+            line = line_of other.name.span in reader.sources
+            add Report(code: "E0232", span: name.span, message: "There is already a field called {name.text} on line {line}.", fix: "give each field its own name.") to changing reader.reports
+            return
+
+constant field_form = "write it like \"temp: Float\"."
+
+# "temp: Float", or "temp: Float = 20"
+to read_field in changing reader: Reader returns FieldLine or fails
+    span = span_here reader
+    here = reader.place
+    text = name_at here in reader
+    if text is ""
+        type_name = type_at here in reader
+        word = word_at here in reader
+        name = name_at (here + 1) in reader
+        if type_name is not "" and name is not ""
+            thing_error with "A field's name comes before its type." by "write \"{name}: {type_name}\"." in changing reader
+        else if type_name is not ""
+            note (capital_letter type_name at span) in changing reader
+        else if (word is "to" or word is "public") and not (is_next_symbol ":" in reader)
+            thing_error with "A thing only holds fields, so a function can't be inside it." by "move the function out, and give it the thing: \"to area of room\"." in changing reader
+        else if word is not ""
+            note (reserved word at span about "a field") in changing reader
+        else
+            thing_error with "Each line in a thing is one field." by field_form in changing reader
+        fail "reported"
+    reader.place = here + 1
+    if is_symbol "=" in reader
+        explain_missing_type about text in changing reader
+        fail "reported"
+    if not (is_symbol ":" in reader)
+        thing_error with "{text} needs a colon and then its type." by "write it like \"{text}: Float\"." in changing reader
+        fail "reported"
+    reader.place = reader.place + 1
+    written_type = read_type about "the colon" by "E0127" in changing reader otherwise fail
+    has_usual = is_symbol "=" in reader
+    if not has_usual and not (is_line_end_here reader)
+        thing_error with "Each field goes on its own line." by field_form in changing reader
+        fail "reported"
+    return FieldLine(name: Named(text: give text, span: span), written_type: give written_type, has_usual: has_usual)
+
+to explain_missing_type about text: Text in changing reader: Reader
+    next = reader.place + 1
+    type_name = ""
+    match reader.tokens[next].kind
+        Whole, type_name = "Int"
+        Decimal, type_name = "Float"
+        Quoted, type_name = "Text"
+        else
+            word = word_at next in reader
+            if word is "true" or word is "false", type_name = "Bool"
+    fix = copy of field_form
+    if type_name is not ""
+        value = source_of reader.tokens[next].span in reader.sources
+        fix = "write it like \"{text}: {type_name} = {value}\"."
+    thing_error with "A field needs its type here too." by fix in changing reader
+
+# What files get from each other
+
+# Finds the names that a file gets from the files that it uses, once all of them are
+# read. Two of them can't both have one, and the file itself can't have it again.
+public to bring_in uses: List of UsedFile to file: Int in changing reader: Reader
+    own = copy of reader.headers.scopes[file]
+    scope = NameScope()
+    for i, header in reader.headers.list
+        if header.span is nothing, scope.functions[header.name] = i
+    reader.headers.scopes[file] = NameScope()
+    for used in uses
+        for i, header in reader.headers.list
+            span = header.span
+            if not header.is_public or span is nothing, continue
+            if span.file is not used.file, continue
+            known = scope.functions[header.name]
+            if known is not nothing
+                first = reader.headers.list[known].span
+                if first is not nothing
+                    clash = clash_of first with used by "E0220" about "a function called {header.name}" in reader.sources
+                    add give clash to changing reader.reports
+                    continue
+            mine = own.functions[header.name]
+            if mine is not nothing
+                own_span = reader.headers.list[mine].span
+                if own_span is not nothing
+                    source = brought_in_by used.file in reader.sources
+                    add Report(code: "E0220", span: own_span, message: "{source} already has a function called {header.name}.", fix: "give this one another name.") to changing reader.reports
+            scope.functions[header.name] = i
+        for i, definition in reader.headers.things
+            if not definition.is_public or definition.name.span.file is not used.file
+                continue
+            names = [copy of definition.name.text]
+            for shape in definition.shapes
+                add copy of shape.name.text to changing names
+            clashes = false
+            for name in names
+                known = scope.things[name]
+                if known is nothing, known = scope.shapes[name]
+                if known is not nothing
+                    first = reader.headers.things[known].name.span
+                    clash = clash_of first with used by "E0231" about "a type or a shape called {name}" in reader.sources
+                    add give clash to changing reader.reports
+                    clashes = true
+                    break
+            if clashes, continue
+            for n, name in names
+                span = own_type name in own from reader.headers
+                if span is nothing, continue
+                kind = "a shape"
+                if n is 0 and count of definition.shapes is 0
+                    kind = "a thing"
+                else if n is 0
+                    kind = "a choice"
+                source = brought_in_by used.file in reader.sources
+                add Report(code: "E0231", span: span, message: "{source} already has {kind} called {name}.", fix: "give this one another name.") to changing reader.reports
+            scope.things[definition.name.text] = i
+            for shape in definition.shapes
+                scope.shapes[shape.name.text] = i
+    # Names of its own that clash are errors already. A built-in function makes way
+    # for one of the program's own.
+    for name, number in own.functions
+        known = scope.functions[name]
+        is_free = known is nothing
+        if known is not nothing
+            is_free = reader.headers.list[known].span is nothing
+        if is_free, scope.functions[name] = number
+    for name, number in own.things
+        if name is not in scope.things, scope.things[name] = number
+    for name, number in own.shapes
+        if name is not in scope.shapes, scope.shapes[name] = number
+    scope.uses = copy of uses
+    reader.headers.scopes[file] = give scope
+    check_parameters of file in changing reader
+
+to clash_of first: Span with used: UsedFile by code: Text about what: Text in sources: Sources returns Report
+    span = used.span otherwise first
+    return Report(code: copy of code, span: span, message: "{path_of first.file in sources} and {path_of used.file in sources} both have {what}, so it isn't clear which one is meant.", fix: "rename one of them, or use only one of the files.")
+
+# Where a file has a thing, a choice or a shape with this name.
+to own_type name: Text in own: NameScope from headers: Headers returns Span or nothing
+    number = own.things[name]
+    if number is not nothing, return headers.things[number].name.span
+    choice_number = own.shapes[name]
+    if choice_number is nothing, return nothing
+    for shape in headers.things[choice_number].shapes
+        if shape.name.text is name, return shape.name.span
+    return nothing
+
+# Parameters can't take the name of a function that keeps its name, and that is only
+# known once every header is read.
+to check_parameters of file: Int in changing reader: Reader
+    for i in 0 to count of reader.headers.list - 1
+        span = reader.headers.list[i].span
+        if span is nothing, continue
+        if span.file is not file, continue
+        for parameter in reader.headers.list[i].parameters
+            number = header_number of parameter.name in reader.headers from file
+            if number is nothing or parameter.span is nothing, continue
+            has_function = false
+            if parameter.written_type is not nothing
+                has_function = parameter.written_type.kind is FunctionType
+            if owns_name reader.headers.list[number] or has_function
+                add (name_taken parameter.name at parameter.span) to changing reader.reports

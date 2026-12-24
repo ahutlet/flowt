@@ -1,0 +1,322 @@
+# Reads a program, the files that it uses, and the parts of the library.
+
+use files
+use text
+use "errors.flowt"
+use "headers.flowt"
+use "lexer.flowt"
+use "parser.flowt"
+use "reader.flowt"
+use "source.flowt"
+use "system.flowt"
+use "tree.flowt"
+
+# One of the program's own files.
+public thing Loaded
+    # One file can be found in several ways, but this is always the same.
+    path: Text
+    file: Int
+    tokens: List of Token = []
+    uses: List of UsedFile = []
+    # Whether its lines are clear enough to go on with it.
+    is_clear: Bool = false
+
+# A program while it is read.
+public thing Loader
+    reader: Reader
+    files: List of Loaded = []
+    # The order in which they are checked: each one after those that it uses, except
+    # where files use each other.
+    order: List of Int = []
+    # The parts of the library that were read, with their files.
+    parts: Map of Text to Int = []
+    # The folder with the program's own libraries.
+    libraries: Text = ""
+    mistakes: List of Report = []
+    # What clang needs for the functions in C.
+    c_files: List of Text = []
+
+constant part_names = ["database", "files", "input", "json", "lists", "network", "random", "text", "time"]
+
+# The library of Flowt, from the folder that it is in.
+public to new_loader from folder: Text returns Loader or fails
+    sources = Sources()
+    for name in part_names
+        page = contents of "{folder}/{name}.flowt" otherwise fail
+        add (new_part of name with page) to changing sources.parts
+    always = contents of "{folder}/numbers.flowt" otherwise fail
+    sources.always = give always
+    return Loader(reader: Reader(headers: Headers(), sources: give sources))
+
+public to folder_of path: Text returns Text
+    letters = letters of path
+    last = count of letters - 1
+    while last >= 0 and letters[last] is not "/"
+        last = last - 1
+    if last < 0, return ""
+    if last is 0, return "/"
+    return part of path from 0 to (last - 1)
+
+to joined_path folder: Text with name: Text returns Text
+    if folder is "", return copy of name
+    if folder is "/", return "/{name}"
+    return "{folder}/{name}"
+
+# Reads a file with source code, and returns its number.
+public to read_source from path: Text in changing loader: Loader returns Int or fails
+    page = contents of path otherwise
+        if not (is_file at path) and not (is_folder at path)
+            fail "There is no file called {path}."
+        fail
+    number = add_file (new_file from path with page) to changing loader.reader.sources
+    return number
+
+# The error for a file that should only have definitions.
+to does_things span: Span with message: Text returns Report
+    return Report(code: "E0139", span: span, message: copy of message, fix: "put this in a function, or use \"constant\" for a value that never changes.")
+
+# Cuts a file into tokens, which the reader has after that. Returns whether its lines
+# are clear enough to go on with it.
+to lex_file number: Int in changing reader: Reader returns Bool
+    letters = copy of reader.sources.files[number].letters
+    lexed = tokens_of give letters in number
+    reader.tokens = give lexed.tokens
+    reader.file = number
+    reader.place = 0
+    add_reports give lexed.mistakes to changing reader.reports
+    return not lexed.is_broken
+
+to add_reports take new: List of Report to changing reports: List of Report
+    while count of new > 0
+        report = remove at 0 from changing new
+        add give report to changing reports
+
+to taken_reports from changing reader: Reader returns List of Report
+    reports = give reader.reports
+    reader.reports = []
+    return reports
+
+# Reads a file, and the files that it uses.
+to load_file file: Int at path: Text in changing loader: Loader
+    number = count of loader.files
+    is_clear = lex_file file in changing loader.reader
+    uses: List of UseLine = []
+    if is_clear, uses = read_uses in changing loader.reader
+    tokens = give loader.reader.tokens
+    loader.reader.tokens = []
+    new = taken_reports from changing loader.reader
+    add_reports give new to changing loader.mistakes
+    add Loaded(path: copy of path, file: file, tokens: give tokens, is_clear: is_clear) to changing loader.files
+    if is_clear
+        always = load_part "numbers" in changing loader
+        used = [UsedFile(file: always, span: nothing)]
+        for use_line in uses
+            other = find_file use_line from file in changing loader
+            if other is nothing, continue
+            first: Span or nothing = nothing
+            is_known = false
+            for known in used
+                if known.file is other
+                    is_known = true
+                    first = known.span
+            if is_known
+                again = used_twice (first otherwise use_line.span) at use_line.span in loader.reader.sources
+                add give again to changing loader.mistakes
+                continue
+            add UsedFile(file: other, span: use_line.span) to changing used
+        loader.files[number].uses = give used
+    add number to changing loader.order
+
+# The file that a "use" in another file means. Reads it if that hasn't happened yet.
+# What is wrong with it is reported.
+to find_file line: UseLine from file: Int in changing loader: Loader returns Int or nothing
+    path = joined_path (folder_of loader.reader.sources.files[file].path) with line.name
+    if not line.is_file
+        if (part_number of line.name in loader.reader.sources) is not nothing
+            part = load_part line.name in changing loader
+            return part
+        own = joined_path loader.libraries with "{line.name}.flowt"
+        in_folder = joined_path loader.libraries with "{line.name}/{line.name}.flowt"
+        path = copy of own
+        if is_file at in_folder
+            path = give in_folder
+        else if not (is_file at own)
+            report = no_such_library line.name at line.span with own in loader.reader.sources
+            add give report to changing loader.mistakes
+            return nothing
+    whole = whole_path of path
+    if whole is nothing
+        add (no_file "There is no file called {path}." at line.span) to changing loader.mistakes
+        return nothing
+    for known in loader.files
+        if known.path is whole
+            if known.file is not file, return known.file
+            add Report(code: "E0140", span: line.span, message: "This is the file itself, which knows everything in it already.", fix: "leave out this line.") to changing loader.mistakes
+            return nothing
+    number = read_source from path in changing loader otherwise
+        add (no_file problem at line.span) to changing loader.mistakes
+        return nothing
+    load_file number at whole in changing loader
+    return number
+
+to no_file message: Text at span: Span returns Report
+    return Report(code: "E0133", span: span, message: copy of message, fix: "check its name. A file is found from the folder of the one that uses it.")
+
+# Reads a part of the library, and returns its file.
+to load_part name: Text in changing loader: Loader returns Int
+    known = loader.parts[name]
+    if known is not nothing, return known
+    page = copy of loader.reader.sources.always
+    number = part_number of name in loader.reader.sources
+    if number is not nothing
+        page = copy of loader.reader.sources.parts[number].page
+    source = new_file from name with page
+    source.is_library = true
+    file = add_file give source to changing loader.reader.sources
+    loader.parts[name] = file
+    is_clear = lex_file file in changing loader.reader
+    uses = read_uses in changing loader.reader
+    tokens = give loader.reader.tokens
+    loader.reader.tokens = []
+    used: List of UsedFile = []
+    if name is not "numbers"
+        always = load_part "numbers" in changing loader
+        add UsedFile(file: always, span: nothing) to changing used
+    for use_line in uses
+        other = load_part use_line.name in changing loader
+        add UsedFile(file: other, span: use_line.span) to changing used
+    loader.reader.tokens = give tokens
+    loader.reader.file = file
+    read_headers in changing loader.reader
+    bring_in used to file in changing loader.reader
+    block = parse_file in changing loader.reader
+    return file
+
+to taken_tokens from changing loaded: Loaded returns List of Token
+    tokens = give loaded.tokens
+    loaded.tokens = []
+    return tokens
+
+to has_mistake_in file: Int in mistakes: List of Report returns Bool
+    for mistake in mistakes
+        if mistake.span.file is file, return true
+    return false
+
+# Goes through the code of all files that were read. Returns what the program's own
+# file does by itself.
+to parse_files of program: Int in changing loader: Loader returns Block
+    # What is wrong in a file comes with what is wrong in its headers.
+    wrong: List of List of Report = filled_reports by (count of loader.files)
+    order = copy of loader.order
+    for number in order
+        if not loader.files[number].is_clear, continue
+        loader.reader.tokens = taken_tokens from changing loader.files[number]
+        loader.reader.file = loader.files[number].file
+        read_headers in changing loader.reader
+        loader.files[number].tokens = give loader.reader.tokens
+        loader.reader.tokens = []
+        wrong[number] = taken_reports from changing loader.reader
+    for number in order
+        if not loader.files[number].is_clear, continue
+        uses = copy of loader.files[number].uses
+        file = loader.files[number].file
+        bring_in uses to file in changing loader.reader
+        new = taken_reports from changing loader.reader
+        add_reports give new to changing wrong[number]
+    does = Block(statements: [])
+    for number in order
+        file = loader.files[number].file
+        # Most of what is wrong here would come from there.
+        is_ready = loader.files[number].is_clear
+        for used in loader.files[number].uses
+            if used.file is not file and has_mistake_in used.file in loader.mistakes
+                is_ready = false
+        if not is_ready, continue
+        headers_wrong = copy of wrong[number]
+        add_reports give headers_wrong to changing loader.mistakes
+        loader.reader.tokens = taken_tokens from changing loader.files[number]
+        loader.reader.file = file
+        block = parse_file in changing loader.reader
+        new = taken_reports from changing loader.reader
+        add_reports give new to changing loader.mistakes
+        if file is program
+            does = give block
+        else if count of block.statements > 0
+            add (does_things block.statements[0].span with "Another file uses this one, so it can't do anything by itself. Only the program can.") to changing loader.mistakes
+    return does
+
+to filled_reports by size: Int returns List of List of Report
+    lists: List of List of Report = []
+    for i in 1 to size
+        none: List of Report = []
+        add give none to changing lists
+    return lists
+
+# The libraries and files with the functions in C that the program describes, the way
+# clang wants them.
+to find_c_files in changing loader: Loader
+    for library in loader.reader.headers.libraries
+        name = "-l{library.text}"
+        if ends library.text with ".c"
+            name = joined_path (folder_of loader.reader.sources.files[library.span.file].path) with library.text
+            if not (is_file at name)
+                add (no_file "There is no file called {name}." at library.span) to changing loader.mistakes
+        if name is not in loader.c_files
+            add give name to changing loader.c_files
+
+# Reads the program in this file, with the files that it uses. Everything that is
+# wrong so far is in the loader's mistakes. For a library for C programs it can't do
+# anything by itself.
+public to load_program from file: Int with is_library: Bool in changing loader: Loader returns Program
+    path = copy of loader.reader.sources.files[file].path
+    loader.libraries = joined_path (folder_of path) with "libraries"
+    # Code that isn't in a file can't be used by one either.
+    whole = whole_path of path
+    load_file file at (whole otherwise path) in changing loader
+    block = parse_files of file in changing loader
+    find_c_files in changing loader
+    if is_library and count of block.statements > 0
+        add (does_things block.statements[0].span with "C calls the functions of a library, so it can't do anything by itself.") to changing loader.mistakes
+    program = Program(block: give block)
+    program.functions = give loader.reader.functions
+    program.constants = give loader.reader.constants
+    program.usual = give loader.reader.usual
+    program.tests = give loader.reader.tests
+    loader.reader.functions = []
+    loader.reader.constants = []
+    loader.reader.usual = []
+    loader.reader.tests = []
+    for i in 0 to count of program.tests - 1
+        set_number of changing program.tests[i] to i
+    return program
+
+to set_number of changing statement: Statement to number: Int
+    if statement.kind is TestLine, statement.kind.number = number
+
+# The mistakes in the order of the files and their lines, each of them once.
+public to in_order take reports: List of Report returns List of Report
+    sorted: List of Report = []
+    order: List of Int = []
+    for i, report in reports
+        place = count of order
+        while place > 0 and comes_after reports[order[place - 1]] to report
+            place = place - 1
+        add i to changing order
+        last = count of order - 1
+        while last > place
+            order[last] = order[last - 1]
+            last = last - 1
+        order[place] = i
+    for number in order
+        size = count of sorted
+        is_new = true
+        if size > 0
+            if sorted[size - 1].code is reports[number].code and sorted[size - 1].span is reports[number].span
+                is_new = false
+        if is_new, add copy of reports[number] to changing sorted
+    return sorted
+
+to comes_after first: Report to second: Report returns Bool
+    if first.span.file is not second.span.file
+        return first.span.file > second.span.file
+    return first.span.start > second.span.start

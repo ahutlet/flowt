@@ -90,7 +90,8 @@ public to place_of span: Span in sources: Sources returns Place
     size = count of sources.files[file_number].letters
     while end < size and sources.files[file_number].letters[end] is not "\n"
         end = end + 1
-    if end > start and unicode of sources.files[file_number].letters[end - 1] is 13, end = end - 1
+    if end > start and unicode of sources.files[file_number].letters[end - 1] is 13
+        end = end - 1
     last = span.end
     if last > end, last = end
     length = last - span.start

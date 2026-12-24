@@ -302,7 +302,8 @@ to goes_on in changing lexer: Lexer returns Bool or fails
     if width is not bracket.width + deeper and not is_table
         lexer.is_broken = true
         rule = "A line inside brackets is indented 4 spaces deeper than"
-        if closing, rule = "A closing bracket at the start of a line lines up with"
+        if closing
+            rule = "A closing bracket at the start of a line lines up with"
         fix = "use {bracket.width + deeper} spaces."
         if bracket.width + deeper is 0, fix = "remove the spaces before it."
         explain "E0103" from line.start to line.first with "{rule} the line that opened the bracket." by fix in changing lexer otherwise fail
@@ -381,7 +382,8 @@ to escaped of c: Text returns Text
     if c is "\\", return "\\\\"
     if number is 13, return "\\r"
     if number is 0, return "\\0"
-    if number < 32 or (number > 126 and is_unseen number), return "\\u{{{{{hexadecimal of number}}}}}"
+    if number < 32 or (number > 126 and is_unseen number)
+        return "\\u{{{{{hexadecimal of number}}}}}"
     return copy of c
 
 # Letters without a shape of their own, which would look like nothing.
@@ -425,7 +427,8 @@ to explain_update symbol: Text in changing lexer: Lexer returns nothing or fails
     math = part of symbol from 0 to 0
     # All of the amount goes, not only the first part of it.
     new = "= {name} {math} {amount}"
-    if math is not "+" and (place of " " in amount) is not nothing, new = "= {name} {math} ({amount})"
+    if math is not "+" and (place of " " in amount) is not nothing
+        new = "= {name} {math} ({amount})"
     explain "E0101" from start to (start + 2) with message by "write \"{name} {new}\"." in changing lexer otherwise
         span = Span(file: lexer.file, start: start, end: end)
         add_edit WriteEdit(span: span, words: copy of new) to changing lexer
@@ -445,7 +448,8 @@ to stored_into lexer: Lexer from end: Int returns Text or nothing
     while stop > 0 and is_space lexer.letters[stop - 1]
         stop = stop - 1
     written = source from lexer.tokens[first].span.start to stop in lexer
-    if (place of " " in written) is not nothing and not (ends written with "]"), return nothing
+    if (place of " " in written) is not nothing and not (ends written with "]")
+        return nothing
     return written
 
 to read_name in changing lexer: Lexer returns nothing or fails
@@ -497,7 +501,8 @@ to read_number in changing lexer: Lexer returns nothing or fails
 to number_fix written: Text returns Text or nothing
     if starts written with "0x"
         value = from_hexadecimal (rest of written from 2)
-        if value is not nothing, return "write it as an ordinary number: {value}."
+        if value is not nothing
+            return "write it as an ordinary number: {value}."
     # "{{price:.2f}}" in other languages.
     if starts written with "." and ends written with "f"
         places = Int from (part of written from 1 to (length of written - 2)) otherwise nothing
@@ -675,7 +680,8 @@ to read_long_text in changing lexer: Lexer returns List of Piece or fails
                 explain_open open with width in changing lexer otherwise fail
             if spaces < deep or (closes and spaces > deep)
                 rule = "The lines of a long text are 4 spaces deeper than the line it starts on."
-                if closes, rule = "The closing \"\"\" lines up with the line that its text starts on."
+                if closes
+                    rule = "The closing \"\"\" lines up with the line that its text starts on."
                 fix = "use {deep} spaces."
                 if deep is 0, fix = "remove the spaces before it."
                 explain "E0103" from start to lexer.position with rule by fix in changing lexer otherwise fail
@@ -836,7 +842,8 @@ to read_insert_tokens from open: Int in changing lexer: Lexer returns nothing or
             is_lone = is_empty and not (has_brace_ahead lexer)
             lexer.position = open + 1
             explain "E0107" from open to (open + 1) with "This {{ is never closed." by "add }} after the value, or write {{{{ to show a brace." in changing lexer otherwise
-                if is_lone, add_edit (insert_edit of "{{" at Span(file: lexer.file, start: open, end: open + 1)) to changing lexer
+                if is_lone
+                    add_edit (insert_edit of "{{" at Span(file: lexer.file, start: open, end: open + 1)) to changing lexer
                 fail "reported"
         if is_here " " in lexer
             lexer.position = start + 1

@@ -1,0 +1,1841 @@
+# Turns the tokens of a file into a tree.
+
+use text
+use "errors.flowt"
+use "headers.flowt"
+use "lexer.flowt"
+use "names.flowt"
+use "reader.flowt"
+use "source.flowt"
+use "tree.flowt"
+use "written_types.flowt"
+
+# How deep expressions and blocks can be inside each other.
+constant deepest = 200
+
+# How many operators of one level can follow each other.
+constant longest = 5000
+
+# The most digits "with _ decimals" can show.
+constant most_decimals = 20
+
+# What a statement that goes wrong may leave as it was inside.
+thing Level
+    depth: Int
+    loops: Int
+    blocks: Int
+    parallel_loops: Int or nothing
+    after_comma: Bool
+
+to level_of reader: Reader returns Level
+    return Level(depth: reader.depth, loops: reader.loops, blocks: reader.blocks, parallel_loops: reader.parallel_loops, after_comma: reader.after_comma)
+
+to go_back to level: Level in changing reader: Reader
+    reader.depth = level.depth
+    reader.loops = level.loops
+    reader.blocks = level.blocks
+    reader.parallel_loops = level.parallel_loops
+    reader.after_comma = level.after_comma
+
+# Reads the reader's file, whose headers are known. What it does by itself comes
+# back, and the rest is added to what the reader has.
+public to parse_file in changing reader: Reader returns Block
+    reader.place = 0
+    reader.values = []
+    reader.stored = []
+    reader.checks = nothing
+    reader.in_function = false
+    # These were read before the headers.
+    while is_word "use" in reader and not (next_is_store reader)
+        skip_line in changing reader
+    return read_statements in changing reader
+
+to is_at_end reader: Reader returns Bool
+    here = reader.place
+    return reader.tokens[here].kind is End
+
+to is_indent_here reader: Reader returns Bool
+    here = reader.place
+    return reader.tokens[here].kind is Indent
+
+to is_outdent_here reader: Reader returns Bool
+    here = reader.place
+    return reader.tokens[here].kind is Outdent
+
+to is_new_line_here reader: Reader returns Bool
+    here = reader.place
+    return reader.tokens[here].kind is NewLine
+
+to advance in changing reader: Reader returns Span
+    span = span_here reader
+    if not (is_at_end reader), reader.place = reader.place + 1
+    return span
+
+to go_on in changing reader: Reader
+    if not (is_at_end reader), reader.place = reader.place + 1
+
+# Before something that can go on inside itself.
+to go_deeper in changing reader: Reader returns nothing or fails
+    if reader.depth >= deepest
+        note Report(code: "E0118", span: span_here reader, message: "This is nested too deeply to follow.", fix: "store the inner part in a name first.") in changing reader
+        fail "reported"
+    reader.depth = reader.depth + 1
+
+# Statements
+
+to read_statements in changing reader: Reader returns Block
+    statements: List of Statement = []
+    while not (is_at_end reader) and not (is_outdent_here reader)
+        start = reader.place
+        errors = count of reader.reports
+        level = level_of reader
+        is_if = is_word "if" in reader
+        is_unsafe = is_word "unsafe" in reader and not (next_is_store reader)
+        found: List of Statement or nothing = nothing
+        if is_unsafe
+            # What it creates lives on after it, so its lines belong here.
+            found = read_unsafe in changing reader otherwise nothing
+        else
+            after_comma_if = is_word "else" in reader and follows_comma_if start in reader
+            found = read_statement with after_comma_if in changing reader otherwise nothing
+        if found is nothing
+            go_back to level in changing reader
+            if not is_unsafe
+                explain_slashes from start about errors in changing reader
+            recover from start with (is_if and not is_unsafe) in changing reader
+            continue
+        while count of found > 0
+            statement = remove at 0 from changing found
+            add give statement to changing statements
+    return Block(statements: give statements)
+
+# "unsafe", and the lines under it that can call functions in C.
+to read_unsafe in changing reader: Reader returns List of Statement or fails
+    start = advance in changing reader
+    if not (is_new_line_here reader)
+        note Report(code: "E0142", span: start, message: "\"unsafe\" goes on a line of its own.", fix: "indent what belongs to it on the lines below.") in changing reader
+        fail "reported"
+    outer = reader.calls_c
+    reader.calls_c = false
+    errors = count of reader.reports
+    block = read_block from start in changing reader otherwise
+        reader.calls_c = outer
+        fail
+    calls_c = reader.calls_c otherwise false
+    reader.calls_c = outer
+    if not calls_c and count of reader.reports is errors
+        add Report(code: "E0142", span: start, message: "Nothing under this \"unsafe\" calls a function in C, so it isn't needed.", fix: "leave it out.") to changing reader.reports
+    if outer is not nothing, reader.calls_c = outer or calls_c
+    return block.statements
+
+to is_name_word place: Int in reader: Reader returns Bool
+    return reader.tokens[place].kind is Name or reader.tokens[place].kind is TypeName or reader.tokens[place].kind is Word
+
+# In a line like "x = 1 // the first one", the mistake isn't in the words after the
+# slashes.
+to explain_slashes from start: Int about errors: Int in changing reader: Reader
+    place = start
+    while not (is_line_end_at place in reader) and not (is_symbol_at place in reader about "//")
+        place = place + 1
+    if is_line_end_at place in reader, return
+    if is_line_end_at (place + 1) in reader or is_line_end_at (place + 2) in reader
+        return
+    calls = is_word_at (place + 1) in reader about "give"
+    name = name_at (place + 1) in reader
+    if name is not ""
+        calls = is_function name in reader.headers from reader.file
+    is_comment = not calls and is_name_word (place + 1) in reader and is_name_word (place + 2) in reader
+    slashes = span_at place in reader
+    if not is_comment or errors >= count of reader.reports, return
+    if reader.reports[errors].span.start <= slashes.start, return
+    while count of reader.reports > errors
+        remove at (count of reader.reports - 1) from changing reader.reports
+    add Report(code: "E0111", span: slashes, message: "// divides whole numbers, and what follows isn't a number to divide by.", fix: "start a comment with #.") to changing reader.reports
+
+# Whether the line before this one is "if condition, action".
+to follows_comma_if place: Int in reader: Reader returns Bool
+    # The line break right before this belongs to that line.
+    last = place - 2
+    first = last
+    while first >= 0 and reader.tokens[first].kind is not NewLine
+        first = first - 1
+    first = first + 1
+    while first <= last and (reader.tokens[first].kind is Indent or reader.tokens[first].kind is Outdent)
+        first = first + 1
+    if first > last, return false
+    if not (is_word_at first in reader about "if"), return false
+    for i in first to last
+        if is_symbol_at i in reader about ",", return true
+    return false
+
+# Moves past a rejected statement. A block under it is still read, to find mistakes
+# in it.
+to recover from start: Int with is_if: Bool in changing reader: Reader
+    is_at_start = false
+    if reader.place > start
+        before = reader.place - 1
+        is_at_start = reader.tokens[before].kind is NewLine or reader.tokens[before].kind is Outdent
+    if not is_at_start, skip_line in changing reader
+    if is_indent_here reader
+        go_on in changing reader
+        # Whether this was a loop is unknown, so don't judge "break".
+        reader.loops = reader.loops + 1
+        ignored = read_statements in changing reader
+        reader.loops = reader.loops - 1
+        if is_outdent_here reader, go_on in changing reader
+    if is_if and is_word "else" in reader
+        recover from reader.place with true in changing reader
+
+to skip_line in changing reader: Reader
+    skip_to_line_end in changing reader
+    go_on in changing reader
+
+# Skips a line and the block under it without reading them.
+to skip_definition in changing reader: Reader
+    skip_line in changing reader
+    if is_indent_here reader, skip_block in changing reader
+
+# Skips from where a block starts to just after its end.
+to skip_block in changing reader: Reader
+    depth = 0
+    while true
+        if is_indent_here reader
+            depth = depth + 1
+        else if is_outdent_here reader
+            depth = depth - 1
+        go_on in changing reader
+        if depth is 0, return
+
+# Reads the usual values in a thing or a choice, and skips the rest of it.
+to read_usual_values in changing reader: Reader
+    start = reader.place
+    skip_definition in changing reader
+    end = reader.place
+    reader.place = start
+    skip_line in changing reader
+    while reader.place < end
+        if is_indent_here reader or is_outdent_here reader
+            go_on in changing reader
+            continue
+        line = reader.place
+        field = span_here reader
+        is_field = (name_at line in reader) is not "" and is_next_symbol ":" in reader
+        while is_field and not (is_line_end_here reader)
+            has_value = eat_symbol "=" in changing reader
+            if has_value
+                read_usual_value about field in changing reader
+                break
+            go_on in changing reader
+        # Reading a value to its end goes on to the next line.
+        before = reader.place - 1
+        is_done = reader.place is not line and reader.tokens[before].kind is NewLine
+        if not is_done, skip_line in changing reader
+    reader.place = end
+
+to read_usual_value about field: Span in changing reader: Reader
+    level = level_of reader
+    value = read_expression in changing reader otherwise
+        go_back to level in changing reader
+        return
+    check_line_end in changing reader otherwise return
+    add UsualValue(field: field, value: give value) to changing reader.usual
+
+to one take kind: StatementKind from start: Span to end: Span returns List of Statement
+    return [Statement(kind: give kind, span: join of start to end)]
+
+# One statement, or none for a definition, which is kept elsewhere.
+to read_statement with after_comma_if: Bool in changing reader: Reader returns List of Statement or fails
+    start = span_here reader
+    here = reader.place
+    word = word_at here in reader
+    name = name_at here in reader
+    stores = next_is_store reader
+    if is_indent_here reader
+        first = span_at (here + 1) in reader
+        skip_block in changing reader
+        note Report(code: "E0103", span: first, message: "This line is indented, but the line above it doesn't start a block.", fix: "line it up with the line above.") in changing reader
+        fail "reported"
+    if name is "test" and starts_test reader
+        read_test in changing reader otherwise fail
+        return []
+    if word is "if"
+        kind = read_if in changing reader otherwise fail
+        return one give kind from start to (span_before reader)
+    if word is "for"
+        kind = read_for with false in changing reader otherwise fail
+        return one give kind from start to (span_before reader)
+    if word is "while"
+        kind = read_while in changing reader otherwise fail
+        return one give kind from start to (span_before reader)
+    if word is "else" and after_comma_if
+        note Report(code: "E0116", span: start, message: "An \"if\" with a comma holds one action and can't have an \"else\".", fix: "put the action on its own line under the \"if\", without the comma.") in changing reader
+        fail "reported"
+    if word is "else"
+        note Report(code: "E0117", span: start, message: "This \"else\" has no \"if\" directly above it at the same indentation.") in changing reader
+        fail "reported"
+    if word is "public" and is_next_word "constant" in reader
+        go_on in changing reader
+        read_constant with true in changing reader otherwise fail
+        return []
+    if word is not "" and not stores
+        if word is "parallel"
+            if not (is_next_word "for" in reader)
+                report = Report(code: "E0111", span: start, message: "Only a \"for\" loop can be \"parallel\".", fix: "write it like \"parallel for n in numbers\".")
+                skip_definition in changing reader
+                note give report in changing reader
+                fail "reported"
+            go_on in changing reader
+            kind = read_for with true in changing reader otherwise fail
+            return one give kind from start to (span_before reader)
+        is_public_thing = word is "public" and (is_next_word "thing" in reader or is_next_word "choice" in reader)
+        if (word is "to" or word is "public") and not is_public_thing
+            read_function_body in changing reader otherwise fail
+            return []
+        if word is "match"
+            kind = read_match in changing reader otherwise fail
+            return one give kind from start to (span_before reader)
+        if word is "constant"
+            read_constant with false in changing reader otherwise fail
+            return []
+        if word is "thing" or word is "choice" or word is "public"
+            # The header pass has read it, and explained any mistakes.
+            if TokenPlace(file: reader.file, token: here) is in reader.headers.thing_starts
+                read_usual_values in changing reader
+                return []
+            what = "Things"
+            if word is "choice" or (word is "public" and is_next_word "choice" in reader)
+                what = "Choices"
+            note Report(code: "E0126", span: start, message: "{what} can't be defined inside another block.", fix: "move it out to the start of a line, above or below this block.") in changing reader
+            skip_definition in changing reader
+            fail "reported"
+        if word is "try"
+            note Report(code: "E0111", span: start, message: "Flowt has no \"try\".", fix: "write \"otherwise\" after the call that can fail, and then what to do instead.") in changing reader
+            skip_definition in changing reader
+            fail "reported"
+        if word is "use"
+            note Report(code: "E0132", span: start, message: "The \"use\" lines come first, so that the top of a program shows what it uses.", fix: "move this line to the top of the file.") in changing reader
+            fail "reported"
+        if word is "otherwise"
+            note Report(code: "E0130", span: start, message: "This \"otherwise\" has no value before it on the same line.", fix: "put it after a value, or write \"else\" for the rest of an \"if\".") in changing reader
+            fail "reported"
+    if word is "foreign" and reader.sources.files[start.file].is_library
+        go_on in changing reader
+        function = read_name about "a C function" in changing reader otherwise fail
+        check_line_end in changing reader otherwise fail
+        return one ForeignLine(name: give function.text) from start to (span_before reader)
+    if word is "foreign" and not stores
+        # The header pass has read it, and explained any mistakes.
+        if TokenPlace(file: reader.file, token: here) is in reader.headers.foreign_starts
+            skip_definition in changing reader
+            return []
+        note Report(code: "E0143", span: start, message: "Functions in C can't be described inside another block.", fix: "move it out to the start of a line, above or below this block.") in changing reader
+        skip_definition in changing reader
+        fail "reported"
+    if (word is "async" or word is "wait" or word is "share") and not stores
+        note Report(code: "E0199", span: start, message: "\"{word}\" is planned for a later version of Flowt, but not built yet.") in changing reader
+        skip_definition in changing reader
+        fail "reported"
+    kind = read_action in changing reader otherwise fail
+    end = end_of_action reader
+    check_line_end in changing reader otherwise fail
+    return one give kind from start to end
+
+to read_function_body in changing reader: Reader returns nothing or fails
+    start = span_here reader
+    here = reader.place
+    line = reader.headers.function_starts[TokenPlace(file: reader.file, token: here)]
+    if line is nothing
+        note Report(code: "E0123", span: start, message: "Functions can't be defined inside another block.", fix: "move it out to the start of a line, above or below this block.") in changing reader
+        skip_definition in changing reader
+        fail "reported"
+    number = line.function
+    if number is nothing
+        # The header pass explained what is wrong with it.
+        skip_definition in changing reader
+        fail "reported"
+    opener = start
+    if is_word "public" in reader, opener = span_at (here + 1) in reader
+    reader.place = line.end
+    reader.in_function = true
+    values = give reader.values
+    stored = give reader.stored
+    reader.values = []
+    reader.stored = []
+    header_place = reader.headers.defined[number]
+    parameters = copy of reader.headers.list[header_place].parameters
+    for parameter in parameters
+        name = Named(text: copy of parameter.name, span: parameter.span otherwise start)
+        name_stored name with parameter.written_type in changing reader
+    body = read_block from opener in changing reader otherwise nothing
+    reader.values = give values
+    reader.stored = give stored
+    reader.in_function = false
+    if body is nothing, fail "reported"
+    add FunctionBody(number: number, block: give body) to changing reader.functions
+
+# Tests
+
+# Whether this is "test "name"", and not a name of the program's own.
+to starts_test reader: Reader returns Bool
+    here = reader.place
+    if here + 2 >= count of reader.tokens, return false
+    if reader.tokens[here + 1].kind is not Quoted or reader.tokens[here + 2].kind is not NewLine
+        return false
+    if here + 3 < count of reader.tokens and reader.tokens[here + 3].kind is Indent
+        return true
+    return not (is_function "test" in reader.headers from reader.file)
+
+# "test "name"" and the lines under it, which are kept apart.
+to read_test in changing reader: Reader returns nothing or fails
+    start = span_here reader
+    if reader.blocks > 0
+        skip_definition in changing reader
+        note Report(code: "E0144", span: start, message: "A test can't be inside of another block.", fix: "move it out to the start of a line, above or below this block.") in changing reader
+        fail "reported"
+    go_on in changing reader
+    name = span_here reader
+    written = source_of name in reader.sources
+    go_on in changing reader
+    values = give reader.values
+    stored = give reader.stored
+    reader.values = []
+    reader.stored = []
+    reader.checks = 0
+    errors = count of reader.reports
+    body = read_block from start in changing reader otherwise nothing
+    checks = reader.checks
+    reader.checks = nothing
+    reader.values = give values
+    reader.stored = give stored
+    if body is nothing, fail "reported"
+    whole = join of start to name
+    if checks is 0 and count of reader.reports is errors
+        add Report(code: "E0144", span: whole, message: "This test checks nothing.", fix: "add a line that says what has to be true, such as: check 1 + 1 is 2") to changing reader.reports
+    add Statement(kind: TestLine(number: 0, name: without_quotes written, body: give body), span: whole) to changing reader.tests
+
+to without_quotes written: Text returns Text
+    letters = letters of written
+    first = 0
+    last = count of letters - 1
+    while first <= last and letters[first] is "\""
+        first = first + 1
+    while last >= first and letters[last] is "\""
+        last = last - 1
+    inside = ""
+    for i in first to last
+        inside = "{inside}{letters[i]}"
+    return inside
+
+# Whether this is "check value". Outside of a test that may be a function of the
+# program's own.
+to starts_check reader: Reader returns Bool
+    if next_is_store reader, return false
+    if reader.checks is not nothing, return true
+    if "check" is in reader.stored or is_function "check" in reader.headers from reader.file
+        return false
+    next = reader.place + 1
+    match reader.tokens[next].kind
+        Name or TypeName or Quoted or Whole or Decimal, return true
+        Word
+            return reader.tokens[next].kind.word is in ["not", "true", "false"]
+        else
+            return false
+
+# "check value", "check call fails" or "check call fails with "reason"".
+to read_check in changing reader: Reader returns StatementKind or fails
+    start = advance in changing reader
+    checks = reader.checks
+    if checks is nothing
+        note Report(code: "E0144", span: start, message: "\"check\" only works in a test.", fix: "write a line like: test \"what it shows\" above this, and indent this line under it.") in changing reader
+        fail "reported"
+    reader.checks = checks + 1
+    if is_new_line_here reader
+        note Report(code: "E0144", span: start, message: "This doesn't say what to check.", fix: "write what has to be true after it, such as: check 1 + 1 is 2") in changing reader
+        fail "reported"
+    value = read_expression in changing reader otherwise fail
+    fails_too = eat_word "fails" in changing reader
+    if not fails_too, return CheckLine(value: give value)
+    if not (is_word "with" in reader)
+        return CheckFailsLine(call: give value, reason: nothing)
+    word = advance in changing reader
+    if is_new_line_here reader
+        note Report(code: "E0144", span: word, message: "The reason is missing here.", fix: "write it after \"with\", between quotes, or leave out \"with\".") in changing reader
+        fail "reported"
+    reason = read_expression in changing reader otherwise fail
+    return CheckFailsLine(call: give value, reason: give reason)
+
+# Actions
+
+# A statement that fits after the comma of an "if".
+to read_action in changing reader: Reader returns StatementKind or fails
+    start = span_here reader
+    here = reader.place
+    word = word_at here in reader
+    name = name_at here in reader
+    stores = next_is_store reader
+    if word is "print"
+        go_on in changing reader
+        value = read_line_value in changing reader otherwise fail
+        return PrintLine(value: give value)
+    if word is "break" or word is "continue"
+        go_on in changing reader
+        if reader.loops is 0
+            note Report(code: "E0115", span: start, message: "\"{word}\" only works inside a loop.") in changing reader
+            fail "reported"
+        if word is "continue", return ContinueLine
+        check_stays word at start in changing reader otherwise fail
+        return BreakLine
+    if word is "return" and not stores
+        go_on in changing reader
+        if not reader.in_function
+            note Report(code: "E0120", span: start, message: "\"return\" only works inside a function.") in changing reader
+            fail "reported"
+        check_stays "return" at start in changing reader otherwise fail
+        if is_new_line_here reader, return ReturnLine(value: nothing)
+        value = read_line_value in changing reader otherwise fail
+        return ReturnLine(value: give value)
+    if word is "fail" and not stores
+        check_stays "fail" at start in changing reader otherwise fail
+        go_on in changing reader
+        if is_new_line_here reader, return FailLine(reason: nothing)
+        reason = read_expression in changing reader otherwise fail
+        return FailLine(reason: give reason)
+    if name is "check" and starts_check reader
+        kind = read_check in changing reader otherwise fail
+        return kind
+    if name is not "" and stores
+        kind = read_store in changing reader otherwise fail
+        return kind
+    if name is not ""
+        kind = read_other_name name in changing reader otherwise fail
+        return kind
+    if stores
+        # It can't be a name, and this says why.
+        ignored = read_name about "a value" in changing reader otherwise fail
+        fail "reported"
+    kind = read_unused_value in changing reader otherwise fail
+    return kind
+
+to read_store in changing reader: Reader returns StatementKind or fails
+    name = read_name about "a value" in changing reader otherwise fail
+    written_type: WrittenType or nothing = nothing
+    has_type = eat_symbol ":" in changing reader
+    if has_type
+        written = read_type about "the colon" by "E0111" in changing reader otherwise fail
+        written_type = give written
+    name_stored name with written_type in changing reader
+    if has_type and name.text is in reader.values and is_function name.text in reader.headers from reader.file
+        note (name_taken name.text at name.span) in changing reader
+        fail "reported"
+    has_value = eat_symbol "=" in changing reader
+    if not has_value
+        note Report(code: "E0111", span: span_here reader, message: "{name.text} needs a first value after its type.", fix: "add one: \"{name.text}: ... = value\".") in changing reader
+        fail "reported"
+    value = read_line_value in changing reader otherwise fail
+    return StoreLine(name: give name, written_type: give written_type, value: give value)
+
+# Remembers how the function in a name is called, if it can have one.
+to name_stored name: Named with written: WrittenType or nothing in changing reader: Reader
+    add copy of name.text to changing reader.stored
+    if written is nothing, return
+    if written.kind is FunctionType
+        header = header_of_value name with written.kind.parameters by written.kind.can_fail
+        reader.values[name.text] = count of reader.headers.list
+        add give header to changing reader.headers.list
+    else
+        reader.values[name.text] = nothing
+
+# The error for a call to a function that doesn't exist.
+to unknown_function name: Text at span: Span in reader: Reader returns Report
+    if name is in reader.stored and (part_with name in reader.sources) is nothing
+        return Report(code: "E0218", span: span, message: "{name} is a value, and nothing here says how to call it.", fix: "if it has a function, write its type where it gets its value: \"{name}: (function of Int returns Int)\".")
+    return unknown_name name at span in reader.headers with reader.sources
+
+# A line that starts with a name but doesn't store into it.
+to read_other_name name: Text in changing reader: Reader returns StatementKind or fails
+    start = span_here reader
+    next = reader.place + 1
+    next_name = name_at next in reader
+    next_type = type_at next in reader
+    next_is_symbol = (symbol_at next in reader) is not ""
+    if name is "remove" and not (is_next_word "at" in reader) and not next_is_symbol
+        kind = read_remove_value in changing reader otherwise fail
+        return kind
+    if name is in ["elif", "elseif", "elsif"]
+        note Report(code: "E0117", span: start, message: "Flowt has no \"{name}\".", fix: "write \"else if\".") in changing reader
+        fail "reported"
+    if name is in ["let", "var", "const", "set"] and next_name is not ""
+        note Report(code: "E0111", span: start, message: "Storing a value doesn't need \"{name}\".", fix: "leave it out: \"x = 5\".") in changing reader
+        fail "reported"
+    next_ends = (word_at next in reader) is not "" or next_is_symbol or reader.tokens[next].kind is NewLine
+    if name is in ["raise", "throw"] and not next_ends
+        note Report(code: "E0111", span: start, message: "Flowt has no \"{name}\".", fix: "write \"fail\" and then the reason, as text.") in changing reader
+        fail "reported"
+    if name is in ["def", "function", "func", "fn", "fun", "sub"] and next_name is not ""
+        note Report(code: "E0122", span: start, message: "Functions start with \"to\", not \"{name}\".", fix: "write it like \"to area of width by height\".") in changing reader
+        skip_definition in changing reader
+        fail "reported"
+    if name is in ["class", "struct", "record", "type", "interface"] and (next_name is not "" or next_type is not "")
+        note Report(code: "E0127", span: start, message: "Flowt has no \"{name}\". A group of values is a \"thing\".", fix: "write \"thing {next_name}{next_type}\", with fields such as \"temp: Float\" under it.") in changing reader
+        skip_definition in changing reader
+        fail "reported"
+    kind = read_unused_value in changing reader otherwise fail
+    return kind
+
+# "remove "hen" from changing seen"
+to read_remove_value in changing reader: Reader returns StatementKind or fails
+    start = advance in changing reader
+    value = read_argument in changing reader otherwise fail
+    has_words = eat_word "from" in changing reader
+    if has_words, has_words = eat_word "changing" in changing reader
+    if not has_words
+        note Report(code: "E0121", span: span_here reader, message: "\"remove\" says what to take out, and then \"from changing\" and the set.", fix: "write \"remove at 0 from changing list\" for a list, or \"remove value from changing set\" for a set.") in changing reader
+        fail "reported"
+    set = read_argument in changing reader otherwise fail
+    whole = join of start to (span_before reader)
+    return CallLine(call: Expression(kind: WrittenCall(function: CallsRemoveValue, arguments: [give value, give set]), span: whole))
+
+# Whether this is a call that can stand on a line by itself.
+to is_call value: Expression returns Bool
+    match value.kind
+        WrittenValueCall, return true
+        WrittenOtherwise, return is_plain_call value.kind.value
+        else, return is_plain_call value
+
+to is_plain_call value: Expression returns Bool
+    if value.kind is WrittenValueCall, return true
+    if value.kind is not WrittenCall, return false
+    return value.kind.function is CallsDefined or value.kind.function is CallsAdd or value.kind.function is CallsRemove
+
+constant ending_words = ["exit", "quit", "stop", "halt", "die", "abort", "end"]
+
+# A value at the start of a line. It is a call, or a place to store into.
+to read_unused_value in changing reader: Reader returns StatementKind or fails
+    errors = count of reader.reports
+    is_name = (name_at reader.place in reader) is not ""
+    value = read_line_value in changing reader otherwise fail
+    if value.kind is WrittenGive
+        given = source_of value.kind.inner.span in reader.sources
+        note Report(code: "E0111", span: value.span, message: "This gives {given} away, but nothing here takes it.", fix: "name the function that takes it first, like \"archive give {given}\".") in changing reader
+        fail "reported"
+    if value.kind is WrittenField or value.kind is WrittenItem
+        stores = eat_symbol "=" in changing reader
+        if stores
+            new = read_line_value in changing reader otherwise fail
+            return StoreIntoLine(place: give value, value: give new)
+    if is_name and is_call value, return CallLine(call: give value)
+    check_line_end in changing reader otherwise fail
+    if count of reader.reports > errors, fail "reported"
+    if value.kind is WrittenName and not (value.kind.name is in reader.stored)
+        number = header_number of value.kind.name in reader.headers from reader.file
+        if number is not nothing
+            if count of reader.headers.list[number].parameters > 0
+                note (unfinished reader.headers.list[number] at value.span about 0) in changing reader
+                fail "reported"
+        if value.kind.name is in ending_words
+            note Report(code: "E0218", span: value.span, message: "There is no function called {value.kind.name}.", fix: "a program ends after its last line. To end it earlier, write \"fail\" and the reason, and \"return\" in a function.") in changing reader
+            fail "reported"
+    last = last_of_call value
+    report = does_nothing value.span with reader.in_function
+    if last is not nothing
+        math = source_of (join of last to value.span) in reader.sources
+        report.fix = "put ( ) around \"{math}\" if it is one value."
+    note give report in changing reader
+    fail "reported"
+
+# The last value in a call that has math after it.
+to last_of_call value: Expression returns Span or nothing
+    if value.kind is not WrittenPair, return nothing
+    if value.kind.operator is not MathOperator, return nothing
+    return last_argument value.kind.left
+
+to last_argument value: Expression returns Span or nothing
+    match value.kind
+        WrittenPair
+            if value.kind.operator is MathOperator
+                return last_argument value.kind.left
+            return nothing
+        WrittenCall
+            size = count of value.kind.arguments
+            if size > 0, return value.kind.arguments[size - 1].span
+            return nothing
+        WrittenValueCall
+            size = count of value.kind.arguments
+            if size > 0, return value.kind.arguments[size - 1].span
+            return nothing
+        else, return nothing
+
+# The error for a value on its own line.
+public to does_nothing span: Span with in_function: Bool returns Report
+    fix = "store it in a name, print it, or remove the line."
+    if in_function
+        fix = "write \"return\" before it, store it in a name, print it, or remove the line."
+    return Report(code: "E0114", span: span, message: "This line works out a value and then does nothing with it.", fix: give fix)
+
+# Blocks
+
+to read_if in changing reader: Reader returns StatementKind or fails
+    branches: List of Branch = []
+    start = advance in changing reader
+    while true
+        condition = read_expression in changing reader otherwise fail
+        if count of branches is 0
+            has_comma = eat_symbol "," in changing reader
+            if has_comma
+                body = read_comma_action in changing reader otherwise fail
+                add Branch(start: start, condition: give condition, body: give body) to changing branches
+                return IfLine(branches: give branches, last_else: nothing)
+        body = read_block from start in changing reader otherwise fail
+        add Branch(start: start, condition: give condition, body: give body) to changing branches
+        if not (is_word "else" in reader)
+            return IfLine(branches: give branches, last_else: nothing)
+        start = advance in changing reader
+        has_condition = eat_word "if" in changing reader
+        if not has_condition, break
+    body = read_block from start in changing reader otherwise fail
+    return IfLine(branches: give branches, last_else: LastElse(start: start, body: give body))
+
+# "match payment", with a block for every shape under it.
+to read_match in changing reader: Reader returns StatementKind or fails
+    start = advance in changing reader
+    value = read_match_value in changing reader otherwise
+        # Without it, the lines under it mean nothing.
+        skip_definition in changing reader
+        fail
+    if not (is_indent_here reader)
+        note Report(code: "E0136", span: start, message: "This \"match\" has no shapes: nothing is indented under it.", fix: "write each shape on its own line under it, like \"Cash\", with what to do for it under that.") in changing reader
+        fail "reported"
+    go_on in changing reader
+    arms: List of Arm = []
+    last_else: LastElse or nothing = nothing
+    failed = false
+    while not (is_outdent_here reader) and not (is_at_end reader)
+        line = reader.place
+        level = level_of reader
+        works = true
+        if is_word "else" in reader
+            else_start = advance in changing reader
+            body = read_arm_body from else_start in changing reader otherwise nothing
+            works = body is not nothing
+            if body is not nothing
+                last_else = LastElse(start: else_start, body: give body)
+        else if last_else is not nothing
+            note Report(code: "E0136", span: span_here reader, message: "The \"else\" above stands for all other shapes, so nothing can come after it.", fix: "move this above the \"else\".") in changing reader
+            works = false
+        else
+            arm = read_arm in changing reader otherwise nothing
+            works = arm is not nothing
+            if arm is not nothing, add give arm to changing arms
+        if not works
+            failed = true
+            go_back to level in changing reader
+            recover from line with false in changing reader
+    if is_outdent_here reader, go_on in changing reader
+    if failed, fail "reported"
+    return MatchLine(value: give value, arms: give arms, last_else: give last_else)
+
+to read_match_value in changing reader: Reader returns Expression or fails
+    value = read_expression in changing reader otherwise fail
+    check_line_end in changing reader otherwise fail
+    return value
+
+# "Cash or Card" and what is under it.
+to read_arm in changing reader: Reader returns Arm or fails
+    start = span_here reader
+    shapes: List of Named = []
+    while true
+        span = span_here reader
+        text = type_at reader.place in reader
+        if text is ""
+            note Report(code: "E0136", span: span, message: "Each line under \"match\" is a shape of the choice, or \"else\".", fix: "write the name of a shape here. To compare with a value, use \"if\".") in changing reader
+            fail "reported"
+        go_on in changing reader
+        add Named(text: give text, span: span) to changing shapes
+        if is_symbol "(" in reader
+            note Report(code: "E0136", span: span_here reader, message: "Only the name of the shape goes here.", fix: "leave out the parentheses. The fields can be used in the lines under it.") in changing reader
+            fail "reported"
+        has_more = eat_word "or" in changing reader
+        if not has_more, break
+    whole = join of start to (span_before reader)
+    body = read_arm_body from whole in changing reader otherwise fail
+    return Arm(start: whole, shapes: give shapes, body: give body)
+
+# One action after a comma, or a block.
+to read_arm_body from start: Span in changing reader: Reader returns Block or fails
+    has_comma = eat_symbol "," in changing reader
+    if has_comma
+        action = read_comma_action in changing reader otherwise fail
+        return action
+    body = read_block from start in changing reader otherwise fail
+    return body
+
+# "constant tax = 0.13"
+to read_constant with is_public: Bool in changing reader: Reader returns nothing or fails
+    start = advance in changing reader
+    if reader.depth > 0 or reader.in_function
+        note Report(code: "E0137", span: start, message: "Constants can't be inside another block.", fix: "move it out to the start of a line.") in changing reader
+        fail "reported"
+    name = read_name about "a constant" in changing reader otherwise fail
+    written_type: WrittenType or nothing = nothing
+    has_type = eat_symbol ":" in changing reader
+    if has_type
+        written = read_type about "the colon" by "E0111" in changing reader otherwise fail
+        written_type = give written
+    has_value = eat_symbol "=" in changing reader
+    if not has_value
+        note Report(code: "E0137", span: span_here reader, message: "A constant gets its value where it is defined.", fix: "write it like \"constant tax = 0.13\".") in changing reader
+        fail "reported"
+    value = read_expression in changing reader otherwise fail
+    check_line_end in changing reader otherwise fail
+    add ConstantLine(is_public: is_public, name: give name, written_type: give written_type, value: give value) to changing reader.constants
+
+to read_comma_action in changing reader: Reader returns Block or fails
+    start = span_here reader
+    word = word_at reader.place in reader
+    if is_new_line_here reader
+        note Report(code: "E0116", span: span_before reader, message: "Nothing follows this comma on the same line.", fix: "remove the comma, or put the action after it.") in changing reader
+        fail "reported"
+    if word is in ["if", "for", "while"]
+        note Report(code: "E0116", span: start, message: "Only one simple action fits after the comma, and \"{word}\" starts a block.", fix: "remove the comma and indent the rest under this line.") in changing reader
+        fail "reported"
+    reader.after_comma = true
+    kind = read_action in changing reader otherwise fail
+    reader.after_comma = false
+    end = span_before reader
+    check_line_end in changing reader otherwise fail
+    return Block(statements: one give kind from start to end)
+
+to read_for with is_parallel: Bool in changing reader: Reader returns StatementKind or fails
+    start = advance in changing reader
+    name = read_name about "the loop's value" in changing reader otherwise fail
+    position: Named or nothing = nothing
+    has_comma = eat_symbol "," in changing reader
+    if has_comma
+        position = give name
+        name = read_name about "the loop's value" in changing reader otherwise fail
+        if is_symbol "," in reader
+            note Report(code: "E0111", span: span_here reader, message: "A loop has one name or two.", fix: "leave out the others. With two, the first is the position and the second what is there.") in changing reader
+            fail "reported"
+    has_in = eat_word "in" in changing reader
+    if not has_in
+        note Report(code: "E0111", span: span_here reader, message: "\"in\" is missing between the name and what the loop goes through.", fix: "write \"for {name.text} in 1 to 10\".") in changing reader
+        fail "reported"
+    first = read_expression in changing reader otherwise fail
+    is_range = eat_word "to" in changing reader
+    if not is_range
+        body = read_loop_block from start with is_parallel in changing reader otherwise fail
+        return EachLine(position: give position, name: give name, list: give first, body: give body, is_parallel: is_parallel)
+    last = read_expression in changing reader otherwise fail
+    body = read_loop_block from start with is_parallel in changing reader otherwise nothing
+    if position is not nothing
+        add Report(code: "E0111", span: position.span, message: "A range only gives one number at a time, so it needs one name.", fix: "leave out the first name.") to changing reader.reports
+        fail "reported"
+    if body is nothing, fail "reported"
+    return ForLine(name: give name, first: give first, last: give last, body: give body, is_parallel: is_parallel)
+
+to read_loop_block from start: Span with is_parallel: Bool in changing reader: Reader returns Block or fails
+    outer = reader.parallel_loops
+    if is_parallel, reader.parallel_loops = reader.loops
+    reader.loops = reader.loops + 1
+    body = read_block from start in changing reader otherwise
+        reader.loops = reader.loops - 1
+        reader.parallel_loops = outer
+        fail
+    reader.loops = reader.loops - 1
+    reader.parallel_loops = outer
+    return body
+
+# Reports a line that would leave a parallel loop. A "break" can still leave a loop
+# inside of it.
+to check_stays word: Text at span: Span in changing reader: Reader returns nothing or fails
+    loops = reader.parallel_loops
+    if loops is nothing, return
+    if word is "break" and reader.loops is not loops + 1, return
+    note Report(code: "E0141", span: span, message: "\"{word}\" would leave this \"parallel\" loop, and its other rounds may be running already.", fix: "use \"continue\" to end only this round, or leave out \"parallel\".") in changing reader
+    fail "reported"
+
+to read_while in changing reader: Reader returns StatementKind or fails
+    start = advance in changing reader
+    condition = read_expression in changing reader otherwise fail
+    reader.loops = reader.loops + 1
+    body = read_block from start in changing reader otherwise fail
+    reader.loops = reader.loops - 1
+    return WhileLine(condition: give condition, body: give body)
+
+# The block under a line that starts with this.
+to read_block from opener: Span in changing reader: Reader returns Block or fails
+    if is_symbol "," in reader
+        note Report(code: "E0116", span: span_here reader, message: "Only a plain \"if\" can have its action on the same line.", fix: "remove the comma and indent the action on the next line.") in changing reader
+        fail "reported"
+    check_line_end in changing reader otherwise fail
+    if not (is_indent_here reader)
+        source = source_of opener in reader.sources
+        note Report(code: "E0113", span: opener, message: "This \"{source}\" has no block: nothing is indented under it.", fix: "indent the lines that belong to it by 4 spaces.") in changing reader
+        fail "reported"
+    go_on in changing reader
+    reader.blocks = reader.blocks + 1
+    go_deeper in changing reader otherwise fail
+    body = read_statements in changing reader
+    reader.depth = reader.depth - 1
+    reader.blocks = reader.blocks - 1
+    if is_outdent_here reader, go_on in changing reader
+    return body
+
+# Whether the line ended with a block after "otherwise".
+to ended_with_block reader: Reader returns Bool
+    before = reader.place - 1
+    if before < 0, return false
+    return reader.tokens[before].kind is Outdent
+
+# The last token of an action, without any block under it.
+to end_of_action reader: Reader returns Span
+    word = reader.block_word
+    if word is not nothing and ended_with_block reader, return word
+    return span_before reader
+
+to check_line_end in changing reader: Reader returns nothing or fails
+    if ended_with_block reader, return
+    if is_new_line_here reader
+        go_on in changing reader
+        return
+    note (left_over about "the line" in reader) in changing reader
+    fail "reported"
+
+# Mistakes at the end of something
+
+# The error for a token after something that was already complete.
+to left_over about complete: Text in reader: Reader returns Report
+    span = span_here reader
+    here = reader.place
+    word = word_at here in reader
+    symbol = symbol_at here in reader
+    if is_connector word, return stray_connector word in reader
+    if symbol is ":"
+        return Report(code: "E0111", span: span, message: "This colon doesn't belong here.", fix: "leave it out. Indentation alone marks a block.", edits: [WriteEdit(span: span, words: "")])
+    if symbol is "="
+        return Report(code: "E0111", span: span, message: "= only stores a value, so it can't be used to compare.", fix: "write \"is\" to compare.")
+    if word is "else"
+        return Report(code: "E0130", span: span, message: "\"else\" only goes with \"if\".", fix: "write \"otherwise\" for a value to use instead.")
+    if (name_at here in reader) is "then"
+        return Report(code: "E0111", span: span, message: "Flowt has no \"then\".", fix: "leave it out.")
+    missing = unknown_before reader
+    if missing is not nothing, return missing
+    before = function_before reader
+    if before is not nothing
+        return wrong_connector reader.headers.list[before] with (first_connector of reader.headers.list[before]) in reader
+    if calls_unknown reader
+        last = span_before reader
+        return unknown_function (source_of last in reader.sources) at last in reader
+    return Report(code: "E0111", span: span, message: "{source_of span in reader.sources} doesn't belong here: {complete} was already complete before it.")
+
+# Whether the bracket that this is in ends later on the same line.
+to closes_later reader: Reader returns Bool
+    open = 0
+    place = reader.place
+    while not (is_line_end_at place in reader)
+        symbol = symbol_at place in reader
+        if symbol is "("
+            open = open + 1
+        else if symbol is ")"
+            if open is 0, return true
+            open = open - 1
+        place = place + 1
+    return false
+
+# Whether this is a value after a name that nothing has, as in "page_file "a.html"".
+to calls_unknown reader: Reader returns Bool
+    here = reader.place
+    if here is 0, return false
+    name = name_at (here - 1) in reader
+    if name is "" or name is in reader.stored, return false
+    match reader.tokens[here].kind
+        Name or TypeName or Quoted or Whole or Decimal, return true
+        Word, return reader.tokens[here].kind.word is in ["true", "false", "changing", "give"]
+        else, return false
+
+# The error for a library function without its "use", if that is what the token before
+# this one is.
+to unknown_before reader: Reader returns Report or nothing
+    if reader.place is 0, return nothing
+    before = reader.place - 1
+    name = name_at before in reader
+    if name is "" or is_function name in reader.headers from reader.file
+        return nothing
+    if (part_with name in reader.sources) is nothing, return nothing
+    return unknown_name name at (span_at before in reader) in reader.headers with reader.sources
+
+# The function whose name is the token before this one.
+to function_before reader: Reader returns Int or nothing
+    if reader.place is 0, return nothing
+    name = name_at (reader.place - 1) in reader
+    if name is "", return nothing
+    return header_number of name in reader.headers from reader.file
+
+# In "count of words of line", "words" is a call too. This is the error if only the
+# library knows it and the program doesn't use that part.
+to library_call_before reader: Reader returns Report or nothing
+    before = reader.place - 1
+    if before < 0, before = 0
+    name = name_at before in reader
+    if name is "" or not (is_connector (word_at reader.place in reader))
+        return nothing
+    if is_function name in reader.headers from reader.file or name is in reader.stored
+        return nothing
+    if (part_with name in reader.sources) is nothing, return nothing
+    return unknown_name name at (span_at before in reader) in reader.headers with reader.sources
+
+# A connector where a line should have ended.
+to stray_connector word: Text in reader: Reader returns Report
+    span = span_here reader
+    here = reader.place
+    before = here - 1
+    if before < 0, before = 0
+    if word is "with" and chooses_decimals reader
+        end = span_at (here + 2) in reader
+        value = source_of (span_at before in reader) in reader.sources
+        whole = join of span to end
+        chosen = source_of whole in reader.sources
+        return Report(code: "E0125", span: whole, message: "Choosing the decimals only works inside {{}} in text.", fix: "write \"{{{value} {chosen}}}\" with its quotes.")
+    if word is "to"
+        return Report(code: "E0111", span: span, message: "A range such as \"1 to 10\" only works in \"for\".")
+    if word is "in"
+        return Report(code: "E0111", span: span, message: "\"in\" needs an \"is\" before it to look for a value.", fix: "write \"is in\", or \"is not in\".")
+    # In "double of x by 3", x belongs to the call before it.
+    is_argument = false
+    if here >= 2, is_argument = is_connector (word_at (here - 2) in reader)
+    if here >= 4 and is_word_at (here - 4) in reader about "for"
+        is_argument = false
+    missing = library_call_before reader
+    if missing is not nothing, return missing
+    name = name_at before in reader
+    if name is not "" and not is_argument
+        number = header_number of name in reader.headers from reader.file
+        if number is nothing, number = reader.values[name]
+        if number is not nothing
+            return wrong_connector reader.headers.list[number] with (first_connector of reader.headers.list[number]) in reader
+        return unknown_function name at (span_at before in reader) in reader
+    return Report(code: "E0111", span: span, message: "\"{word}\" doesn't belong here.")
+
+# Whether this is "with 2 decimals", looking only at the tokens.
+to chooses_decimals reader: Reader returns Bool
+    next = reader.place + 1
+    if next >= count of reader.tokens, return false
+    if reader.tokens[next].kind is not Whole, return false
+    unit = name_at (next + 1) in reader
+    return unit is "decimals" or unit is "decimal"
+
+constant math_symbols = ["+", "-", "*", "/", "//", "%", "<", "<=", ">", ">="]
+
+# Another word where a call needs a connector.
+to wrong_connector header: Header with connector: Text or nothing in reader: Reader returns Report
+    missing = library_call_before reader
+    if missing is not nothing, return missing
+    expected = "a value"
+    if connector is not nothing, expected = "\"{connector}\""
+    report = Report(code: "E0121", span: span_here reader, message: "{header.name} is written \"{pattern_of header}\", so {expected} should come here.")
+    word = word_at reader.place in reader
+    if (symbol_at reader.place in reader) is in math_symbols or word is in ["is", "and", "or"]
+        report.fix = "put ( ) around a value that has to be worked out first."
+    else if word is "otherwise"
+        report.fix = "put ( ) around the value together with its \"otherwise\"."
+    return report
+
+# Names
+
+# A name being given to something new.
+to read_name about what: Text in changing reader: Reader returns Named or fails
+    span = span_here reader
+    here = reader.place
+    name = name_at here in reader
+    if name is not ""
+        number = header_number of name in reader.headers from reader.file
+        is_taken = false
+        if number is not nothing
+            is_taken = owns_name reader.headers.list[number]
+        if is_taken
+            note (name_taken name at span) in changing reader
+            fail "reported"
+        go_on in changing reader
+        add copy of name to changing reader.stored
+        return Named(text: give name, span: span)
+    word = word_at here in reader
+    type_name = type_at here in reader
+    if word is not ""
+        note (reserved word at span about what) in changing reader
+    else if type_name is not ""
+        note (capital_letter type_name at span) in changing reader
+    else
+        note Report(code: "E0111", span: span, message: "A name for {what} is missing here.") in changing reader
+    fail "reported"
+
+# Expressions, loosest operator first
+
+to read_expression in changing reader: Reader returns Expression or fails
+    go_deeper in changing reader otherwise fail
+    value = read_otherwise with false in changing reader otherwise fail
+    reader.depth = reader.depth - 1
+    return value
+
+# What a line stores, prints, returns or calls. Only there can the line leave after
+# "otherwise".
+to read_line_value in changing reader: Reader returns Expression or fails
+    go_deeper in changing reader otherwise fail
+    value = read_otherwise with true in changing reader otherwise fail
+    reader.depth = reader.depth - 1
+    return value
+
+to read_otherwise with can_leave: Bool in changing reader: Reader returns Expression or fails
+    value = read_or in changing reader otherwise fail
+    if not (is_word "otherwise" in reader), return value
+    word = advance in changing reader
+    start = span_here reader
+    is_block = is_new_line_here reader
+    leaves = (word_at reader.place in reader) is in ["return", "break", "continue", "fail"]
+    if (is_block or leaves) and not can_leave
+        span = start
+        if is_block, span = word
+        note Report(code: "E0130", span: span, message: "Only a value can come after \"otherwise\" here.", fix: "store this in a name on a line of its own first. That line can leave.") in changing reader
+        fail "reported"
+    if is_block and reader.after_comma
+        note Report(code: "E0116", span: word, message: "Only one simple action fits after the comma, and this \"otherwise\" starts a block.", fix: "remove the comma and indent the rest under this line.") in changing reader
+        fail "reported"
+    if is_block
+        block = read_block from word in changing reader otherwise fail
+        reader.block_word = word
+        whole = join of value.span to word
+        return Expression(kind: WrittenOtherwise(value: give value, word: word, instead: InsteadBlock(block: give block)), span: whole)
+    if leaves
+        kind = read_action in changing reader otherwise fail
+        end = end_of_action reader
+        block = Block(statements: one give kind from start to end)
+        whole = join of value.span to end
+        return Expression(kind: WrittenOtherwise(value: give value, word: word, instead: InsteadBlock(block: give block)), span: whole)
+    check_instead at start in changing reader otherwise fail
+    go_deeper in changing reader otherwise fail
+    other = read_otherwise with can_leave in changing reader otherwise fail
+    reader.depth = reader.depth - 1
+    whole = join of value.span to other.span
+    return Expression(kind: WrittenOtherwise(value: give value, word: word, instead: InsteadValue(value: give other)), span: whole)
+
+# Rejects an action after "otherwise" that doesn't leave.
+to check_instead at start: Span in changing reader: Reader returns nothing or fails
+    here = reader.place
+    is_action = (word_at here in reader) is in ["print", "if", "for", "while"]
+    if (name_at here in reader) is not "" and next_is_store reader
+        is_action = true
+    if not is_action, return
+    note Report(code: "E0130", span: start, message: "On the same line, only a value or one of \"return\", \"break\", \"continue\" and \"fail\" can come after \"otherwise\".", fix: "put this on its own line under it, indented by 4 spaces.") in changing reader
+    fail "reported"
+
+to pair_of take left: Expression with take right: Expression by operator: Operator returns Expression
+    whole = join of left.span to right.span
+    return Expression(kind: WrittenPair(operator: operator, left: give left, right: give right), span: whole)
+
+# Operators of one level, worked out left to right.
+to read_chain in changing reader: Reader with operand: (function in changing Reader returns Expression or fails) by operator: (function in changing Reader returns Operator or nothing) returns Expression or fails
+    left = operand in changing reader otherwise fail
+    for i in 1 to longest
+        found = operator in changing reader
+        if found is nothing, return left
+        right = operand in changing reader otherwise fail
+        left = pair_of give left with give right by found
+    note Report(code: "E0118", span: left.span, message: "This calculation is too long to follow.", fix: "store parts of it in names first.") in changing reader
+    fail "reported"
+
+to read_or in changing reader: Reader returns Expression or fails
+    value = read_chain in changing reader with read_and by or_operator otherwise fail
+    return value
+
+to or_operator in changing reader: Reader returns Operator or nothing
+    found = eat_word "or" in changing reader
+    if found, return OrOperator
+    return nothing
+
+to read_and in changing reader: Reader returns Expression or fails
+    value = read_chain in changing reader with read_not by and_operator otherwise fail
+    return value
+
+to and_operator in changing reader: Reader returns Operator or nothing
+    found = eat_word "and" in changing reader
+    if found, return AndOperator
+    return nothing
+
+to read_not in changing reader: Reader returns Expression or fails
+    if not (is_word "not" in reader)
+        value = read_comparison in changing reader otherwise fail
+        return value
+    start = advance in changing reader
+    go_deeper in changing reader otherwise fail
+    inner = read_not in changing reader otherwise fail
+    reader.depth = reader.depth - 1
+    whole = join of start to inner.span
+    return Expression(kind: WrittenNot(inner: give inner), span: whole)
+
+to read_comparison in changing reader: Reader returns Expression or fails
+    left = read_sum in changing reader otherwise fail
+    operator = compare_operator in changing reader
+    if operator is nothing, return left
+    right = read_sum in changing reader otherwise fail
+    span = span_here reader
+    again = compare_operator in changing reader
+    if again is not nothing
+        note Report(code: "E0112", span: span, message: "Comparisons can't follow each other.", fix: "compare two values at a time and join them: \"a < b and b < c\".") in changing reader
+        fail "reported"
+    return pair_of give left with give right by operator
+
+to compare_operator in changing reader: Reader returns Operator or nothing
+    span = span_here reader
+    if is_word "is" in reader
+        go_on in changing reader
+        is_not = eat_word "not" in changing reader
+        is_in = eat_word "in" in changing reader
+        if is_in and is_not, return IsNotInOperator
+        if is_in, return IsInOperator
+        if is_not, return CompareOperator(compare: IsNot)
+        return CompareOperator(compare: Is)
+    symbol = symbol_at reader.place in reader
+    compare = Is
+    if symbol is "=="
+        add Report(code: "E0108", span: span, message: "Flowt compares with a word: = only ever stores a value.", fix: "write \"is\" instead of \"==\".", edits: [WriteEdit(span: span, words: "is")]) to changing reader.reports
+    else if symbol is "!="
+        add Report(code: "E0108", span: span, message: "Flowt compares with words: = only ever stores a value.", fix: "write \"is not\" instead of \"!=\".", edits: [WriteEdit(span: span, words: "is not")]) to changing reader.reports
+        compare = IsNot
+    else if symbol is "<"
+        compare = Less
+    else if symbol is "<="
+        compare = LessEqual
+    else if symbol is ">"
+        compare = Greater
+    else if symbol is ">="
+        compare = GreaterEqual
+    else
+        return nothing
+    go_on in changing reader
+    return CompareOperator(compare: compare)
+
+to read_sum in changing reader: Reader returns Expression or fails
+    value = read_chain in changing reader with read_product by plus_or_minus otherwise fail
+    return value
+
+to read_product in changing reader: Reader returns Expression or fails
+    value = read_chain in changing reader with read_signed_value by times_or_divided otherwise fail
+    return value
+
+to read_signed_value in changing reader: Reader returns Expression or fails
+    value = read_negative in changing reader with read_value otherwise fail
+    return value
+
+# What goes before another connector of a call. That ends it, so math needs no
+# parentheses there. Calls inside it still do.
+to read_argument_in_middle in changing reader: Reader returns Expression or fails
+    go_deeper in changing reader otherwise fail
+    value = read_chain in changing reader with read_argument_product by plus_or_minus otherwise fail
+    reader.depth = reader.depth - 1
+    return value
+
+to read_argument_product in changing reader: Reader returns Expression or fails
+    value = read_chain in changing reader with read_signed_argument by times_or_divided otherwise fail
+    return value
+
+to read_signed_argument in changing reader: Reader returns Expression or fails
+    value = read_negative in changing reader with read_argument otherwise fail
+    return value
+
+to plus_or_minus in changing reader: Reader returns Operator or nothing
+    math = Plus
+    if is_symbol "-" in reader
+        math = Minus
+    else if not (is_symbol "+" in reader)
+        return nothing
+    go_on in changing reader
+    return MathOperator(math: math)
+
+to times_or_divided in changing reader: Reader returns Operator or nothing
+    symbol = symbol_at reader.place in reader
+    math = Times
+    if symbol is "/"
+        math = Divided
+    else if symbol is "//"
+        math = WholeDivided
+    else if symbol is "%"
+        math = Remainder
+    else if symbol is not "*"
+        return nothing
+    go_on in changing reader
+    return MathOperator(math: math)
+
+to read_negative in changing reader: Reader with value: (function in changing Reader returns Expression or fails) returns Expression or fails
+    if not (is_symbol "-" in reader)
+        plain = value in changing reader otherwise fail
+        return plain
+    number = negative_number in changing reader
+    if number is not nothing, return number
+    start = advance in changing reader
+    go_deeper in changing reader otherwise fail
+    inner = read_negative in changing reader with value otherwise fail
+    reader.depth = reader.depth - 1
+    whole = join of start to inner.span
+    return Expression(kind: WrittenNegative(inner: give inner), span: whole)
+
+# A minus sign directly followed by digits is one number, which is the only way to
+# write the smallest Int.
+to negative_number in changing reader: Reader returns Expression or nothing
+    if not (is_symbol "-" in reader), return nothing
+    start = span_here reader
+    next = reader.place + 1
+    whole = join of start to (span_at next in reader)
+    match reader.tokens[next].kind
+        Whole
+            digits = copy of reader.tokens[next].kind.digits
+            reader.place = next + 1
+            return Expression(kind: WrittenWhole(digits: give digits, is_negative: true), span: whole)
+        Decimal
+            number = decimal_of reader.tokens[next].kind.digits
+            reader.place = next + 1
+            return Expression(kind: WrittenDecimal(number: -number), span: whole)
+        else
+            return nothing
+
+# The number that these digits stand for. One that is too large is infinite.
+to decimal_of digits: Text returns Float
+    return Float from digits otherwise 1.0 / 0.0
+
+to read_value in changing reader: Reader returns Expression or fails
+    if is_word "give" in reader
+        go_deeper in changing reader otherwise fail
+        given = read_give in changing reader otherwise fail
+        reader.depth = reader.depth - 1
+        return given
+    if is_conversion reader
+        value = read_conversion in changing reader otherwise fail
+        return value
+    header = call_header reader
+    if header is not nothing
+        call = read_call to header in changing reader otherwise fail
+        return call
+    value = read_single_value in changing reader otherwise fail
+    return value
+
+# Whether this is "Float of".
+to is_conversion reader: Reader returns Bool
+    return (type_at reader.place in reader) is not "" and is_next_word "of" in reader
+
+to read_conversion in changing reader: Reader returns Expression or fails
+    start = advance in changing reader
+    go_on in changing reader
+    value = read_argument in changing reader otherwise fail
+    whole = join of start to value.span
+    name = Named(text: source_of start in reader.sources, span: start)
+    return Expression(kind: WrittenConversion(name: give name, inner: give value), span: whole)
+
+# The function that is called here, if the next tokens start a call.
+to call_header reader: Reader returns Int or nothing
+    here = reader.place
+    # "Int from line" is a call too.
+    name = "{name_at here in reader}{type_at here in reader}"
+    if name is "", return nothing
+    number = reader.values[name]
+    if number is nothing
+        number = header_number of name in reader.headers from reader.file
+    if number is nothing, return nothing
+    connector = first_connector of reader.headers.list[number]
+    if connector is not nothing
+        if is_next_word connector in reader, return number
+        return nothing
+    is_own = reader.headers.list[number].function is CallsDefined and reader.headers.list[number].c_name is nothing
+    if not is_own or count of reader.headers.list[number].parameters is 0
+        return number
+    # Its name alone is the function itself, as a value.
+    if is_line_end_at (here + 1) in reader, return nothing
+    symbol = symbol_at (here + 1) in reader
+    if symbol is ")" or symbol is "]" or symbol is ",", return nothing
+    word = word_at (here + 1) in reader
+    if is_connector word or word is in ["is", "and", "or", "otherwise"]
+        return nothing
+    return number
+
+to read_call to header: Int in changing reader: Reader returns Expression or fails
+    start = span_here reader
+    if reader.headers.list[header].function is CallsBroken, fail "reported"
+    if reader.headers.list[header].c_name is not nothing
+        if reader.calls_c is nothing
+            name = copy of reader.headers.list[header].name
+            note Report(code: "E0142", span: start, message: "{name} is a function in C, where Flowt can't check what happens. So it can only be called under \"unsafe\".", fix: "write a line with only \"unsafe\" above this one, and indent this one under it.") in changing reader
+            fail "reported"
+        reader.calls_c = true
+    go_on in changing reader
+    arguments: List of Expression = []
+    size = count of reader.headers.list[header].parameters
+    for i in 0 to size - 1
+        here = reader.place
+        symbol = symbol_at here in reader
+        if is_line_end_here reader or symbol is ")" or symbol is "]" or symbol is ","
+            note (unfinished reader.headers.list[header] at (span_before reader) about i) in changing reader
+            fail "reported"
+        connector = copy of reader.headers.list[header].parameters[i].connector
+        if connector is not nothing
+            has_word = eat_word connector in changing reader
+            if not has_word
+                note (wrong_connector reader.headers.list[header] with connector in reader) in changing reader
+                fail "reported"
+        check_mode of header at i in changing reader otherwise fail
+        if i + 1 < size
+            value = read_argument_in_middle in changing reader otherwise fail
+            add give value to changing arguments
+        else
+            value = read_argument in changing reader otherwise fail
+            add give value to changing arguments
+    whole = join of start to (span_before reader)
+    function = reader.headers.list[header].function
+    kind = WrittenNothing
+    if function is CallsValue
+        modes: List of Mode = []
+        for parameter in reader.headers.list[header].parameters
+            add parameter.mode to changing modes
+        name = Named(text: copy of reader.headers.list[header].name, span: start)
+        kind = WrittenValueCall(name: give name, modes: give modes, arguments: give arguments)
+    else
+        kind = WrittenCall(function: function, arguments: give arguments)
+    call = Expression(kind: give kind, span: whole)
+    # The last argument already took what comes after it.
+    if size > 0, return call
+    value = read_after_value give call in changing reader otherwise fail
+    return value
+
+# Reads "changing", which a call has exactly where the function does.
+to check_mode of header: Int at parameter: Int in changing reader: Reader returns nothing or fails
+    span = span_here reader
+    is_changing = eat_word "changing" in changing reader
+    mode = reader.headers.list[header].parameters[parameter].mode
+    if (mode is Change) is is_changing, return
+    name = copy of reader.headers.list[header].name
+    value = source_here reader
+    report = Report(code: "E0121", span: span, message: "{name} only looks at what comes here and doesn't change it.", fix: "leave out \"changing\".")
+    if mode is Change
+        report.message = "{name} changes what comes here, and Flowt always says so with the word \"changing\"."
+        report.fix = "write \"changing\" before {value}."
+        if is_word "give" in reader
+            report.fix = "write \"changing\" instead of \"give\"."
+        else if reader.headers.list[header].function is CallsAdd or reader.headers.list[header].function is CallsRemove
+            # These can't surprise anyone, but with other functions it may be news
+            # that they change something.
+            report.edits = [insert_edit of "changing " at (span_here reader)]
+    else if mode is Take
+        report.message = "{name} takes what comes here for itself, so there is nothing to change after it."
+        report.fix = "write \"give\" instead of \"changing\"."
+    note give report in changing reader
+    fail "reported"
+
+# "give temps"
+to read_give in changing reader: Reader returns Expression or fails
+    start = advance in changing reader
+    value = read_argument in changing reader otherwise fail
+    whole = join of start to value.span
+    return Expression(kind: WrittenGive(inner: give value), span: whole)
+
+# What a function can be given without parentheses.
+to read_argument in changing reader: Reader returns Expression or fails
+    if is_word "give" in reader
+        go_deeper in changing reader otherwise fail
+        given = read_give in changing reader otherwise fail
+        reader.depth = reader.depth - 1
+        return given
+    number = negative_number in changing reader
+    if number is not nothing, return number
+    header = call_header reader
+    # A copy is of one name, so it is clear where it ends.
+    is_open = is_conversion reader
+    if header is not nothing
+        has_values = count of reader.headers.list[header].parameters > 0
+        if has_values and reader.headers.list[header].function is not CallsCopy
+            is_open = true
+    if is_open
+        span = span_here reader
+        source = source_of span in reader.sources
+        report = Report(code: "E0124", span: span, message: "A call inside another call needs parentheses, so that it is clear what belongs together.", fix: "put ( ) around the inner call, from \"{source}\" to its last value.")
+        call = inner_call to header in changing reader
+        if call is not nothing
+            words = source_of call in reader.sources
+            report.edits = [WriteEdit(span: call, words: "({words})")]
+        note give report in changing reader
+        fail "reported"
+    if header is not nothing
+        call = read_call to header in changing reader otherwise fail
+        return call
+    value = read_single_value in changing reader otherwise fail
+    return value
+
+# How far a call goes that has no parentheses around it, if it is right apart from
+# that.
+to inner_call to header: Int or nothing in changing reader: Reader returns Span or nothing
+    here = reader.place
+    errors = count of reader.reports
+    level = level_of reader
+    span: Span or nothing = nothing
+    if reader.depth < deepest
+        reader.depth = reader.depth + 1
+        if header is not nothing
+            call = read_call to header in changing reader otherwise nothing
+            if call is not nothing, span = call.span
+        else
+            value = read_conversion in changing reader otherwise nothing
+            if value is not nothing, span = value.span
+    go_back to level in changing reader
+    reader.place = here
+    while count of reader.reports > errors
+        remove at (count of reader.reports - 1) from changing reader.reports
+    return span
+
+to read_single_value in changing reader: Reader returns Expression or fails
+    start = span_here reader
+    here = reader.place
+    kind = WrittenNothing
+    match reader.tokens[here].kind
+        Whole
+            kind = WrittenWhole(digits: copy of reader.tokens[here].kind.digits, is_negative: false)
+        Decimal
+            kind = WrittenDecimal(number: decimal_of reader.tokens[here].kind.digits)
+        Quoted
+            pieces = copy of reader.tokens[here].kind.pieces
+            parts = read_pieces give pieces in changing reader otherwise fail
+            kind = WrittenText(pieces: give parts)
+        Word
+            word = word_at here in reader
+            if word is "true"
+                kind = WrittenBool(value: true)
+            else if word is "false"
+                kind = WrittenBool(value: false)
+            else if word is "problem"
+                kind = WrittenProblem
+            else if word is not "nothing"
+                explain_missing_value in changing reader
+                fail "reported"
+        TypeName
+            name = type_at here in reader
+            is_open = is_next_symbol "(" in reader
+            if is_open
+                made = read_made_thing in changing reader otherwise fail
+                return made
+            if (choice_with name in reader.headers from reader.file) is nothing
+                explain_missing_value in changing reader
+                fail "reported"
+            kind = WrittenShape(name: Named(text: give name, span: start))
+        Name
+            name = name_at here in reader
+            if is_next_symbol "(" in reader
+                explain_brackets about name in changing reader
+                fail "reported"
+            kind = WrittenName(name: give name)
+        Symbol
+            if is_symbol "(" in reader
+                value = read_in_brackets in changing reader otherwise fail
+                return value
+            if is_symbol "[" in reader
+                value = read_list in changing reader otherwise fail
+                return value
+            explain_missing_value in changing reader
+            fail "reported"
+        else
+            explain_missing_value in changing reader
+            fail "reported"
+    go_on in changing reader
+    value = read_after_value Expression(kind: give kind, span: start) in changing reader otherwise fail
+    return value
+
+to explain_brackets about name: Text in changing reader: Reader
+    start = span_here reader
+    number = header_number of name in reader.headers from reader.file
+    if number is not nothing
+        if count of reader.headers.list[number].parameters > 0
+            note (unfinished reader.headers.list[number] at start about 0) in changing reader
+            return
+    note (unknown_name name at start in reader.headers with reader.sources) in changing reader
+
+# "(1 + 2)"
+to read_in_brackets in changing reader: Reader returns Expression or fails
+    start = advance in changing reader
+    inner = read_expression in changing reader otherwise fail
+    if not (is_symbol ")" in reader)
+        if closes_later reader
+            note (left_over about "what is in the ( )" in reader) in changing reader
+        else
+            note (never_closed start with ")" in reader) in changing reader
+        fail "reported"
+    end = advance in changing reader
+    inner.span = join of start to end
+    value = read_after_value give inner in changing reader otherwise fail
+    return value
+
+# "[1, 2, 3]", or "[1: 5, 2: 6]"
+to read_list in changing reader: Reader returns Expression or fails
+    open = advance in changing reader
+    items: List of Expression = []
+    values: List of Expression = []
+    more = not (is_symbol "]" in reader)
+    while more
+        item = read_expression in changing reader otherwise fail
+        add give item to changing items
+        span = span_here reader
+        is_map = eat_symbol ":" in changing reader
+        fits = count of items is count of values + 1 and (is_map or count of values > 0)
+        if is_map is not fits
+            message = "Every key of a map has a value after it."
+            fix = "write a colon and then the value, like \"[1: 5, 2: 6]\"."
+            if is_map
+                message = "This has a value for its key, and what is before it doesn't."
+                fix = "write a list like \"[1, 2]\", or a map like \"[1: 5, 2: 6]\"."
+            note Report(code: "E0111", span: span, message: give message, fix: give fix) in changing reader
+            fail "reported"
+        if is_map
+            value = read_expression in changing reader otherwise fail
+            add give value to changing values
+        more = read_comma from open to "]" in changing reader otherwise fail
+    end = advance in changing reader
+    whole = join of open to end
+    kind = WrittenNothing
+    if count of values is 0
+        kind = WrittenList(items: give items)
+    else
+        kind = WrittenMap(keys: give items, values: give values)
+    value = read_after_value Expression(kind: give kind, span: whole) in changing reader otherwise fail
+    return value
+
+# "Reading(temp: 21.5, time: 0)"
+to read_made_thing in changing reader: Reader returns Expression or fails
+    start = advance in changing reader
+    name = Named(text: source_of start in reader.sources, span: start)
+    open = advance in changing reader
+    fields: List of GivenField = []
+    more = not (is_symbol ")" in reader)
+    while more
+        field = read_field_name about name in changing reader otherwise fail
+        value = read_expression in changing reader otherwise fail
+        add GivenField(name: give field, value: give value) to changing fields
+        more = read_comma from open to ")" in changing reader otherwise fail
+    end = advance in changing reader
+    whole = join of start to end
+    value = read_after_value Expression(kind: WrittenThing(name: give name, fields: give fields), span: whole) in changing reader otherwise fail
+    return value
+
+# "temp:", inside the brackets of a thing.
+to read_field_name about made: Named in changing reader: Reader returns Named or fails
+    span = span_here reader
+    here = reader.place
+    text = name_at here in reader
+    word = word_at here in reader
+    type_name = type_at here in reader
+    if is_next_symbol ":" in reader
+        if word is not ""
+            note (reserved word at span about "a field") in changing reader
+            fail "reported"
+        if type_name is not ""
+            note (capital_letter type_name at span) in changing reader
+            fail "reported"
+        if text is not ""
+            reader.place = here + 2
+            return Named(text: give text, span: span)
+    if is_built_in made.text
+        note Report(code: "E0121", span: made.span, message: "Turning something into {with_an made.text} needs no parentheses.", fix: "write \"{made.text} of\" before the value.", edits: [WriteEdit(span: made.span, words: "{made.text} of ")]) in changing reader
+        fail "reported"
+    written = "Reading(temp: 21.5, time: 0)"
+    known = thing_number of made.text in reader.headers from reader.file
+    if known is not nothing
+        size = count of reader.headers.things[known].fields
+        if size > 0
+            written = "{made.text}({needed_fields of reader.headers.things[known] from 0 to size})"
+    message = "Each value needs the name of its field when making {made.text}."
+    place = span
+    if text is not "" and is_next_symbol "=" in reader
+        message = "A field and its value have a colon between them, not =."
+        place = span_at (here + 1) in reader
+    note Report(code: "E0128", span: place, message: give message, fix: "write it like \"{written}\".") in changing reader
+    fail "reported"
+
+# After a value between brackets: whether another one follows.
+to read_comma from open: Span to close: Text in changing reader: Reader returns Bool or fails
+    if is_symbol close in reader, return false
+    span = span_here reader
+    has_comma = eat_symbol "," in changing reader
+    if not has_comma
+        missing = library_call_before reader
+        if is_line_end_here reader
+            note (never_closed open with close in reader) in changing reader
+        else if missing is not nothing
+            note give missing in changing reader
+        else
+            note Report(code: "E0111", span: span, message: "A comma or {close} should come here, not {source_of span in reader.sources}.") in changing reader
+        fail "reported"
+    ended = is_symbol close in reader
+    if ended and line_of span in reader.sources is line_of (span_here reader) in reader.sources
+        note Report(code: "E0111", span: span, message: "Nothing follows this comma.", fix: "leave it out.") in changing reader
+        fail "reported"
+    if is_line_end_here reader
+        note (never_closed open with close in reader) in changing reader
+        fail "reported"
+    return not ended
+
+to never_closed open: Span with close: Text in reader: Reader returns Report
+    return Report(code: "E0111", span: open, message: "This {source_of open in reader.sources} is never closed.", fix: "add {close} where it should end.")
+
+# Reads any ".field" and "[position]" after a value.
+to read_after_value take value: Expression in changing reader: Reader returns Expression or fails
+    for i in 1 to deepest
+        start = value.span
+        has_dot = eat_symbol "." in changing reader
+        if has_dot
+            name = read_field_after_dot about value.span in changing reader otherwise fail
+            whole = join of start to name.span
+            value = Expression(kind: WrittenField(inner: give value, name: give name), span: whole)
+        else if is_symbol "[" in reader
+            position = read_position in changing reader otherwise fail
+            whole = join of start to (span_before reader)
+            value = Expression(kind: WrittenItem(inner: give value, position: give position), span: whole)
+        else
+            return value
+    note Report(code: "E0118", span: value.span, message: "This goes too deep to follow.", fix: "store the first part in a name.") in changing reader
+    fail "reported"
+
+to read_field_after_dot about value: Span in changing reader: Reader returns Named or fails
+    span = span_here reader
+    here = reader.place
+    text = name_at here in reader
+    if text is ""
+        word = word_at here in reader
+        type_name = type_at here in reader
+        if word is not ""
+            note (reserved word at span about "a field") in changing reader
+        else if type_name is not ""
+            note (capital_letter type_name at span) in changing reader
+        else
+            note Report(code: "E0111", span: span_before reader, message: "The name of a field should follow this dot.") in changing reader
+        fail "reported"
+    go_on in changing reader
+    if is_symbol "(" in reader
+        source = source_of value in reader.sources
+        fix = "start with the function's name, like \"count of temps\"."
+        if text is in ["append", "push", "add", "insert"]
+            fix = "write \"add _ to changing {source}\"."
+        else if text is in ["pop", "remove", "delete"]
+            fix = "write \"remove at _ from changing {source}\"."
+        else if text is in ["count", "len", "length", "size"]
+            fix = "write \"count of {source}\"."
+        note Report(code: "E0121", span: span, message: "Functions aren't called with a dot. A dot only reads a field.", fix: give fix) in changing reader
+        fail "reported"
+    return Named(text: give text, span: span)
+
+# "[0]", after a list.
+to read_position in changing reader: Reader returns Expression or fails
+    open = advance in changing reader
+    position = read_expression in changing reader otherwise fail
+    is_closed = eat_symbol "]" in changing reader
+    if is_closed, return position
+    span = span_here reader
+    if is_line_end_here reader
+        note (never_closed open with "]" in reader) in changing reader
+    else if is_symbol "," in reader
+        note Report(code: "E0111", span: span, message: "Only one position goes between [ and ].", fix: "give each position its own brackets: \"grid[0][1]\".") in changing reader
+    else if is_symbol ":" in reader
+        note Report(code: "E0111", span: span, message: "Flowt can't take several items at once with a colon.", fix: "go through the positions with \"for\".") in changing reader
+    else
+        note Report(code: "E0111", span: span, message: "] should come here, not {source_of span in reader.sources}.") in changing reader
+    fail "reported"
+
+to explain_missing_value in changing reader: Reader
+    span = span_here reader
+    here = reader.place
+    word = word_at here in reader
+    name = type_at here in reader
+    if word is "changing"
+        note Report(code: "E0111", span: span, message: "\"changing\" only goes inside a call, before the value that the function changes.", fix: "write it like \"add 5 to changing numbers\".") in changing reader
+    else if word is in ["print", "if", "is", "and", "or", "not", "else", "otherwise"]
+        note Report(code: "E0111", span: span, message: "A value is missing here, before \"{word}\".") in changing reader
+    else if word is not ""
+        note (reserved word at span about "a value") in changing reader
+    else if name is in ["None", "Null", "Nil"]
+        note Report(code: "E0110", span: span, message: "Flowt has no {name}. What isn't there is \"nothing\".", fix: "write \"nothing\".") in changing reader
+    else if name is "True" or name is "False"
+        note Report(code: "E0110", span: span, message: "{name} is written with a small letter in Flowt.", fix: "write {small of name}.") in changing reader
+    else if name is not "" and is_next_word "from" in reader
+        note Report(code: "E0111", span: span, message: "Only a number can be read from a text, and {name} isn't a type of number.", fix: "write it like \"Int from line\".") in changing reader
+    else if name is not ""
+        report = type_as_value name at span in reader.headers
+        note (give report otherwise capital_letter name at span) in changing reader
+    else if is_line_end_here reader
+        before = span_before reader
+        note Report(code: "E0111", span: before, message: "A value is missing after {source_of before in reader.sources}.") in changing reader
+    else if is_symbol "-" in reader and (name_at (here + 1) in reader) is not ""
+        # "page of -side"
+        next = name_at (here + 1) in reader
+        note Report(code: "E0111", span: span, message: "A value should come here, not -.", fix: "put ( ) around it: \"(-{next})\".") in changing reader
+    else
+        text = source_of span in reader.sources
+        if text is ",", text = "a comma"
+        note Report(code: "E0111", span: span, message: "A value should come here, not {text}.") in changing reader
+
+# Texts
+
+to read_pieces take pieces: List of Piece in changing reader: Reader returns List of TextPiece or fails
+    parts: List of TextPiece = []
+    for piece in pieces
+        match piece
+            Letters
+                add PieceLetters(letters: copy of piece.letters) to changing parts
+            Insert
+                part = read_insert copy of piece.tokens in changing reader otherwise fail
+                add give part to changing parts
+    return parts
+
+to read_insert take tokens: List of Token in changing reader: Reader returns TextPiece or fails
+    outer = give reader.tokens
+    place = reader.place
+    reader.tokens = give tokens
+    reader.place = 0
+    piece = read_inserted_value in changing reader otherwise
+        reader.tokens = give outer
+        reader.place = place
+        fail
+    reader.tokens = give outer
+    reader.place = place
+    return piece
+
+to read_inserted_value in changing reader: Reader returns TextPiece or fails
+    value = read_expression in changing reader otherwise fail
+    decimals: Int or nothing = nothing
+    if is_word "with" in reader
+        digits = read_decimals in changing reader otherwise fail
+        decimals = digits
+    if is_at_end reader
+        if decimals is not nothing
+            return PieceRounded(value: give value, decimals: decimals)
+        return PieceValue(value: give value)
+    missing = library_call_before reader
+    if missing is not nothing
+        note give missing in changing reader
+        fail "reported"
+    if calls_unknown reader
+        before = span_before reader
+        note (unknown_function (source_of before in reader.sources) at before in reader) in changing reader
+        fail "reported"
+    note Report(code: "E0107", span: span_here reader, message: "Only one value fits between {{ and }}.", fix: "give each value its own braces: \"{{a}} {{b}}\".") in changing reader
+    fail "reported"
+
+# "with 2 decimals"
+to read_decimals in changing reader: Reader returns Int or fails
+    start = advance in changing reader
+    here = reader.place
+    digits: Int or nothing = nothing
+    if reader.tokens[here].kind is Whole
+        number = Int from reader.tokens[here].kind.digits otherwise most_decimals + 1
+        if number <= most_decimals, digits = number
+    unit = "decimals"
+    if digits is not nothing
+        if digits is 1, unit = "decimal"
+    written = name_at (here + 1) in reader
+    if digits is not nothing and written is unit
+        reader.place = here + 2
+        return digits
+    report = Report(code: "E0125", span: start, message: "After \"with\" comes how many decimals to show, from 0 to {most_decimals}.", fix: "write it like \"with 1 decimal\" or \"with 2 decimals\".")
+    if digits is not nothing and (written is "decimal" or written is "decimals")
+        report.edits = [WriteEdit(span: span_at (here + 1) in reader, words: give unit)]
+    note give report in changing reader
+    fail "reported"

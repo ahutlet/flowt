@@ -1,0 +1,31 @@
+# The names of types.
+
+use text
+
+constant built_in_types = [
+    "Int", "Float", "Bool", "Text", "?", "nothing",
+    "Int8", "Int16", "Int32", "UInt8", "UInt16", "UInt32", "UInt64",
+    "Float32", "Handle",
+]
+
+# Whether this name can't be given to a thing.
+public to is_built_in name: Text returns Bool
+    return name is in ["List", "Map", "Set"] or name is in built_in_types
+
+# A name with "a" or "an" before it, by how it sounds.
+public to with_an name: Text returns Text
+    letters = letters of (lowercase of name)
+    first = ""
+    if name is not "", first = part of name from 0 to 0
+    sounds_like_vowel = false
+    if first is "U"
+        # "a Unit" and "a UInt8" are said with "you", and "an Umbrella" isn't.
+        sounds_like_vowel = not (is_vowel 1 in letters) and not (is_vowel 2 in letters)
+    else if first is not ""
+        sounds_like_vowel = (is_vowel 0 in letters and not (starts name with "One")) or starts name with "Hour"
+    if sounds_like_vowel, return "an {name}"
+    return "a {name}"
+
+to is_vowel place: Int in letters: List of Text returns Bool
+    if place >= count of letters, return false
+    return letters[place] is in ["a", "e", "i", "o", "u"]

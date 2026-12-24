@@ -1,0 +1,41 @@
+# What the compiler needs from the system and the library doesn't have.
+
+use text
+
+foreign
+    to whole_path_from path: Text into place: Handle or nothing returns Text or nothing as realpath
+    to run_command of words: Text returns Int32 as system
+    to end_program with status: Int32 as exit
+    to process_number_of nothing_much: Int32 returns Int32 as getpgid
+    to write_letters to file: Int32 from page: Text by size: Int returns Int as write
+
+# The path without links and dots in it, which is the same for every way to write it.
+public to whole_path of path: Text returns Text or nothing
+    unsafe
+        found = whole_path_from path into nothing
+    return found
+
+# Runs a command of the shell, and returns its status. A signal that ended it counts
+# from 128 on, as shells report it.
+public to run words: Text returns Int
+    unsafe
+        status = run_command of words
+    number = Int of status
+    if number % 128 is not 0, return 128 + number % 128
+    return number // 256 % 256
+
+# Ends the program right away.
+public to leave with status: Int
+    unsafe
+        end_program with (Int32 of status)
+
+# Writes something to the output for errors.
+public to complain page: Text
+    size = count of (text_bytes of page)
+    unsafe
+        written = write_letters to 2 from page by size
+
+# A text the way a shell takes it as one word.
+public to quoted word: Text returns Text
+    inside = replace "'" with "'\\''" in word
+    return "'{inside}'"

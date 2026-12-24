@@ -1,0 +1,215 @@
+# Reads types as they are written: "Int", "List of Text", "Int or nothing".
+
+use text
+use "errors.flowt"
+use "lexer.flowt"
+use "reader.flowt"
+use "source.flowt"
+use "tree.flowt"
+
+# How many lists can be inside each other.
+public constant deepest_type = 50
+
+# Whether this is "or" with this word after it.
+public to is_or word: Text at place: Int in reader: Reader returns Bool
+    return is_word_at place in reader about "or" and is_word_at (place + 1) in reader about word
+
+# Whether this is "any Item".
+public to is_any at place: Int in reader: Reader returns Bool
+    return (name_at place in reader) is "any" and (type_at (place + 1) in reader) is not ""
+
+# The error for "or nothing" together with "or fails".
+public to both_ways at span: Span returns Report
+    return Report(code: "E0131", span: span, message: "A function says \"or nothing\" or \"or fails\", and not both.", fix: "use \"or fails\" with a reason for what is missing too.")
+
+# Reads the type of a value, such as "Int", "List of Text" or "Int or nothing". What
+# comes before it is for the words of an error.
+public to read_type about before: Text by code: Text in changing reader: Reader returns WrittenType or fails
+    written = read_maybe about before by code at 0 in changing reader otherwise fail
+    refuse_fails in changing reader otherwise fail
+    return written
+
+# Only the result of a function can say "or fails".
+to refuse_fails in changing reader: Reader returns nothing or fails
+    here = reader.place
+    if not (is_or "fails" at here in reader), return
+    span = join of (span_at here in reader) to (span_at (here + 1) in reader)
+    note Report(code: "E0131", span: span, message: "Only a function can fail, so \"or fails\" goes at the end of its first line.", fix: "write \"returns nothing or fails\" there, or the type of what it returns in place of \"nothing\". A value that may be missing is \"or nothing\".") in changing reader
+    fail "reported"
+
+# A type with any "or nothing" after it. The depth counts what it is inside.
+public to read_maybe about before: Text by code: Text at depth: Int in changing reader: Reader returns WrittenType or fails
+    written = read_lists about before by code at depth in changing reader otherwise fail
+    or_span = span_here reader
+    if not (is_word "or" in reader) or is_or "fails" at reader.place in reader
+        return written
+    if not (is_or "nothing" at reader.place in reader)
+        note Report(code: "E0131", span: or_span, message: "This can't come after a type.", fix: "write \"or nothing\" if the value may be missing, or \"or fails\" at the end of the first line of a function that can fail.") in changing reader
+        fail "reported"
+    nothing_span = span_at (reader.place + 1) in reader
+    reader.place = reader.place + 2
+    if is_or "fails" at reader.place in reader
+        note (both_ways at (span_here reader)) in changing reader
+        fail "reported"
+    says_again = is_word "or" in reader
+    if says_again or written.kind is MaybeType
+        span = or_span
+        if says_again, span = span_here reader
+        note Report(code: "E0131", span: span, message: "This type already says \"or nothing\".", fix: "say it once.") in changing reader
+        fail "reported"
+    whole = join of written.span to nothing_span
+    return WrittenType(kind: MaybeType(inner: give written), span: whole)
+
+# "of Int", or "of Int with Text", after the name of a thing for any type.
+to read_parts by code: Text at depth: Int to most: Int in changing reader: Reader returns List of TypePart or fails
+    parts: List of TypePart = []
+    while count of parts < most
+        word = word_at reader.place in reader
+        if not (is_connector word), break
+        # "with b: Int" is the next parameter of a function.
+        next = reader.place + 1
+        is_type = is_any at next in reader or (type_at next in reader) is not "" or is_symbol_at next in reader about "("
+        if count of parts > 0 and not is_type, break
+        reader.place = next
+        part = read_lists about "\"{word}\"" by code at depth in changing reader otherwise fail
+        add TypePart(word: give word, part: give part) to changing parts
+    return parts
+
+# "of Int with Text returns Bool or fails", after the word "function".
+to read_function by code: Text at depth: Int in changing reader: Reader returns WrittenType or fails
+    start = span_here reader
+    reader.place = reader.place + 1
+    parameters: List of TypeParameter = []
+    while true
+        connector = word_at reader.place in reader
+        if not (is_connector connector), break
+        next = word_at (reader.place + 1) in reader
+        mode = Look
+        word = copy of connector
+        if next is "changing" or next is "take"
+            mode = Take
+            if next is "changing", mode = Change
+            word = give next
+            reader.place = reader.place + 1
+        reader.place = reader.place + 1
+        part = read_lists about "\"{word}\"" by code at (depth + 1) in changing reader otherwise fail
+        add TypeParameter(word: give connector, mode: mode, part: give part) to changing parameters
+    if count of parameters is 0
+        note Report(code: copy of code, span: here_or_before reader, message: "The type of a function says what it is called with.", fix: "write it like \"function of Int returns Bool\".") in changing reader
+        fail "reported"
+    result: WrittenType or nothing = nothing
+    can_fail = false
+    has_result = eat_word "returns" in changing reader
+    if has_result
+        if is_word "nothing" in reader and is_or "fails" at (reader.place + 1) in reader
+            reader.place = reader.place + 1
+        else
+            written = read_maybe about "\"returns\"" by code at (depth + 1) in changing reader otherwise fail
+            result = give written
+        can_fail = is_or "fails" at reader.place in reader
+        if can_fail
+            is_maybe = false
+            if result is not nothing, is_maybe = result.kind is MaybeType
+            if is_maybe
+                note (both_ways at (span_here reader)) in changing reader
+                fail "reported"
+            reader.place = reader.place + 2
+    whole = join of start to (span_before reader)
+    return WrittenType(kind: FunctionType(parameters: give parameters, result: give result, can_fail: can_fail), span: whole)
+
+# A type with any "List of" before it.
+to read_lists about before: Text by code: Text at depth: Int in changing reader: Reader returns WrittenType or fails
+    lists: List of Span = []
+    while true
+        span = span_here reader
+        here = reader.place
+        if depth + count of lists > deepest_type
+            note Report(code: "E0118", span: span, message: "This type is nested too deeply to follow.", fix: "put the inner lists in a thing.") in changing reader
+            fail "reported"
+        # In "square: Int of king: Int" the "of" was meant for a parameter.
+        next = name_at (here + 2) in reader
+        if is_next_word "of" in reader and next is not "" and is_symbol_at (here + 3) in reader about ":"
+            note Report(code: copy of code, span: span_at (here + 1) in reader, message: "After a type, \"of\" says what is in it, so it can't come before a parameter here.", fix: "use another word before {next}, such as \"with\", \"to\" or \"from\".") in changing reader
+            fail "reported"
+        if (type_at here in reader) is "List"
+            reader.place = here + 1
+            has_of = eat_word "of" in changing reader
+            if not has_of
+                note Report(code: copy of code, span: span, message: "This list doesn't say what it holds.", fix: "write what is in it, like \"List of Int\".") in changing reader
+                fail "reported"
+            add span to changing lists
+            continue
+        written = read_single about before by code at (depth + count of lists) in changing reader with (count of lists > 0) otherwise fail
+        while count of lists > 0
+            list = remove at (count of lists - 1) from changing lists
+            whole = join of list to written.span
+            written = WrittenType(kind: ListType(item: give written), span: whole)
+        return written
+
+to is_function_type at place: Int in reader: Reader returns Bool
+    return (name_at place in reader) is "function"
+
+# A type that isn't a list.
+to read_single about before: Text by code: Text at depth: Int in changing reader: Reader with in_list: Bool returns WrittenType or fails
+    span = span_here reader
+    here = reader.place
+    name = type_at here in reader
+    if name is not ""
+        reader.place = here + 1
+        parts: List of TypePart = []
+        if is_word "of" in reader
+            most = 1000000
+            if name is "Map", most = 2
+            if name is "Set", most = 1
+            parts = read_parts by code at (depth + 1) to most in changing reader otherwise fail
+        if count of parts is 0
+            return WrittenType(kind: NamedType(name: give name), span: span)
+        whole = join of span to parts[count of parts - 1].part.span
+        return WrittenType(kind: MadeType(name: give name, parts: give parts), span: whole)
+    if is_any at here in reader
+        reader.place = here + 2
+        whole = join of span to (span_at (here + 1) in reader)
+        return WrittenType(kind: AnyType(name: type_at (here + 1) in reader), span: whole)
+    if is_symbol "(" in reader
+        inner = read_in_parentheses by code at (depth + 1) in changing reader otherwise fail
+        return inner
+    if is_function_type at here in reader
+        if depth > 0 or in_list
+            note Report(code: "E0131", span: span, message: "The type of a function needs ( ) around it inside another type, so that it is clear where it ends.", fix: "put ( ) around it, like \"List of (function of Int returns Bool)\".") in changing reader
+            fail "reported"
+        written = read_function by code at depth in changing reader otherwise fail
+        return written
+    if is_word "nothing" in reader
+        note Report(code: "E0131", span: span, message: "\"nothing\" isn't a type by itself.", fix: "write the type of what may be missing first, like \"Int or nothing\".") in changing reader
+        fail "reported"
+    message = "A type should follow {before}."
+    if in_list, message = "What the list holds should come here."
+    fix = "write a type such as Int, Float, Bool or Text."
+    if is_symbol "[" in reader
+        fix = "write a type for lists like \"List of Int\"."
+    note Report(code: copy of code, span: here_or_before reader, message: give message, fix: give fix) in changing reader
+    fail "reported"
+
+# "(Int or nothing)", as what a list holds.
+to read_in_parentheses by code: Text at depth: Int in changing reader: Reader returns WrittenType or fails
+    open = span_here reader
+    reader.place = reader.place + 1
+    written: WrittenType or nothing = nothing
+    if is_function_type at reader.place in reader
+        function = read_function by code at depth in changing reader otherwise fail
+        written = give function
+    else
+        inner = read_maybe about "this (" by code at depth in changing reader otherwise fail
+        written = give inner
+    refuse_fails in changing reader otherwise fail
+    whole = join of open to (span_here reader)
+    is_closed = eat_symbol ")" in changing reader
+    if not is_closed
+        note Report(code: "E0131", span: open, message: "This ( is never closed.", fix: "add ) after the type.") in changing reader
+        fail "reported"
+    if written is nothing, fail "reported"
+    is_useful = written.kind is MaybeType or written.kind is FunctionType
+    if not is_useful
+        note Report(code: "E0131", span: whole, message: "These parentheses change nothing. They only go around \"or nothing\" and the type of a function.", fix: "leave them out.") in changing reader
+        fail "reported"
+    return WrittenType(kind: give written.kind, span: whole)

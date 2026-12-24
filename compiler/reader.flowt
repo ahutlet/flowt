@@ -1,0 +1,164 @@
+# What the header pass and the parser have in common: the tokens of one file, how
+# far they have come in it, and what they know.
+
+use "errors.flowt"
+use "headers.flowt"
+use "lexer.flowt"
+use "source.flowt"
+use "tree.flowt"
+
+public thing Reader
+    tokens: List of Token = []
+    # The token that comes next.
+    place: Int = 0
+    file: Int = 0
+    headers: Headers
+    sources: Sources
+    reports: List of Report = []
+    # Under "foreign", in the header pass.
+    is_foreign: Bool = false
+    # The rest is for the parser. How many expressions and blocks are around this.
+    depth: Int = 0
+    loops: Int = 0
+    # Under "unsafe": whether something there calls a function in C.
+    calls_c: Bool or nothing = nothing
+    # Inside a parallel loop: how many loops are around it.
+    parallel_loops: Int or nothing = nothing
+    functions: List of FunctionBody = []
+    constants: List of ConstantLine = []
+    usual: List of UsualValue = []
+    tests: List of Statement = []
+    in_function: Bool = false
+    # Whether this is the action after the comma of an "if".
+    after_comma: Bool = false
+    # The last "otherwise" that a block ended for.
+    block_word: Span or nothing = nothing
+    # The headers of the functions in names, for those whose type is written.
+    values: Map of Text to Int = []
+    # The other names, to explain why they can't be called.
+    stored: Set of Text = []
+    # How many blocks are around this.
+    blocks: Int = 0
+    # Under a "test": how many checks there were so far.
+    checks: Int or nothing = nothing
+
+constant connectors = ["of", "about", "to", "from", "with", "in", "by", "into", "at"]
+
+public to is_connector word: Text returns Bool
+    return word is in connectors
+
+# Which token a place has. What is asked for is empty if it is of another kind.
+
+public to is_word_at place: Int in reader: Reader about word: Text returns Bool
+    if place >= count of reader.tokens or place < 0, return false
+    if reader.tokens[place].kind is Word
+        return reader.tokens[place].kind.word is word
+    return false
+
+public to is_symbol_at place: Int in reader: Reader about symbol: Text returns Bool
+    if place >= count of reader.tokens or place < 0, return false
+    if reader.tokens[place].kind is Symbol
+        return reader.tokens[place].kind.symbol is symbol
+    return false
+
+public to word_at place: Int in reader: Reader returns Text
+    if place >= count of reader.tokens or place < 0, return ""
+    if reader.tokens[place].kind is Word
+        return copy of reader.tokens[place].kind.word
+    return ""
+
+public to symbol_at place: Int in reader: Reader returns Text
+    if place >= count of reader.tokens or place < 0, return ""
+    if reader.tokens[place].kind is Symbol
+        return copy of reader.tokens[place].kind.symbol
+    return ""
+
+public to name_at place: Int in reader: Reader returns Text
+    if place >= count of reader.tokens or place < 0, return ""
+    if reader.tokens[place].kind is Name
+        return copy of reader.tokens[place].kind.name
+    return ""
+
+public to type_at place: Int in reader: Reader returns Text
+    if place >= count of reader.tokens or place < 0, return ""
+    if reader.tokens[place].kind is TypeName
+        return copy of reader.tokens[place].kind.name
+    return ""
+
+public to is_line_end_at place: Int in reader: Reader returns Bool
+    if place >= count of reader.tokens, return true
+    return reader.tokens[place].kind is NewLine or reader.tokens[place].kind is End
+
+public to is_word word: Text in reader: Reader returns Bool
+    return is_word_at reader.place in reader about word
+
+public to is_symbol symbol: Text in reader: Reader returns Bool
+    return is_symbol_at reader.place in reader about symbol
+
+public to is_next_word word: Text in reader: Reader returns Bool
+    return is_word_at (reader.place + 1) in reader about word
+
+public to is_next_symbol symbol: Text in reader: Reader returns Bool
+    return is_symbol_at (reader.place + 1) in reader about symbol
+
+public to is_line_end_here reader: Reader returns Bool
+    return is_line_end_at reader.place in reader
+
+public to next_is_store reader: Reader returns Bool
+    return is_next_symbol "=" in reader or is_next_symbol ":" in reader
+
+public to span_here reader: Reader returns Span
+    return reader.tokens[reader.place].span
+
+public to span_at place: Int in reader: Reader returns Span
+    return reader.tokens[place].span
+
+# The place of the token before this one.
+public to span_before reader: Reader returns Span
+    before = reader.place - 1
+    if before < 0, before = 0
+    return reader.tokens[before].span
+
+# This token, or the last one of the line if there is none.
+public to here_or_before reader: Reader returns Span
+    if is_line_end_here reader, return span_before reader
+    return span_here reader
+
+# The source of the token that comes next.
+public to source_here reader: Reader returns Text
+    return source_of (span_here reader) in reader.sources
+
+public to skip_to_line_end in changing reader: Reader
+    while not (is_line_end_here reader)
+        reader.place = reader.place + 1
+
+public to eat_word word: Text in changing reader: Reader returns Bool
+    if not (is_word word in reader), return false
+    reader.place = reader.place + 1
+    return true
+
+public to eat_symbol symbol: Text in changing reader: Reader returns Bool
+    if not (is_symbol symbol in reader), return false
+    reader.place = reader.place + 1
+    return true
+
+# Adds a report, unless the lexer already explained what is wrong with this line.
+public to note take report: Report in changing reader: Reader
+    here = reader.place
+    if reader.tokens[here].kind is Rejected, return
+    add give report to changing reader.reports
+
+# Reports that both passes have
+
+# A value named like a function that keeps its name.
+public to name_taken name: Text at span: Span returns Report
+    return Report(code: "E0217", span: span, message: "{name} is a function, so a value can't have that name.", fix: "pick another name.")
+
+# A reserved word used as a name.
+public to reserved word: Text at span: Span about what: Text returns Report
+    return Report(code: "E0109", span: span, message: "\"{word}\" is a word Flowt keeps for itself, so {what} can't have that name.", fix: "pick another name.")
+
+# A value or function named like a type.
+public to capital_letter name: Text at span: Span returns Report
+    fixed = small of name
+    return Report(code: "E0110", span: span, message: "{name} starts with a capital letter, which is for types.", fix: "write {fixed}.", edits: [RenameEdit(span: span, name: copy of fixed)])

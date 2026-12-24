@@ -14,7 +14,8 @@ public to similar_to name: Text in names: List of Text returns Text or nothing
     best_distance = 0
     for other in names
         distance = edits_from name to other
-        if distance > allowed and (lowercase of other) is not (lowercase of name), continue
+        if distance > allowed and (lowercase of other) is not (lowercase of name)
+            continue
         is_better = best is nothing or distance < best_distance or (distance is best_distance and other < (best otherwise ""))
         if is_better
             best = copy of other
