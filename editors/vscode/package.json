@@ -2,7 +2,7 @@
   "name": "flowt",
   "displayName": "Flowt",
   "description": "Flowt: colours, mistakes while you type, fixes, explanations, formatting and tests",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "publisher": "ahutlet",
   "license": "MIT",
   "repository": {
