@@ -1,7 +1,9 @@
 /target/
+/archive/rust/target/
 
 # Notes and scratch files kept out of the public repository
 /private/
 # Local Claude Code state and personal settings
 /.claude/
 __pycache__/
+/build/

@@ -1,7 +1,7 @@
 # CLAUDE.md
 
-Flowt is a compiled systems language. The compiler is in Rust with no
-dependencies, and it emits textual LLVM IR for `clang`. `SPEC.md` is the
+Flowt is a compiled systems language. The compiler is written in Flowt, in
+`compiler/`, and it emits textual LLVM IR for `clang`. `SPEC.md` is the
 authority on the language. Agents write Flowt code and a person who may not
 program reads it, so judge every syntax and error message by whether that
 person would understand it.
@@ -9,20 +9,17 @@ person would understand it.
 ## Commands
 
 ```sh
-cargo build --release
-cargo test                                   # everything
-cargo test --test programs                   # only the .flowt programs in tests/
-FLOWT_TEST=for_ cargo test --test programs   # only programs whose path contains "for_"
-cargo test --release --test itself           # the compiler in Flowt says the same as this one
-FLOWT_COMPILER=path/to/flowt cargo test      # the tests that start "flowt" use this one
-FLOWT_RANDOM=1500 cargo test --release --test random --test ranges   # more random programs
-cargo bench                                  # speed against C, on a quiet machine
-cargo clippy --all-targets -- -D warnings
-cargo fmt --check
-./target/release/flowt fmt examples library compiler
-./target/release/flowt fix my_program.flowt  # writes what its errors say to write
-./target/release/flowt test examples         # the tests inside of our own programs
-./target/release/flowt run examples/thermostat.flowt
+./build.sh                                   # builds the compiler with itself, to build/flowt
+./build.sh --starter                         # the same, starting from compiler/starter.tar.gz
+./test.sh                                    # every test, with build/flowt
+./test.sh --test programs                    # only the .flowt programs in tests/
+FLOWT_TEST=for_ ./test.sh --test programs    # only programs whose path contains "for_"
+FLOWT_RANDOM=1500 ./test.sh --test random    # more random programs
+cd tests/harness && cargo bench              # speed against C, on a quiet machine
+build/flowt fmt examples library compiler
+build/flowt fix my_program.flowt             # writes what its errors say to write
+build/flowt test examples                    # the tests inside of our own programs
+build/flowt run examples/thermostat.flowt
 ```
 
 ## Testing rules (SPEC.md section 16)
@@ -46,9 +43,12 @@ Write the tests for a feature first, including programs that must be rejected.
 - Don't assume a 64-bit desktop target outside the code generator.
 - The ownership checker records which value each borrow came from.
 - Keep the reserved words reserved.
-- `compiler/` is the compiler in Flowt itself. A change to a stage in `src/`
-  goes there too; `tests/itself.rs` compares what both say about every program
-  here, and the text that they write for LLVM.
+- The compiler can only use what the starter knows. For something new in the
+  language: add it, build, and only then use it in `compiler/`. After that
+  `./build.sh --renew` makes a new starter. Do that rarely, it is 1.3 MB.
+- A new error code goes into `compiler/codes.txt` too.
+- `archive/rust` is the old compiler in Rust. Nothing needs it, and it gets no
+  changes. `tests/harness` is a tool in Rust that runs the tests.
 - Library functions go in `library/`, in Flowt. Only what needs the system or
   would be slow goes in `runtime/library.c`. They never stop the program: they
   fail with a reason, or give something sensible.

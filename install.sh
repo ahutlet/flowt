@@ -77,9 +77,11 @@ if [ -d "$home/examples" ] && ! diff -r "$home/examples" "$new/examples" > /dev/
     mv "$home/examples" "$old"
     echo "Your examples are now in $old."
 fi
-for part in bin examples docs; do
+# The compiler finds its library and what programs need to run beside it. Versions before
+# 0.5.0 had those inside.
+for part in bin library runtime skills examples docs; do
     rm -rf "${home:?}/$part"
-    mv "$new/$part" "$home/$part"
+    [ ! -e "$new/$part" ] || mv "$new/$part" "$home/$part"
 done
 cp "$new/LICENSE" "$home/LICENSE"
 if [ -e "$links/flowt" ] && [ ! -L "$links/flowt" ]; then

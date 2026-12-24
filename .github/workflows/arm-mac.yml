@@ -17,9 +17,10 @@ jobs:
   test:
     name: macOS ARM
     runs-on: macos-15
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Versions
-        run: rustc --version && clang --version
-      - run: cargo test
+        run: clang --version && rustc --version
+      - run: ./build.sh
+      - run: ./test.sh

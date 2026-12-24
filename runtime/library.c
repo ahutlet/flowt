@@ -1031,11 +1031,12 @@ void flowt_setting(MaybeText *result, const Text *name) {
 /* The folder of the file that the program is in. "flowt run" says which one it
  * is, because the program itself is in a temporary folder then. */
 void flowt_program_folder(Text *result) {
-    const char *said = getenv("FLOWT_PROGRAM_FOLDER");
-    if (said != NULL && *said != '\0') {
-        copy_outside(result, said, (int64_t)strlen(said));
+#ifndef FLOWT_LIBRARY
+    if (flowt_folder_of_code != NULL) {
+        copy_outside(result, flowt_folder_of_code, (int64_t)strlen(flowt_folder_of_code));
         return;
     }
+#endif
     char path[PATH_MAX + 1] = "";
 #if defined(__APPLE__)
     char found[PATH_MAX + 1];

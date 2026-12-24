@@ -1,0 +1,157 @@
+# Every kind of error, and what it is about. A code never changes meaning: a new kind of error
+# gets a new code. tools/book_pages.py makes a page of the book from this and from the tests.
+
+## How the code is written.
+E0100  The file isn't UTF-8 text.
+E0101  A symbol Flowt doesn't use.
+E0102  A tab outside text and comments.
+E0103  Wrong indentation.
+E0104  Text without a closing quote.
+E0105  A number written in a form Flowt doesn't use.
+E0106  An unknown escape in text.
+E0107  `{}` used wrongly in text.
+E0108  `==` or `!=`.
+E0109  A reserved word used as a name.
+E0110  A name written in a form Flowt doesn't use.
+E0111  Something is missing, or doesn't belong where it is.
+E0112  Comparisons in a row.
+E0113  A block is missing.
+E0114  A line that does nothing.
+E0115  `break` or `continue` outside a loop.
+E0116  A comma action used wrongly.
+E0117  `else` without an `if`.
+E0118  Nested too deeply.
+E0119  A line that can never run.
+E0120  `return` outside a function.
+E0121  A call that doesn't follow its function's pattern.
+E0122  A function's first line written wrongly.
+E0123  A function defined inside a block.
+E0124  A call inside a call without parentheses.
+E0125  `with 2 decimals` used wrongly.
+E0126  A thing defined inside a block.
+E0127  A thing's definition written wrongly.
+E0128  Making a thing without naming each field.
+E0129  Changing something that isn't a name, or part of one.
+E0130  `otherwise` where it doesn't fit, or with the wrong thing after it.
+E0131  `or nothing` or `or fails` written wrongly in a type.
+E0132  A `use` line that is written wrongly, or isn't at the top.
+E0133  The library has no part with this name.
+E0134  A `use` line that isn't needed.
+E0135  A `choice` that is written wrongly.
+E0136  A `match` that is written wrongly.
+E0137  A `constant` that is written wrongly, or isn't at the top level.
+E0138  `any` or `needs` written wrongly.
+E0139  A file that another one uses, and that does things by itself.
+E0140  A file that uses itself.
+E0141  Leaving a parallel loop.
+E0142  Calling C outside of `unsafe`, or an `unsafe` that is written wrongly or not needed.
+E0143  A `foreign` block that is written wrongly.
+E0144  A `test` or a `check` that is written wrongly, or in the wrong place.
+E0145  A function that calls itself with the same values, with math after that.
+E0199  Part of Flowt, but not built yet.
+
+## Names and types.
+E0201  A name without a value.
+E0202  A name that may not have a value here.
+E0203  A value of another type than the name holds.
+E0204  A number too large for its type.
+E0205  `+` on text.
+E0206  Math on something that isn't a number.
+E0207  Comparing different kinds of value.
+E0208  `<` and its relatives on something that isn't a number.
+E0209  A condition that isn't true or false.
+E0210  `and`, `or` or `not` on something that isn't true or false.
+E0211  Storing into a loop variable.
+E0212  A loop variable whose name is in use.
+E0213  A range that isn't made of whole numbers.
+E0214  An unknown type.
+E0215  A type written on a name that already has one.
+E0216  `//` or `%` on decimal numbers.
+E0217  A name that belongs to a function.
+E0218  An unknown function.
+E0219  A name from outside the function that uses it.
+E0220  Two functions with one name.
+E0221  Two parameters with one name.
+E0222  Storing into a parameter.
+E0223  A value of the wrong type given to a function.
+E0224  Using the result of a function that returns nothing.
+E0225  A function that calls itself before its result type is known.
+E0226  Returning a value of the wrong type.
+E0227  A function that can end without returning its value.
+E0228  A public function that doesn't state its types.
+E0229  A function that seems to change a name outside it.
+E0230  Sizes of numbers that don't mix.
+E0231  Two things with one name.
+E0232  A field that is there twice.
+E0233  A field the thing doesn't have.
+E0234  A field left out when making a thing.
+E0235  `.field` on something that isn't a thing.
+E0236  `[0]` on something that isn't a list.
+E0237  A position that no list can have.
+E0238  Different types in one list.
+E0239  An empty list that doesn't say what it will hold.
+E0240  A thing that contains itself.
+E0241  A `for` over something that isn't a list.
+E0242  A conversion that isn't from a number to a number.
+
+## E0243 was for showing a whole list or thing, before Flowt could.
+E0244  `-` on a type without negative numbers.
+E0245  A thing that holds too much directly.
+E0246  Using a value that may be missing without checking it.
+E0247  Checking for nothing where there is always a value.
+E0248  `nothing` where there has to be a value, or where its type isn't known.
+E0249  A call that can fail, without saying what happens then.
+E0250  `otherwise` after something that can't be missing or fail.
+E0251  `fail` in a function whose first line doesn't say so.
+E0252  A function that can return nothing without saying so in its first line.
+E0253  A reason that isn't text.
+E0254  A value after `otherwise` of another type than what it replaces.
+E0255  A block after `otherwise` that has no value and doesn't leave.
+E0256  `problem`, or `fail` without a reason, where nothing failed.
+E0257  `is in` with something that can't be there, or that nothing can be in.
+E0258  Asking for the shape of something that isn't a choice.
+E0259  A choice that has no such shape.
+E0260  Part of a `match` that can never run.
+E0261  A `match` that leaves shapes out.
+E0262  A field of a value that may have another shape.
+E0263  Storing into a constant, or giving another value its name.
+E0264  A constant whose value needs the running program.
+E0265  Nothing says which type a thing for any type is for.
+E0266  A type that lacks what a function needs, such as an order.
+E0267  A key or a value that a map or a set can't have.
+E0268  A function that can't be the value that is needed here.
+E0269  Something public that needs something that isn't.
+E0270  A parallel loop through something that isn't a list or a range.
+E0271  A type that C doesn't know.
+E0272  A function in C that is described in two ways.
+E0273  A check that something fails, when it never can.
+E0274  A field whose usual value isn't known before the program runs.
+E0275  A usual value that needs itself.
+
+## Ownership.
+E0301  Using a value after giving it away.
+E0302  Storing an existing value without choosing to copy or give it.
+E0303  Returning or giving away a value that belongs to the caller.
+E0304  Returning or giving away part of a list, or of a new value.
+E0305  Changing a list while a `for` goes through it.
+E0306  Changing a value, or giving it away, while the same line uses it.
+E0307  `give` where nothing takes the value, or where it is new already.
+E0308  `give` on something that is copied freely.
+E0309  Giving a value away where the code may run again, or not at all.
+E0310  A call that changes something in the middle of a line.
+E0311  Giving away what a function only borrowed to change, without a new value in its place when the function ends.
+E0312  Changing something that other rounds of a parallel loop can see.
+E0313  Looking at a list that other rounds of a parallel loop add to.
+
+## Errors that stop a running program.
+E0901  A whole number grew too large or too small.
+E0902  Whole-number division by zero.
+E0903  Out of memory.
+E0904  The output couldn't be written.
+E0905  Functions kept calling each other until there was no room left.
+E0906  A position that isn't in the list.
+E0907  A conversion whose result doesn't fit.
+E0908  The average, smallest or largest of nothing.
+E0909  Lists inside each other, too deep to follow.
+E0910  The program itself says `fail`.
+E0911  Something in a test that isn't true.

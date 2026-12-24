@@ -25,7 +25,7 @@ constant sqlite_version = "3.55.0"
 constant sqlite_settings = "-O2 -w -fPIC -DSQLITE_DQS=0 -DSQLITE_THREADSAFE=1 -DSQLITE_DEFAULT_FOREIGN_KEYS=1 -DSQLITE_DEFAULT_MEMSTATUS=0 -DSQLITE_DEFAULT_WAL_SYNCHRONOUS=1 -DSQLITE_LIKE_DOESNT_MATCH_BLOBS -DSQLITE_OMIT_DEPRECATED -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_OMIT_SHARED_CACHE -DSQLITE_ENABLE_FTS5 -DSQLITE_ENABLE_MATH_FUNCTIONS"
 
 # Which parts of the runtime a program needs, one after the other.
-to runtime_for program: LowProgram about is_library: Bool from folder: Text returns Text or fails
+public to runtime_for program: LowProgram about is_library: Bool from folder: Text returns Text or fails
     has_rounds = is_parallel program
     # A library brings text to C too.
     uses_c = calls_c program or is_library

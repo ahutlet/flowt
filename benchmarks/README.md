@@ -1,7 +1,7 @@
 # Benchmarks
 
-Six programs, each written in Flowt and in C with the same steps. `cargo bench`
-builds both with the same clang and `-O3`, checks that they print the same, runs
+Six programs, each written in Flowt and in C with the same steps.
+`cd tests/harness && cargo bench` builds both with the same clang and `-O3`, checks that they print the same, runs
 them in turns seven times, and shows the fastest time of each.
 
 | Program | Flowt | C | Flowt takes |

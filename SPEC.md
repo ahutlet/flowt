@@ -464,12 +464,12 @@ Passing a fresh value, such as `copy of temps`, to a `take` parameter doesn't ne
 
 ## 13. Compiler
 
-Written in Rust. The stages are lexer, header pass, parser, type checker, ownership checker, optimizer IR, LLVM IR and native binary.
+Written in Flowt, in `compiler/`. Until 0.4.0 it was in Rust. The stages are lexer, header pass, parser, type checker, ownership checker, optimizer IR, LLVM IR and native binary.
 
 - Emit textual LLVM IR and pass it to `clang`. Don't bind to the LLVM libraries yet.
 - Borrowed parameters should carry `readonly` and `changing` ones `noalias`, but only where the ownership checker guarantees it. A wrong attribute is a miscompile.
-- The library is written in Flowt, in files kept inside the compiler. What needs the system, or would be slow in Flowt, is a function in C behind it, which knows how Flowt keeps its values.
-- The runtime is a small amount of C, kept inside the compiler and built by the same `clang` as the program. Everything that stops a program goes through one function in it, which a system without an OS can replace.
+- The library is written in Flowt, in files that come with the compiler. What needs the system, or would be slow in Flowt, is a function in C behind it, which knows how Flowt keeps its values.
+- The runtime is a small amount of C that comes with the compiler, and is built by the same `clang` as the program. Everything that stops a program goes through one function in it, which a system without an OS can replace.
 
 Commands:
 
@@ -533,7 +533,7 @@ Not part of milestones 1 to 14. Don't build these early, but don't make choices 
 
 **Proof it worked**
 
-- The Flowt compiler, written in Flowt. This exists, in `compiler/`. It has every command of the one in Rust, builds itself, and writes the same LLVM code for every program here. The one in Rust stays, because something has to build the first one.
+- The Flowt compiler, written in Flowt. Done: it builds itself, starting from an earlier one that is translated for clang already (`compiler/starter.tar.gz`).
 - One large real program, such as a chess engine, database or small OS kernel
 
 **What this means for the compiler now**

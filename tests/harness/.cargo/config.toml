@@ -1,0 +1,3 @@
+# Everything that is built goes to one folder.
+[build]
+target-dir = "../../build/tests"

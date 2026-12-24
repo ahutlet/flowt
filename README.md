@@ -67,9 +67,8 @@ that is enough for:
 
 <p align="center"><img src="docs/chess.png" width="720" alt="A chess game in the browser, with what the engine thinks of each side"></p>
 
-The compiler is written twice: in Rust, and [in Flowt](compiler). The one in
-Flowt can build itself. For every program here both report the same mistakes and
-write the same code for LLVM, to the last byte.
+The largest program in Flowt is [its own compiler](compiler), with about 23,000
+lines. It builds itself.
 
 | Milestone | Adds | |
 |---|---|---|
@@ -104,7 +103,8 @@ on an Intel i5-1135G7. The target is to be within 10% of C.
 
 Flowt checks every list position and every whole number that could grow too
 large, and C checks neither. [benchmarks](benchmarks) has the programs and
-where the rest of the time goes. Run them with `cargo bench`.
+where the rest of the time goes. Run them with
+`cd tests/harness && cargo bench`.
 
 ## Agents
 
@@ -144,11 +144,11 @@ programs.
 
 ## Building
 
-To build Flowt itself you need [Rust](https://rustup.rs) 1.88 or newer:
+To build Flowt itself you need only clang:
 
 ```sh
-cargo build --release
-./target/release/flowt run examples/thermostat.flowt
+./build.sh
+./build/flowt run examples/thermostat.flowt
 ```
 
 | Command | Does |
@@ -186,32 +186,40 @@ has no item at some position, shows the same kind of error.
 
 ## The compiler
 
-Written in Rust with no dependencies. Each stage has its own module and its
-own data:
+Written in Flowt. Something has to build the first one, so
+[`compiler/starter.tar.gz`](compiler/starter.tar.gz) has an earlier compiler,
+already translated for clang. `./build.sh` builds that, uses it to build the
+compiler, and lets the new compiler build itself.
 
-| Stage | Module |
+Until version 0.4.0 the compiler was written in Rust. That one is in
+[`archive/`](archive) for a while, to compare the two.
+
+Each stage has its own files and its own data:
+
+| Stage | In `compiler/` |
 |---|---|
-| Library, in Flowt | `src/library.rs`, `library/` |
-| Lexer | `src/lexer.rs` |
-| Header pass | `src/headers.rs` |
-| Parser | `src/parser.rs` |
-| Type checker | `src/checker.rs`, `src/checker/` |
-| Ownership checker | `src/ownership.rs` |
-| Optimizer IR | `src/lower.rs`, `src/ir.rs` |
-| Range analysis | `src/ranges.rs` |
-| LLVM IR | `src/llvm.rs` |
-| Runtime, in C | `runtime/` |
-| Formatter and outline | `src/format.rs` |
-| Language server for editors | `src/language_server.rs` |
-| `flowt test` | `src/checker/tests.rs`, `src/testing.rs` |
+| Lexer | `lexer.flowt` |
+| Header pass | `headers.flowt` |
+| Parser | `parser.flowt`, `tree.flowt` |
+| Type checker | `checker.flowt`, `check_*.flowt`, `types.flowt` |
+| Ownership checker | `ownership.flowt`, `parallel.flowt` |
+| Small steps | `lower.flowt`, `steps.flowt` |
+| Range analysis and other optimizations | `ranges.flowt`, `inline.flowt`, `small_loops.flowt` |
+| LLVM IR | `llvm.flowt`, `llvm_*.flowt` |
+| Formatter and outline | `format.flowt` |
+| Language server for editors | `language_server.flowt` |
+| `flowt test` | `check_tests.flowt`, `testing.flowt` |
+
+The library is in `library/`, and what is written in C is in `runtime/`.
 
 ## Tests
 
 ```sh
-cargo test
+./test.sh
 ```
 
-The ones about `https://` need the program `openssl`.
+What runs them is a small tool in Rust, so this needs [Rust](https://rustup.rs) 1.88
+or newer. The ones about `https://` need the program `openssl`.
 
 Every example in the spec is a test, and so is every rule about what must be
 rejected. Each program in `tests/` that runs is run three ways: as `flowt run`
@@ -222,9 +230,9 @@ the same when it is.
 Other tests make their own programs. Some are full of lists and things that
 move around, and have to give the same answers as a separate interpreter. Some
 are full of math, to make sure that no check was removed that was needed. The
-compiler is also fed thousands of damaged programs, and may never crash.
-Decimal printing is compared with Rust's on about 1.1 million numbers, and the
-lexer in Flowt with the one in Rust on every program and 3,000 damaged ones.
+compiler is also fed thousands of damaged programs, and may never stop by
+itself. It builds itself, and what comes out has to write the same code again.
+Decimal printing is compared with Rust's on about 1.1 million numbers.
 
 ## How this was built
 

@@ -17,11 +17,13 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
 
+# The compiler is written in Flowt. build.sh needs only clang: it begins with the starter
+# in compiler/, and builds the compiler with itself. What runs the tests is a tool in Rust.
 jobs:
   test:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -32,30 +34,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Versions
-        run: rustc --version && clang --version
-      - run: cargo test
-
-  itself:
-    name: The compiler in Flowt
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    env:
-      FLOWT_LIBRARY: ${{ github.workspace }}/library
-      FLOWT_COMPILER: ${{ github.workspace }}/flowt
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: cargo build --release
-      - name: Build it, and build it again with itself
-        run: |
-          mkdir first
-          (cd first && ../target/release/flowt build ../compiler/flowt.flowt)
-          ./first/flowt build compiler/flowt.flowt
-      - name: Every test that starts "flowt" starts this one
-        run: >
-          cargo test --release --test programs --test commands --test testing
-          --test fix --test format --test foreign --test json --test database
-          --test network --test parallel --test chess --test language_server
-          --test random
+        run: clang --version && rustc --version
+      - run: ./build.sh
+      - run: ./test.sh
+      - run: build/flowt test examples
 
   editors:
     name: Editors
@@ -63,19 +45,16 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: cargo build --release
-      - run: tools/try_editors.sh target/release/flowt target/editors
+      - run: ./build.sh
+      - run: tools/try_editors.sh build/flowt build/editors
 
-  lint:
-    name: Lint, and the oldest Rust
+  format:
+    name: Format
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: cargo fmt --check
-      - run: cargo clippy --all-targets -- -D warnings
-      - name: Build with the Rust version in Cargo.toml
-        run: |
-          version=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
-          rustup toolchain install "$version" --profile minimal
-          cargo "+$version" build
+      - run: ./build.sh
+      - run: build/flowt fmt --check compiler library examples
+      - name: The tool that runs the tests
+        run: cd tests/harness && cargo fmt --check && cargo clippy --all-targets -- -D warnings

@@ -369,9 +369,22 @@ static void leave_no_traces(const char *program) {
     unsetenv("FLOWT_RUN_FOLDER");
 }
 
+/* "flowt run" says where the code of the program is, because the program itself
+ * is in a temporary folder. That isn't so for programs that this one starts. */
+char *flowt_folder_of_code;
+
+static void find_code(void) {
+    const char *folder = getenv("FLOWT_PROGRAM_FOLDER");
+    if (folder != NULL && *folder != '\0') {
+        flowt_folder_of_code = strdup(folder);
+        unsetenv("FLOWT_PROGRAM_FOLDER");
+    }
+}
+
 int main(int count, char **arguments) {
     flowt_argument_count = count;
     flowt_arguments_given = arguments;
+    find_code();
     if (count > 0) {
         leave_no_traces(arguments[0]);
     }

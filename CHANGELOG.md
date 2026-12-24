@@ -1,5 +1,24 @@
 # Changes
 
+## 0.5.0
+
+- **The compiler is written in Flowt now**, and builds itself. To build Flowt from its
+  source you need only clang. Installing works as before.
+- A thing or a choice can contain itself, which is how trees and lists of any kind are
+  written: `next: Chain or nothing`.
+- Files can use each other.
+- One call can change one part of a thing and use another: `feed changing farm.hens with
+  farm.corn`.
+- A function that changes something can stand alone on its line, also if it returns
+  something that nobody needs.
+- `flowt fix` puts parentheses where they were meant in more cases, and several errors say
+  something that works at once.
+- Web sites answer strange and slow requests more strictly.
+- Adding to a text in a field or a list is quick, also when it is long. So is building a
+  program with thousands of lines or long tables, and `items of list from a to b` far into a
+  list.
+- `\r` in a text is a carriage return.
+
 ## 0.4.0
 
 - Texts can go over several lines, between `"""` and `"""`. `flowt fix` mends the braces

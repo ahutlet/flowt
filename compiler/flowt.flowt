@@ -15,7 +15,7 @@ use "system.flowt"
 use "testing.flowt"
 use "tools.flowt"
 
-constant version = "0.4.0"
+constant version = "0.5.0"
 
 # The folder with the library, which is next to the compiler or above it.
 to library_folder returns Text
@@ -90,6 +90,8 @@ to chosen_sanitizer returns Sanitizer
 to do_command of words: List of Text returns Int or fails
     request = read_request words otherwise fail
     library = library_folder
+    if not (is_folder at library)
+        fail "Flowt needs its folders library and runtime beside it, and they aren't at {library}. Installing Flowt again brings them back."
     size = count of request.paths
     if request.command is "--help" or request.command is "help"
         say usage
@@ -112,8 +114,9 @@ to do_command of words: List of Text returns Int or fails
         if size is 1, folder = copy of request.paths[0]
         status = put_skills in folder from library otherwise fail
         return status
-    # This one is for work on the compiler: it writes the text for LLVM into a file.
-    is_llvm = request.command is "llvm" and size is 2
+    # This one is for work on the compiler: it writes the text for LLVM into a file, and
+    # into another one the part of the runtime that goes with it.
+    is_llvm = request.command is "llvm" and (size is 2 or size is 3)
     if size is not 1 and not is_llvm, fail "{usage}"
     if request.command is not in ["run", "build", "check", "fix", "outline"] and not is_llvm
         fail "There is no command {request.command}.\n\n{usage}"
@@ -152,6 +155,9 @@ to compile_file request: Request with library: Text returns Int or fails
     page = llvm_text_of machine
     if request.command is "llvm"
         save page to request.paths[1] otherwise fail
+        if count of request.paths is 3
+            runtime = runtime_for machine.program about false from "{library}/../runtime" otherwise fail
+            save runtime to request.paths[2] otherwise fail
         return 0
     if request.command is "run"
         status = run_program page from machine.program about path with tools by machine.options into request.for_program otherwise fail

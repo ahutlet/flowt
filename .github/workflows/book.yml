@@ -4,7 +4,7 @@ name: Book
 on:
   push:
     branches: [main]
-    paths: ["book/**", "docs/**", "library/**", "benchmarks/README.md", "editors/vscode/syntaxes/**", "src/diagnostic.rs", "tests/reject/**", "tests/stop/**", "tools/book_pages.py", CHANGELOG.md, SPEC.md, .github/workflows/book.yml]
+    paths: ["book/**", "docs/**", "library/**", "benchmarks/README.md", "editors/vscode/syntaxes/**", "compiler/codes.txt", "tests/reject/**", "tests/stop/**", "tools/book_pages.py", CHANGELOG.md, SPEC.md, .github/workflows/book.yml]
   pull_request:
     paths: ["book/**", "docs/**", "tools/book_pages.py", SPEC.md]
   workflow_dispatch:

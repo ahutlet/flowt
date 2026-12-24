@@ -1,0 +1,90 @@
+[package]
+name = "flowt-tests"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.88"
+license = "MIT"
+description = "Runs the test programs of Flowt with a compiler that is built already"
+publish = false
+autotests = false
+autobenches = false
+
+[lib]
+path = "lib.rs"
+
+[[test]]
+name = "book"
+path = "book.rs"
+
+[[test]]
+name = "chess"
+path = "chess.rs"
+
+[[test]]
+name = "commands"
+path = "commands.rs"
+
+[[test]]
+name = "compiler"
+path = "compiler.rs"
+
+[[test]]
+name = "database"
+path = "database.rs"
+
+[[test]]
+name = "editor"
+path = "editor.rs"
+
+[[test]]
+name = "fix"
+path = "fix.rs"
+
+[[test]]
+name = "foreign"
+path = "foreign.rs"
+
+[[test]]
+name = "format"
+path = "format.rs"
+
+[[test]]
+name = "json"
+path = "json.rs"
+
+[[test]]
+name = "language_server"
+path = "language_server.rs"
+
+[[test]]
+name = "mangled"
+path = "mangled.rs"
+
+[[test]]
+name = "network"
+path = "network.rs"
+
+[[test]]
+name = "parallel"
+path = "parallel.rs"
+
+[[test]]
+name = "programs"
+path = "programs.rs"
+
+[[test]]
+name = "random"
+path = "random.rs"
+
+[[test]]
+name = "runtime"
+path = "runtime.rs"
+
+[[test]]
+name = "testing"
+path = "testing.rs"
+
+[[bench]]
+name = "speed"
+path = "speed.rs"
+harness = false

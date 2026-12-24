@@ -12,3 +12,7 @@ runtime/sqlite/sqlite3.c linguist-vendored -diff
 editors/tree-sitter-flowt/src/parser.c linguist-generated -diff
 editors/tree-sitter-flowt/src/*.json linguist-generated
 editors/tree-sitter-flowt/src/tree_sitter/** linguist-vendored
+
+# The compiler as it was in Rust, and the starter that builds the first one.
+archive/** linguist-vendored
+compiler/starter.tar.gz binary linguist-generated

@@ -3,7 +3,7 @@
     python3 tools/book_pages.py
 
 The library page comes from library/, and the page with all errors from
-src/diagnostic.rs and the programs in tests/reject/. CI checks that both are up
+compiler/codes.txt and the programs in tests/reject/. CI checks that both are up
 to date.
 """
 
@@ -122,8 +122,8 @@ GROUPS = {
 
 
 def errors():
-    source = (ROOT / "src/diagnostic.rs").read_text()
-    codes = re.findall(r"((?:    /// .*\n)+)    (E\d{4}),", source)
+    source = (ROOT / "compiler/codes.txt").read_text()
+    codes = re.findall(r"(?m)^(E\d{4})  (.+)$", source)
     examples = {}
     paths = sorted((ROOT / "tests/reject").glob("*.err")) + sorted((ROOT / "tests/stop").glob("*.err"))
     # Every test that failed ends with an empty line.
@@ -149,14 +149,13 @@ def errors():
         "",
     ]
     group = None
-    for about, code in codes:
+    for code, about in codes:
         if code[:3] != group and code[:3] in GROUPS:
             group = code[:3]
             out += [f"## {GROUPS[group]}", ""]
         elif group is None:
             group = "E01"
             out += [f"## {GROUPS[group]}", ""]
-        about = " ".join(line.strip().removeprefix("///").strip() for line in about.splitlines())
         out += [f"### {code}", "", escaped(about), ""]
         if code in examples:
             out += ["```text", examples[code], "```", ""]
