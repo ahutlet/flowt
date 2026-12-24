@@ -79,11 +79,11 @@ Fix: write \\ to show a backslash.
 `{}` used wrongly in text.
 
 ```text
-E0107 long_text_braces.flowt line 9
-        }
-        ^
-This } has no { before it.
-Fix: write }} to show a brace in text.
+E0107 long_text_braces.flowt line 7
+        p {
+          ^
+This { is never closed.
+Fix: add } after the value, or write {{ to show a brace.
 ```
 
 ### E0108

@@ -48,17 +48,52 @@ to is_arrow place: Int in reader: Reader returns Bool
     return place > 0 and (symbol_at (place - 1) in reader) is "-"
 
 # With ( ) around it, unless it is only one name, text, number or place in a list.
-to single words: Text returns Text
+public to single words: Text returns Text
+    if is_single words, return copy of words
+    return "({words})"
+
+to is_single words: Text returns Bool
     depth = 0
     in_text = false
-    for i, letter in words
+    for i, letter in letters of words
+        if letter is "\""
+            # Two texts in a row are no single value.
+            if not in_text and i > 0 and depth is 0, return false
+            in_text = not in_text
+        else if in_text
+            continue
+        else if letter is "(" or letter is "["
+            # "(a) + (b)" starts and ends with one too.
+            if i is 0 and letter is "(", return false
+            depth = depth + 1
+        else if letter is ")" or letter is "]"
+            depth = depth - 1
+        else if depth is 0 and not (is_letter letter or is_digit letter or letter is "_" or letter is ".")
+            return false
+    return true
+
+# The amount of "total += amount", for the end of "total = total + amount".
+public to added_amount words: Text returns Text
+    depth = 0
+    in_text = false
+    for i, letter in letters of words
         if letter is "\"", in_text = not in_text
         if in_text, continue
         if letter is "(" or letter is "[", depth = depth + 1
         if letter is ")" or letter is "]", depth = depth - 1
-        if depth is 0 and (letter is " " or (letter is "-" and i is 0))
+        # A text would get the parts of a sum one after the other.
+        if depth is 0 and i > 0 and (letter is "+" or letter is "-")
             return "({words})"
     return copy of words
+
+# These words in a place where others were, apart from what touches them.
+public to apart words: Text at span: Span in letters: List of Text returns Text
+    new = copy of words
+    if span.start > 0
+        if not (letters[span.start - 1] is in [" ", "\n", "("]), new = " {new}"
+    if span.end < count of letters
+        if not (letters[span.end] is in [" ", "\n", ")"]), new = "{new} "
+    return new
 
 # A value as a text, if it can stand between braces.
 to as_text words: Text returns Text or nothing
@@ -109,13 +144,42 @@ public to counting_words inside: Text returns Text or nothing
     step = replace " " with "" in parts[2]
     if not (step is in ["{name}++", "++{name}", "{name}+=1", "{name}={name}+1"])
         return nothing
-    until = trimmed of parts[1]
-    if starts until with "{name} <= "
-        return "{name} in {trimmed of stored[1]} to {rest of until from (length of name + 4)}"
-    if not (starts until with "{name} < "), return nothing
-    range = range_words [trimmed of stored[1], rest of until from (length of name + 3)]
+    until = replace " <" with "<" in (trimmed of parts[1])
+    if starts until with "{name}<="
+        return "{name} in {trimmed of stored[1]} to {trimmed of (rest of until from (length of name + 2))}"
+    if not (starts until with "{name}<"), return nothing
+    range = range_words [trimmed of stored[1], trimmed of (rest of until from (length of name + 1))]
     if range is nothing, return nothing
     return "{name} in {range}"
+
+# Whether the lines of a loop change this name, or what is in it. Then other languages look at
+# its end again in each round.
+public to is_changed name: Text in body: Text returns Bool
+    for line in lines of body
+        plain = replace " " with "" in line
+        place = place of name in plain
+        if place is nothing, continue
+        if "changing {name}" is in line, return true
+        after = rest of plain from (place + length of name)
+        if starts after with "=" and not (starts after with "=="), return true
+        for mark in ["+=", "-=", "*=", "/=", "%=", "++", "--", ":="]
+            if starts after with mark, return true
+        if starts after with "."
+            for word in ["push", "pop", "shift", "unshift", "splice", "append", "insert", "remove", "clear", "extend", "add", "delete"]
+                if starts after with ".{word}(", return true
+    return false
+
+# The names in a piece of a program.
+public to names_in_words words: Text returns List of Text
+    names: List of Text = []
+    name = ""
+    for letter in letters of "{words} "
+        if is_letter letter or letter is "_" or (is_digit letter and name is not "")
+            name = "{name}{letter}"
+            continue
+        if name is not "", add copy of name to changing names
+        name = ""
+    return names
 
 # "const hen of hens" and "Hen hen : hens", as "hen in hens". With "in" it would be about
 # positions in JavaScript.
@@ -164,7 +228,6 @@ to bare_method word: Text from source: Text returns Text or nothing
     if word is in ["clone", "copy", "to_owned"], return "copy of {own}"
     if word is "keys", return "keys of {own}"
     if word is "values", return "values of {own}"
-    if word is in ["items", "entries", "iter"], return copy of source
     if word is "sort", return "sort changing {source}"
     if word is "pop"
         return "remove at (count of {own} - 1) from changing {source}"
@@ -246,6 +309,31 @@ to is_alone span: Span in sources: Sources returns Bool
         return true
     return letters.word is in ["print", "return", "in", "if", "while", "and", "or", "not"]
 
+# Whether this is what a loop with two names goes through.
+to has_two_names value: Span in reader: Reader returns Bool
+    for i, token in reader.tokens
+        if token.span.start is value.start and token.span.file is value.file
+            return is_after_two i in reader
+    return false
+
+# "for i, name in" right before this token.
+to is_after_two place: Int in reader: Reader returns Bool
+    if place < 5, return false
+    if (word_at (place - 1) in reader) is not "in", return false
+    return (symbol_at (place - 3) in reader) is "," and (word_at (place - 5) in reader) is "for"
+
+# Whether a name gets a map somewhere in this file, where "for i, x in it" has other meanings.
+to holds_map name: Text in reader: Reader returns Bool
+    for i in 0 to count of reader.tokens - 5
+        if (name_at i in reader) is not name, continue
+        next = symbol_at (i + 1) in reader
+        if next is ":"
+            kind = lowercase of "{type_at (i + 2) in reader}{name_at (i + 2) in reader}"
+            if kind is in ["map", "dict", "set"], return true
+        if next is "=" and (symbol_at (i + 2) in reader) is "[" and (symbol_at (i + 4) in reader) is ":"
+            return true
+    return false
+
 # The error for a method, such as "names.sort()". What comes before the dot is at `value`.
 public to explain_method name: Named about value: Span in reader: Reader returns Report
     source = source_of value in reader.sources
@@ -253,6 +341,10 @@ public to explain_method name: Named about value: Span in reader: Reader returns
     given = given_at reader.place in reader with false
     if given is not nothing
         words = method_words name.text from source with given.parts
+        # "for name, age in ages.items()". With one name it would be a pair.
+        if name.text is "items" and count of given.parts is 0 and has_two_names value in reader
+            words = copy of source
+        if source is "math", words = call_words name.text with given.parts
         if source is "console" and name.text is in ["log", "info", "error", "warn", "debug"]
             shown = together given.parts
             if count of given.parts is 1, shown = copy of given.parts[0]
@@ -265,10 +357,16 @@ public to explain_method name: Named about value: Span in reader: Reader returns
     if given is not nothing and name.text is "replace"
         if count of given.parts is 2
             fix = "write \"replace {single given.parts[0]} with {single given.parts[1]} in {single source}\". That changes all of them."
-    else if name.text is in ["append", "push", "add", "insert"]
+    else if name.text is "insert"
+        fix = "\"add _ to changing {source}\" puts it at the end. For another place, make a new list in a loop."
+    else if name.text is in ["append", "push", "add"]
         fix = "write \"add _ to changing {source}\"."
-    else if name.text is in ["pop", "remove", "delete"]
+    else if name.text is "remove"
+        fix = "write \"remove at 0 from changing {source}\" with its position in a list, or \"remove _ from changing {source}\" for a set."
+    else if name.text is in ["pop", "delete"]
         fix = "write \"remove at _ from changing {source}\"."
+    else if name.text is "count" and given is not nothing
+        fix = "go through {source} with \"for\", and count the ones that you want."
     else if name.text is in ["count", "len", "length", "size"]
         fix = "write \"count of {source}\"."
     else if number is not nothing
@@ -322,14 +420,72 @@ public to explain_foreign_call name: Text at start: Span in reader: Reader retur
     if name is "range" and in_loop
         words = range_words given.parts
     else if name is "enumerate" and in_loop and count of given.parts is 1
-        words = copy of given.parts[0]
+        if is_after_two reader.place in reader and not (holds_map given.parts[0] in reader)
+            words = copy of given.parts[0]
     else
         words = call_words name with given.parts
     if words is nothing, return nothing
     whole = Span(file: start.file, start: start.start, end: given.end)
     return Report(code: "E0218", span: start, message: "There is no function called {name}.", fix: "write \"{words}\".", edits: [replacing whole with words in reader.sources])
 
-constant usual_words = ["of", "with", "by"]
+# "Math.max(3, 9)", at "Math".
+public to explain_math reader: Reader returns Report
+    start = span_here reader
+    name = name_at (reader.place + 2) in reader
+    given = given_at (reader.place + 3) in reader with false
+    message = "Flowt has no Math."
+    if given is not nothing
+        words = call_words name with given.parts
+        if words is not nothing
+            whole = Span(file: start.file, start: start.start, end: given.end)
+            return Report(code: "E0110", span: start, message: give message, fix: "write \"{words}\".", edits: [replacing whole with words in reader.sources])
+    return Report(code: "E0110", span: start, message: give message, fix: "write the calculation itself, or a function of your own.")
+
+# Whether a name has a value from a line around this one, going out to where its function
+# starts. In other languages "let" makes another one inside of a block.
+public to has_outer_value name: Text at place: Span in sources: Sources returns Bool
+    page = part_before place in sources
+    lines = lines of page
+    # The one that this is on only has spaces so far, if anything.
+    level = 0
+    nearest = 1
+    if not (ends page with "\n")
+        if count of lines is 0, return false
+        level = length of lines[count of lines - 1]
+        nearest = 2
+    for i in nearest to count of lines
+        line = copy of lines[count of lines - i]
+        plain = trimmed of line
+        if plain is "", continue
+        own = (length of line) - length of (trimmed of "{line}.") + 1
+        if own > level, continue
+        # A function or a loop that ended above this isn't around it.
+        is_around = own < level
+        level = own
+        first = words of (replace "(" with " " in plain)
+        starts_function = first[0] is in ["to", "def", "fn", "func", "function", "public"]
+        is_counted = is_around and first[0] is "for" and name is in first
+        if stores name in plain or is_counted, return true
+        if is_around and starts_function
+            clean = replace "," with " " in (replace ":" with " " in (replace ")" with " " in (replace "(" with " " in plain)))
+            return name is in words of clean
+    return false
+
+# All that is written before a place, in its file.
+to part_before place: Span in sources: Sources returns Text
+    out: List of Text = []
+    for i in 0 to place.start - 1
+        add copy of sources.files[place.file].letters[i] to changing out
+    return joined from out with ""
+
+# Whether a line gives this name a value.
+to stores name: Text in line: Text returns Bool
+    plain = bare_name line
+    if not (starts plain with name), return false
+    after = trimmed of (rest of plain from (length of name))
+    return (starts after with "=" and not (starts after with "==")) or starts after with ":"
+
+constant usual_words = ["of", "with", "by", "from", "to", "about"]
 
 # "(width, height)" in the first line of a function, with words in place of the brackets.
 public to header_words at open: Int in reader: Reader returns Edit or nothing

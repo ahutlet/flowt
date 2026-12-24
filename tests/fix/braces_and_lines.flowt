@@ -1,0 +1,20 @@
+let open = false;
+if (open) {
+  console.log("open");
+}
+  console.log("always");
+let t = 5;
+if (t > 10) {
+console.log("a");
+}
+console.log("b");
+for(let i=0;i<3;i++){
+    if (i == 1) continue;
+    console.log(i);
+}
+function area(width, height, times, less) {
+  if (times < 0) { return 0; }
+  return width * height * times - less;
+}
+console.log(area(2, 3, 4, 1));
+console.log(Math.max(3, 9));

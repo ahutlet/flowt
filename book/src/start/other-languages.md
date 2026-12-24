@@ -62,6 +62,20 @@ is an error that says what to do:
 - **Words that mean different things elsewhere**, such as `replace`, which
   changes one place in some languages and all of them in others.
 
+## The same words, another meaning
+
+These look right in both, so nothing tells you about them:
+
+| | Elsewhere | In Flowt |
+|---|---|---|
+| `b = a` with a thing | Python and JavaScript have one thing with two names | there are two, and changing one leaves the other. For lists Flowt asks you to say `copy of` or `give` |
+| `-7 // 2` and `-7 % 3` | -4 and 2 in Python | -3 and -1, as in C |
+| `prices.sort()` | JavaScript sorts numbers as if they were words: 10, 100, 9 | by size: 9, 10, 100 |
+| `"Dear {name}"` | only a value with an `f` before it, or `${name}` | always the value. Write `{{` and `}}` to show braces |
+| `2.5` without decimals | Python rounds to the even number, 2 | 3 |
+| `100 // people` | a comment in JavaScript | a division. Comments start with `#` |
+| very large whole numbers | Python has no end | an `Int` ends at about 9 times 10 to the power of 18, and then the program stops with an error |
+
 ## What has another name
 
 | Elsewhere | In Flowt |

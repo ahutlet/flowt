@@ -1,0 +1,35 @@
+# Math without spaces, and other places where a careless change would mean something else.
+to twice(n: int) -> int:
+    return n * 2
+
+to shout(s: str) -> str:
+    return s + "!"
+
+x = 5
+print(twice(x+1))
+print(twice(-x))
+print(shout("hey"+"a"))
+total = 100
+a = 10
+b = 3
+total -= a-b
+print(total)
+total *= 1 + 1;
+part = 100.0
+part /= 10.0/5.0
+print(part)
+line = "Total: "
+line += a + b
+print(line)
+if x==5 and a!=4:
+    print("equal")
+names = ["Ann"]
+if "Bo" not in names:
+    print("no Bo")
+for i, name in enumerate(names):
+    print(i, name)
+def main():
+    print("main")
+main()
+cost = 10; // for each of them
+print(cost)

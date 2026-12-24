@@ -674,6 +674,45 @@ fn fix_leaves_decisions_to_you() {
             "E0111",
             "hens = [\"a\"]\nfor (const x in hens)\n    print x\n",
         ),
+        // These look mechanical, and would mean something else after that.
+        ("E0101", "ages = {}\nprint ages\n"),
+        ("E0101", "milk = \"m\"\nprices = {milk: 2}\nprint prices\n"),
+        (
+            "E0111",
+            "x = 1\nif x > 0\n    let x = 2\n    print x\nprint x\n",
+        ),
+        (
+            "E0218",
+            "ages = [\"Ann\": 41]\nfor i, name in enumerate(ages)\n    print name\n",
+        ),
+        (
+            "E0218",
+            "names = [\"Ann\"]\nfor pair in enumerate(names)\n    print pair\n",
+        ),
+        (
+            "E0121",
+            "ages = [\"Ann\": 41]\nfor entry in ages.items()\n    print entry\n",
+        ),
+        (
+            "E0111",
+            "n = 6\nfor (let i = 0; i < n; i++)\n    n = n - 1\n    print i\n",
+        ),
+        (
+            "E0111",
+            "todo = [1]\nfor (let i = 0; i < todo.length; i++)\n    if i < 3, add i to changing todo\nprint todo\n",
+        ),
+        ("E0107", "n = 7\nprint \"{n:5}|\"\n"),
+        ("E0107", "name = \"Bo\"\nprint \"Hello name}!\"\n"),
+        (
+            "E0246",
+            "stock = [\"hay\": 0]\nleft = stock[\"hay\"]\nif left, print \"in stock\"\n",
+        ),
+        ("E0101", "name = \"Bo\"\nprint \"{name!r}\"\n"),
+        ("E0121", "numbers = [1, 1, 2]\nprint numbers.count(1)\n"),
+        (
+            "E0121",
+            "numbers = [1, 1, 2]\nnumbers.insert(0, 9)\nprint numbers\n",
+        ),
         // What should happen without the file?
         (
             "E0249",

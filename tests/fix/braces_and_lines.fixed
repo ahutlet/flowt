@@ -1,0 +1,16 @@
+open = false
+if (open), print "open"
+print "always"
+t = 5
+if (t > 10), print "a"
+print "b"
+for i in 0 to 2
+    if (i is 1), continue
+    print i
+
+to area of width with height by times from less
+    if (times < 0), return 0
+    return width * height * times - less
+
+print area of 2 with 3 by 4 from 1
+print largest of [3, 9]

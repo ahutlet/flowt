@@ -7,6 +7,7 @@ use "headers.flowt"
 use "lexer.flowt"
 use "names.flowt"
 use "reader.flowt"
+use "similar.flowt"
 use "source.flowt"
 use "tree.flowt"
 use "written_types.flowt"
@@ -624,7 +625,14 @@ to read_other_name name: Text in changing reader: Reader returns StatementKind o
         note Report(code: "E0117", span: start, message: "Flowt has no \"{name}\".", fix: "write \"else if\".", edits: [WriteEdit(span: start, words: "else if")]) in changing reader
         fail "reported"
     if name is in ["let", "var", "const", "set"] and next_name is not ""
-        note Report(code: "E0111", span: start, message: "Storing a value doesn't need \"{name}\".", fix: "leave it out: \"x = 5\".", edits: [leave_out reader.place in reader]) in changing reader
+        fix = "leave it out: \"x = 5\"."
+        edits: List of Edit = []
+        if has_outer_value next_name at start in reader.sources
+            # There it would be another one, and here it is the same.
+            fix = "leave it out to change the {next_name} above, or use another name for a new one."
+        else
+            add (leave_out reader.place in reader) to changing edits
+        note Report(code: "E0111", span: start, message: "Storing a value doesn't need \"{name}\".", fix: give fix, edits: give edits) in changing reader
         fail "reported"
     next_ends = (word_at next in reader) is not "" or next_is_symbol or reader.tokens[next].kind is NewLine
     if name is "import" and next_name is not "" and has_part next_name in reader.sources
@@ -1032,6 +1040,27 @@ to is_print_line reader: Reader returns Bool
         if (word_at place in reader) is "print", return true
     return false
 
+# "main()", for a function that is given nothing.
+to empty_brackets name: Text at open: Int in reader: Reader returns Report
+    both = join of (span_at open in reader) to (span_at (open + 1) in reader)
+    return Report(code: "E0121", span: both, message: "{name} needs nothing, so there are no ( ) after it.", fix: "leave them out.", edits: [WriteEdit(span: both, words: "")])
+
+to starts_action place: Int in reader: Reader returns Bool
+    if (word_at place in reader) is in ["return", "break", "continue", "fail", "print"]
+        return true
+    return (name_at place in reader) is not "" and (symbol_at (place + 1) in reader) is "="
+
+# Whether this line is an "if" with everything before this place in ( ).
+to is_after_question reader: Reader returns Bool
+    if (symbol_at (reader.place - 1) in reader) is not ")", return false
+    first = reader.place - 1
+    while first > 0
+        if is_line_end_at (first - 1) in reader or reader.tokens[first - 1].kind is Indent
+            break
+        if reader.tokens[first - 1].kind is Outdent, break
+        first = first - 1
+    return (word_at first in reader) is "if" and (symbol_at (first + 1) in reader) is "("
+
 # Words between two values that Flowt has another way to say.
 to habit_between name: Text at span: Span in reader: Reader returns Report or nothing
     message = "{name} doesn't belong here: the line was already complete before it."
@@ -1058,6 +1087,13 @@ to left_over about complete: Text in reader: Reader returns Report
         return Report(code: "E0111", span: span, message: "= only stores a value, so it can't be used to compare.", fix: "write \"is\" to compare.")
     if word is "else"
         return Report(code: "E0130", span: span, message: "\"else\" only goes with \"if\".", fix: "write \"otherwise\" for a value to use instead.")
+    if word is "not" and (word_at (here + 1) in reader) is "in"
+        both = join of span to (span_at (here + 1) in reader)
+        return Report(code: "E0111", span: both, message: "\"in\" needs an \"is\" before it to look for a value.", fix: "write \"is not in\".", edits: [WriteEdit(span: both, words: "is not in")])
+    if starts_action here in reader and is_after_question reader
+        end = span_at (here - 1) in reader
+        gap = Span(file: end.file, start: end.end, end: end.end)
+        return Report(code: "E0111", span: span, message: "A comma goes between a question and what to do.", fix: "write it like \"if x > 5, print x\".", edits: [WriteEdit(span: gap, words: ",")])
     if (name_at here in reader) is "then"
         rest = here + 1
         if reader.tokens[rest].kind is NewLine
@@ -1071,6 +1107,9 @@ to left_over about complete: Text in reader: Reader returns Report
     missing = unknown_before reader
     if missing is not nothing, return missing
     before = function_before reader
+    if before is not nothing and symbol is "(" and (symbol_at (here + 1) in reader) is ")"
+        if count of reader.headers.list[before].parameters is 0
+            return empty_brackets reader.headers.list[before].name at here in reader
     if before is not nothing
         return wrong_connector reader.headers.list[before] with (first_connector of reader.headers.list[before]) in reader
     if calls_unknown reader
@@ -1411,9 +1450,9 @@ to compare_operator in changing reader: Reader returns Operator or nothing
     symbol = symbol_at reader.place in reader
     compare = Is
     if symbol is "=="
-        add Report(code: "E0108", span: span, message: "Flowt compares with a word: = only ever stores a value.", fix: "write \"is\" instead of \"==\".", edits: [WriteEdit(span: span, words: "is")]) to changing reader.reports
+        add Report(code: "E0108", span: span, message: "Flowt compares with a word: = only ever stores a value.", fix: "write \"is\" instead of \"==\".", edits: [WriteEdit(span: span, words: (apart "is" at span in reader.sources.files[span.file].letters))]) to changing reader.reports
     else if symbol is "!="
-        add Report(code: "E0108", span: span, message: "Flowt compares with words: = only ever stores a value.", fix: "write \"is not\" instead of \"!=\".", edits: [WriteEdit(span: span, words: "is not")]) to changing reader.reports
+        add Report(code: "E0108", span: span, message: "Flowt compares with words: = only ever stores a value.", fix: "write \"is not\" instead of \"!=\".", edits: [WriteEdit(span: span, words: (apart "is not" at span in reader.sources.files[span.file].letters))]) to changing reader.reports
         compare = IsNot
     else if symbol is "<"
         compare = Less
@@ -1634,6 +1673,12 @@ to check_mode of header: Int at parameter: Int in changing reader: Reader return
     report = Report(code: "E0121", span: span, message: "{name} only looks at what comes here and doesn't change it.", fix: "leave out \"changing\".")
     if mode is Change
         report.message = "{name} changes what comes here, and Flowt always says so with the word \"changing\"."
+        is_typo = (name_at (reader.place + 1) in reader) is not "" and (similar_to (name_at reader.place in reader) in ["changing"]) is not nothing
+        if is_typo
+            report.fix = "write \"changing\" in place of {value}."
+            report.edits = [WriteEdit(span: span, words: "changing")]
+            note give report in changing reader
+            fail "reported"
         report.fix = "write \"changing\" before {value}."
         if is_word "give" in reader
             report.fix = "write \"changing\" instead of \"give\"."
@@ -1797,6 +1842,10 @@ to explain_brackets about name: Text in changing reader: Reader
     if number is not nothing
         if count of reader.headers.list[number].parameters > 0
             note (explain_known_call reader.headers.list[number] at start in reader) in changing reader
+            return
+        next = reader.place + 1
+        if (symbol_at (next + 1) in reader) is ")"
+            note (empty_brackets name at next in reader) in changing reader
             return
     habit = explain_foreign_call name at start in reader
     if habit is not nothing
@@ -2074,6 +2123,8 @@ to explain_missing_value in changing reader: Reader
         note Report(code: "E0110", span: span, message: "{name} is written with a small letter in Flowt.", fix: "write {small of name}.", edits: [WriteEdit(span: span, words: small of name)]) in changing reader
     else if name is not "" and is_next_word "from" in reader
         note Report(code: "E0111", span: span, message: "Only a number can be read from a text, and {name} isn't a type of number.", fix: "write it like \"Int from line\".") in changing reader
+    else if name is "Math" and is_next_symbol "." in reader
+        note (explain_math reader) in changing reader
     else if name is in reader.headers.broken
         # The error about its choice says it.
         return

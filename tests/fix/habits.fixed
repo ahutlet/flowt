@@ -31,8 +31,6 @@ to shout of words: Text returns Text
 
 print half of size
 print shout of "hey"
-found = ages["Ann"]
-if found is not nothing, print found
 count_so_far = 7
 count_so_far = count_so_far // 2
 if size is 3, count_so_far = count_so_far % 2

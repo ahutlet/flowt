@@ -90,11 +90,15 @@ to stage_of code: Text returns Int
 public to fixed page: Text at path: Text with library: Text returns Fixed or fails
     state = try_page page at path with library otherwise fail
     for i in 1 to most_changes
+        whole = next_trial state at path with library about true
+        if whole is not nothing
+            state = give whole
+            continue
         many = next_trials state at path with library
         if many is not nothing
             state = give many
             continue
-        next = next_trial state at path with library
+        next = next_trial state at path with library about false
         if next is nothing, break
         state = give next
     if state.page is not page
@@ -123,14 +127,18 @@ to without_print_brackets page: Text from old: Text in file: Int returns Text
         while counted < token.span.start
             if letters[counted] is "\n", line = line + 1
             counted = counted + 1
-        if line is not in changed, continue
+        open = i + 1
+        # Nobody who writes Flowt leaves out the space.
+        touches = false
+        if open < count of lexed.tokens
+            touches = lexed.tokens[open].span.start is token.span.end
+        if line is not in changed and not touches, continue
         close = closing_bracket (i + 1) in lexed.tokens
         if close is nothing, continue
         after = close + 1
         if after < count of lexed.tokens
             if lexed.tokens[after].kind is not NewLine and lexed.tokens[after].kind is not End
                 continue
-        open = i + 1
         out[lexed.tokens[open].span.start] = " "
         out[lexed.tokens[close].span.start] = ""
     return joined from out with ""
@@ -218,10 +226,17 @@ to next_trials state: Trial at path: Text with library: Text returns Trial or no
                 return nothing
     return new
 
+# Whether this gives the whole program another shape. That comes first, because the other
+# changes can depend on what belongs where.
+to is_about_all edit: Edit returns Bool
+    if edit is not WriteEdit, return false
+    return edit.span.start is 0 and "\n" is in edit.words
+
 # The program after the first change that helps.
-to next_trial state: Trial at path: Text with library: Text returns Trial or nothing
+to next_trial state: Trial at path: Text with library: Text about whole: Bool returns Trial or nothing
     for error in state.left
         for edit in error.edits
+            if whole and not (is_about_all edit), continue
             page = changed_page state.page by edit in state.file
             if page is nothing, continue
             next = try_page page at path with library otherwise return nothing

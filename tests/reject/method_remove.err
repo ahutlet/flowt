@@ -7,7 +7,7 @@ E0121 tests/reject/method_remove.flowt line 7
     names.remove(0)
           ^^^^^^
 Functions aren't called with a dot. A dot only reads a field.
-Fix: write "remove at _ from changing names".
+Fix: write "remove at 0 from changing names" with its position in a list, or "remove _ from changing names" for a set.
 E0218 tests/reject/method_remove.flowt line 8
     del names[0]
     ^^^

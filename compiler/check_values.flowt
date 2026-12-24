@@ -700,6 +700,13 @@ to wrong_built_in name: Text about wanted: Text by value: Typed with world: Worl
     report = Report(code: "E0223", span: value.span, message: "\"{name} of\" needs {wanted}, but this is {described value.type in checker.types}.")
     if name is "count" and value.type is text_type
         report.fix = "write \"length of {as_argument value.span in world.sources}\" to count its letters, which needs \"use text\"."
+        # The word is right before it.
+        near = letters_near value.span in world.sources
+        start = value.span.start - 9
+        if near.word is "of" and start >= 0
+            before = Span(file: value.span.file, start: start, end: value.span.start)
+            if (source_of before in world.sources) is "count of "
+                report.edits = [WriteEdit(span: before, words: "length of ")]
     add_error give report in changing checker
 
 # "Float of n"

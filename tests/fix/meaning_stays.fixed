@@ -1,0 +1,35 @@
+# Math without spaces, and other places where a careless change would mean something else.
+to twice of n: Int returns Int
+    return n * 2
+
+to shout of s: Text returns Text
+    return "{s}!"
+
+x = 5
+print twice of (x + 1)
+print twice of (-x)
+print shout of "heya"
+total = 100
+a = 10
+b = 3
+total = total - (a - b)
+print total
+total = total * (1 + 1)
+part = 100.0
+part = part / (10.0 / 5.0)
+print part
+line = "Total: "
+line = "{line}{a + b}"
+print line
+if x is 5 and a is not 4, print "equal"
+names = ["Ann"]
+if "Bo" is not in names, print "no Bo"
+for i, name in names
+    print "{i} {name}"
+
+to main
+    print "main"
+
+main
+cost = 10  # for each of them
+print cost

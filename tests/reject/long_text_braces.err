@@ -7,7 +7,7 @@ E0107 tests/reject/long_text_braces.flowt line 9
         }
         ^
 This } has no { before it.
-Fix: write }} to show a brace in text.
+Fix: write { before the value that it ends, or }} to show a brace in text.
 E0107 tests/reject/long_text_braces.flowt line 10
         h1 { margin: 0; color: blue }
            ^^^^^^^^^^^^^^^^^^^^^^^^^^

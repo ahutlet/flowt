@@ -2,7 +2,7 @@ E0101 tests/reject/habits_two_meanings.flowt line 5
     seen = {1, 2}
            ^
 Flowt doesn't use { here.
-Fix: put [ and ] around a list, a set or a map: "[1, 2]" or "["a": 1]".
+Fix: put [ and ] around a list, a set or a map: "[1, 2]" or "["a": 1]". An empty one needs its type: "ages: Map of Text to Int = []".
 E0121 tests/reject/habits_two_meanings.flowt line 6
     line = "a b a".replace("a", "c")
                    ^^^^^^^

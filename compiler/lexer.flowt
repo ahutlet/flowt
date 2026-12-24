@@ -3,6 +3,7 @@
 # in Rust, and tests/lexer.rs checks that both agree on every test program.
 
 use text
+use "braces.flowt"
 use "errors.flowt"
 use "habits.flowt"
 use "source.flowt"
@@ -106,6 +107,8 @@ thing Lexer
     # How many braces are open around this position.
     inserts: Int = 0
     is_broken: Bool = false
+    # Whether it has met a brace around a block.
+    has_seen_brace: Bool = false
 
 # The tokens of the file with this number.
 public to tokens_of take page: List of Text in file: Int returns Lexed
@@ -409,7 +412,7 @@ to read_token in changing lexer: Lexer returns nothing or fails
             if equal is "!==", words = "is not"
             explain "E0101" from start to lexer.position with "Flowt doesn't use {equal} here." by "write \"{words}\" to compare." in changing lexer otherwise
                 span = Span(file: lexer.file, start: start, end: start + 3)
-                add_edit WriteEdit(span: span, words: give words) to changing lexer
+                add_edit WriteEdit(span: span, words: (apart words at span in lexer.letters)) to changing lexer
                 fail "reported"
     for update in updates
         if is_here update in lexer
@@ -516,20 +519,31 @@ to explain_symbol i: Int in changing lexer: Lexer returns nothing or fails
             words = " {words otherwise ""}"
         if not (is_here " " in lexer), words = "{words otherwise ""} "
     else if symbol is "!"
-        words = "not "
+        # "name!" has another meaning.
+        is_behind = false
+        if start > 0
+            before = copy of lexer.letters[start - 1]
+            is_behind = is_letter before or is_digit before or before is "_"
+        if not is_behind, words = "not "
     else if symbol is ";"
         next = end
         while next < count of lexer.letters and is_space lexer.letters[next]
             next = next + 1
         if is_line_end at next in lexer
             words = ""
+        else if next + 1 < count of lexer.letters and (source from next to (next + 2) in lexer) is "//"
+            # What comes after it is a comment.
+            words = "  #"
+            end = next + 2
         else
             loop = counting_loop at start in lexer
             if loop is not nothing
                 from_here = loop.span.start
                 end = loop.span.end
                 words = copy of loop.words
-                fix = "write \"for {loop.words}\"."
+                fix = "write \"for {trimmed of loop.words}\"."
+            else if starts_loop start in lexer
+                fix = "write it like \"for i in 0 to 9\", or with \"while\" if it doesn't count one by one to an end that stays the same."
     else if symbol is "`"
         close = end
         while not (is_line_end at close in lexer)
@@ -544,25 +558,63 @@ to explain_symbol i: Int in changing lexer: Lexer returns nothing or fails
         text = quoted_from start in lexer
         if text is not nothing
             words = "\"{text}\""
-            end = start + (length of text) + 2
+            end = start + 1
+            while lexer.letters[end] is not "'"
+                end = end + 1
+            end = end + 1
     else if symbol is "{{" and is_value_next lexer
-        fix = "put [ and ] around a list, a set or a map: \"[1, 2]\" or \"[\"a\": 1]\"."
+        fix = "put [ and ] around a list, a set or a map: \"[1, 2]\" or \"[\"a\": 1]\". An empty one needs its type: \"ages: Map of Text to Int = []\"."
         value = braced_from start in lexer
         if value is not nothing
             end = start + (length of value)
             words = give value
-    if (symbol is "{{" or symbol is "}}") and words is nothing
-        place = block_brace symbol at start in lexer
-        if place is not nothing
-            from_here = place.start
-            end = place.end
-            words = ""
-    lexer.position = largest of [end, start + (length of symbol)]
+    if (symbol is "{{" or symbol is "}}") and words is nothing and not lexer.has_seen_brace
+        # All of them go at once, because they decide what belongs where.
+        lexer.has_seen_brace = true
+        page = without_braces lexer.letters
+        if page is not nothing
+            words = give page
+            from_here = 0
+            end = count of lexer.letters
+    after = end
+    if from_here is 0 and end is count of lexer.letters
+        after = start + (length of symbol)
+    lexer.position = largest of [after, start + (length of symbol)]
     explain "E0101" from start to (start + (length of symbol)) with "Flowt doesn't use {symbol} here." by fix in changing lexer otherwise
         if words is not nothing
             span = Span(file: lexer.file, start: from_here, end: end)
             add_edit WriteEdit(span: span, words: copy of words) to changing lexer
         fail "reported"
+
+# Whether the line of this place starts with "for".
+to starts_loop place: Int in lexer: Lexer returns Bool
+    start = place
+    while start > 0
+        if lexer.letters[start - 1] is "\n", break
+        start = start - 1
+    return starts (trimmed of (source from start to place in lexer)) with "for"
+
+# The lines that are indented deeper than the one that starts here, right after it.
+to lines_under start: Int in lexer: Lexer returns Text
+    size = count of lexer.letters
+    own = -1
+    body: List of Text = []
+    place = start
+    while place < size
+        level = 0
+        while place + level < size
+            if lexer.letters[place + level] is not " ", break
+            level = level + 1
+        end = place + level
+        while not (is_line_end at end in lexer)
+            end = end + 1
+        if own < 0
+            own = level
+        else if end > place + level
+            if level <= own, break
+            add (source from place to end in lexer) to changing body
+        place = end + 1
+    return joined from body with "\n"
 
 # "(let i = 0; i < size; i++)" after "for", and what it is in Flowt.
 thing CountingLoop
@@ -577,9 +629,11 @@ to counting_loop at place: Int in lexer: Lexer returns CountingLoop or nothing
     open = start
     while open < place and lexer.letters[open] is " "
         open = open + 1
-    if (source from open to (smallest of [open + 4, place]) in lexer) is not "for "
+    if (source from open to (smallest of [open + 3, place]) in lexer) is not "for"
         return nothing
-    open = open + 4
+    open = open + 3
+    has_space = lexer.letters[open] is " "
+    if has_space, open = open + 1
     # Go has no brackets there.
     close = open
     depth = 0
@@ -599,52 +653,41 @@ to counting_loop at place: Int in lexer: Lexer returns CountingLoop or nothing
         end = close + 1
     words = counting_words inside
     if words is nothing, return nothing
+    # What it goes to has to stay the same, and only the loop itself counts.
+    body = lines_under start in lexer
+    for name in names_in_words words
+        if is_changed name in body, return nothing
     if not has_brackets, words = "{words} "
+    if not has_space, words = " {words}"
     return CountingLoop(span: Span(file: lexer.file, start: open, end: end), words: copy of words)
-
-# What goes with a brace around a block: the spaces before one that ends a line, and the whole
-# line of one that is alone on it.
-to block_brace symbol: Text at place: Int in lexer: Lexer returns Span or nothing
-    start = place
-    while start > 0
-        if lexer.letters[start - 1] is not " ", break
-        start = start - 1
-    end = place + 1
-    while end < count of lexer.letters
-        if not (is_space lexer.letters[end]), break
-        end = end + 1
-    ends_line = is_line_end at end in lexer
-    if symbol is "{{"
-        if not ends_line, return nothing
-        return Span(file: lexer.file, start: start, end: end)
-    is_first = start is 0
-    if start > 0, is_first = lexer.letters[start - 1] is "\n"
-    if not is_first, return nothing
-    # "}} else {{"
-    if not ends_line, return Span(file: lexer.file, start: place, end: end)
-    if start > 0, start = start - 1
-    return Span(file: lexer.file, start: start, end: end)
 
 # What is between two single quotes, if it can go between double ones.
 to quoted_from start: Int in lexer: Lexer returns Text or nothing
     text = ""
+    # Only after an f do braces have values between them in Python.
+    has_values = false
+    if start > 0, has_values = lexer.letters[start - 1] is "f"
     place = start + 1
     while not (is_line_end at place in lexer)
         c = copy of lexer.letters[place]
         if c is "'", return text
-        if c is in ["\"", "\\", "{{", "}}"], return nothing
+        if c is in ["\"", "\\"], return nothing
         text = "{text}{c}"
+        if (c is "{{" or c is "}}") and not has_values, text = "{text}{c}"
         place = place + 1
     return nothing
 
-# What is between a brace and the one that closes it, with [ and ] in their place.
+# What is between a brace and the one that closes it, with [ and ] in their place. Nothing if
+# that could mean something else: {{1, 2}} is a set in Python, and in {{milk: 2}} the key can be a
+# text or a value.
 to braced_from start: Int in lexer: Lexer returns Text or nothing
     out = ""
     depth = 0
     in_text = false
-    # Without any colon it is a set in Python, unless nothing is in it.
     has_colon = false
     is_empty = true
+    # What stands before a colon.
+    key = ""
     for place in start to count of lexer.letters - 1
         c = copy of lexer.letters[place]
         if c is "\"" and lexer.letters[place - 1] is not "\\"
@@ -657,13 +700,33 @@ to braced_from start: Int in lexer: Lexer returns Text or nothing
         else if c is "}}" and not in_text
             depth = depth - 1
             c = "]"
-        if not in_text and c is ":", has_colon = true
+        if c is ":" and not in_text
+            has_colon = true
+            if not is_plain_key (trimmed of key), return nothing
+        if not in_text and c is in ["[", ",", ":"]
+            key = ""
+        else
+            key = "{key}{c}"
         if not (c is in ["[", "]", " ", "\n"]), is_empty = false
         out = "{out}{c}"
         if depth is 0
-            if has_colon or is_empty, return out
+            if has_colon or (is_empty and has_type start in lexer), return out
             return nothing
     return nothing
+
+# A text or a number, but not a name.
+to is_plain_key key: Text returns Bool
+    if key is "", return false
+    first = part of key from 0 to 0
+    return first is "\"" or first is "-" or is_digit first
+
+# Whether the line says what the value at this place is, as in "ages: Map of Text to Int = ".
+to has_type place: Int in lexer: Lexer returns Bool
+    size = count of lexer.tokens
+    if size < lexer.line_first + 4, return false
+    second = lexer.line_first + 1
+    if lexer.tokens[second].kind is not Symbol, return false
+    return lexer.tokens[second].kind.symbol is ":"
 
 # "total += 5" and the like, which Flowt writes out in full.
 to explain_update symbol: Text in changing lexer: Lexer returns nothing or fails
@@ -672,12 +735,20 @@ to explain_update symbol: Text in changing lexer: Lexer returns nothing or fails
     lexer.position = after
     message = "Flowt doesn't use {symbol} here."
     end = after
+    in_text = false
     while not (is_line_end at end in lexer) and lexer.letters[end] is not "#"
+        c = copy of lexer.letters[end]
+        if c is "\"", in_text = not in_text
+        # What other languages put behind it isn't part of the amount.
+        if (c is ";" or c is "}}") and not in_text, break
         end = end + 1
     while end > after and is_space lexer.letters[end - 1]
         end = end - 1
     amount = trimmed of (source from after to end in lexer)
     if symbol is "++"
+        if amount is not "" and amount is not ")"
+            report "E0101" from start to after with message in changing lexer otherwise fail
+            return
         amount = "1"
         end = after
     name = stored_into lexer from start
@@ -686,9 +757,8 @@ to explain_update symbol: Text in changing lexer: Lexer returns nothing or fails
         return
     math = part of symbol from 0 to (length of symbol - 2)
     # All of the amount goes, not only the first part of it.
-    new = "= {name} {math} {amount}"
-    if math is not "+" and (place of " " in amount) is not nothing
-        new = "= {name} {math} ({amount})"
+    new = "= {name} {math} {single amount}"
+    if math is "+", new = "= {name} + {added_amount amount}"
     explain "E0101" from start to after with message by "write \"{name} {new}\"." in changing lexer otherwise
         span = Span(file: lexer.file, start: start, end: end)
         add_edit WriteEdit(span: span, words: copy of new) to changing lexer
@@ -764,8 +834,8 @@ to read_number in changing lexer: Lexer returns nothing or fails
             return
         explain "E0105" from start to lexer.position with message by fix in changing lexer otherwise
             # "{{price:.2f}}"
-            is_format = starts written with "." and ends written with "f" and start > 0
-            if is_format and lexer.letters[start - 1] is ":"
+            is_rounded = starts written with "." and ends written with "f" and start > 0
+            if is_rounded and lexer.letters[start - 1] is ":"
                 places = part of written from 1 to (length of written - 2)
                 unit = "decimals"
                 if places is "1", unit = "decimal"
@@ -922,11 +992,22 @@ to read_letter into changing text: Reading in changing lexer: Lexer returns noth
         tokens = read_insert from start in changing lexer otherwise fail
         add Insert(tokens: give tokens) to changing text.pieces
     else if c is "}}"
-        explain "E0107" from start to (start + 1) with "This }} has no {{ before it." by "write }}}} to show a brace in text." in changing lexer otherwise
+        explain "E0107" from start to (start + 1) with "This }} has no {{ before it." by "write {{ before the value that it ends, or }}}} to show a brace in text." in changing lexer otherwise
+            # Behind a word it can also be the end of a value.
+            if ends_value_at start in lexer, fail "reported"
             add_edit (insert_edit of "}}" at Span(file: lexer.file, start: start, end: start + 1)) to changing lexer
             fail "reported"
     else
         text.letters = "{text.letters}{c}"
+
+to ends_value_at place: Int in lexer: Lexer returns Bool
+    before = place - 1
+    while before >= 0
+        if lexer.letters[before] is not " ", break
+        before = before - 1
+    if before < 0, return false
+    letter = copy of lexer.letters[before]
+    return is_letter letter or is_digit letter or letter is in ["_", ")", "]"]
 
 # A text of several lines, starting at the three quotes that open it. Its lines
 # are 4 spaces deeper than the one it starts on, and the closing quotes line up
@@ -1013,12 +1094,29 @@ to refuse_plain_braces in changing lexer: Lexer returns nothing or fails
     if end is nothing, end = end_of_plain_braces lexer
     if end is nothing, return
     start = lexer.position
+    if is_format (source from (start + 1) to (end - 1) in lexer)
+        lexer.position = end
+        explain "E0107" from start to end with "Flowt has no width or format after a colon." by "use right_aligned or left_aligned, as in \"{{right_aligned \"{{n}}\" in 5}}\". To show braces in text, write {{{{ and }}}}." in changing lexer otherwise fail
     lexer.position = end
     page = doubled_braces from start to end in lexer
     explain "E0107" from start to end with "There is no value between these braces." by "write {{{{ and }}}} to show braces in text." in changing lexer otherwise
         span = Span(file: lexer.file, start: start, end: end)
         add_edit WriteEdit(span: span, words: give page) to changing lexer
         fail "reported"
+
+# "n:5", "name:<10" or "price:8.2f", with which other languages choose how to show a value.
+to is_format inside: Text returns Bool
+    parts = parts of inside by ":"
+    if count of parts is not 2, return false
+    if parts[0] is "" or parts[1] is "" or length of parts[1] > 8, return false
+    letters = letters of parts[1]
+    last = count of letters - 1
+    for i, letter in letters
+        if is_digit letter or letter is in ["<", ">", "^", "=", "+", "-", ",", "."]
+            continue
+        if i is not last or not (letter is in ["d", "s", "f", "e", "g", "x", "%"])
+            return false
+    return true
 
 # What is written here, with two braces for each one that holds no value.
 to doubled_braces from start: Int to end: Int in lexer: Lexer returns Text

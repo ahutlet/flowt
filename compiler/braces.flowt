@@ -1,0 +1,182 @@
+# Programs from languages that have braces around their blocks. There the indentation says
+# nothing, so all braces have to go at once, and each line gets the indentation that they
+# gave it. What isn't clear stays as it is.
+
+use text
+
+# A bracket that is open.
+thing Opened
+    mark: Text
+    # A block, and not a list, a thing or a call.
+    is_block: Bool
+    # How deep the line is that it is on.
+    level: Int
+
+# The program so far.
+thing Rewriting
+    out: List of Text = []
+    open: List of Opened = []
+    # The line that is being read, without what goes.
+    line: Text = ""
+    level: Int = 0
+    has_blocks: Bool = false
+
+to end_line of changing work: Rewriting
+    line = trimmed of work.line
+    # In these languages it only ends a statement.
+    while ends line with ";"
+        line = trimmed of (part of line from 0 to (length of line - 2))
+    if line is not ""
+        add "{repeated "    " by work.level}{line}" to changing work.out
+    work.line = ""
+    # The next line belongs into whatever is open now.
+    work.level = 0
+    size = count of work.open
+    if size > 0, work.level = work.open[size - 1].level + 1
+
+# What a brace is for, going by what stands before it on its line.
+to opens_block before: Text returns Bool
+    line = trimmed of before
+    if line is "" or ends line with "=>" or ends line with "return"
+        return false
+    last = rest of line from (length of line - 1)
+    return not (last is in ["=", "(", ",", ":", "[", "&", "|", "?", "$"])
+
+constant block_starts = [
+    "if", "else", "for", "while", "function", "def", "fn", "func", "class", "struct", "enum",
+    "interface",
+]
+
+# Whether the line before a brace that is alone on its line starts a block.
+to follows_start work: Rewriting returns Bool
+    size = count of work.out
+    if size is 0, return false
+    first = words of (replace "(" with " " in work.out[size - 1])
+    if count of first is 0, return false
+    return first[0] is in block_starts
+
+# Whether "//" can only start a comment. In Python and here it divides.
+to has_statement_ends letters: List of Text returns Bool
+    for line in lines of (joined from letters with "")
+        plain = trimmed of line
+        if ends plain with ";", return true
+        first = words of plain
+        if count of first > 0
+            if first[0] is in ["let", "const", "var", "function", "fn", "func"]
+                return true
+    return false
+
+# The place after a text that starts here, or nothing if it goes on over the line.
+to after_text start: Int in letters: List of Text returns Int or nothing
+    mark = copy of letters[start]
+    place = start + 1
+    while place < count of letters
+        if letters[place] is "\n", return nothing
+        if letters[place] is "\\"
+            place = place + 2
+            continue
+        if letters[place] is mark, return place + 1
+        place = place + 1
+    return nothing
+
+# The program with blocks as Flowt has them, or nothing if it has none with braces, or if
+# they don't fit together.
+public to without_braces letters: List of Text returns Text or nothing
+    work = Rewriting()
+    ends_statements = has_statement_ends letters
+    place = 0
+    size = count of letters
+    while place < size
+        c = copy of letters[place]
+        next = ""
+        if place + 1 < size, next = copy of letters[place + 1]
+        if c is "\n"
+            if (trimmed of work.line) is "" and count of work.out > 0
+                last = trimmed of work.out[count of work.out - 1]
+                if last is not "", add "" to changing work.out
+                work.line = ""
+            else
+                end_line of changing work
+            place = place + 1
+        else if c is "\"" or c is "'" or c is "`"
+            if next is c and place + 2 < size
+                if letters[place + 2] is c, return nothing
+            after = after_text place in letters
+            # "it's" in a comment is no text, but comments are gone already.
+            if after is nothing, return nothing
+            for i in place to after - 1
+                work.line = "{work.line}{letters[i]}"
+            place = after
+        else if c is "/" and next is "*"
+            return nothing
+        else if c is "#" or (c is "/" and next is "/")
+            if c is "/" and not ends_statements, return nothing
+            first = place + 1
+            if c is "/", first = place + 2
+            words = ""
+            place = first
+            while place < size
+                if letters[place] is "\n", break
+                words = "{words}{letters[place]}"
+                place = place + 1
+            words = trimmed of words
+            line = trimmed of work.line
+            while ends line with ";"
+                line = trimmed of (part of line from 0 to (length of line - 2))
+            if line is ""
+                work.line = "# {words}"
+            else
+                work.line = "{line}  # {words}"
+        else if c is "{{" and (trimmed of work.line) is "" and follows_start work
+            # On a line of its own, under the one that it belongs to.
+            add Opened(mark: "{{", is_block: true, level: work.level) to changing work.open
+            work.has_blocks = true
+            work.line = ""
+            work.level = work.level + 1
+            place = place + 1
+        else if c is "{{" and opens_block work.line
+            # What is behind it on the same line goes on one of its own.
+            work.has_blocks = true
+            level = work.level
+            end_line of changing work
+            add Opened(mark: "{{", is_block: true, level: level) to changing work.open
+            work.level = level + 1
+            place = place + 1
+            # Only spaces up to the end of the line.
+            rest = place
+            while rest < size
+                if letters[rest] is not " ", break
+                rest = rest + 1
+            if rest < size
+                if letters[rest] is "\n", place = rest + 1
+        else if c is "{{" or c is "(" or c is "["
+            add Opened(mark: copy of c, is_block: false, level: work.level) to changing work.open
+            work.line = "{work.line}{c}"
+            place = place + 1
+        else if c is "}}" or c is ")" or c is "]"
+            if count of work.open is 0, return nothing
+            opened = remove at (count of work.open - 1) from changing work.open
+            pair = "{opened.mark}{c}"
+            if not (pair is in ["{{}}", "()", "[]"]), return nothing
+            if opened.is_block
+                end_line of changing work
+                work.level = opened.level
+                place = place + 1
+                # "}};" and an empty line behind it leave nothing.
+                while place < size
+                    if letters[place] is not " " and letters[place] is not ";"
+                        break
+                    place = place + 1
+                if place < size
+                    if letters[place] is "\n", place = place + 1
+            else
+                # A bracket that ends a line's block lines up with where it was opened.
+                if (trimmed of work.line) is "", work.level = opened.level
+                work.line = "{work.line}{c}"
+                place = place + 1
+        else
+            work.line = "{work.line}{c}"
+            place = place + 1
+    end_line of changing work
+    if count of work.open > 0 or not work.has_blocks, return nothing
+    return "{joined from work.out with "\n"}\n"

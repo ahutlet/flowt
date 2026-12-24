@@ -12,7 +12,7 @@ E0101 tests/reject/habits_values.flowt line 17
     grid = {"a": {"b": 1}, "c": {}}
            ^
 Flowt doesn't use { here.
-Fix: put [ and ] around a list, a set or a map: "[1, 2]" or "["a": 1]".
+Fix: put [ and ] around a list, a set or a map: "[1, 2]" or "["a": 1]". An empty one needs its type: "ages: Map of Text to Int = []".
 E0105 tests/reject/habits_values.flowt line 18
     for i in 0..size, print i
              ^^^^^^^

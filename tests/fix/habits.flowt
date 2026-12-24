@@ -28,8 +28,6 @@ to shout of words: String -> str
     return "{words}!"
 print half(size)
 print shout of "hey"
-found = ages["Ann"]
-if found, print found
 count_so_far = 7
 count_so_far //= 2
 if size is 3, count_so_far %= 2
