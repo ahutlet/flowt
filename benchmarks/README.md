@@ -9,9 +9,9 @@ them in turns seven times, and shows the fastest time of each.
 | `n_body` | 0.30 s | 0.30 s | the same time |
 | `spectral_norm` | 0.35 s | 0.35 s | the same time |
 | `matrix` | 0.26 s | 0.26 s | the same time |
-| `sort` | 0.85 s | 0.79 s | 8% longer |
-| `number_map` | 0.40 s | 0.21 s | 91% longer |
-| `blur` | 0.28 s | 0.14 s | 105% longer |
+| `sort` | 0.86 s | 0.80 s | 8% longer |
+| `number_map` | 0.28 s | 0.21 s | 35% longer |
+| `blur` | 0.19 s | 0.14 s | 39% longer |
 
 Measured on 2026-12-23 on an Intel i5-1135G7 with Linux and clang 23.1.5.
 
@@ -33,9 +33,10 @@ the order in which it was added, so each lookup goes to two places. The C progra
 has no such map to use, and its own small table only fits these numbers. Rust's
 `HashMap` takes 0.35 s for the same.
 
-**Blur** checks nine positions for each point of the picture. That they are all
-right follows from the width and the height, and Flowt doesn't see that yet. With
-the same check in C, C takes 70% to 80% longer than without it.
+**Blur** adds up nine points for each point of the picture. Before the loop, Flowt works
+out how high the positions can get, which is `width * height - 1`, and looks once
+whether the list is that long. So no position is checked in the loop. What is left is a
+check after each of the nine additions, because the sum could be too large.
 
 Not in the table: a function that does little but call itself, such as `fib`,
 takes 60% longer. C turns half of those calls into a loop. In Flowt recursion

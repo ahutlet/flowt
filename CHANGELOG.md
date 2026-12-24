@@ -17,6 +17,9 @@
 - Adding to a text in a field or a list is quick, also when it is long. So is building a
   program with thousands of lines or long tables, and `items of list from a to b` far into a
   list.
+- **Speed:** a loop over a picture or a board looks once before it starts whether every
+  position is in the list, and maps with number keys find a key faster. The benchmark that
+  blurs a picture takes a third less time, and the one with a map a quarter less.
 - `\r` in a text is a carriage return.
 
 ## 0.4.0

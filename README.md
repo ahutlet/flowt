@@ -97,9 +97,9 @@ on an Intel i5-1135G7. The target is to be within 10% of C.
 | n-body, 10 million steps | 0.30 s | 0.30 s | the same time |
 | spectral norm, size 3000 | 0.35 s | 0.35 s | the same time |
 | matrix multiplication, 700 by 700 | 0.26 s | 0.26 s | the same time |
-| quicksort, 10 million numbers | 0.85 s | 0.79 s | 8% longer |
-| map with 1 million numbers as keys | 0.40 s | 0.21 s | 91% longer |
-| blurring a picture | 0.28 s | 0.14 s | 105% longer |
+| quicksort, 10 million numbers | 0.86 s | 0.80 s | 8% longer |
+| map with 1 million numbers as keys | 0.28 s | 0.21 s | 35% longer |
+| blurring a picture | 0.19 s | 0.14 s | 39% longer |
 
 Flowt checks every list position and every whole number that could grow too
 large, and C checks neither. [benchmarks](benchmarks) has the programs and
