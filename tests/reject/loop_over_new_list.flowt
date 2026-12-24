@@ -1,0 +1,15 @@
+# error: E0211 line 13
+# error: E0211 line 15
+thing Cow
+    age: Int
+
+to herd returns List of Cow
+    return [Cow(age: 1), Cow(age: 2)]
+
+to older by years: Int returns List of Cow
+    return [Cow(age: years)]
+
+for cow in herd
+    cow.age = cow.age + 1
+for cow in older by 3
+    cow.age = 1

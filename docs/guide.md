@@ -40,7 +40,7 @@ print "Total: {total of items with tax with 2 decimals}"
 
 **Missing.** `found: Text or nothing = nothing`. Check before use: `if x is nothing, return`, or `x otherwise 0`.
 
-**Failing.** A function that `returns Int or fails` can `fail "why"`. Its caller deals with that right after the call: `n = Int from line otherwise 0`, `otherwise fail`, `otherwise return`, or a block that leaves:
+**Failing.** A function that `returns Int or fails`, or `returns nothing or fails`, can `fail "why"`. Its caller deals with that right after the call: `n = Int from line otherwise 0`, `otherwise fail`, `otherwise return`, or a block that leaves:
 
 ```
 n = Int from line otherwise

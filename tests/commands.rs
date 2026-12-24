@@ -815,3 +815,51 @@ save "shown\n" to "/dev/stdout" otherwise fail
     let expected = ["link.txt", "new.txt", "real.txt", "saving", "saving.flowt"];
     assert_eq!(names, expected);
 }
+
+/// Whoever ends `flowt run` ends the program, and nothing stays behind.
+#[cfg(unix)]
+#[test]
+fn ending_flowt_run_ends_the_program() {
+    let folder = folder("ending");
+    let temporary = folder.join("temporary");
+    fs::create_dir_all(&temporary).unwrap();
+    let source = "use time\n\nprint \"ready\"\nwhile true\n    pause_seconds 0.05\n    save_mark\n\nto save_mark\n    print \"on\"\n";
+    fs::write(folder.join("daemon.flowt"), source).unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_flowt"))
+        .args(["run", "daemon.flowt"])
+        .env("TMPDIR", &temporary)
+        .current_dir(&folder)
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut shown = std::io::BufReader::new(child.stdout.take().unwrap());
+    let mut line = String::new();
+    std::io::BufRead::read_line(&mut shown, &mut line).unwrap();
+    // The program has cleaned up already, while it runs.
+    assert_eq!(fs::read_dir(&temporary).unwrap().count(), 0);
+    child.kill().unwrap();
+    child.wait().unwrap();
+    // Its output ends, so nobody is there any more who could write.
+    let mut rest = String::new();
+    std::io::Read::read_to_string(&mut shown, &mut rest).unwrap();
+}
+
+/// It deletes nothing that isn't its own, whatever the environment says.
+#[cfg(unix)]
+#[test]
+fn a_built_program_never_deletes_itself() {
+    let folder = folder("staying").join("flowt-1");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("hello.flowt"), "print \"Hello\"\n").unwrap();
+    let built = flowt(&["build", "hello.flowt"], &folder);
+    assert_eq!(text(&built.stderr), "");
+    let own = folder.display().to_string();
+    for wrong in ["/", "", "/tmp", "flowt-1", &own] {
+        let output = Command::new(folder.join("hello"))
+            .env("FLOWT_RUN_FOLDER", wrong)
+            .output()
+            .unwrap();
+        assert_eq!(text(&output.stdout), "Hello\n");
+        assert!(folder.join("hello").exists(), "{wrong}");
+    }
+}

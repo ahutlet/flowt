@@ -70,6 +70,11 @@ public to escaped of words: Text returns Text
             line = "{line}{c}"
     return line
 
+# Text for a part of an address, such as a name after a "?". Signs that mean
+# something there become "%3F" and the like.
+public to encoded of words: Text returns Text
+    foreign flowt_net_encoded
+
 # The fields of a form that was sent, by their names.
 public to form of request: Request returns Map of Text to Text
     return fields_in request.body

@@ -974,6 +974,7 @@ serve at "localhost:8080" by respond otherwise fail
 | `redirect to "/"` | one that sends the browser to another page |
 | `file_page of path in folder` | one with a file, such as a picture. It never leaves the folder, whatever the visitor asks for |
 | `escaped of text` | text that can go into a web page, whatever is in it |
+| `encoded of text` | text that can go into a web address, such as `red%20hens` |
 | `form of request` | the fields of a form that was sent |
 
 - A `Request` has `method`, `path`, `query`, `headers` and `body`. A `Response` has `status`, `headers`, `body` and `bytes`. If `bytes` isn't nothing, that is sent and not the body. The names of headers that come in are in small letters.

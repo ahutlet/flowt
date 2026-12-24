@@ -1235,7 +1235,11 @@ impl<'a> Checker<'a> {
             )
             .fix("store the new value in another name."),
             Some(list) => {
-                let is_new = self.sources.text(list).starts_with(['[', '(']);
+                let written = self.sources.text(list);
+                let first = written.split_whitespace().next().unwrap_or(written);
+                let is_new = written.starts_with(['[', '(']);
+                // What a function returns has no place that could change.
+                let is_result = first != written || self.headers.get(first, list.file).is_some();
                 let list = self.as_argument(list);
                 let error = Diagnostic::new(
                     Code::E0211,
@@ -1246,6 +1250,9 @@ impl<'a> Checker<'a> {
                 );
                 match is_new {
                     true => error.fix("store the new value in another name."),
+                    false if is_result => error.fix(format!(
+                        "store the list in a name first, as in \"all = {written}\". Then go through its positions, \"for i in 0 to count of all - 1\", and change all[i]."
+                    )),
                     false => error.fix(format!(
                         "go through the positions, \"for i in 0 to count of {list} - 1\", and change {list}[i]."
                     )),

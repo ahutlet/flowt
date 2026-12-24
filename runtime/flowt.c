@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #if defined(__unix__) || defined(__APPLE__)
 #include <sys/resource.h>
@@ -344,9 +345,35 @@ __attribute__((constructor)) static void start_library(void) {
     flowt_main();
 }
 #else
+/* "flowt run" builds a program into a temporary folder and becomes it. So the
+ * program is the one that cleans up: it deletes its own file and that folder,
+ * and nothing else. It goes on without them. */
+static void leave_no_traces(const char *program) {
+    const char *folder = getenv("FLOWT_RUN_FOLDER");
+    if (folder == NULL) {
+        return;
+    }
+    /* The name of that folder has the number of the process that made it, and
+     * this is still the same one. */
+    char start[48];
+    snprintf(start, sizeof start, "/flowt-%lld-", (long long)getpid());
+    size_t length = strlen(folder);
+    const char *name = strrchr(folder, '/');
+    if (name != NULL && strncmp(name, start, strlen(start)) == 0 &&
+        strncmp(program, folder, length) == 0 && program[length] == '/' &&
+        strchr(program + length + 1, '/') == NULL && unlink(program) == 0) {
+        rmdir(folder);
+    }
+    /* Programs that this one starts have nothing to do with it. */
+    unsetenv("FLOWT_RUN_FOLDER");
+}
+
 int main(int count, char **arguments) {
     flowt_argument_count = count;
     flowt_arguments_given = arguments;
+    if (count > 0) {
+        leave_no_traces(arguments[0]);
+    }
     find_stack_limit(arguments);
     flowt_main();
     if (fflush(stdout) != 0) {

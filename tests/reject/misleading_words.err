@@ -1,0 +1,15 @@
+E0131 tests/reject/misleading_words.flowt line 8
+    to send message: Text or fails
+                          ^^^^^^^^
+Only a function can fail, so "or fails" goes at the end of its first line.
+Fix: write "returns nothing or fails" there, or the type of what it returns in place of "nothing". A value that may be missing is "or nothing".
+E0218 tests/reject/misleading_words.flowt line 12
+    player = Player(name: uppercase of "ann")
+                          ^^^^^^^^^
+There is no function called uppercase.
+Fix: write "use text" at the top of the file. That part of the library has uppercase.
+E0218 tests/reject/misleading_words.flowt line 15
+    exit
+    ^^^^
+There is no function called exit.
+Fix: a program ends after its last line. To end it earlier, write "fail" and the reason, and "return" in a function.

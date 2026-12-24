@@ -1,0 +1,6 @@
+use network
+
+print encoded of "!hockey:example.com"
+print encoded of "Zoë & Ann/50% ~a-b_c.d?"
+print encoded of ""
+print "https://example.com/search?q={encoded of "red hens"}"

@@ -1425,6 +1425,19 @@ void flowt_net_close(int64_t number) {
     }
 }
 
+/* Everything but plain letters, digits and four marks becomes "%C3" and so on. */
+void flowt_net_encoded(Text *result, const Text *words) {
+    flowt_text_start(result);
+    for (int64_t at = 0; at < words->length; at++) {
+        unsigned char letter = (unsigned char)words->letters[at];
+        bool is_plain = (letter >= '0' && letter <= '9') || ((letter | 0x20) >= 'a' && (letter | 0x20) <= 'z') ||
+                        (letter != 0 && strchr("-._~", letter) != NULL);
+        char written[4];
+        snprintf(written, sizeof written, is_plain ? "%c" : "%%%02X", letter);
+        add_words(result, written);
+    }
+}
+
 /* "%C3%A9" becomes a letter, and "+" a space. What isn't text then stays as it
  * was. */
 void flowt_net_decoded(Text *result, const Text *word) {

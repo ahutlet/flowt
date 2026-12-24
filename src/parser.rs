@@ -943,6 +943,22 @@ impl<'a> Parser<'a> {
         {
             return self.error(header.unfinished(first, value.span));
         }
+        if let ExpressionKind::Name(name) = &value.kind
+            && !self.stored.contains(name)
+            && matches!(
+                &name[..],
+                "exit" | "quit" | "stop" | "halt" | "die" | "abort" | "end"
+            )
+        {
+            let error = Diagnostic::new(
+                Code::E0218,
+                value.span,
+                format!("There is no function called {name}."),
+            );
+            return self.error(error.fix(
+                "a program ends after its last line. To end it earlier, write \"fail\" and the reason, and \"return\" in a function.",
+            ));
+        }
         if let Some(last) = last_of_call(&value) {
             let math = self.sources.text(last.to(value.span));
             let error = does_nothing(value.span, self.in_function);
@@ -2300,6 +2316,9 @@ impl<'a> Parser<'a> {
         if !self.eat_symbol(Symbol::Comma) {
             let error = match self.kind() {
                 TokenKind::NewLine | TokenKind::End => self.never_closed(open, close),
+                _ if self.library_call_before().is_some() => {
+                    self.library_call_before().expect("just checked")
+                }
                 _ => Diagnostic::new(
                     Code::E0111,
                     span,

@@ -190,12 +190,23 @@ fn run(
     compiler.build(path, &program, Speed::Quick)?;
     // The program is in a temporary folder, and its files are beside its code.
     let source = fs::canonicalize(path).unwrap_or_else(|_| path.into());
-    let status = Command::new(&program)
-        .args(arguments)
-        .env(
-            "FLOWT_PROGRAM_FOLDER",
-            source.parent().unwrap_or(Path::new("/")),
-        )
+    let mut command = Command::new(&program);
+    command.args(arguments).env(
+        "FLOWT_PROGRAM_FOLDER",
+        source.parent().unwrap_or(Path::new("/")),
+    );
+    // The program takes the place of this one, so whoever ends "flowt run" ends
+    // the program too. It deletes its temporary folder itself. The checkers for
+    // memory and threads still need the file, so they are started beside this.
+    #[cfg(unix)]
+    if compiler.sanitize.is_none() {
+        let error =
+            std::os::unix::process::CommandExt::exec(command.env("FLOWT_RUN_FOLDER", &folder.path));
+        return Err(Failure::Other(format!(
+            "The program couldn't start: {error}."
+        )));
+    }
+    let status = command
         .status()
         .map_err(|error| Failure::Other(format!("The program couldn't start: {error}.")))?;
     Ok(ExitCode::from(status_code(status)))

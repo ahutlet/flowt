@@ -35,7 +35,7 @@ attempt "days.1.high" in page
 attempt "name.first" in page
 attempt "open" in page
 attempt "empty" in page
-for wrong in ["", "[1, 2", "nonsense"]
+for wrong in ["", "[1, 2", "nonsense", "<html>Closed</html>"]
     print items_at "" in wrong otherwise
         print problem
         continue

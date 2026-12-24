@@ -1,0 +1,10 @@
+E0211 tests/reject/loop_over_new_list.flowt line 13
+        cow.age = cow.age + 1
+        ^^^
+cow is an item of the list that the loop on line 12 goes through, so it can only be looked at.
+Fix: store the list in a name first, as in "all = herd". Then go through its positions, "for i in 0 to count of all - 1", and change all[i].
+E0211 tests/reject/loop_over_new_list.flowt line 15
+        cow.age = 1
+        ^^^
+cow is an item of the list that the loop on line 14 goes through, so it can only be looked at.
+Fix: store the list in a name first, as in "all = older by 3". Then go through its positions, "for i in 0 to count of all - 1", and change all[i].

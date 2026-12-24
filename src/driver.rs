@@ -7,6 +7,7 @@ use std::hash::{Hash, Hasher};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::ast;
@@ -645,7 +646,8 @@ impl Compiler {
             if uses_network { NETWORK } else { "" },
             if calls_c { FOREIGN } else { "" },
         ];
-        let runtime_path = write("flowt.c", &runtime.concat())?;
+        let runtime = runtime.concat();
+        let runtime_path = write("flowt.c", &runtime)?;
         let sqlite = match uses_database {
             true => Some(self.sqlite(&folder.path)?),
             false => None,
@@ -667,7 +669,10 @@ impl Compiler {
             gives,
         );
         let kind = (speed, self.sanitize, parts);
-        let mut name = format!("flowt-{kind:?}.o");
+        // One that was built from other source code is of no use.
+        let mut hasher = DefaultHasher::new();
+        runtime.hash(&mut hasher);
+        let mut name = format!("flowt-{kind:?}-{:016x}.o", hasher.finish());
         name.retain(|letter| !matches!(letter, '(' | ')' | ' '));
         let object = built.join(&name);
         if !object.exists() {
@@ -910,7 +915,15 @@ impl Scratch {
         let time = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |time| time.as_nanos());
-        let name = format!("flowt-{}-{time}", std::process::id());
+        Scratch::at(time)
+    }
+
+    /// `flowt test` makes several at once, and some clocks give all of them the
+    /// same time. So they are counted too.
+    fn at(time: u128) -> io::Result<Scratch> {
+        static MADE: AtomicU64 = AtomicU64::new(0);
+        let number = MADE.fetch_add(1, Ordering::Relaxed);
+        let name = format!("flowt-{}-{time}-{number}", std::process::id());
         let path = std::env::temp_dir().join(name);
         // This fails if the folder exists, so nobody else can prepare it.
         let mut builder = fs::DirBuilder::new();
@@ -924,5 +937,16 @@ impl Scratch {
 impl Drop for Scratch {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.path);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Scratch;
+
+    #[test]
+    fn two_folders_at_the_same_time_are_different() {
+        let folders: Vec<Scratch> = (0..20).map(|_| Scratch::at(7).unwrap()).collect();
+        assert!(folders.iter().all(|folder| folder.path.is_dir()));
     }
 }

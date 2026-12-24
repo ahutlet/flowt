@@ -173,6 +173,7 @@ Web pages: asking for them, and answering those who ask.
 | `redirect to path` | Response | Sends the browser to another page, such as after a form. |
 | `file_page of path in folder` | Response | A file from a folder of the site, such as a picture or a style sheet. The path comes from the visitor, so it can't lead out of the folder or to a hidden file. |
 | `escaped of words` | Text | Text for a web page. What people typed can have marks that mean something in HTML, so everything from outside has to go through this. |
+| `encoded of words` | Text | Text for a part of an address, such as a name after a "?". Signs that mean something there become "%3F" and the like. |
 | `form of request` | Map of Text to Text | The fields of a form that was sent, by their names. |
 | `serve at address by answer` | or fails | Answers everyone who asks, several at the same time. It only ends if it can't start, for example because another program has the address. "localhost:8080" is for this computer alone, and "0.0.0.0:8080" for everyone who can reach it.  If an answer stops with an error, that visitor gets an error page, and the others don't notice. |
 | `serve_sharing shared at address by answer` | or fails | The same with something that all answers look at and none of them changes, such as tables that take a while to make. It isn't copied for each answer. |

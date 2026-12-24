@@ -21,6 +21,7 @@ open is true or false, and not a text.
 This JSON ends too early.
 This JSON ends too early.
 This isn't right in JSON, on line 1: nonsense
+This isn't right in JSON, on line 1: <html>Closed</html>
 This is a number that doesn't fit here.
 -150.0
 100000

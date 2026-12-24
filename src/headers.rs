@@ -1764,7 +1764,7 @@ fn no_fails(tokens: &[Token], at: usize) -> Result<(), Diagnostic> {
         tokens[at].span.to(tokens[at + 1].span),
         "Only a function can fail, so \"or fails\" goes at the end of its first line.",
     )
-    .fix("write \"or nothing\" for a value that may be missing."))
+    .fix("write \"returns nothing or fails\" there, or the type of what it returns in place of \"nothing\". A value that may be missing is \"or nothing\"."))
 }
 
 /// A type with any `or nothing` after it. `depth` counts what it is inside.

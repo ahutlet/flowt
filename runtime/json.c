@@ -347,6 +347,11 @@ static char next_sign(Json *json) {
     return json->at < json->end ? *json->at : '\0';
 }
 
+static bool has_more(Json *json) {
+    skip_space(json);
+    return json->at < json->end;
+}
+
 static const char *kind_of(char sign) {
     switch (sign) {
     case '"': return "a text";
@@ -938,10 +943,6 @@ static Json json_in(const Text *page, Text *reason) {
     return (Json){page->letters, page->letters, page->letters + page->length, 0, reason};
 }
 
-static bool has_more(Json *json) {
-    skip_space(json);
-    return json->at < json->end;
-}
 
 bool flowt_json_read(Text *reason, void *value, const Text *page, int64_t size,
                      const Description *is) {
@@ -1023,6 +1024,13 @@ static bool find_value(Json *json, const char *path, int64_t length, const Text 
     }
     if (length == 0) {
         return false;
+    }
+    /* Such as a page in HTML, which has no names at all. */
+    Json all = *json;
+    all.at = all.start;
+    all.depth = 0;
+    if (skip_value(&all) || (has_more(&all) && broken(&all))) {
+        return true;
     }
     flowt_text_start(json->reason);
     add_words(json->reason, "There is no \"");

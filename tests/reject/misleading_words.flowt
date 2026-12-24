@@ -1,0 +1,15 @@
+# error: E0131 line 8
+# error: E0218 line 12
+# error: E0218 line 15
+# What a first program got wrong, where the messages used to point elsewhere.
+thing Player
+    name: Text
+
+to send message: Text or fails
+    if message is "", fail "Nothing to send."
+    print message
+
+player = Player(name: uppercase of "ann")
+print player.name
+print "Goodbye"
+exit

@@ -7,7 +7,7 @@ E0131 tests/reject/missing_written_type.flowt line 27
     to b of n: Int or fails
                    ^^^^^^^^
 Only a function can fail, so "or fails" goes at the end of its first line.
-Fix: write "or nothing" for a value that may be missing.
+Fix: write "returns nothing or fails" there, or the type of what it returns in place of "nothing". A value that may be missing is "or nothing".
 E0131 tests/reject/missing_written_type.flowt line 30
     to c of n: Int returns Int or nothing or fails
                                           ^^
@@ -42,7 +42,7 @@ E0131 tests/reject/missing_written_type.flowt line 48
     to i of n: Int returns (Int or fails)
                                 ^^^^^^^^
 Only a function can fail, so "or fails" goes at the end of its first line.
-Fix: write "or nothing" for a value that may be missing.
+Fix: write "returns nothing or fails" there, or the type of what it returns in place of "nothing". A value that may be missing is "or nothing".
 E0131 tests/reject/missing_written_type.flowt line 51
     to j of n: nothing
                ^^^^^^^
@@ -57,7 +57,7 @@ E0131 tests/reject/missing_written_type.flowt line 56
         y: Int or fails
                ^^^^^^^^
 Only a function can fail, so "or fails" goes at the end of its first line.
-Fix: write "or nothing" for a value that may be missing.
+Fix: write "returns nothing or fails" there, or the type of what it returns in place of "nothing". A value that may be missing is "or nothing".
 E0127 tests/reject/missing_written_type.flowt line 57
         z: Int or nothing = 3
                           ^

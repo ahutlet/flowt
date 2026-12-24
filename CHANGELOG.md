@@ -7,6 +7,13 @@
   comes with Flowt and goes into your program, so nothing has to be installed. The
   first program with a database takes about 20 seconds longer to build.
 - **Settings:** `setting "FARM_PASSWORD"` reads an environment variable.
+- **`encoded of`** makes a text ready for a web address.
+- Ending `flowt run` ends the program too. Before, the program could go on alone.
+- `flowt test` could stop on a Mac when it built several files at the same moment.
+- `flowt fix` formats a file even if nothing else is wrong with it, and finds a missing
+  `use` inside of `Hen(...)` and lists.
+- Clearer errors for `exit`, for `or fails` in the wrong place, for changing what a loop
+  goes through, and for a page that isn't JSON at all.
 - `save` replaces a file in one step, so nobody ever sees half of it, and the old one
   stays if the disk is full.
 

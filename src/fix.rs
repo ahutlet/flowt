@@ -84,9 +84,7 @@ pub fn fix(path: &str, text: &str) -> Fixed {
         let Some(next) = next else { break };
         (new, state) = next;
     }
-    if new != text
-        && let Ok(formatted) = format::format(state.file, state.sources.file(state.file))
-    {
+    if let Ok(formatted) = format::format(state.file, state.sources.file(state.file)) {
         state = State::new(path, &formatted);
         new = formatted;
     }

@@ -85,7 +85,10 @@ pub fn fix(path: &str, how: Format) -> ExitCode {
         shown += &format!("Line {line}: {}\n", lines[line - 1].trim());
     }
     if shown.is_empty() && fixed.left.is_empty() {
-        shown = "Nothing to fix.\n".into();
+        shown = match fixed.text == text {
+            true => "Nothing to fix.\n".into(),
+            false => "Formatted. There was nothing else to fix.\n".into(),
+        };
     }
     let _ = print(&shown);
     for mistake in &fixed.left {
