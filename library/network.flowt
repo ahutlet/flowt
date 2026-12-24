@@ -281,7 +281,7 @@ to arrival from address: Text returns Arrival or fails
         answer = answer_to "GET" about place with [] with "" otherwise fail
         next = new_place in answer
         if next is nothing, return answer
-        next = address_after next from place
+        next = without_dots (address_after next from place)
         if starts place with "https://" and not (starts next with "https://")
             fail "{place} leads to {next}, which isn't safe any more."
         place = give next
@@ -307,6 +307,23 @@ to address_after link: Text from address: Text returns Text
     if count of steps < 4, return "{site}/{link}"
     gone = remove at (count of steps - 1) from changing steps
     return "{joined from steps with "/"}/{link}"
+
+# The address after going up for each "..", as in "http://farm.ca/hens/../cows".
+to without_dots address: Text returns Text
+    whole = parts of address by "?"
+    steps = parts of whole[0] by "/"
+    if count of steps < 4, return copy of address
+    kept: List of Text = []
+    for i, step in steps
+        if i < 3 or not (step is in [".", ".."])
+            add copy of step to changing kept
+            continue
+        if step is ".." and count of kept > 3
+            gone = remove at (count of kept - 1) from changing kept
+        # Both of these are folders, so a slash comes after them.
+        if i is count of steps - 1, add "" to changing kept
+    path = joined from kept with "/"
+    return "{path}{rest of address from (length of whole[0])}"
 
 # What browsers have to know about a file, by the end of its name.
 to kind_of path: Text returns Text

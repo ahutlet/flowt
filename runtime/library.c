@@ -1067,35 +1067,71 @@ typedef struct {
     int64_t second;
 } Time;
 
+enum { ONE_DAY = 24 * 60 * 60, KNOWN_DAYS = 512 };
+
+/* How far the clock here was ahead of the one in Greenwich, in seconds. */
+static int64_t find_offset(int64_t seconds) {
+    time_t at = (time_t)seconds;
+    struct tm parts = {0};
+    return localtime_r(&at, &parts) == NULL ? 0 : (int64_t)parts.tm_gmtoff;
+}
+
+/* The same, but the system isn't asked again for a day whose clocks didn't change.
+ * It lets only one thread ask at a time, so a parallel loop would wait for that. */
+static int64_t clock_offset(int64_t seconds) {
+    typedef struct {
+        int64_t day; /* one more than its number, so that 0 is none */
+        int64_t offset;
+        bool changes;
+    } Known;
+    static EACH_THREAD Known known[KNOWN_DAYS];
+    int64_t day = seconds / ONE_DAY - (seconds % ONE_DAY < 0);
+    Known *found = &known[(uint64_t)day % KNOWN_DAYS];
+    if (found->day != day + 1 || day == -1) {
+        int64_t start = find_offset(day * ONE_DAY);
+        bool changes = start != find_offset(day * ONE_DAY + ONE_DAY - 1);
+        *found = (Known){day + 1, start, changes};
+    }
+    return found->changes ? find_offset(seconds) : found->offset;
+}
+
 /* What the clock here shows so many seconds after 1970 began. */
 void flowt_time_at(Time *result, int64_t number) {
     /* Beyond that a year has more than six digits, and some systems give up. */
     int64_t most = INT64_C(30000000000000);
-    time_t seconds = (time_t)(number > most ? most : number < -most ? -most : number);
-    struct tm parts = {0};
-    localtime_r(&seconds, &parts);
-    *result = (Time){parts.tm_year + INT64_C(1900), parts.tm_mon + 1, parts.tm_mday,
-                     parts.tm_hour,                 parts.tm_min,     parts.tm_sec};
+    int64_t seconds = number > most ? most : number < -most ? -most : number;
+    seconds += clock_offset(seconds);
+    int64_t day = seconds / ONE_DAY - (seconds % ONE_DAY < 0);
+    int64_t left = seconds - day * ONE_DAY;
+    /* The calendar repeats after 400 years. Its years start in March here, so that
+     * the day that only some years have comes last. */
+    enum { DAYS_BEFORE_1970 = 719468, DAYS_IN_400_YEARS = 146097 };
+    day += DAYS_BEFORE_1970;
+    int64_t turn = day / DAYS_IN_400_YEARS - (day % DAYS_IN_400_YEARS < 0);
+    int64_t of_turn = day - turn * DAYS_IN_400_YEARS;
+    int64_t year = (of_turn - of_turn / 1460 + of_turn / 36524 - of_turn / 146096) / 365;
+    int64_t of_year = of_turn - (365 * year + year / 4 - year / 100);
+    int64_t month = (5 * of_year + 2) / 153;
+    *result = (Time){
+        .year = year + turn * 400 + (month >= 10),
+        .month = month < 10 ? month + 3 : month - 9,
+        .day = of_year - (153 * month + 2) / 5 + 1,
+        .hour = left / 3600,
+        .minute = left / 60 % 60,
+        .second = left % 60,
+    };
 }
 
 void flowt_now(Time *result) {
     flowt_time_at(result, (int64_t)time(NULL));
 }
 
-/* How far the clock here was ahead of the one in Greenwich, in seconds. */
-static int64_t clock_offset(int64_t seconds) {
-    time_t at = (time_t)seconds;
-    struct tm parts = {0};
-    return localtime_r(&at, &parts) == NULL ? 0 : (int64_t)parts.tm_gmtoff;
-}
-
 /* The other way around, for the seconds that this time would be in Greenwich.
  * An hour that a clock shows twice in the autumn is the first of the two, and
  * one that it leaves out in the spring counts on from the one before. */
 int64_t flowt_clock_seconds(int64_t there) {
-    int64_t day = 24 * 60 * 60;
-    int64_t before = clock_offset(there - day);
-    int64_t after = clock_offset(there + day);
+    int64_t before = clock_offset(there - ONE_DAY);
+    int64_t after = clock_offset(there + ONE_DAY);
     int64_t early = there - before;
     if (before == after || clock_offset(early) == before) {
         return early;

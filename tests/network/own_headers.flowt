@@ -1,0 +1,9 @@
+# Its answers have headers that say how long they are, for tests/network.rs.
+use input
+use network
+
+to respond to request: Request returns Response
+    headers = ["content-length": "3", "Transfer-Encoding": "chunked", "Connection": "close", "X-Kind": "own"]
+    return Response(headers: give headers, body: "hello")
+
+serve at arguments[0] by respond otherwise fail

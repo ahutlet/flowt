@@ -60,3 +60,18 @@ print json_of days
 print json_of (1.0 / 0.0)
 small: Float32 = 0.1
 print json_of small
+# The shape of a choice without fields is its name, as a key too.
+visits: Map of Day to Int = [Sunday: 2, Monday: 5]
+print json_of visits
+again: Map of Day to Int = []
+read_json "{{\"Monday\": 1, \"Sunday\": 7}}" into changing again otherwise
+    print problem
+print again
+read_json "{{\"Someday\": 1}}" into changing again otherwise
+    print problem
+kinds: Map of Payment to Int = [Unpaid: 3, Cash(amount: 2.0): 1]
+print json_of kinds
+back: Map of Payment to Int = []
+read_json (json_of kinds) into changing back otherwise
+    print problem
+print back

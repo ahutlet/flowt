@@ -20,6 +20,12 @@
 - Adding to a text in a field or a list is quick, also when it is long. So is building a
   program with thousands of lines or long tables, and `items of list from a to b` far into a
   list.
+- A list without gaps was accepted as a `List of (any Item or nothing)`, which read the wrong
+  memory. It is an error now, like it is for a `List of (Int or nothing)`.
+- `read_json` and `read_rows` can store `nothing` in a value that may be missing, also after
+  the program knew that something was in it.
+- Dates in a parallel loop don't wait for each other any more.
+- In JSON a shape is its name as the key of a map too: `{"Sunday": 2}`.
 - **Speed:** a loop over a picture or a board looks once before it starts whether every
   position is in the list, and maps with number keys find a key faster. The benchmark that
   blurs a picture takes a third less time, and the one with a map a quarter less.

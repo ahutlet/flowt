@@ -782,6 +782,26 @@ fn requests_with_checked_memory() {
     send_requests("asking-memory", Some("1"));
 }
 
+/// Where a message ends is for Flowt alone to say. Two lengths would let someone
+/// hide a second message in it.
+#[test]
+fn an_answer_has_one_length() {
+    let site = Site::start(&build(
+        "own-headers",
+        "tests/network/own_headers.flowt",
+        None,
+    ));
+    let answer = site.get("/");
+    let (head, body) = answer.split_once("\r\n\r\n").unwrap();
+    assert_eq!(body, "hello");
+    let head = head.to_lowercase();
+    assert_eq!(head.matches("content-length").count(), 1, "{head}");
+    assert!(head.contains("content-length: 5"), "{head}");
+    assert!(!head.contains("transfer-encoding"), "{head}");
+    assert_eq!(head.matches("connection").count(), 1, "{head}");
+    assert!(head.contains("x-kind: own"), "{head}");
+}
+
 /// The end of each way that a page can have moved.
 #[test]
 fn fetch_goes_where_a_page_has_moved() {
@@ -798,6 +818,10 @@ fn fetch_goes_where_a_page_has_moved() {
         ("/a/b?c=1", "?e=2", "/a/b?e=2"),
         ("", "d", "/d"),
         ("/a", "/b#part", "/b"),
+        ("/farm/old", "../new", "/new"),
+        ("/a/b/c/d", "../../e/./f?g=../h", "/a/e/f?g=../h"),
+        ("/a/b", "/../../c/..", "/"),
+        ("/a/b/c", ".", "/a/b/"),
     ] {
         let (site, requests) = listen_to(&[&moved(to), &end]);
         let shown = lines_of(&program, &[format!("http://{site}{from}")]);

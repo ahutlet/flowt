@@ -1,0 +1,4 @@
+# The first thing that a round prints can be empty.
+words = ["", "a", ""]
+parallel for word in words
+    print word

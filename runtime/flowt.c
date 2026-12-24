@@ -254,7 +254,9 @@ static void write_out(const char *letters, int64_t length) {
             output->letters = larger;
             output->room = room;
         }
-        memcpy(output->letters + output->length, letters, (size_t)length);
+        if (length > 0) {
+            memcpy(output->letters + output->length, letters, (size_t)length);
+        }
         output->length += length;
         return;
     }

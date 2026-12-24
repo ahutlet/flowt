@@ -57,6 +57,8 @@ struct Description {
 /* Writing */
 
 static void write_json(Text *out, const char *value, const Description *is);
+static int64_t shape_of(const char *value, const Description *is);
+static int64_t shape_called(const Text *name, const Description *is);
 
 static void write_letters(Text *out, const char *letters, int64_t length) {
     flowt_text_add_letters(out, "\"", 1);
@@ -127,6 +129,10 @@ static void write_json_decimal(Text *out, const char *value, const Description *
 
 /* The name of an entry is always a text. */
 static void write_key(Text *out, const char *key, const Description *is) {
+    if (is->what == IS_CHOICE && is->shapes[shape_of(key, is)].fields == 0) {
+        write_json(out, key, is);
+        return;
+    }
     if (is->what == IS_TEXT) {
         const Text *text = (const Text *)key;
         write_letters(out, text->letters, text->length);
@@ -266,6 +272,8 @@ typedef struct {
     int depth;
     Text *reason;
 } Json;
+
+static bool no_such_shape(Json *json, const JsonStep *step, Text *name);
 
 /* These two return true, as everything that can fail does then. */
 static bool broken(Json *json) {
@@ -732,6 +740,19 @@ static bool read_key(Json *json, char *key, const Description *is, JsonStep *ste
         memcpy(key, &name, sizeof name);
         return false;
     }
+    if (is->what == IS_CHOICE) {
+        int64_t shape = shape_called(&name, is);
+        if (shape < is->shape_count && is->shapes[shape].fields == 0) {
+            memset(key, 0, (size_t)is->size);
+            memcpy(key, &shape, (size_t)is->detail);
+            flowt_text_free(&name);
+            return false;
+        }
+        /* One with fields is JSON in a text. */
+        if (shape == is->shape_count && (name.length == 0 || name.letters[0] != '{')) {
+            return no_such_shape(json, step->outer, &name);
+        }
+    }
     /* A number is written in a text here. */
     Json inner = {name.letters, name.letters, name.letters + name.length, 0, json->reason};
     bool failed = read_value(&inner, key, is, true, step);
@@ -879,6 +900,31 @@ static bool read_fields(Json *json, char *value, const FieldDescription *fields,
     return failed;
 }
 
+/* The number of the shape with this name. If there is none it is one too many. */
+static int64_t shape_called(const Text *name, const Description *is) {
+    int64_t at = 0;
+    while (at < is->shape_count && !is_same_name(is->shapes[at].name, is->shapes[at].length,
+                                                 name->letters, name->length)) {
+        at++;
+    }
+    return at;
+}
+
+/* Says that no shape has this name, and frees the name. */
+static bool no_such_shape(Json *json, const JsonStep *step, Text *name) {
+    flowt_text_start(json->reason);
+    if (step != NULL) {
+        add_step(json->reason, step);
+        add_words(json->reason, " can't be ");
+    } else {
+        add_words(json->reason, "This can't be ");
+    }
+    write_letters(json->reason, name->letters, name->length);
+    add_words(json->reason, ".");
+    flowt_text_free(name);
+    return true;
+}
+
 static bool read_choice(Json *json, char *value, const Description *is, const JsonStep *step) {
     char sign = next_sign(json);
     if (sign != '"' && sign != '{') {
@@ -892,23 +938,9 @@ static bool read_choice(Json *json, char *value, const Description *is, const Js
     if (read_text(json, &name)) {
         return true;
     }
-    int64_t at = 0;
-    while (at < is->shape_count && !is_same_name(is->shapes[at].name, is->shapes[at].length,
-                                                 name.letters, name.length)) {
-        at++;
-    }
+    int64_t at = shape_called(&name, is);
     if (at == is->shape_count) {
-        flowt_text_start(json->reason);
-        if (step != NULL) {
-            add_step(json->reason, step);
-            add_words(json->reason, " can't be ");
-        } else {
-            add_words(json->reason, "This can't be ");
-        }
-        write_letters(json->reason, name.letters, name.length);
-        add_words(json->reason, ".");
-        flowt_text_free(&name);
-        return true;
+        return no_such_shape(json, step, &name);
     }
     flowt_text_free(&name);
     const ShapeDescription *shape = &is->shapes[at];

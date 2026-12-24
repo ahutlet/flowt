@@ -718,8 +718,41 @@ static const char *status_words(int64_t status) {
     }
 }
 
-/* Hands the answer to the thread of the connection. Each line of `headers` is
- * one of them. */
+static void add_or_stop(bool works) {
+    if (!works) {
+        flowt_stop(flowt_memory_message, flowt_memory_message_length);
+    }
+}
+
+/* Takes the headers of the program over, each on a line. The ones that say
+ * where a message ends are for Flowt alone. */
+static void take_headers(Bytes *into, const Text *headers) {
+    const char *at = headers->letters;
+    const char *end = at + headers->length;
+    while (at < end) {
+        const char *stop = memchr(at, '\n', (size_t)(end - at));
+        stop = stop == NULL ? end : stop;
+        size_t start = into->length;
+        for (; at < stop; at++) {
+            /* A control character could start a header of its own. */
+            if ((unsigned char)*at >= 0x20) {
+                add_or_stop(add_bytes(into, at, 1));
+            }
+        }
+        add_or_stop(add_string(into, "\r\n"));
+        const char *line = into->letters + start;
+        size_t length = into->length - start;
+        size_t size;
+        if (find_header(line, length, "content-length:", &size) != NULL ||
+            find_header(line, length, "transfer-encoding:", &size) != NULL ||
+            find_header(line, length, "connection:", &size) != NULL) {
+            into->length = start;
+        }
+        at = stop + 1;
+    }
+}
+
+/* Hands the answer to the thread of the connection. */
 static void reply(int64_t visit_number, int64_t status, const Text *headers, const char *body,
                   int64_t length) {
     Visit *visit = (Visit *)(intptr_t)visit_number;
@@ -732,20 +765,7 @@ static void reply(int64_t visit_number, int64_t status, const Text *headers, con
     char line[128];
     snprintf(line, sizeof line, "HTTP/1.1 %d %s\r\n", (int)status, status_words(status));
     bool works = add_string(answer, line);
-    const char *at = headers->letters;
-    const char *end = at + headers->length;
-    while (at < end) {
-        const char *stop = memchr(at, '\n', (size_t)(end - at));
-        stop = stop == NULL ? end : stop;
-        for (; at < stop; at++) {
-            /* A control character could start a header of its own. */
-            if ((unsigned char)*at >= 0x20) {
-                works = works && add_bytes(answer, at, 1);
-            }
-        }
-        works = works && add_string(answer, "\r\n");
-        at = stop + 1;
-    }
+    take_headers(answer, headers);
     bool has_body = status != 204 && status != 304;
     if (has_body) {
         snprintf(line, sizeof line, "Content-Length: %lld\r\n", (long long)length);
@@ -802,12 +822,6 @@ typedef struct {
     const Text *body;
 } Asked;
 
-static void add_or_stop(bool works) {
-    if (!works) {
-        flowt_stop(flowt_memory_message, flowt_memory_message_length);
-    }
-}
-
 static char *new_string(const char *letters, size_t length) {
     char *copy = resize(NULL, (int64_t)length + 1);
     memcpy(copy, letters, length);
@@ -822,34 +836,6 @@ static char *string_of(const Text *text) {
 static bool has_header(const Bytes *headers, const char *name) {
     size_t size;
     return find_header(headers->letters, headers->length, name, &size) != NULL;
-}
-
-/* Takes the headers of the program over, each on a line. The ones that say
- * where a message ends are for Flowt alone. */
-static void take_headers(Bytes *into, const Text *headers) {
-    const char *at = headers->letters;
-    const char *end = at + headers->length;
-    while (at < end) {
-        const char *stop = memchr(at, '\n', (size_t)(end - at));
-        stop = stop == NULL ? end : stop;
-        size_t start = into->length;
-        for (; at < stop; at++) {
-            /* A control character could start a header of its own. */
-            if ((unsigned char)*at >= 0x20) {
-                add_or_stop(add_bytes(into, at, 1));
-            }
-        }
-        add_or_stop(add_string(into, "\r\n"));
-        const char *line = into->letters + start;
-        size_t length = into->length - start;
-        size_t size;
-        if (find_header(line, length, "content-length:", &size) != NULL ||
-            find_header(line, length, "transfer-encoding:", &size) != NULL ||
-            find_header(line, length, "connection:", &size) != NULL) {
-            into->length = start;
-        }
-        at = stop + 1;
-    }
 }
 
 static int connect_to(const struct addrinfo *found) {

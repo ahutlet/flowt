@@ -17,3 +17,8 @@ null
 ["Sunday", "Monday"]
 null
 0.1
+{"Sunday": 2, "Monday": 5}
+[Monday: 1, Sunday: 7]
+This can't be "Someday".
+{"Unpaid": 3, "{\"Cash\": {\"amount\": 2.0}}": 1}
+[Unpaid: 3, Cash(amount: 2.0): 1]
