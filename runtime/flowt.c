@@ -1652,6 +1652,15 @@ void flowt_apart_free(void **from, int64_t size, FreeItem *free_item) {
     if (*from == NULL || *from == flowt_no_value) {
         return;
     }
+    /* Inside of something else that is being freed there is often nothing to wait for. */
+    bool has_room = (char *)__builtin_frame_address(0) >= flowt_stack_limit;
+    if (free_item != NULL && freeing > 0 && freeing < DEEPEST_FREEING && has_room) {
+        freeing++;
+        free_item(*from);
+        freeing--;
+        release(*from);
+        return;
+    }
     List one = {.items = *from, .count = 1, .room = 1};
     flowt_list_free(&one, size, free_item);
 }
