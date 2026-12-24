@@ -585,7 +585,7 @@ static bool gone(char *value, const Description *is) {
 static char *apart(char *value, const Description *is, bool *is_new) {
     char *inner;
     memcpy(&inner, value, sizeof inner);
-    if (inner == NULL) {
+    if (inner == NULL || inner == flowt_no_value) {
         inner = (char *)flowt_list_memory(1, is->item->size);
         memset(inner, 0, (size_t)is->item->size);
         memcpy(value, &inner, sizeof inner);
@@ -596,9 +596,9 @@ static char *apart(char *value, const Description *is, bool *is_new) {
 
 /* Gives a new field that wasn't there nothing, if it can have that. */
 static bool can_miss(char *value, const Description *is) {
-    bool is_new;
     if (is->what == IS_APART && is->item->what == IS_MAYBE) {
-        apart(value, is, &is_new);
+        const char *none = flowt_no_value;
+        memcpy(value, &none, sizeof none);
         return true;
     }
     return is->what == IS_MAYBE;

@@ -68,6 +68,7 @@ public to names_in step: Step returns StepNames
         SetThere, return StepNames(places: [step.maybe])
         SetShape, return StepNames(places: [step.choice_slot])
         MakeMap, return StepNames(places: [step.place])
+        LeaveOut, return StepNames(places: [step.place])
         PointAtLetters, return StepNames(places: [step.place])
         MakeList, return StepNames(places: [step.place])
         MakeKnownList, return StepNames(places: [step.place])
@@ -228,6 +229,8 @@ public to rename_step changing step: Step in names: NewNames
             step.made = new_value_name step.made in names
             step.choice_slot = new_slot_name step.choice_slot in names
         MakeMap
+            step.place = new_slot_name step.place in names
+        LeaveOut
             step.place = new_slot_name step.place in names
         FindEntry
             step.place = new_slot_name step.place in names

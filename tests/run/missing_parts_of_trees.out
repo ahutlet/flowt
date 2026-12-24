@@ -1,0 +1,14 @@
+(((- a -) c (- d -)) m (- x (- z -)))
+((- l -) t -) (- t -)
+(- t (- l -))
+((- new (- deep -)) t (- l -))
+(((- first -) new -) t (- l -))
+(((- first -) new -) t -) (- l -)
+true
+true
+false
+((- in a list -) 2 -) 2
+(- one (- in a map -))
+{"name": "2", "left": {"name": "in a list", "left": null, "right": null}, "right": null}
+((- after JSON -) t (- l -))
+(- good -)

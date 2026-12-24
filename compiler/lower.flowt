@@ -1038,11 +1038,16 @@ to room_for type: Int in slot: Int with unit: Unit by changing lowering: Lowerin
 
 # The place of a field. If it is apart, a new value first gets memory of its own.
 to find_field whole: Int at field: Int by is_new: Bool with unit: Unit in changing lowering: Lowering returns Int
+    place = find_field_to whole at field by is_new about false with unit in changing lowering
+    return place
+
+# The same for a field that may get another value, if that is so.
+to find_field_to whole: Int at field: Int by is_new: Bool about is_changed: Bool with unit: Unit in changing lowering: Lowering returns Int
     source = place_of_field whole at field with unit in changing lowering
     type = type_of whole in lowering
     if unit.types.entries[type].fields[field].apart is nothing, return source
     place = new_view of unit.types.entries[type].fields[field].type in changing lowering
-    push FindApart(place: place, source: source, is_new: is_new) to changing lowering
+    push FindApart(place: place, source: source, is_new: is_new, is_changed: is_changed) to changing lowering
     return place
 
 # What is in the thing itself for a field.
@@ -1090,7 +1095,15 @@ to way_to place: Typed about changing temporaries: List of Temporary with unit: 
 
 to reach way: Way with unit: Unit in changing lowering: Lowering returns Int
     slot = way.slot
-    for step in way.steps
+    for i, step in way.steps
+        # Every place that is reached this way changes, or something in it.
+        if step is ToField
+            is_inside = false
+            if i + 1 < count of way.steps
+                is_inside = way.steps[i + 1] is ToInside
+            place = find_field_to slot at step.field by false about (not is_inside) with unit in changing lowering
+            slot = place
+            continue
         next = take_step step from slot with unit in changing lowering
         slot = next
     return slot
@@ -1509,6 +1522,11 @@ to lower_arguments arguments: List of Argument with unit: Unit in changing lower
             slot = new_value_slot argument.value about changing passed.temporaries with unit in changing lowering
             add PassPlace(slot: slot) to changing passed.arguments
             continue
+        if argument.mode is Change and argument.value.kind is TypedFieldOf
+            way = way_to argument.value about changing passed.temporaries with unit in changing lowering
+            slot = reach way with unit in changing lowering
+            add PassPlace(slot: slot) to changing passed.arguments
+            continue
         slot = borrow_slot argument.value about changing passed.temporaries with unit in changing lowering
         add PassPlace(slot: slot) to changing passed.arguments
     return passed
@@ -1792,6 +1810,12 @@ to only_letters pieces: List of TypedPiece returns Text or nothing
 
 to build_fields fields: List of TypedField into place: Int with unit: Unit in changing lowering: Lowering
     for field in fields
+        if field.value.kind is TypedNothing
+            info = copy of unit.types.entries[type_of place in lowering].fields[field.field]
+            if info.apart is not nothing
+                kept = place_of_field place at field.field with unit in changing lowering
+                push LeaveOut(place: kept) to changing lowering
+                continue
         slot = find_field place at field.field by true with unit in changing lowering
         build_value field.value into slot with unit in changing lowering
 

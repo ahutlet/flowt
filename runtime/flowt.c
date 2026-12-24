@@ -1035,14 +1035,33 @@ void flowt_list_show(Text *text, const List *list, int64_t size, ShowItem *show_
     flowt_text_add_letters(text, "]", 1);
 }
 
+/* Found for a key that isn't there, and what is in a field of its own memory that has
+ * no value. It reads as nothing, whatever the type of
+ * the value is, and no thing is larger than this. The program has one of its own, so
+ * that clang knows what is in it. Only what an older compiler wrote needs this one. */
+__attribute__((weak)) const char flowt_no_value[64 << 10];
+
 /* A field that is in memory of its own, because its thing would be inside itself.
  * Going from one to the next can go on for as long as with lists. */
 
 void flowt_apart_copy(void **to, void *const *from, int64_t size, CopyItem *copy_item) {
+    if (*from == flowt_no_value) {
+        *to = *from;
+        return;
+    }
     check_depth();
     void *copy = flowt_list_memory(1, size);
     copy_item(copy, *from);
     *to = copy;
+}
+
+/* The place of a value that may change. One that is missing gets memory first. */
+void *flowt_apart_own(void **field, int64_t size) {
+    if (*field == flowt_no_value) {
+        *field = flowt_list_memory(1, size);
+        *(bool *)*field = false;
+    }
+    return *field;
 }
 
 bool flowt_apart_equal(void *const *a, void *const *b, int64_t size, EqualItems *equal_items) {
@@ -1119,11 +1138,6 @@ typedef struct {
      * no calls to be compared. */
     int64_t has_number_keys;
 } MapKind;
-
-/* Found for a key that isn't there. It reads as nothing, whatever the type of
- * the value is, and no thing is larger than this. The program has one of its own, so
- * that clang knows what is in it. Only what an older compiler wrote needs this one. */
-__attribute__((weak)) const char flowt_no_value[64 << 10];
 
 int64_t flowt_hash_whole(int64_t value) {
     uint64_t mixed = (uint64_t)value * 0x9E3779B97F4A7C15;
@@ -1561,7 +1575,7 @@ void flowt_list_free(List *list, int64_t size, FreeItem *free_item) {
 
 /* There is nothing at this place if reading a value for it failed. */
 void flowt_apart_free(void **from, int64_t size, FreeItem *free_item) {
-    if (*from == NULL) {
+    if (*from == NULL || *from == flowt_no_value) {
         return;
     }
     List one = {.items = *from, .count = 1, .room = 1};

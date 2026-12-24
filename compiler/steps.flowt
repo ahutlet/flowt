@@ -198,6 +198,12 @@ public choice Step
         place: Int
         source: Int
         is_new: Bool
+        # The value may get another one there. One that is missing has no memory yet, so it
+        # needs some then.
+        is_changed: Bool
+    # Says that such a value is missing. That needs no memory.
+    LeaveOut
+        place: Int
     # Frees only that memory, because the value itself is gone.
     FreeApart
         slot: Int

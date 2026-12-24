@@ -1,0 +1,79 @@
+# A part of a tree that is missing takes no memory of its own. It still has to get its first
+# value in every way that a field can.
+
+use json
+
+thing Tree
+    name: Text
+    left: Tree or nothing = nothing
+    right: Tree or nothing = nothing
+
+to grow changing place: Tree or nothing with name: Text
+    if place is nothing
+        place = Tree(name: copy of name)
+        return
+    if name < place.name
+        grow changing place.left with name
+    else
+        grow changing place.right with name
+
+to shown of tree: Tree or nothing returns Text
+    if tree is nothing, return "-"
+    return "({shown of tree.left} {tree.name} {shown of tree.right})"
+
+root: Tree or nothing = nothing
+for name in ["m", "c", "x", "a", "d", "z"]
+    grow changing root with name
+print shown of root
+
+# Each of two missing parts gets a value, and the other one stays missing.
+tree = Tree(name: "t")
+other = copy of tree
+tree.left = Tree(name: "l")
+print "{shown of tree} {shown of other}"
+tree.right = give tree.left
+tree.left = nothing
+print shown of tree
+tree.left = Tree(name: "new", right: Tree(name: "deep"))
+print shown of tree
+
+# Taking a part out and putting it back.
+if tree.left is not nothing
+    tree.left.right = nothing
+    tree.left.left = Tree(name: "first")
+print shown of tree
+kept = give tree.right
+tree.right = nothing
+print "{shown of tree} {shown of kept}"
+tree.right = give kept
+print tree is tree
+print other is Tree(name: "t")
+print other is tree
+
+# Many of them, in lists and maps.
+trees: List of Tree = []
+for i in 1 to 3
+    add Tree(name: "{i}") to changing trees
+trees[1].left = Tree(name: "in a list")
+moved = remove at 1 from changing trees
+print "{shown of moved} {count of trees}"
+by_name: Map of Text to Tree = ["one": Tree(name: "one")]
+if by_name["one"] is not nothing, by_name["one"].right = Tree(name: "in a map")
+print shown of by_name["one"]
+
+print json_of moved
+read: Tree = Tree(name: "")
+read_json (json_of tree) into changing read otherwise fail
+read.left = nothing
+read.left = Tree(name: "after JSON")
+print shown of read
+
+# A thing that fails halfway frees what it has.
+to made of name: Text returns Tree or fails
+    tree = Tree(name: copy of name)
+    if name is "bad", fail "no"
+    tree.left = made of "bad" otherwise nothing
+    return tree
+
+good = made of "good" otherwise fail
+print shown of good

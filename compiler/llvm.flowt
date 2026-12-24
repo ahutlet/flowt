@@ -417,11 +417,17 @@ to write_step step: Step from function: LowFunction in machine: Machine with cha
         FindInside
             put "  %s{step.place} = getelementptr inbounds {machine.names[function.slots[step.maybe].type]}, ptr %s{step.maybe}, i32 0, i32 1" to changing writer
         FindApart
+            size = size_words function.slots[step.place].type in machine
             if step.is_new
-                put "  %s{step.place} = call ptr @flowt_list_memory(i64 1, {size_words function.slots[step.place].type in machine})" to changing writer
+                put "  %s{step.place} = call ptr @flowt_list_memory(i64 1, {size})" to changing writer
                 put "  store ptr %s{step.place}, ptr %s{step.source}{header_mark}" to changing writer
+            else if step.is_changed and is_maybe function.slots[step.place].type in machine.types
+                declare "ptr @flowt_apart_own(ptr nocapture, i64) nounwind" in changing writer
+                put "  %s{step.place} = call ptr @flowt_apart_own(ptr %s{step.source}, {size})" to changing writer
             else
                 put "  %s{step.place} = load ptr, ptr %s{step.source}{header_mark}" to changing writer
+        LeaveOut
+            put "  store ptr @flowt_no_value, ptr %s{step.place}{header_mark}" to changing writer
         FreeApart
             put "  call void @flowt_apart_free(ptr %s{step.slot}, i64 0, ptr null)" to changing writer
         SetShape
