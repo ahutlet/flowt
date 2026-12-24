@@ -232,6 +232,8 @@ fn fmt_is_done_after_one_time() {
             "x = 1\nif x is 1\n    use time\n",
         ),
         ("use text\n\nx = 1\n\nuse lists\n", "x = 1\n\nuse lists\n"),
+        // A comment at the end of a list belongs to it.
+        ("x = [\n    1,\n# end\n]\n", "x = [\n    1,\n    # end\n]\n"),
     ] {
         fs::write(folder.join("a.flowt"), before).unwrap();
         flowt(&["fmt", "a.flowt"], &folder);

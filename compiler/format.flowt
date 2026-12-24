@@ -296,9 +296,12 @@ to space_words between: Text at place: Int from first: Int in cut: Cut with marg
     if (trimmed of all[0]) is not "", page = "  {comment_of all[0]}"
     page = "{page}\n"
     spaces = repeated " " by margin
+    # A comment before the closing bracket still belongs to what is inside.
+    inside = copy of spaces
+    if closes place + 1 in cut, inside = "{spaces}    "
     for i in 1 to count of all - 2
         if (trimmed of all[i]) is not ""
-            page = "{page}{spaces}{comment_of all[i]}\n"
+            page = "{page}{inside}{comment_of all[i]}\n"
     return "{page}{spaces}"
 
 to has_space place: Int from first: Int in cut: Cut with is_apart: Bool returns Bool
