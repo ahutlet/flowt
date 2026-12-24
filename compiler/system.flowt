@@ -14,6 +14,11 @@ foreign
     to letter_in word: Text by letter: Int32 returns Handle as strchr
     to become_program path: Text with words: List of Handle returns Int32 as execv
     to may_use path: Text by what: Int32 returns Int32 as access
+    to read_link at path: Text into changing letters: List of UInt8 by size: Int returns Int as readlink
+    to split_in_two returns Int32 as fork
+    to look_at_program number: Int32 into changing status: Int32 by options: Int32 returns Int32 as waitpid
+    to stop_program number: Int32 with signal: Int32 returns Int32 as kill
+    to sleep_for microseconds: UInt32 returns Int32 as usleep
     to write_letters to file: Int32 from page: Text by size: Int returns Int as write
 
 # The path without links and dots in it, which is the same for every way to write it.
@@ -42,6 +47,55 @@ public to complain page: Text
     unsafe
         written = write_letters to 2 from page by size
 
+# Whether this is a link to another file or folder.
+public to is_link at path: Text returns Bool
+    letters: List of UInt8 = [0, 0]
+    unsafe
+        size = read_link at path into changing letters by 1
+    return size >= 0
+
+# Writes something to the output, without an end of line after it.
+public to say page: Text
+    size = count of (text_bytes of page)
+    unsafe
+        written = write_letters to 1 from page by size
+
+# How a program ended.
+public thing Ending
+    # Its status, or nothing if it took too long.
+    status: Int or nothing
+    # The signal that ended it, if there was one.
+    signal: Int = 0
+
+# Runs a command of the shell, but not for longer than this.
+public to run_for seconds: Int with words: Text returns Ending or fails
+    unsafe
+        number = split_in_two
+    if number < 0, fail "Flowt couldn't start another program."
+    if number is 0
+        become "/bin/sh" with ["-c", copy of words]
+        leave with 127
+    status: Int32 = 0
+    waited = 0
+    pause = 200
+    while true
+        unsafe
+            found = look_at_program number into changing status by 1
+        if found is number
+            signal = Int of status % 128
+            if signal is not 0
+                return Ending(status: 128 + signal, signal: signal)
+            return Ending(status: Int of status // 256 % 256)
+        if waited > seconds * 1000000
+            unsafe
+                ignored = stop_program number with 9
+                ignored = look_at_program number into changing status by 0
+            return Ending(status: nothing)
+        unsafe
+            ignored = sleep_for (UInt32 of pause)
+        waited = waited + pause
+        pause = smallest of [pause * 2, 20000]
+
 # A text the way a shell takes it as one word.
 public to quoted word: Text returns Text
     inside = replace "'" with "'\\''" in word
@@ -58,7 +112,7 @@ public to new_folder returns Text or fails
     if ends place with "/"
         place = part of place from 0 to (length of place - 2)
     unsafe
-        made = make_temporary_folder from "{place}/flowt-XXXXXX"
+        made = make_temporary_folder from "{place}/flowt-{Int of own_number}-XXXXXX"
     if made is nothing
         fail "Flowt couldn't make a temporary folder in {place}."
     return made

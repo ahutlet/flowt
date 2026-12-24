@@ -1,6 +1,8 @@
 //! The `flowt` command itself: exit codes, `--json`, where files go, and the
 //! two errors that need special conditions.
 
+mod common;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -18,7 +20,7 @@ fn folder(name: &str) -> PathBuf {
 }
 
 fn flowt(arguments: &[&str], folder: &Path) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_flowt"))
+    Command::new(common::flowt())
         .args(arguments)
         .current_dir(folder)
         .output()
@@ -195,7 +197,7 @@ fn fmt_leaves_mistakes_alone() {
 /// Editors send the text that isn't saved yet.
 #[test]
 fn fmt_works_on_the_input() {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_flowt"))
+    let mut child = Command::new(common::flowt())
         .args(["fmt", "-"])
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
@@ -236,7 +238,7 @@ fn failing_to_write_output_is_an_error() {
         .write(true)
         .open("/dev/full")
         .unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_flowt"))
+    let output = Command::new(common::flowt())
         .args(["run", "tests/run/hello.flowt"])
         .current_dir(root())
         .stdout(std::process::Stdio::from(full))
@@ -322,7 +324,7 @@ hour_after "2026-11-01 00:30"
 print clock of (in_days 1 from (time_from "2026-03-07 12:00" otherwise now))
 "#;
     fs::write(folder.join("summer.flowt"), source).unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_flowt"))
+    let output = Command::new(common::flowt())
         .args(["run", "summer.flowt"])
         .env("TZ", "America/Toronto")
         .current_dir(&folder)
@@ -401,7 +403,7 @@ print arguments
     input.extend(vec![b'y'; 1_000_000]);
     input.extend(b"\n\nlast \xf0\x9f");
     fs::write(folder.join("input"), input).unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_flowt"))
+    let output = Command::new(common::flowt())
         .args(["run", "read.flowt", "", "a b", "--json"])
         .current_dir(&folder)
         .env("FLOWT_SANITIZE", "1")
@@ -762,7 +764,7 @@ for name in ["", "A=B", "FARM_BROKEN"]
     print setting name otherwise "nothing there"
 "#;
     fs::write(folder.join("farm.flowt"), source).unwrap();
-    let mut command = Command::new(env!("CARGO_BIN_EXE_flowt"));
+    let mut command = Command::new(common::flowt());
     command.args(["run", "farm.flowt"]).current_dir(&folder);
     command.env("FARM_NAME", "Zoë's farm").env("FARM_EMPTY", "");
     #[cfg(unix)]
@@ -844,7 +846,7 @@ fn ending_flowt_run_ends_the_program() {
     fs::create_dir_all(&temporary).unwrap();
     let source = "use time\n\nprint \"ready\"\nwhile true\n    pause_seconds 0.05\n    save_mark\n\nto save_mark\n    print \"on\"\n";
     fs::write(folder.join("daemon.flowt"), source).unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_flowt"))
+    let mut child = Command::new(common::flowt())
         .args(["run", "daemon.flowt"])
         .env("TMPDIR", &temporary)
         .current_dir(&folder)
@@ -880,5 +882,37 @@ fn a_built_program_never_deletes_itself() {
             .unwrap();
         assert_eq!(text(&output.stdout), "Hello\n");
         assert!(folder.join("hello").exists(), "{wrong}");
+    }
+}
+
+/// Some editors start a file with a mark that nobody sees. No command stumbles
+/// over it, and the official format doesn't have it.
+#[test]
+fn a_byte_order_mark_is_fine_everywhere() {
+    let folder = folder("mark");
+    let path = folder.join("mark.flowt");
+    for command in ["check", "outline", "fix", "fmt"] {
+        fs::write(&path, "\u{feff}# About.\n\nx = 1\nprint x\n").unwrap();
+        let output = flowt(&[command, path.to_str().unwrap()], &folder);
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{command}: {errors}");
+    }
+    let page = fs::read_to_string(&path).unwrap();
+    assert_eq!(page, "# About.\n\nx = 1\nprint x\n");
+}
+
+#[test]
+fn a_file_that_is_no_text_is_named() {
+    let folder = folder("no_text");
+    let path = folder.join("picture.flowt");
+    fs::write(&path, b"print \"\xff\"\n").unwrap();
+    for command in ["outline", "fix", "fmt"] {
+        let output = flowt(&[command, path.to_str().unwrap()], &folder);
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success());
+        assert_eq!(
+            errors.trim(),
+            format!("What is in {} isn't UTF-8 text.", path.display())
+        );
     }
 }

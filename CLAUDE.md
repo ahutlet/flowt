@@ -13,6 +13,8 @@ cargo build --release
 cargo test                                   # everything
 cargo test --test programs                   # only the .flowt programs in tests/
 FLOWT_TEST=for_ cargo test --test programs   # only programs whose path contains "for_"
+cargo test --release --test itself           # the compiler in Flowt says the same as this one
+FLOWT_COMPILER=path/to/flowt cargo test      # the tests that start "flowt" use this one
 FLOWT_RANDOM=1500 cargo test --release --test random --test ranges   # more random programs
 cargo bench                                  # speed against C, on a quiet machine
 cargo clippy --all-targets -- -D warnings

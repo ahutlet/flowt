@@ -1,6 +1,8 @@
 //! `flowt lsp`, with a small editor that opens files, types, asks, and applies
 //! the answers.
 
+mod common;
+
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
@@ -28,7 +30,7 @@ fn folder(name: &str) -> PathBuf {
 
 impl Editor {
     fn start(name: &str, encodings: Vec<Json>) -> Editor {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_flowt"))
+        let mut child = Command::new(common::flowt())
             .arg("lsp")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

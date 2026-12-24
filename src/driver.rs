@@ -748,9 +748,9 @@ impl Compiler {
     fn sqlite(&self, scratch: &Path) -> Result<PathBuf, Failure> {
         let version = Command::new("clang").arg("--version").output();
         let version = version.map_or(Vec::new(), |output| output.stdout);
-        let mut hasher = DefaultHasher::new();
-        (version, SQLITE_SETTINGS).hash(&mut hasher);
-        let name = format!("sqlite-{SQLITE_VERSION}-{:016x}.o", hasher.finish());
+        // The compiler in `compiler/` works out the same name, so they share it.
+        let about = [&version, SQLITE_SETTINGS.join(" ").as_bytes()].concat();
+        let name = format!("sqlite-{SQLITE_VERSION}-{}.o", number_of(&about));
         let Some(kept) = cache_folder().filter(|folder| fs::create_dir_all(folder).is_ok()) else {
             return self.build_sqlite(scratch, &name);
         };
@@ -760,18 +760,15 @@ impl Compiler {
             if object.exists() {
                 return Ok(object);
             }
-            let made = fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&mark);
-            match made {
-                Ok(_) => break,
+            // Only one of them can make this folder.
+            match fs::create_dir(&mark) {
+                Ok(()) => break,
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
                     let since = fs::metadata(&mark).and_then(|mark| mark.modified()).ok();
                     let age = since.and_then(|since| since.elapsed().ok());
                     if age.is_some_and(|age| age > SQLITE_LIMIT) {
                         // Whoever wanted to do it is gone.
-                        let _ = fs::remove_file(&mark);
+                        let _ = fs::remove_dir(&mark);
                     }
                     std::thread::sleep(Duration::from_millis(100));
                 }
@@ -790,7 +787,7 @@ impl Compiler {
                 }
             }
         });
-        let _ = fs::remove_file(&mark);
+        let _ = fs::remove_dir(&mark);
         result
     }
 
@@ -944,6 +941,14 @@ impl Compiler {
             }
         }
     }
+}
+
+/// A number that other bytes are unlikely to have. It stays the same with every
+/// version of Rust.
+fn number_of(bytes: &[u8]) -> u64 {
+    let next =
+        |number: u64, byte: &u8| (number * 257 + u64::from(*byte) + 1) % 1_000_000_000_000_007;
+    bytes.iter().fold(7, next)
 }
 
 /// A temporary folder that is removed when it goes out of use.

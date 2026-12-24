@@ -4,22 +4,17 @@ use files
 use input
 use text
 use "build.flowt"
-use "checker.flowt"
+use "c_header.flowt"
+use "check.flowt"
+use "compile.flowt"
 use "errors.flowt"
-use "inline.flowt"
-use "llvm.flowt"
 use "llvm_types.flowt"
 use "load.flowt"
-use "lower.flowt"
-use "ownership.flowt"
-use "parallel.flowt"
-use "ranges.flowt"
-use "small_loops.flowt"
-use "source.flowt"
 use "system.flowt"
-use "tree.flowt"
-use "typed.flowt"
-use "types.flowt"
+use "testing.flowt"
+use "tools.flowt"
+
+constant version = "0.4.0"
 
 # The folder with the library, which is next to the compiler or above it.
 to library_folder returns Text
@@ -35,6 +30,7 @@ thing Request
     paths: List of Text = []
     is_json: Bool = false
     is_library: Bool = false
+    only_checks: Bool = false
     # What follows the file of "flowt run" goes to the program.
     for_program: List of Text = []
 
@@ -45,7 +41,17 @@ constant usage = """
       build    make an optimized program in the current folder. With --library it
                makes a library for C programs, and its header file
       check    look for mistakes without building
-      llvm     write the program as text for LLVM into the file after it
+      test     do the tests in a program and the files that it uses, or in every
+               file of a folder. Without a name that is this folder
+      fmt      put files, or every file in a folder, into the official format.
+               With --check it only says which ones aren't. For - it reads the
+               input and writes the output
+      fix      write into a file what its errors say to write, where they say it
+               exactly, such as a missing copy or "use" line, and format it
+      outline  show what is in a file, without the bodies of its functions
+      lsp      help an editor: a language server, for Zed, Neovim and others
+      skills   teach your agents Flowt: puts skills where Claude Code, Codex, Cursor
+               and others find them. A folder after it is for that project alone
 
       --json   write errors as one JSON object per line
 """
@@ -59,6 +65,11 @@ to read_request words: List of Text returns Request or fails
             request.is_json = true
         else if word is "--library" and request.command is "build"
             request.is_library = true
+        else if word is "--check" and request.command is "fmt"
+            request.only_checks = true
+        else if word is "--help" or word is "help" or word is "--version"
+            request.command = copy of word
+            return request
         else if starts word with "--"
             fail "There is no option {word}.\n\n{usage}"
         else if request.command is ""
@@ -67,61 +78,75 @@ to read_request words: List of Text returns Request or fails
             add copy of word to changing request.paths
     return request
 
+# Whether a tool watches the program, to test the compiler itself.
+to chosen_sanitizer returns Sanitizer
+    kind = setting "FLOWT_SANITIZE"
+    if kind is nothing, return Unwatched
+    if kind is "threads", return WatchesThreads
+    return WatchesMemory
+
 # Does what the command says, and returns the status to end with.
 to do_command of words: List of Text returns Int or fails
     request = read_request words otherwise fail
-    if count of request.paths is 0 or (count of request.paths > 1 and request.command is not "llvm")
-        fail "{usage}"
-    if request.command is not in ["run", "build", "check", "llvm"]
-        fail "There is no command {request.command}.\n\n{usage}"
-    path = copy of request.paths[0]
-    if not (ends path with ".flowt"), fail "{path} doesn't end in .flowt."
     library = library_folder
+    size = count of request.paths
+    if request.command is "--help" or request.command is "help"
+        say usage
+        return 0
+    if request.command is "--version"
+        say "flowt {version}\n"
+        return 0
+    if request.command is "fmt" and size > 0
+        status = format_files request.paths with library by request.only_checks about request.is_json otherwise fail
+        return status
+    if request.command is "test"
+        settings = TestSettings(library: give library, is_json: request.is_json, sanitizer: chosen_sanitizer)
+        status = do_tests request.paths with settings otherwise fail
+        return status
+    if request.command is "skills" and size < 2
+        folder: Text or nothing = nothing
+        if size is 1, folder = copy of request.paths[0]
+        status = put_skills in folder from library otherwise fail
+        return status
+    # This one is for work on the compiler: it writes the text for LLVM into a file.
+    is_llvm = request.command is "llvm" and size is 2
+    if size is not 1 and not is_llvm, fail "{usage}"
+    if request.command is not in ["run", "build", "check", "fix", "outline"] and not is_llvm
+        fail "There is no command {request.command}.\n\n{usage}"
+    if not (ends request.paths[0] with ".flowt")
+        fail "{request.paths[0]} doesn't end in .flowt."
+    if request.command is "fix"
+        status = fix_file request.paths[0] with library about request.is_json otherwise fail
+        return status
+    if request.command is "outline"
+        status = outline_file request.paths[0] with library about request.is_json otherwise fail
+        return status
+    status = compile_file request with library otherwise fail
+    return status
+
+# "flowt check", "flowt build" and "flowt run"
+to compile_file request: Request with library: Text returns Int or fails
+    path = copy of request.paths[0]
     loader = new_loader from library otherwise fail
     file = read_source from path in changing loader otherwise
         if problem is not not_text, fail
-        for mistake in loader.mistakes
-            complain (rendered mistake in loader.reader.sources with request.is_json)
+        complain (mistake_page loader.mistakes in loader.reader.sources with request.is_json)
         return 1
-    program = load_program from file with request.is_library in changing loader
-    if count of loader.mistakes > 0
-        for mistake in in_order copy of loader.mistakes
-            complain (rendered mistake in loader.reader.sources with request.is_json)
-        return 1
-    tools = Tools(library: give library, c_files: copy of loader.c_files, is_quick: request.command is "run")
-    world = new_world give loader about give program in file
-    world.is_library = request.is_library
-    others: List of Report = []
-    if count of world.program.tests > 0
-        # The tests are checked too, whichever of them this is about.
-        world.runs_tests = true
-        tested = meaning_of world
-        world.runs_tests = false
-        others = give tested.mistakes
-    meaning = meaning_of world
-    while count of others > 0
-        mistake = remove at 0 from changing others
-        add give mistake to changing meaning.mistakes
-    if count of meaning.mistakes > 0
-        for mistake in in_order copy of meaning.mistakes
-            complain (rendered mistake in world.sources with request.is_json)
+    checked = check_file file from give loader about Purpose(is_library: request.is_library)
+    if count of checked.mistakes > 0
+        complain (mistake_page checked.mistakes in checked.sources with request.is_json)
         return 1
     if request.command is "check", return 0
-    options = Options(path: copy of path, is_json: request.is_json, sanitizer: chosen_sanitizer)
     name = last_name of path
     name = part of name from 0 to (length of name - 7)
-    if request.is_library, options.library = copy of name
-    lowered = lower_program give meaning.program with give meaning.frees in give meaning.types
-    types = give lowered.types
-    steps = give lowered.program
-    remove_checks in changing steps with types
-    has_changed = put_functions_in_loops in changing steps with types
-    if has_changed, remove_checks in changing steps with types
-    split_loops in changing steps with types
-    machine = new_machine give steps with give types in give world.sources by give options
-    page = llvm_text machine
+    options = Options(path: copy of path, is_json: request.is_json, sanitizer: chosen_sanitizer)
+    tools = Tools(library: copy of library, c_files: copy of checked.c_files, is_quick: request.command is "run")
+    if request.is_library
+        build_library give checked about name with tools by give options otherwise fail
+        return 0
+    machine = machine_for give checked about give options otherwise fail
+    page = llvm_text_of machine
     if request.command is "llvm"
-        if count of request.paths is not 2, fail "{usage}"
         save page to request.paths[1] otherwise fail
         return 0
     if request.command is "run"
@@ -132,57 +157,36 @@ to do_command of words: List of Text returns Int or fails
     build_program page from machine.program at name with tools by machine.options otherwise fail
     return 0
 
-# Whether a tool watches the program, to test the compiler itself.
-to chosen_sanitizer returns Sanitizer
-    kind = setting "FLOWT_SANITIZE"
-    if kind is nothing, return Unwatched
-    if kind is "threads", return WatchesThreads
-    return WatchesMemory
+to is_plain_name name: Text returns Bool
+    for i, letter in name
+        is_fine = is_letter letter or letter is "_" or (is_digit letter and i > 0)
+        if not is_fine or length of name is 0 or count of (text_bytes of letter) > 1
+            return false
+    return not (starts name with "_") and name is not ""
 
-# A program after the stages that look for mistakes.
-thing Meaning
-    program: TypedProgram
-    types: Types
-    # What each function has to free, the top level first.
-    frees: List of Frees = []
-    mistakes: List of Report = []
-
-# Each stage needs the one before it to be content.
-to meaning_of world: World returns Meaning
-    checked = check_program world
-    if count of checked.errors > 0
-        return Meaning(program: give checked.program, types: give checked.types, mistakes: give checked.errors)
-    view = View(types: give checked.types, sources: copy of world.sources)
-    mistakes: List of Report = []
-    frees: List of Frees = []
-    look_for_mistakes checked.program.main in view to changing mistakes into changing frees
-    for body in checked.program.functions
-        look_for_mistakes body in view to changing mistakes into changing frees
-    return Meaning(program: give checked.program, types: give view.types, frees: give frees, mistakes: give mistakes)
-
-to look_for_mistakes body: Body in view: View to changing mistakes: List of Report into changing frees: List of Frees
-    owned = check_ownership of body in view
-    rounds = check_parallel of body with view.types
-    while count of owned.errors > 0
-        mistake = remove at 0 from changing owned.errors
-        add give mistake to changing mistakes
-    while count of rounds > 0
-        mistake = remove at 0 from changing rounds
-        add give mistake to changing mistakes
-    add give owned.frees to changing frees
-
-# What the later stages look at, from a program that was read.
-to new_world take loader: Loader about take program: Program in file: Int returns World
-    bodies: Map of Int to Int = []
-    for i, body in program.functions
-        bodies[body.number] = i
-    usual: Map of Span to Int = []
-    for i, value in program.usual
-        usual[value.field] = i
-    return World(program: give program, headers: give loader.reader.headers, sources: give loader.reader.sources, file: file, bodies: give bodies, usual: give usual)
+# Makes a library for C programs in this folder, and its header file.
+to build_library take checked: Checked about name: Text with tools: Tools by take options: Options returns nothing or fails
+    if not (is_plain_name name)
+        fail "The name of the file is the start of every name in C, and {name} can't be. Use only the letters a to z, digits and _."
+    header = "{name}.h"
+    old = contents of header otherwise ""
+    if is_file at header and not (starts old with (first_header_line name))
+        fail "{header} already exists and isn't from Flowt, so Flowt won't replace it."
+    page = ""
+    if checked.meaning is not nothing
+        exports = exports_of checked.meaning.program in checked.sources
+        if count of exports is 0
+            fail "{options.path} has no public function that C can call."
+        page = c_header name about exports with checked.not_exported in checked.meaning.types
+    end = "so"
+    if is_folder at "/System/Library", end = "dylib"
+    options.library = copy of name
+    machine = machine_for give checked about give options otherwise fail
+    build_program (llvm_text_of machine) from machine.program at "lib{name}.{end}" with tools by machine.options otherwise fail
+    save page to header otherwise fail
 
 status = do_command of arguments otherwise
-    complain "{problem}\n"
+    complain "{trimmed of problem}\n"
     leave with 1
     fail
 if status is not 0, leave with status

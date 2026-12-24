@@ -1,0 +1,213 @@
+# "flowt test": builds programs with only their tests in them, and runs each test by
+# itself. So one that stops, or changes something, doesn't disturb the others.
+
+use files
+use input
+use lists
+use text
+use "build.flowt"
+use "check.flowt"
+use "compile.flowt"
+use "errors.flowt"
+use "llvm_types.flowt"
+use "load.flowt"
+use "system.flowt"
+use "tools.flowt"
+
+# Building needs much memory, so only this many programs are built at once.
+constant builds = 4
+
+# How long a test can take, in seconds.
+constant time_limit = 60
+
+# A file with tests.
+thing Turn
+    path: Text
+    # Where the built program is, if that worked out.
+    program: Text
+    # Which of the tests in it to run, and what they are.
+    numbers: List of Int = []
+    tests: List of TestPlace = []
+    # What is wrong with it, ready to show.
+    trouble: Text = ""
+
+# How to do the tests.
+public thing TestSettings
+    library: Text
+    is_json: Bool = false
+    sanitizer: Sanitizer = Unwatched
+
+public to do_tests paths: List of Text with settings: TestSettings returns Int or fails
+    found: List of Text = []
+    wanted = copy of paths
+    if count of wanted is 0, wanted = ["."]
+    for path in wanted
+        find_files at path by true into changing found otherwise fail
+    names: List of Text = []
+    for path in found
+        name = shown_path path
+        if name is not in names, add give name to changing names
+    sort changing names
+    # A single file comes with the ones that it uses. In a folder those are there anyway, so
+    # each file only has its own.
+    is_single = false
+    if count of wanted is 1, is_single = is_file at wanted[0]
+    folder = new_folder otherwise fail
+    status = test_files names about is_single by wanted in folder with settings otherwise
+        ignored = run "rm -rf {quoted folder}"
+        fail
+    ignored = run "rm -rf {quoted folder}"
+    return status
+
+to test_files names: List of Text about is_single: Bool by wanted: List of Text in folder: Text with settings: TestSettings returns Int or fails
+    # Most files in a folder have none, and don't have to be built for that.
+    paths: List of Text = []
+    for name in names
+        if is_single or has_tests name, add copy of name to changing paths
+    size = 0
+    failed = 0
+    has_mistakes = false
+    failures = ""
+    first = 0
+    while first < count of paths
+        turns: List of Turn = []
+        last = smallest of [first + builds, count of paths] - 1
+        parallel for i in first to last
+            add (turn_for paths[i] at "{folder}/tests{i}" about is_single with settings) to changing turns
+        first = last + 1
+        for turn in turns
+            if turn.trouble is not ""
+                has_mistakes = true
+                complain turn.trouble
+                continue
+            size = size + count of turn.tests
+            result = run_turn turn about is_single in folder with settings otherwise fail
+            failed = failed + result.failed
+            failures = "{failures}{result.failures}"
+    if size is 0 and not has_mistakes
+        what = joined from wanted with ", "
+        if what is ".", what = "This folder"
+        fail "{what} has no tests. One looks like this:\n\ntest \"adding works\"\n    check 1 + 1 is 2"
+    if settings.is_json
+        say "{{\"tests\":{size},\"failed\":{failed}}}\n"
+    else
+        say failures
+        said = "All {size} tests passed."
+        if size is 0, said = "No test ran."
+        if size is 1, said = "The test passed."
+        if failed > 0, said = "{failed} of {counted_tests size} failed."
+        say "\n{said}\n"
+    if failed > 0 or has_mistakes, return 1
+    return 0
+
+to counted_tests size: Int returns Text
+    if size is 1, return "1 test"
+    return "{size} tests"
+
+to has_tests path: Text returns Bool
+    page = contents of path otherwise return false
+    for line in lines of page
+        if starts line with "test \"", return true
+    return false
+
+# Builds the tests of one file.
+to turn_for path: Text at program: Text about is_single: Bool with settings: TestSettings returns Turn
+    turn = Turn(path: copy of path, program: copy of program)
+    tests = build_tests path at program with settings otherwise
+        turn.trouble = "{trimmed of problem}\n"
+        return turn
+    for i, test_place in tests
+        if is_single or test_place.path is path
+            add i to changing turn.numbers
+            add copy of test_place to changing turn.tests
+    return turn
+
+to build_tests path: Text at program: Text with settings: TestSettings returns List of TestPlace or fails
+    loader = new_loader from settings.library otherwise fail
+    file = read_source from path in changing loader otherwise
+        if problem is not not_text, fail
+        fail "{mistake_page loader.mistakes in loader.reader.sources with settings.is_json}"
+    checked = check_file file from give loader about Purpose(runs_tests: true)
+    if count of checked.mistakes > 0
+        fail "{mistake_page checked.mistakes in checked.sources with settings.is_json}"
+    tools = Tools(library: copy of settings.library, c_files: copy of checked.c_files, is_quick: true)
+    tests = copy of checked.tests
+    machine = machine_for give checked about Options(path: copy of path, is_json: settings.is_json, sanitizer: settings.sanitizer) otherwise fail
+    build_program (llvm_text_of machine) from machine.program at program with tools by machine.options otherwise fail
+    return tests
+
+# What the tests of one file did.
+thing TurnResult
+    failed: Int = 0
+    # What went wrong, which comes at the end.
+    failures: Text = ""
+
+to run_turn turn: Turn about is_single: Bool in folder: Text with settings: TestSettings returns TurnResult or fails
+    result = TurnResult()
+    shows_names = is_single and not settings.is_json
+    if shows_names, say "{turn.path}\n"
+    for i, test_place in turn.tests
+        trouble = trouble_in turn at turn.numbers[i] in folder with settings otherwise fail
+        if shows_names
+            word = "passed"
+            if trouble is not "", word = "FAILED"
+            source = ""
+            if test_place.path is not turn.path, source = " ({test_place.path})"
+            say "  {word}  {test_place.name}{source}\n"
+        if trouble is "", continue
+        result.failed = result.failed + 1
+        if settings.is_json
+            say (with_test_name trouble by test_place.name)
+        else
+            result.failures = "{result.failures}\n{test_place.path} line {test_place.line}, \"{test_place.name}\"\n{trouble}"
+    if not is_single and not settings.is_json
+        size = count of turn.tests
+        said = "all {size} tests passed"
+        if size is 1, said = "its test passed"
+        if result.failed > 0
+            said = "{result.failed} of {counted_tests size} FAILED"
+        say "{turn.path}: {said}\n"
+    return result
+
+# Each line is one JSON object. It says which test it belongs to, because the place of a
+# mistake can be in a function that several tests use.
+to with_test_name trouble: Text by name: Text returns Text
+    page = ""
+    for line in lines of trouble
+        if ends line with "}}"
+            page = "{page}{part of line from 0 to (length of line - 2)},\"test\":{json_letters of name}}}\n"
+        else
+            page = "{page}{line}\n"
+    return page
+
+# What went wrong in a test, and what it printed before that. Nothing in it if all is right.
+to trouble_in turn: Turn at number: Int in folder: Text with settings: TestSettings returns Text or fails
+    seconds = Int from (setting "FLOWT_TEST_SECONDS" otherwise "") otherwise time_limit
+    whole = whole_path of turn.path otherwise copy of turn.path
+    printed_path = "{folder}/printed"
+    errors_path = "{folder}/errors"
+    program_place = "FLOWT_TEST_NUMBER={number} FLOWT_PROGRAM_FOLDER={quoted (folder_of whole)}"
+    # The program takes the place of the shell, so it can be stopped.
+    ending = run_for seconds with "{program_place} exec {quoted turn.program} < /dev/null > {quoted printed_path} 2> {quoted errors_path}" otherwise fail
+    if ending.status is 0, return ""
+    trouble = contents of errors_path otherwise ""
+    if ending.status is nothing
+        word = "seconds"
+        if seconds is 1, word = "second"
+        trouble = plain_sentence "It was still running after {seconds} {word}." with settings.is_json
+    else if trouble is ""
+        if ending.signal > 0
+            trouble = plain_sentence "The system stopped it, with signal {ending.signal}." with settings.is_json
+        else
+            trouble = plain_sentence "It ended with the status {ending.status}." with settings.is_json
+    printed = contents of printed_path otherwise ""
+    if not settings.is_json and printed is not ""
+        trouble = "{trouble}It printed:\n"
+        for line in lines of printed
+            trouble = "{trouble}    {line}\n"
+    return trouble
+
+# A sentence that isn't about a place in the program.
+to plain_sentence message: Text with is_json: Bool returns Text
+    if is_json, return "{{\"message\":{json_letters of message}}}\n"
+    return "{message}\n"

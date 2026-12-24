@@ -1,0 +1,121 @@
+# The header file for C programs that use a library in Flowt.
+
+use text
+use "source.flowt"
+use "tree.flowt"
+use "typed.flowt"
+use "types.flowt"
+
+# A public function that C can call.
+public thing Export
+    name: Text
+    # The comment above it.
+    about_it: List of Text
+    parameters: List of ExportValue
+    result: Int
+
+public thing ExportValue
+    name: Text
+    mode: Mode
+    type: Int
+
+public to exports_of program: TypedProgram in sources: Sources returns List of Export
+    exports: List of Export = []
+    for number in program.exports
+        parameters: List of ExportValue = []
+        for parameter in program.functions[number].parameters
+            local = copy of program.functions[number].locals[parameter.local]
+            add ExportValue(name: give local.name, mode: parameter.mode, type: local.type) to changing parameters
+        comments: List of Text = []
+        name = program.functions[number].name
+        if name is not nothing, comments = comments_above name in sources
+        add Export(name: copy of program.functions[number].name_text, about_it: give comments, parameters: give parameters, result: program.functions[number].result) to changing exports
+    return exports
+
+to comments_above name: Span in sources: Sources returns List of Text
+    found: List of Text = []
+    lines = lines of (joined from sources.files[name.file].letters with "")
+    for i in 0 to line_of name in sources - 2
+        if starts lines[i] with "#"
+            add (trimmed of (rest of lines[i] from 1)) to changing found
+        else
+            found = []
+    return found
+
+# What every one of these files starts with, so that no other file is ever replaced by one.
+public to first_header_line library: Text returns Text
+    return "/* Made by \"flowt build --library {library}.flowt\". */"
+
+# The library is the start of every name. The others are public functions that C can't call.
+public to c_header library: Text about exports: List of Export with others: List of Text in types: Types returns Text
+    guard = "{uppercase of library}_H"
+    page = "{first_header_line library}\n\n#ifndef {guard}\n#define {guard}\n\n#include <stdbool.h>\n#include <stdint.h>\n\n#ifdef __cplusplus\nextern \"C\" {{\n#endif\n\n"
+    written: List of Int = []
+    for export in exports
+        for value in export.parameters
+            write_thing library about value.type in types with changing written to changing page
+    for export in exports
+        if count of export.about_it > 0
+            words = replace "*/" with "* /" in (joined from export.about_it with "\n * ")
+            page = "{page}/* {words} */\n"
+        result = spaced (c_type library about export.result in types)
+        if export.result is text_type
+            page = "{page}/* What it returns has to be given to free(). */\n"
+            result = "char *"
+        if export.result is nothing_type, result = "void "
+        parameters: List of Text = []
+        for value in export.parameters
+            add (c_parameter library about value in types) to changing parameters
+        if count of parameters is 0, add "void" to changing parameters
+        page = "{page}{result}{library}_{export.name}({joined from parameters with ", "});\n\n"
+    if count of others > 0
+        names: List of Text = []
+        for name in others
+            add "{library}_{name}" to changing names
+        page = "{page}/* C has nothing like the types of these, so they aren't here: {joined from names with ", "}. */\n\n"
+    return "{page}#ifdef __cplusplus\n}}\n#endif\n\n#endif\n"
+
+to c_parameter library: Text about value: ExportValue in types: Types returns Text
+    name = name_in_c value.name
+    if value.type is text_type, return "const char *{name}"
+    type = c_type library about value.type in types
+    if value.mode is Change, return "{spaced type}*{name}"
+    if types.entries[value.type].kind is ThingKind
+        return "const {type} *{name}"
+    return "{spaced type}{name}"
+
+# Words that C or C++ keep for themselves, and Flowt doesn't.
+constant kept_words = " alignas alignof asm auto bool case catch char class const constexpr default delete do double enum explicit export extern final float friend goto inline int long mutable namespace new noexcept operator override private protected register restrict short signed sizeof static struct switch template this throw typedef typename union unsigned using virtual void volatile "
+
+to name_in_c name: Text returns Text
+    if " {name} " is in kept_words, return "{name}_"
+    return copy of name
+
+# With a space after it, unless it ends with a star.
+to spaced name: Text returns Text
+    if ends name with "*", return copy of name
+    return "{name} "
+
+to c_type library: Text about type: Int in types: Types returns Text
+    kind = kind_of type in types
+    match kind
+        WholeKind
+            if kind.is_signed, return "int{kind.bits}_t"
+            return "uint{kind.bits}_t"
+        DecimalKind
+            if kind.bits is 32, return "float"
+            return "double"
+        BoolKind, return "bool"
+        HandleKind, return "void *"
+        else, return "{library}_{name_of_type type in types}"
+
+# Describes a thing, after the ones inside it.
+to write_thing library: Text about type: Int in types: Types with changing written: List of Int to changing page: Text
+    if types.entries[type].kind is not ThingKind or type is in written, return
+    add type to changing written
+    for field in types.entries[type].fields
+        write_thing library about field.type in types with changing written to changing page
+    page = "{page}typedef struct {{\n"
+    for field in types.entries[type].fields
+        page = "{page}    {spaced (c_type library about field.type in types)}{name_in_c field.name};\n"
+    page = "{page}}} {library}_{name_of_type type in types};\n\n"

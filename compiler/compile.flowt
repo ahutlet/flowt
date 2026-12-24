@@ -1,0 +1,35 @@
+# Takes a program without mistakes through the stages that make a program of it.
+
+use "check.flowt"
+use "errors.flowt"
+use "inline.flowt"
+use "llvm.flowt"
+use "llvm_types.flowt"
+use "lower.flowt"
+use "ranges.flowt"
+use "small_loops.flowt"
+use "source.flowt"
+
+# Everything that the last stage needs to write the program.
+public to machine_for take checked: Checked about take options: Options returns Machine or fails
+    meaning = give checked.meaning
+    if meaning is nothing, fail "There are mistakes in this program."
+    lowered = lower_program give meaning.program with give meaning.frees in give meaning.types
+    types = give lowered.types
+    steps = give lowered.program
+    remove_checks in changing steps with types
+    has_changed = put_functions_in_loops in changing steps with types
+    if has_changed, remove_checks in changing steps with types
+    split_loops in changing steps with types
+    return new_machine give steps with give types in give checked.sources by give options
+
+# The program as text for LLVM.
+public to llvm_text_of machine: Machine returns Text
+    return llvm_text machine
+
+# All of these mistakes, one after the other.
+public to mistake_page mistakes: List of Report in sources: Sources with is_json: Bool returns Text
+    page = ""
+    for mistake in mistakes
+        page = "{page}{rendered mistake in sources with is_json}"
+    return page

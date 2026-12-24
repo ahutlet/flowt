@@ -4,6 +4,8 @@
 //!
 //! FLOWT_PARALLEL=<folder> does this with the programs in another folder.
 
+mod common;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -47,7 +49,7 @@ fn made_parallel(path: &Path, text: &str) -> (String, usize) {
 }
 
 fn run(path: &Path, runtimes: &Path, threads: Option<&str>) -> Output {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_flowt"));
+    let mut command = Command::new(common::flowt());
     command.arg("run").arg(path).current_dir(root());
     command.env("FLOWT_BUILT_RUNTIMES", runtimes);
     if let Some(threads) = threads {

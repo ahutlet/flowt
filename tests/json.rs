@@ -1,6 +1,8 @@
 //! JSON that comes from anywhere: right, cut off, and damaged. The program that
 //! reads it runs with checked memory.
 
+mod common;
+
 use std::fs;
 use std::path::Path;
 use std::process::Command;
@@ -91,7 +93,7 @@ fn json_from_anywhere_is_read_or_refused() {
     }
     let page = folder.join("lines.txt");
     fs::write(&page, lines.join("\n") + "\n").unwrap();
-    let built = Command::new(env!("CARGO_BIN_EXE_flowt"))
+    let built = Command::new(common::flowt())
         .arg("build")
         .arg(root.join("tests/json/check.flowt"))
         .env("FLOWT_SANITIZE", "1")

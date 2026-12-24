@@ -1,0 +1,117 @@
+# Checks a program: everything that can be wrong with it, found by all the stages together.
+
+use "checker.flowt"
+use "errors.flowt"
+use "load.flowt"
+use "ownership.flowt"
+use "parallel.flowt"
+use "source.flowt"
+use "tree.flowt"
+use "typed.flowt"
+use "types.flowt"
+
+# A program after every check.
+public thing Checked
+    # Not there if there is a mistake in it.
+    meaning: Meaning or nothing
+    sources: Sources
+    mistakes: List of Report = []
+    # What clang needs for the functions in C.
+    c_files: List of Text = []
+    tests: List of TestPlace = []
+    # In a library for C programs, the functions that C can't call.
+    not_exported: List of Text = []
+
+# A test, which has the number of its place among them.
+public thing TestPlace
+    name: Text
+    path: Text
+    line: Int
+
+# What to check.
+public thing Purpose
+    # Whether this makes a library for C programs.
+    is_library: Bool = false
+    # Whether this makes a program that does its tests, and nothing else.
+    runs_tests: Bool = false
+
+# Checks the program in this file. The loader already has the file.
+public to check_file file: Int from take loader: Loader about purpose: Purpose returns Checked
+    program = load_program from file with purpose.is_library in changing loader
+    c_files = copy of loader.c_files
+    if count of loader.mistakes > 0
+        mistakes = in_order copy of loader.mistakes
+        return Checked(meaning: nothing, sources: give loader.reader.sources, mistakes: give mistakes)
+    world = new_world give loader about give program in file
+    world.is_library = purpose.is_library
+    tests: List of TestPlace = []
+    for line in world.program.tests
+        if line.kind is TestLine
+            add TestPlace(name: copy of line.kind.name, path: path_of line.span.file in world.sources, line: line_of line.span in world.sources) to changing tests
+    others: List of Report = []
+    if count of world.program.tests > 0
+        # Both are checked, whichever of them this is about.
+        world.runs_tests = not purpose.runs_tests
+        other = meaning_of world
+        others = give other.mistakes
+    world.runs_tests = purpose.runs_tests
+    meaning = meaning_of world
+    not_exported: List of Text = []
+    for header in world.headers.list
+        if header.span is nothing or not header.is_public, continue
+        if header.span.file is not file, continue
+        is_exported = false
+        for number in meaning.program.exports
+            if meaning.program.functions[number].name_text is header.name
+                is_exported = true
+        if not is_exported, add copy of header.name to changing not_exported
+    mistakes = give meaning.mistakes
+    meaning.mistakes = []
+    while count of others > 0
+        mistake = remove at 0 from changing others
+        add give mistake to changing mistakes
+    if count of mistakes > 0
+        return Checked(meaning: nothing, sources: give world.sources, mistakes: in_order give mistakes)
+    return Checked(meaning: give meaning, sources: give world.sources, c_files: give c_files, tests: give tests, not_exported: give not_exported)
+
+# A program after the stages that look for mistakes.
+public thing Meaning
+    program: TypedProgram
+    types: Types
+    # What each function has to free, the top level first.
+    frees: List of Frees = []
+    mistakes: List of Report = []
+
+# Each stage needs the one before it to be content.
+to meaning_of world: World returns Meaning
+    checked = check_program world
+    if count of checked.errors > 0
+        return Meaning(program: give checked.program, types: give checked.types, mistakes: give checked.errors)
+    view = View(types: give checked.types, sources: copy of world.sources)
+    mistakes: List of Report = []
+    frees: List of Frees = []
+    look_for_mistakes checked.program.main in view to changing mistakes into changing frees
+    for body in checked.program.functions
+        look_for_mistakes body in view to changing mistakes into changing frees
+    return Meaning(program: give checked.program, types: give view.types, frees: give frees, mistakes: give mistakes)
+
+to look_for_mistakes body: Body in view: View to changing mistakes: List of Report into changing frees: List of Frees
+    owned = check_ownership of body in view
+    rounds = check_parallel of body with view.types
+    while count of owned.errors > 0
+        mistake = remove at 0 from changing owned.errors
+        add give mistake to changing mistakes
+    while count of rounds > 0
+        mistake = remove at 0 from changing rounds
+        add give mistake to changing mistakes
+    add give owned.frees to changing frees
+
+# What the later stages look at, from a program that was read.
+to new_world take loader: Loader about take program: Program in file: Int returns World
+    bodies: Map of Int to Int = []
+    for i, body in program.functions
+        bodies[body.number] = i
+    usual: Map of Span to Int = []
+    for i, value in program.usual
+        usual[value.field] = i
+    return World(program: give program, headers: give loader.reader.headers, sources: give loader.reader.sources, file: file, bodies: give bodies, usual: give usual)

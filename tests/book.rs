@@ -1,6 +1,8 @@
 //! The book: every example in it has no mistakes and is formatted, and prints
 //! what the page says. The skills have the same guide as the repository.
 
+mod common;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -63,7 +65,7 @@ fn every_example_in_the_book_works() {
             let name = format!("example{count}.flowt");
             fs::write(folder.join(&name), &source).unwrap();
             let flowt = |arguments: &[&str]| {
-                Command::new(env!("CARGO_BIN_EXE_flowt"))
+                Command::new(common::flowt())
                     .args(arguments)
                     .arg(&name)
                     .env("FLOWT_BUILT_RUNTIMES", &folder)

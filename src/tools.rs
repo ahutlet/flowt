@@ -34,14 +34,14 @@ pub fn format(paths: &[String], only_checks: bool, how: Format) -> ExitCode {
     let mut code = ExitCode::SUCCESS;
     for path in files {
         let shown = path.display().to_string();
-        let old = match fs::read_to_string(&path) {
+        let old = match read(&shown) {
             Ok(old) => old,
-            Err(error) => {
-                code = wrong(&format!("{shown} couldn't be read: {error}."));
+            Err(wrong) => {
+                code = wrong;
                 continue;
             }
         };
-        let Some(new) = work(format::format, &shown, old.clone(), how) else {
+        let Some(new) = work(format::format, &shown, without_mark(&old).into(), how) else {
             code = ExitCode::from(1);
             continue;
         };
@@ -61,9 +61,15 @@ fn read(path: &str) -> Result<String, ExitCode> {
     fs::read_to_string(path).map_err(|error| {
         wrong(&match error.kind() {
             io::ErrorKind::NotFound => format!("There is no file called {path}."),
+            io::ErrorKind::InvalidData => format!("What is in {path} isn't UTF-8 text."),
             _ => format!("{path} couldn't be read: {error}."),
         })
     })
+}
+
+/// Some editors start a file with a mark that nobody sees.
+fn without_mark(text: &str) -> &str {
+    text.strip_prefix('\u{feff}').unwrap_or(text)
 }
 
 /// Writes what the errors say exactly, and shows the lines that changed and
@@ -73,7 +79,7 @@ pub fn fix(path: &str, how: Format) -> ExitCode {
         Ok(text) => text,
         Err(code) => return code,
     };
-    let fixed = fix::fix(path, &text);
+    let fixed = fix::fix(path, without_mark(&text));
     if fixed.text != text
         && let Err(error) = fs::write(path, &fixed.text)
     {
@@ -162,7 +168,7 @@ pub fn outline(path: &str, how: Format) -> ExitCode {
         Ok(text) => text,
         Err(code) => return code,
     };
-    match work(format::outline, path, text, how) {
+    match work(format::outline, path, without_mark(&text).into(), how) {
         Some(outline) => print(&outline),
         None => ExitCode::from(1),
     }

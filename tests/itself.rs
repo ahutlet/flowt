@@ -76,6 +76,52 @@ fn found(path: &str, output: &Path) -> Result<String, String> {
     }
 }
 
+/// Some of an error is only for `flowt fix`, so both fix a copy of every program
+/// with mistakes.
+#[test]
+fn both_compilers_fix_the_same() {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("itself/fixed");
+    let _ = fs::remove_dir_all(&folder);
+    let flowt = compiler().to_str().unwrap();
+    let both = [("rust", env!("CARGO_BIN_EXE_flowt")), ("flowt", flowt)];
+    for (name, _) in both {
+        for programs in ["tests/reject", "tests/fix"] {
+            copy(&root().join(programs), &folder.join(name).join(programs));
+        }
+    }
+    let mut programs = find("tests/reject");
+    programs.extend(find("tests/fix"));
+    programs.retain(|path| {
+        let [rust, flowt] = both.map(|(name, compiler)| {
+            let folder = folder.join(name);
+            let output = Command::new(compiler)
+                .args(["fix", path])
+                .env("FLOWT_LIBRARY", root().join("library"))
+                .current_dir(&folder)
+                .output()
+                .unwrap();
+            let shown = [output.stdout, output.stderr].concat();
+            (shown, fs::read(folder.join(path)).unwrap())
+        });
+        rust != flowt
+    });
+    assert!(programs.is_empty(), "these differ: {programs:#?}");
+}
+
+/// Copies a folder.
+fn copy(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let new = to.join(entry.file_name());
+        if entry.path().is_dir() {
+            copy(&entry.path(), &new);
+        } else {
+            fs::copy(entry.path(), new).unwrap();
+        }
+    }
+}
+
 #[test]
 fn the_compiler_builds_itself() {
     let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("itself/second");

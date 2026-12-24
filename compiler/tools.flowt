@@ -1,0 +1,167 @@
+# The commands that don't build anything: "flowt fmt", "flowt fix", "flowt outline" and
+# "flowt skills".
+
+use files
+use input
+use lists
+use text
+use "errors.flowt"
+use "fix.flowt"
+use "format.flowt"
+use "load.flowt"
+use "source.flowt"
+use "system.flowt"
+
+# Every Flowt file in a folder and in the ones inside it, in order.
+public to find_files at path: Text by is_named: Bool into changing found: List of Text returns nothing or fails
+    if is_folder at path
+        # Version control and the like, and links that could go in circles.
+        names = files in path otherwise fail
+        inner = folders in path otherwise fail
+        for name in inner
+            add copy of name to changing names
+        sort changing names
+        start = "{path}/"
+        if ends path with "/", start = copy of path
+        for name in names
+            if starts name with "." or is_link at "{start}{name}", continue
+            find_files at "{start}{name}" by false into changing found otherwise fail
+        return
+    if ends path with ".flowt"
+        if not (is_file at path), fail "There is no file called {path}."
+        add copy of path to changing found
+    else if is_named
+        if is_file at path, fail "{path} doesn't end in .flowt."
+        fail "There is no file or folder called {path}."
+
+# A path without "./" at its start.
+public to shown_path path: Text returns Text
+    if starts path with "./", return rest of path from 2
+    return copy of path
+
+# The sources with the parts of the library, and one file. Its number is 0.
+to sources_with page: Text at path: Text by library: Text returns Sources or fails
+    loader = new_loader from library otherwise fail
+    ignored = add_file (new_file from path with page) to changing loader.reader.sources
+    return loader.reader.sources
+
+# Shows why there is no new text. Returns whether there is one.
+to is_fine result: Formatted at path: Text in sources: Sources by is_json: Bool returns Bool
+    for mistake in result.mistakes
+        complain (rendered mistake in sources with is_json)
+    if result.has_changed
+        complain "{path} can't be formatted without changing what it means. That is a bug in Flowt, not in your code. The file stays as it was.\n"
+    return count of result.mistakes is 0 and not result.has_changed
+
+# Formats files, and every Flowt file in folders.
+public to format_files paths: List of Text with library: Text by only_checks: Bool about is_json: Bool returns Int or fails
+    if count of paths is 1
+        if paths[0] is "-"
+            page = ""
+            line = next_line
+            while line is not nothing
+                page = "{page}{line}\n"
+                line = next_line
+            sources = sources_with page at "input" by library otherwise fail
+            result = formatted 0 in sources
+            if not (is_fine result at "input" in sources by is_json), return 1
+            say result.page
+            return 0
+    found: List of Text = []
+    for path in paths
+        find_files at path by true into changing found otherwise fail
+    status = 0
+    for path in found
+        shown = shown_path path
+        old = contents of path otherwise
+            complain "{problem}\n"
+            status = 1
+            continue
+        sources = sources_with old at shown by library otherwise fail
+        result = formatted 0 in sources
+        if not (is_fine result at shown in sources by is_json)
+            status = 1
+            continue
+        if result.page is old and not (has_mark path about old), continue
+        if only_checks
+            complain "{shown} isn't in the official format.\n"
+            status = 1
+        else
+            save result.page to path otherwise
+                complain "{problem}\n"
+                status = 1
+    return status
+
+# Whether a file starts with the mark that nobody sees, which some editors put there. It
+# isn't part of the text, or of the format.
+to has_mark path: Text about page: Text returns Bool
+    size = file_size of path otherwise 0
+    return size > count of (text_bytes of page)
+
+to contents_of_program path: Text returns Text or fails
+    page = contents of path otherwise
+        if not (is_file at path) and not (is_folder at path)
+            fail "There is no file called {path}."
+        fail
+    return page
+
+# Writes what the errors say exactly, and shows the lines that changed and what is left.
+public to fix_file path: Text with library: Text about is_json: Bool returns Int or fails
+    page = contents_of_program path otherwise fail
+    result = fixed page at path with library otherwise fail
+    if result.page is not page or has_mark path about page
+        save result.page to path otherwise fail
+    lines = lines of result.page
+    for line in result.lines
+        say "Line {line}: {trimmed of lines[line - 1]}\n"
+    if count of result.lines is 0 and count of result.left is 0
+        if result.page is page
+            say "Nothing to fix.\n"
+        else
+            say "Formatted. There was nothing else to fix.\n"
+    for mistake in result.left
+        complain (rendered mistake in result.sources with is_json)
+    if count of result.left > 0, return 1
+    return 0
+
+public to outline_file path: Text with library: Text about is_json: Bool returns Int or fails
+    page = contents_of_program path otherwise fail
+    sources = sources_with page at path by library otherwise fail
+    result = outline_of 0 in sources
+    if not (is_fine result at path in sources by is_json), return 1
+    say result.page
+    return 0
+
+# The skills for agents, each with its files.
+thing Skill
+    name: Text
+    pages: List of Text
+
+constant skills = [
+    Skill(name: "flowt", pages: ["SKILL.md", "guide.md", "library.md"]),
+    Skill(name: "flowt-explain", pages: ["SKILL.md"]),
+]
+
+# Puts the skills where agents look for them: Claude Code in ".claude/skills", and Codex,
+# Cursor and others in ".agents/skills". That is in the home folder, for all projects, or in
+# the folder of one project.
+public to put_skills in folder: Text or nothing from library: Text returns Int or fails
+    base = copy of folder otherwise setting "HOME" otherwise ""
+    if base is ""
+        fail "There is no home folder. Say where: flowt skills <folder>."
+    if not (is_folder at base), fail "There is no folder called {base}."
+    for agent in [".claude", ".agents"]
+        for skill in skills
+            place = "{base}/{agent}/skills/{skill.name}"
+            # Someone else's skill can have the same name.
+            old = contents of "{place}/SKILL.md" otherwise ""
+            if old is not "" and "Flowt" is not in old
+                fail "{place} is something else, so it stays as it is."
+            if (run "mkdir -p {quoted place}") is not 0
+                fail "{place} couldn't be written."
+            for name in skill.pages
+                page = contents of "{library}/../skills/{skill.name}/{name}" otherwise fail
+                save page to "{place}/{name}" otherwise fail
+            say "{place}\n"
+    say "Your agents can write Flowt now. Start a new session, and ask for a program in Flowt.\n"
+    return 0

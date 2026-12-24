@@ -3,6 +3,7 @@
 use files
 use input
 use text
+use time
 use "llvm_types.flowt"
 use "steps.flowt"
 use "system.flowt"
@@ -68,6 +69,17 @@ to build_in folder: Text about page: Text from program: LowProgram at output: Te
     save page to code_path otherwise fail
     runtime_text = runtime_for program about is_library from runtime otherwise fail
     save runtime_text to runtime_path otherwise fail
+    # The tests build hundreds of programs, and keep each runtime for the next one.
+    kept = setting "FLOWT_BUILT_RUNTIMES" otherwise ""
+    if kept is not "" and not is_library
+        settings_words = "-O{speed_number tools.is_quick}{sanitizer_words options.sanitizer}"
+        object = "{kept}/flowt-{number_of "{settings_words}{runtime_text}"}.o"
+        if not (is_file at object)
+            # Another build may be doing the same, so it appears all at once.
+            beside = "{object}-{process_number}"
+            status = run "clang {settings_words} -pthread -c {quoted runtime_path} -o {quoted beside} && mv {quoted beside} {quoted object}"
+            if status is not 0, fail "Flowt couldn't keep its runtime."
+        runtime_path = give object
     inputs = "{quoted code_path} {quoted runtime_path}"
     if calls_runtime program with "flowt_database_"
         object = sqlite_object from runtime about folder otherwise fail
@@ -87,10 +99,7 @@ to build_in folder: Text about page: Text from program: LowProgram at output: Te
             if is_folder at place, words = "{words} -L{place}"
     for name in tools.c_files
         words = "{words} {quoted name}"
-    match options.sanitizer
-        Unwatched, words = copy of words
-        WatchesMemory, words = "{words} -fsanitize=address,undefined -fno-sanitize-recover=all"
-        WatchesThreads, words = "{words} -fsanitize=thread"
+    words = "{words}{sanitizer_words options.sanitizer}"
     messages = "{folder}/messages"
     if tools.is_quick
         status = run "clang -O1 {words} 2> {quoted messages}"
@@ -108,6 +117,26 @@ to build_in folder: Text about page: Text from program: LowProgram at output: Te
         fail "clang couldn't build this program together with the C code that it uses.\n{said}"
     fail "clang couldn't build this program. That is a bug in Flowt, not in your code.\n{said}"
 
+to speed_number is_quick: Bool returns Int
+    if is_quick, return 1
+    return 3
+
+to sanitizer_words sanitizer: Sanitizer returns Text
+    match sanitizer
+        Unwatched, return ""
+        WatchesMemory, return " -fsanitize=address,undefined -fno-sanitize-recover=all"
+        WatchesThreads, return " -fsanitize=thread"
+
+# A number that other texts are unlikely to have.
+to number_of page: Text returns Int
+    number = 7
+    for byte in text_bytes of page
+        number = (number * 257 + Int of byte + 1) % 1000000000000007
+    return number
+
+# How many seconds another Flowt may take to build SQLite, before this one does it.
+constant sqlite_limit = 300
+
 # SQLite, built. That takes a while, so it happens once for each computer, and again after
 # an update of clang.
 to sqlite_object from runtime: Text about folder: Text returns Text or fails
@@ -115,23 +144,40 @@ to sqlite_object from runtime: Text about folder: Text returns Text or fails
     version = "{folder}/version"
     status = run "clang --version > {quoted version} 2> /dev/null"
     clang = contents of version otherwise ""
-    number = 0
-    for letter in clang
-        number = (number * 31 + unicode of letter) % 1000000007
-    name = "sqlite-{sqlite_version}-{number}.o"
+    name = "sqlite-{sqlite_version}-{number_of "{clang}{sqlite_settings}"}.o"
+    if kept is "" or (run "mkdir -p {quoted kept} 2> /dev/null") is not 0
+        built = build_sqlite from runtime about folder at name otherwise fail
+        return built
     object = "{kept}/{name}"
-    if kept is not "" and is_file at object, return object
+    mark = "{object}.busy"
+    waited = 0.0
+    while true
+        if is_file at object, return object
+        # Only one of them can make this folder.
+        if (run "mkdir {quoted mark} 2> /dev/null") is 0, break
+        if waited > Float of sqlite_limit
+            # Whoever wanted to do it is gone.
+            ignored = run "rmdir {quoted mark}"
+            waited = 0.0
+        pause_seconds 0.1
+        waited = waited + 0.1
+    built = build_sqlite from runtime about folder at name otherwise
+        ignored = run "rmdir {quoted mark}"
+        fail
+    # It appears all at once, or this program uses its own.
+    beside = "{object}-{process_number}"
+    status = run "cp {quoted built} {quoted beside} && mv {quoted beside} {quoted object}"
+    ignored = run "rmdir {quoted mark}"
+    if status is 0, return object
+    return built
+
+to build_sqlite from runtime: Text about folder: Text at name: Text returns Text or fails
     complain "Building SQLite, which Flowt does once on this computer. It takes about 20 seconds.\n"
     new = "{folder}/{name}"
     messages = "{folder}/messages"
     status = run "clang {sqlite_settings} -c {quoted "{runtime}/sqlite/sqlite3.c"} -o {quoted new} 2> {quoted messages}"
     if status is not 0
         fail "clang couldn't build SQLite, which this program needs for its database.\n{contents of messages otherwise ""}"
-    if kept is "", return new
-    # It appears all at once, or this program uses its own.
-    beside = "{object}-{process_number}"
-    status = run "mkdir -p {quoted kept} && cp {quoted new} {quoted beside} && mv {quoted beside} {quoted object}"
-    if status is 0, return object
     return new
 
 # Where Flowt keeps what takes long to build. It can be deleted at any time.
@@ -157,7 +203,7 @@ public to run_program page: Text from program: LowProgram about source: Text wit
     if ends name with ".flowt"
         name = part of name from 0 to (length of name - 7)
     path = "{folder}/{name}"
-    build_in folder about page from program at path with tools by options otherwise
+    build_program page from program at path with tools by options otherwise
         ignored = run "rm -rf {quoted folder}"
         fail
     # The program is in a temporary folder, and its files are beside its code.

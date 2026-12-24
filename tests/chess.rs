@@ -1,6 +1,8 @@
 //! `examples/chess`: the rules against known numbers, the evaluation, and the
 //! questions that its page asks.
 
+mod common;
+
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::Path;
@@ -13,7 +15,7 @@ fn root() -> &'static Path {
 
 /// Each of these programs counts its own mistakes in its last line.
 fn finds_nothing_wrong(name: &str) {
-    let output = Command::new(env!("CARGO_BIN_EXE_flowt"))
+    let output = Command::new(common::flowt())
         .arg("run")
         .arg(format!("examples/chess/tests/{name}.flowt"))
         .current_dir(root())
@@ -56,7 +58,7 @@ impl Drop for Server {
 fn the_page_and_its_questions_are_answered() {
     let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("chess");
     std::fs::create_dir_all(&folder).unwrap();
-    let built = Command::new(env!("CARGO_BIN_EXE_flowt"))
+    let built = Command::new(common::flowt())
         .arg("build")
         .arg(root().join("examples/chess/chess.flowt"))
         .current_dir(&folder)

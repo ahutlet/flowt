@@ -1,5 +1,7 @@
 //! Flowt functions in a C program, and what goes wrong with C libraries.
 
+mod common;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -15,7 +17,7 @@ fn folder(name: &str) -> PathBuf {
 }
 
 fn flowt(arguments: &[&str], folder: &Path) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_flowt"))
+    Command::new(common::flowt())
         .args(arguments)
         .current_dir(folder)
         .output()

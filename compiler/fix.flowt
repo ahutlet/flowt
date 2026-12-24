@@ -1,0 +1,241 @@
+# "flowt fix": writes what the errors of a program say to write, for those that say it
+# exactly.
+#
+# Each change is tried on its own. It only stays if its error is gone after it, and if
+# everything that is wrong then is something new to find out, or has an exact fix too.
+
+use text
+use "check.flowt"
+use "errors.flowt"
+use "format.flowt"
+use "lexer.flowt"
+use "load.flowt"
+use "source.flowt"
+
+# A program with more to fix than this needs more than fixes.
+constant most_changes = 500
+
+public thing Fixed
+    page: Text
+    # The lines that are new or different, by their numbers in the new text.
+    lines: List of Int
+    # What is still wrong, and the sources that this is about.
+    left: List of Report
+    sources: Sources
+
+# What is wrong with a program.
+thing Trial
+    page: Text
+    file: Int
+    left: List of Report
+    sources: Sources
+
+to try_page page: Text at path: Text with library: Text returns Trial or fails
+    loader = new_loader from library otherwise fail
+    file = add_file (new_file from path with page) to changing loader.reader.sources
+    checked = check_file file from give loader about Purpose()
+    return Trial(page: copy of page, file: file, left: give checked.mistakes, sources: give checked.sources)
+
+to count_like error: Report in trial: Trial returns Int
+    size = 0
+    for other in trial.left
+        if other.code is error.code and other.message is error.message
+            size = size + 1
+    return size
+
+# Whether this is what comes of a good change for one of the errors.
+to follows new: Trial from before: Trial by error: Report with edit: Edit returns Bool
+    size = count_like error in new
+    old_size = count_like error in before
+    # Of several calls inside each other the innermost gets its parentheses first, and then
+    # the same error is about the one around it.
+    is_inner = error.code is "E0124" and size is old_size
+    if size >= old_size and not is_inner, return false
+    # These can uncover other mistakes, but not make new ones.
+    if edit is UseEdit or edit is RenameEdit, return true
+    for other in new.left
+        is_new = count_like other in new > count_like other in before
+        if is_new and count of other.edits is 0 and stage_of other.code <= stage_of error.code
+            return false
+    return true
+
+# The compiler reads a program, works out its types, and then looks at who owns what. Each
+# of these waits until the one before it finds nothing wrong.
+to stage_of code: Text returns Int
+    return Int from (part of code from 2 to 2) otherwise 0
+
+public to fixed page: Text at path: Text with library: Text returns Fixed or fails
+    state = try_page page at path with library otherwise fail
+    for i in 1 to most_changes
+        next = next_trial state at path with library
+        if next is nothing, break
+        state = give next
+    shaped = formatted state.file in state.sources
+    if count of shaped.mistakes is 0 and not shaped.has_changed
+        state = try_page shaped.page at path with library otherwise fail
+    return Fixed(lines: different_lines from page to state.page, page: copy of state.page, left: give state.left, sources: give state.sources)
+
+# The program after the first change that helps.
+to next_trial state: Trial at path: Text with library: Text returns Trial or nothing
+    for error in state.left
+        for edit in error.edits
+            page = changed_page state.page by edit in state.file
+            if page is nothing, continue
+            next = try_page page at path with library otherwise return nothing
+            if follows next from state by error with edit, return next
+    return nothing
+
+# The text after a change, if that is in this file.
+public to changed_page page: Text by edit: Edit in file: Int returns Text or nothing
+    match edit
+        WriteEdit
+            if edit.span.file is not file, return nothing
+            letters = letters of page
+            return with_letters letters at [copy of edit.span] by edit.words
+        RenameEdit
+            if edit.span.file is not file, return nothing
+            return renamed_page page at edit.span by edit.name
+        UseEdit, return with_use page about edit.part
+
+# The text with other words in these places, which come one after the other.
+to with_letters letters: List of Text at places: List of Span by new: Text returns Text
+    page = ""
+    done = 0
+    for place in places
+        for i in done to place.start - 1
+            page = "{page}{letters[i]}"
+        page = "{page}{new}"
+        done = place.end
+    for i in done to count of letters - 1
+        page = "{page}{letters[i]}"
+    return page
+
+# The text with another name for what is called this. Nothing if something has the new name
+# already.
+to renamed_page page: Text at span: Span by new: Text returns Text or nothing
+    letters = letters of page
+    old = ""
+    for i in span.start to span.end - 1
+        old = "{old}{letters[i]}"
+    lexed = tokens_of (copy of letters) in span.file
+    places: List of Span = []
+    is_free = find_names lexed.tokens about old by new to changing places
+    if not is_free, return nothing
+    return with_letters letters at places by new
+
+to find_names tokens: List of Token about old: Text by new: Text to changing places: List of Span returns Bool
+    for token in tokens
+        match token.kind
+            Name
+                if token.kind.name is new, return false
+            TypeName
+                if token.kind.name is old, add token.span to changing places
+            Quoted
+                for piece in token.kind.pieces
+                    if piece is not Insert, continue
+                    is_free = find_names piece.tokens about old by new to changing places
+                    if not is_free, return false
+            else, continue
+    return true
+
+constant definition_starts = ["to ", "thing ", "choice ", "constant ", "public ", "test \""]
+
+to is_defining line: Text returns Bool
+    for start in definition_starts
+        if starts line with start, return true
+    return false
+
+# Adds a "use" line where it belongs: among the others in order, or above the first line of
+# code.
+to with_use page: Text about part_name: Text returns Text
+    new = "use {part_name}"
+    lines = lines of page
+    last_use = -1
+    for i, line in lines
+        if starts line with "use ", last_use = i
+    place = -1
+    for i, line in lines
+        if place >= 0, break
+        if last_use >= 0
+            if starts line with "use " and line > new, place = i
+        else if (trimmed of line) is not "" and not (starts line with "#")
+            place = i
+    if place < 0 and last_use >= 0, place = last_use + 1
+    if place < 0, place = count of lines
+    # A comment right above a definition belongs to it.
+    if last_use < 0 and place < count of lines
+        if is_defining lines[place]
+            while place > 0
+                if not (starts lines[place - 1] with "#"), break
+                place = place - 1
+    out = ""
+    for i in 0 to count of lines
+        if i is place
+            out = "{out}{new}\n"
+            if last_use < 0, out = "{out}\n"
+        if i < count of lines, out = "{out}{lines[i]}\n"
+    return out
+
+# The lines of the new text that the old one doesn't have there. Spaces make no difference.
+to different_lines from old_page: Text to new_page: Text returns List of Int
+    old = lines_of_words old_page
+    new = lines_of_words new_page
+    start = 0
+    while start < count of old and start < count of new
+        if old[start] is not new[start], break
+        start = start + 1
+    end = 0
+    while start + end < count of old and start + end < count of new
+        if old[count of old - 1 - end] is not new[count of new - 1 - end], break
+        end = end + 1
+    rows = count of old - start - end
+    columns = count of new - start - end
+    # How many lines the two have in common from here on, in the same order.
+    width = columns + 1
+    common: List of Int = []
+    for i in 1 to (rows + 1) * width
+        add 0 to changing common
+    for i in 1 to rows
+        a = rows - i
+        for n in 1 to columns
+            b = columns - n
+            if old[start + a] is new[start + b]
+                common[a * width + b] = common[(a + 1) * width + b + 1] + 1
+            else
+                common[a * width + b] = largest of [common[(a + 1) * width + b], common[a * width + b + 1]]
+    lines: List of Int = []
+    a = 0
+    b = 0
+    while b < columns
+        is_same = false
+        is_gone = false
+        if a < rows
+            is_same = old[start + a] is new[start + b]
+            is_gone = common[(a + 1) * width + b] >= common[a * width + b + 1]
+        if is_same
+            a = a + 1
+            b = b + 1
+        else if is_gone
+            a = a + 1
+        else
+            if new[start + b] is not "", add start + b + 1 to changing lines
+            b = b + 1
+    return lines
+
+# Each line without its spaces.
+to lines_of_words page: Text returns List of Text
+    found: List of Text = []
+    for line in lines of page
+        add (joined from (words of line) with "") to changing found
+    return found
+
+test "use lines go where they belong"
+    check with_use "print 1\n" about "text" is "use text\n\nprint 1\n"
+    check with_use "# About.\n\nuse input\nuse text\n\nx = 1\n" about "lists" is "# About.\n\nuse input\nuse lists\nuse text\n\nx = 1\n"
+    check with_use "use text\n" about "time" is "use text\nuse time\n"
+
+test "only new lines are different"
+    check different_lines from "a\nb\nc\n" to "a\nx\nb  \n\nc y\n" is [2, 5]
+    check different_lines from "" to "a\n" is [1]
+    check count of (different_lines from "a\n" to "a\n") is 0
+    check count of (different_lines from "a\nb\nc\nd\n" to "a\nd\n") is 0

@@ -1,6 +1,8 @@
 //! `flowt test`: what it says about right and wrong tests, in one file and in a
 //! folder.
 
+mod common;
+
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -11,7 +13,7 @@ fn root() -> &'static Path {
 fn flowt(folder: &str, arguments: &[&str]) -> Output {
     let runtimes = Path::new(env!("CARGO_TARGET_TMPDIR")).join("testing");
     std::fs::create_dir_all(&runtimes).unwrap();
-    Command::new(env!("CARGO_BIN_EXE_flowt"))
+    Command::new(common::flowt())
         .args(arguments)
         .env("FLOWT_BUILT_RUNTIMES", runtimes)
         .current_dir(root().join(folder))
@@ -132,7 +134,7 @@ fn our_own_tests_pass() {
 #[test]
 fn a_test_that_never_ends_is_stopped() {
     let runtimes = Path::new(env!("CARGO_TARGET_TMPDIR")).join("testing");
-    let output = Command::new(env!("CARGO_BIN_EXE_flowt"))
+    let output = Command::new(common::flowt())
         .args(["test", "tests/testing/slow.flowt"])
         .env("FLOWT_BUILT_RUNTIMES", runtimes)
         .env("FLOWT_TEST_SECONDS", "1")
@@ -152,7 +154,7 @@ fn a_test_that_never_ends_is_stopped() {
 fn tests_with_checked_memory() {
     let runtimes = Path::new(env!("CARGO_TARGET_TMPDIR")).join("testing");
     for (name, status) in [("hens", 0), ("wrong", 1)] {
-        let output = Command::new(env!("CARGO_BIN_EXE_flowt"))
+        let output = Command::new(common::flowt())
             .args(["test", &format!("{name}.flowt")])
             .env("FLOWT_BUILT_RUNTIMES", &runtimes)
             .env("FLOWT_SANITIZE", "1")

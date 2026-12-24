@@ -1,5 +1,7 @@
 //! `flowt fmt` and `flowt outline`.
 
+mod common;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -244,7 +246,7 @@ fn formatting_changes_no_program() {
         for _ in 0..std::thread::available_parallelism().map_or(4, usize::from) {
             scope.spawn(|| {
                 while let Some((path, out)) = programs.get(next.fetch_add(1, Ordering::Relaxed)) {
-                    let result = Command::new(env!("CARGO_BIN_EXE_flowt"))
+                    let result = Command::new(common::flowt())
                         .arg("run")
                         .arg(path)
                         .env("FLOWT_BUILT_RUNTIMES", &runtimes)

@@ -16,6 +16,8 @@
 //! optimized `flowt build`, and under AddressSanitizer. Those with parallel
 //! loops also run under ThreadSanitizer.
 
+mod common;
+
 use std::collections::BTreeSet;
 use std::fs;
 use std::os::unix::process::CommandExt;
@@ -107,7 +109,7 @@ fn read_program(path: &Path) -> Program {
 }
 
 fn flowt(arguments: &[&str]) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_flowt"));
+    let mut command = Command::new(common::flowt());
     command.args(arguments).current_dir(root());
     command.env("FLOWT_BUILT_RUNTIMES", built_runtimes());
     command

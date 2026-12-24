@@ -336,7 +336,10 @@ public to place_from span: Span to from_span: Span in sources: Sources returns T
 public to note_missing_name name: Text at span: Span with world: World in changing checker: Checker
     report = missing_name name at span with world in checker
     waits = report.code is "E0201" and report.fix is nothing
-    if waits, report.fix = lonely_fix about name with world in checker
+    if waits
+        report.fix = lonely_fix about name with world in checker
+        part = part_with name in world.sources
+        if part is not nothing, report.edits = [UseEdit(part: give part)]
     add_error give report in changing checker
     if waits
         add Waiting(error: count of checker.errors - 1, name: copy of name, depth: checker.frame.depth) to changing checker.waiting

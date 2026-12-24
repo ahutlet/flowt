@@ -1,0 +1,593 @@
+# The one official format, for "flowt fmt", and what "flowt outline" shows.
+#
+# It only looks at the tokens, so it also works on programs with mistakes. The tokens come
+# out as they went in: before anything is written, the new text is read again and compared
+# with the old one.
+
+use text
+use "errors.flowt"
+use "lexer.flowt"
+use "source.flowt"
+
+# An "if" with one action goes on one line if it isn't longer than this.
+constant longest_if = 80
+
+choice LineKind
+    BlankLine
+    CommentLine
+    # A statement, or the first line of a block. Inside brackets it can go on for several
+    # lines.
+    CodeLine
+
+thing Line
+    kind: LineKind
+    level: Int = 0
+    page: Text = ""
+    # The comment after some code, and the column it starts in.
+    comment: Text or nothing = nothing
+    column: Int = 0
+    # Which tokens the code is made of.
+    first: Int = 0
+    last: Int = 0
+
+public thing Formatted
+    page: Text = ""
+    # Why the text can't be taken apart into tokens.
+    mistakes: List of Report = []
+    # The new text doesn't mean the same as the old one.
+    has_changed: Bool = false
+
+# A file, taken apart.
+thing Cut
+    letters: List of Text
+    tokens: List of Token
+
+thing TokenRange
+    first: Int
+    last: Int
+
+# The file in the official format.
+public to formatted number: Int in sources: Sources returns Formatted
+    lexed = tokens_of (copy of sources.files[number].letters) in number
+    if count of lexed.mistakes > 0
+        return Formatted(mistakes: give lexed.mistakes)
+    cut = Cut(letters: give lexed.letters, tokens: give lexed.tokens)
+    lines = lines_in cut
+    removed = remove_unneeded_uses in cut with sources from changing lines
+    join_ifs in cut to changing lines
+    split = split_ifs in cut from lines
+    spaced = blank_lines in cut from split
+    page = written_lines spaced
+    again = tokens_of (letters of page) in number
+    if count of again.mistakes > 0, return Formatted(has_changed: true)
+    new = Cut(letters: give again.letters, tokens: give again.tokens)
+    if (meaning_of cut about removed) is not (meaning_of new about [])
+        return Formatted(has_changed: true)
+    return Formatted(page: give page)
+
+# What has to stay the same: every token except those that only say where a line or a block
+# ends.
+to meaning_of cut: Cut about removed: List of TokenRange returns List of Text
+    words: List of Text = []
+    for i, token in cut.tokens
+        if token.kind is NewLine or token.kind is Indent or token.kind is Outdent or is_symbol "," at i in cut
+            continue
+        is_removed = false
+        for range in removed
+            if i >= range.first and i <= range.last, is_removed = true
+        if is_removed, continue
+        if is_symbol "!=" at i in cut
+            add "is" to changing words
+            add "not" to changing words
+        else
+            add (written i in cut) to changing words
+    return words
+
+# Tokens
+
+to is_symbol symbol: Text at place: Int in cut: Cut returns Bool
+    if cut.tokens[place].kind is not Symbol, return false
+    return cut.tokens[place].kind.symbol is symbol
+
+to is_word word: Text at place: Int in cut: Cut returns Bool
+    if cut.tokens[place].kind is not Word, return false
+    return cut.tokens[place].kind.word is word
+
+to opens place: Int in cut: Cut returns Bool
+    return is_symbol "(" at place in cut or is_symbol "[" at place in cut
+
+to closes place: Int in cut: Cut returns Bool
+    return is_symbol ")" at place in cut or is_symbol "]" at place in cut
+
+to is_number place: Int in cut: Cut returns Bool
+    return cut.tokens[place].kind is Whole or cut.tokens[place].kind is Decimal
+
+# Whether a value can end with this token.
+to ends_value place: Int in cut: Cut returns Bool
+    match cut.tokens[place].kind
+        Name or TypeName or Whole or Decimal or Quoted, return true
+        Symbol, return closes place in cut
+        Word
+            word = copy of cut.tokens[place].kind.word
+            return word is "true" or word is "false" or word is "nothing" or word is "problem"
+        else, return false
+
+to letters_between start: Int to end: Int in cut: Cut returns Text
+    page = ""
+    for i in start to end - 1
+        page = "{page}{cut.letters[i]}"
+    return page
+
+to written place: Int in cut: Cut returns Text
+    if is_symbol "==" at place in cut, return "is"
+    if is_symbol "!=" at place in cut, return "is not"
+    return letters_between cut.tokens[place].span.start to cut.tokens[place].span.end in cut
+
+# What is in the source between a token and the next one.
+to space_after place: Int in cut: Cut returns Text
+    return letters_between cut.tokens[place].span.end to cut.tokens[place + 1].span.start in cut
+
+# The start of the line that a letter is in.
+to line_start place: Int in cut: Cut returns Int
+    start = place
+    while start > 0
+        if cut.letters[start - 1] is "\n", return start
+        start = start - 1
+    return 0
+
+# "# like this"
+to comment_of words: Text returns Text
+    whole = trimmed of words
+    marks = ""
+    for letter in whole
+        if letter is not "#", break
+        marks = "{marks}#"
+    rest = rest of whole from (length of marks)
+    if rest is "" or starts rest with " " or starts rest with "!", return whole
+    return "{marks} {rest}"
+
+# How many letters wide the last line of this is.
+to width_of page: Text returns Int
+    all = lines of page
+    if count of all is 0, return 0
+    return length of all[count of all - 1]
+
+# How many spaces and tabs a line starts with.
+to indent_of line: Text returns Int
+    size = 0
+    for letter in line
+        if letter is not " " and letter is not "\t", return size
+        size = size + 1
+    return size
+
+# Lines
+
+to lines_in cut: Cut returns List of Line
+    found: List of Line = []
+    level = 0
+    # The level of the last line with code, and where that line ends.
+    before = 0
+    done = 0
+    place = 0
+    while cut.tokens[place].kind is not End
+        if cut.tokens[place].kind is Indent
+            level = level + 1
+        else if cut.tokens[place].kind is Outdent
+            level = level - 1
+        else
+            first = place
+            while cut.tokens[place].kind is not NewLine
+                place = place + 1
+            start = line_start cut.tokens[first].span.start in cut
+            add_comments (letters_between done to start in cut) from before to level into changing found
+            add (code_line level from first to (place - 1) in cut) to changing found
+            before = level
+            done = cut.tokens[place].span.end
+            for i in done to count of cut.letters - 1
+                if cut.letters[i] is "\n"
+                    done = i + 1
+                    break
+        place = place + 1
+    add_comments (letters_between done to (count of cut.letters) in cut) from before to level into changing found
+    return found
+
+# The lines without code between two lines with it. A comment stays at its level if that is
+# one of theirs, or between them.
+to add_comments gap: Text from before: Int to after: Int into changing found: List of Line
+    for line in lines of gap
+        indent = indent_of line
+        words = rest of line from indent
+        if (trimmed of words) is ""
+            add Line(kind: BlankLine) to changing found
+            continue
+        level = largest of [(indent + 3) // 4, smallest of [before, after]]
+        level = smallest of [level, largest of [before, after]]
+        add Line(kind: CommentLine, level: level, page: comment_of words) to changing found
+
+to code_line level: Int from first: Int to last: Int in cut: Cut returns Line
+    page = ""
+    tables = tables_in first to last in cut
+    # How far in the lines start that have the open brackets, and this one.
+    brackets: List of Int = []
+    margin = level * 4
+    for place in first to last
+        page = "{page}{written place in cut}"
+        if place is last, break
+        if opens place in cut, add margin to changing brackets
+        if closes place in cut and count of brackets > 0
+            remove at (count of brackets - 1) from changing brackets
+        between = space_after place in cut
+        if "\n" is in between
+            if count of brackets > 0
+                margin = brackets[count of brackets - 1] + 4
+            if closes place + 1 in cut, margin = margin - 4
+        page = "{page}{space_words between at place from first in cut with margin}{repeated " " by (tables[place + 1] otherwise 0)}"
+    after = space_after last in cut
+    indent = indent_of after
+    words = rest of after from indent
+    line = Line(kind: CodeLine, level: level, page: give page, first: first, last: last)
+    if (trimmed of words) is not ""
+        start = cut.tokens[last].span.end + indent
+        line.column = start - line_start start in cut
+        line.comment = comment_of words
+    return line
+
+# Lists of numbers on several lines, with as many of them on each, are tables. Their columns
+# line up on the right. This has how many spaces more each number in one gets before it.
+to tables_in first: Int to last: Int in cut: Cut returns Map of Int to Int
+    spaces: Map of Int to Int = []
+    for open in first to last - 1
+        if not (is_symbol "[" at open in cut), continue
+        rows = rows_after open to last in cut
+        if count of rows is 0, continue
+        for column in 0 to count of rows[0] - 1
+            widest = 0
+            for row in rows
+                if column < count of row
+                    widest = largest of [widest, number_width row[column] in cut]
+            for row in rows
+                if column < count of row
+                    spaces[row[column].first] = widest - number_width row[column] in cut
+    return spaces
+
+to number_width range: TokenRange in cut: Cut returns Int
+    size = 0
+    for place in range.first to range.last
+        size = size + length of (written place in cut)
+    return size
+
+# The tokens of each number in a table, by its lines. None if this bracket doesn't open one.
+to rows_after open: Int to last: Int in cut: Cut returns List of List of TokenRange
+    rows: List of List of TokenRange = []
+    place = open + 1
+    while not (is_symbol "]" at place in cut)
+        if "\n" is in (space_after (place - 1) in cut), add [] to changing rows
+        start = place
+        if is_symbol "-" at place in cut, place = place + 1
+        if place >= last or not (is_number place in cut), return []
+        if count of rows is 0, return []
+        add TokenRange(first: start, last: place) to changing rows[count of rows - 1]
+        place = place + 1
+        if is_symbol "," at place in cut
+            place = place + 1
+        else if not (is_symbol "]" at place in cut)
+            return []
+    size = count of rows
+    if size < 2, return []
+    columns = count of rows[0]
+    if columns < 2 or count of rows[size - 1] > columns, return []
+    for i in 0 to size - 2
+        if count of rows[i] is not columns, return []
+    return rows
+
+# What goes between a token and the next one in the same statement.
+to space_words between: Text at place: Int from first: Int in cut: Cut with margin: Int returns Text
+    all = parts of between by "\n"
+    if count of all is 1
+        is_apart = between is not ""
+        if has_space place from first in cut with is_apart, return " "
+        return ""
+    # Between brackets.
+    page = ""
+    if (trimmed of all[0]) is not "", page = "  {comment_of all[0]}"
+    page = "{page}\n"
+    spaces = repeated " " by margin
+    for i in 1 to count of all - 2
+        if (trimmed of all[i]) is not ""
+            page = "{page}{spaces}{comment_of all[i]}\n"
+    return "{page}{spaces}"
+
+to has_space place: Int from first: Int in cut: Cut with is_apart: Bool returns Bool
+    next = place + 1
+    # Together these would be a decimal number.
+    if is_number place in cut and is_symbol "." at next in cut, return is_apart
+    if is_symbol "." at place in cut and is_number next in cut, return is_apart
+    if closes next in cut, return false
+    for symbol in [",", ":", "."]
+        if is_symbol symbol at next in cut, return false
+    if opens place in cut or is_symbol "." at place in cut, return false
+    if cut.tokens[place].kind is TypeName and is_symbol "(" at next in cut
+        return false
+    # "keep [1, 2]" hands over a list, and "names[0]" takes an item.
+    if opens next in cut and ends_value place in cut, return is_apart
+    if is_symbol "-" at place in cut
+        if place is first, return false
+        # "keep -3" hands over a number, and "a - 3" is math.
+        is_apart_before = (space_after (place - 1) in cut) is not ""
+        return ends_value (place - 1) in cut and (is_apart or not is_apart_before)
+    return true
+
+# Takes out each "use" of a part of the library that nothing needs. Returns the tokens they
+# were made of.
+to remove_unneeded_uses in cut: Cut with sources: Sources from changing found: List of Line returns List of TokenRange
+    removed: List of TokenRange = []
+    start = 0
+    for line in found
+        if line.kind is CodeLine
+            if is_word "use" at line.first in cut, start = line.last + 1
+    kept: List of Line = []
+    for line in found
+        if line.kind is CodeLine and line.last is line.first + 1 and line.comment is nothing
+            if is_word "use" at line.first in cut
+                number = part_number of (written line.last in cut) in sources
+                if number is not nothing
+                    if not (names_any sources.parts[number].names in cut.tokens from start)
+                        add TokenRange(first: line.first, last: line.last) to changing removed
+                        continue
+        add copy of line to changing kept
+    found = give kept
+    return removed
+
+# Whether any of these tokens, from this one on, is one of the names.
+to names_any names: Set of Text in tokens: List of Token from start: Int returns Bool
+    for i in start to count of tokens - 1
+        if tokens[i].kind is Name
+            if tokens[i].kind.name is in names, return true
+        if tokens[i].kind is TypeName
+            if tokens[i].kind.name is in names, return true
+        if tokens[i].kind is Quoted
+            for piece in tokens[i].kind.pieces
+                if piece is Insert
+                    if names_any names in piece.tokens from 0, return true
+    return false
+
+# The place of the comma that ends the condition of a one-line "if".
+to comma_in line: Line in cut: Cut returns Int or nothing
+    depth = 0
+    for place in line.first to line.last
+        if opens place in cut, depth = depth + 1
+        if closes place in cut, depth = depth - 1
+        if depth is 0 and is_symbol "," at place in cut, return place
+    return nothing
+
+constant block_words = ["if", "for", "while", "match", "else", "to", "public", "thing", "choice", "constant", "use"]
+
+# Whether this can go after the comma of an "if".
+to is_action line: Line in cut: Cut returns Bool
+    for word in block_words
+        if is_word word at line.first in cut, return false
+    for place in line.first to line.last
+        if is_word "otherwise" at place in cut, return false
+    return true
+
+# Whether nothing else is in the block of the line before this one, and no "else" follows.
+to is_only place: Int about level: Int in found: List of Line by cut: Cut returns Bool
+    for i in place + 1 to count of found - 1
+        match found[i].kind
+            BlankLine, continue
+            CommentLine
+                if found[i].level > level, return false
+            CodeLine
+                if found[i].level < level, return true
+                return found[i].level is level and not (is_word "else" at found[i].first in cut)
+    return true
+
+# Puts each "if" with one short action on one line.
+to join_ifs in cut: Cut to changing found: List of Line
+    joined: List of Line = []
+    place = 0
+    while place < count of found
+        line = copy of found[place]
+        place = place + 1
+        if place < count of found
+            if can_join line at place in found by cut
+                line.page = "{line.page}, {found[place].page}"
+                line.last = found[place].last
+                place = place + 1
+        add give line to changing joined
+    found = give joined
+
+# Whether an "if" can have the line at this place behind it.
+to can_join start: Line at place: Int in found: List of Line by cut: Cut returns Bool
+    if start.kind is not CodeLine or found[place].kind is not CodeLine
+        return false
+    if not (is_word "if" at start.first in cut) or (comma_in start in cut) is not nothing
+        return false
+    if found[place].level is not start.level + 1 or not (is_action found[place] in cut)
+        return false
+    # A line with a mistake can start with a comma of its own.
+    if is_symbol "," at found[place].first in cut, return false
+    if start.comment is not nothing or found[place].comment is not nothing
+        return false
+    if "\n" is in start.page or "\n" is in found[place].page, return false
+    if start.level * 4 + width_of start.page + 2 + width_of found[place].page > longest_if
+        return false
+    return is_only place about start.level in found by cut
+
+# Gives a long "if" with a comma a block of its own.
+to split_ifs in cut: Cut from found: List of Line returns List of Line
+    split: List of Line = []
+    for line in found
+        comma: Int or nothing = nothing
+        if line.kind is CodeLine and "\n" is not in line.page and line.level * 4 + width_of line.page > longest_if
+            if is_word "if" at line.first in cut, comma = comma_in line in cut
+        if comma is nothing
+            add copy of line to changing split
+            continue
+        if comma >= line.last
+            add copy of line to changing split
+            continue
+        start = code_line line.level from line.first to (comma - 1) in cut
+        # It comes right after what is left of the line.
+        start.comment = copy of line.comment
+        start.column = 0
+        action = code_line (line.level + 1) from (comma + 1) to line.last in cut
+        action.comment = nothing
+        add give start to changing split
+        add give action to changing split
+    return split
+
+# Whether this line starts a function, a thing, a choice or a block with functions in C.
+to is_definition line: Line in cut: Cut returns Bool
+    if line.level > 0, return false
+    if is_symbol "=" at (line.first + 1) in cut or is_symbol ":" at (line.first + 1) in cut
+        return false
+    first = line.first
+    if is_word "public" at first in cut, first = first + 1
+    for word in ["to", "thing", "choice", "foreign"]
+        if is_word word at first in cut, return true
+    return is_test line in cut
+
+# "test "name""
+to is_test line: Line in cut: Cut returns Bool
+    if cut.tokens[line.first].kind is not Name or line.last is not line.first + 1
+        return false
+    return (written line.first in cut) is "test" and cut.tokens[line.last].kind is Quoted
+
+# One empty line at most, none at the start of a block, and one around every definition.
+to blank_lines in cut: Cut from found: List of Line returns List of Line
+    new: List of Line = []
+    # Whether the last code belongs to a definition.
+    in_definition = false
+    last_level = 0
+    for line in found
+        ends_blank = true
+        if count of new > 0
+            ends_blank = new[count of new - 1].kind is BlankLine
+        if line.kind is BlankLine and ends_blank, continue
+        if line.kind is CodeLine
+            definition = is_definition line in cut
+            if line.level > last_level and ends_blank and count of new > 0
+                remove at (count of new - 1) from changing new
+            if line.level is 0 and (definition or in_definition)
+                put_blank_above changing new
+            in_definition = definition or (in_definition and line.level > 0)
+            last_level = line.level
+        add copy of line to changing new
+    while count of new > 0
+        if new[count of new - 1].kind is not BlankLine, break
+        remove at (count of new - 1) from changing new
+    return new
+
+# Puts an empty line above the comments that end these lines, unless one is there.
+to put_blank_above changing new: List of Line
+    place = count of new
+    while place > 0
+        if new[place - 1].kind is not CommentLine or new[place - 1].level > 0
+            break
+        place = place - 1
+    if place is 0, return
+    if new[place - 1].kind is BlankLine, return
+    comments: List of Line = []
+    while count of new > place
+        line = remove at place from changing new
+        add give line to changing comments
+    add Line(kind: BlankLine) to changing new
+    while count of comments > 0
+        line = remove at 0 from changing comments
+        add give line to changing new
+
+to written_lines found: List of Line returns Text
+    page = ""
+    for line in found
+        spaces = repeated "    " by line.level
+        match line.kind
+            BlankLine, page = "{page}\n"
+            CommentLine, page = "{page}{spaces}{line.page}\n"
+            CodeLine
+                page = "{page}{spaces}{line.page}"
+                if line.comment is not nothing
+                    end = width_of line.page
+                    if "\n" is not in line.page, end = end + line.level * 4
+                    page = "{page}{repeated " " by (largest of [line.column - end, 2])}{line.comment}"
+                page = "{page}\n"
+    return page
+
+# The first comment, everything the file defines without the bodies of its functions, and
+# where the rest is.
+public to outline_of number: Int in sources: Sources returns Formatted
+    lexed = tokens_of (copy of sources.files[number].letters) in number
+    if count of lexed.mistakes > 0
+        return Formatted(mistakes: give lexed.mistakes)
+    cut = Cut(letters: give lexed.letters, tokens: give lexed.tokens)
+    found = lines_in cut
+    out: List of Text = []
+    # Comments that may belong to what comes next.
+    comments: List of Text = []
+    # Whether the lines under the last definition are shown.
+    shows_block = false
+    # The lines that do something, from the first to the last.
+    first_line = 0
+    last_line = 0
+    is_start = true
+    for i, line in found
+        if line.kind is BlankLine
+            if is_start, move_all changing comments to changing out
+            is_start = false
+            comments = []
+            continue
+        spaces = repeated "    " by line.level
+        if line.kind is CommentLine
+            if line.level is 0
+                add copy of line.page to changing comments
+            else if shows_block
+                add "{spaces}{line.page}" to changing out
+            continue
+        number_of_first = line_of cut.tokens[line.first].span in sources
+        number_of_last = line_of cut.tokens[line.last].span in sources
+        if line.level > 0
+            if shows_block
+                add "{spaces}{line.page}" to changing out
+            else if first_line > 0
+                last_line = largest of [last_line, number_of_last]
+            continue
+        first = line.first
+        if is_word "public" at first in cut, first = first + 1
+        is_use = is_word "use" at first in cut
+        is_constant = is_word "constant" at first in cut
+        if not is_use and not is_constant and not (is_definition line in cut)
+            if first_line is 0, first_line = number_of_first
+            last_line = number_of_last
+            shows_block = false
+            comments = []
+            is_start = false
+            continue
+        follows = false
+        if i > 0
+            follows = found[i - 1].kind is CodeLine and found[i - 1].level is 0
+        if count of out > 0 and not ((is_use or is_constant) and follows)
+            add "" to changing out
+        move_all changing comments to changing out
+        is_start = false
+        shown = copy of line.page
+        # A long constant is a table, and its first line says enough.
+        if is_constant and "\n" is in shown
+            shown = "{(parts of shown by "\n")[0]} ..."
+        if not is_use, shown = "{shown}  # line {number_of_first}"
+        add give shown to changing out
+        shows_block = is_word "thing" at first in cut or is_word "choice" at first in cut or is_word "foreign" at first in cut
+    if first_line > 0
+        if count of out > 0, add "" to changing out
+        if first_line is last_line
+            add "# What it does is on line {first_line}." to changing out
+        else
+            add "# What it does is on lines {first_line} to {last_line}." to changing out
+    page = ""
+    for line in out
+        page = "{page}{line}\n"
+    return Formatted(page: give page)
+
+to move_all changing from_list: List of Text to changing other: List of Text
+    while count of from_list > 0
+        line = remove at 0 from changing from_list
+        add give line to changing other

@@ -2,6 +2,8 @@
 //! `use`, it gets back what it needs and prints the same. Only copies of what
 //! isn't a text are left to whoever wrote it.
 
+mod common;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -33,7 +35,7 @@ fn repair(path: &Path, text: &str, folder: &Path) -> Result<bool, String> {
     let copy = folder.join(name);
     fs::write(&copy, text).unwrap();
     let flowt = |command: &str| {
-        Command::new(env!("CARGO_BIN_EXE_flowt"))
+        Command::new(common::flowt())
             .arg(command)
             .arg(name)
             .env("FLOWT_BUILT_RUNTIMES", folder)
@@ -133,7 +135,7 @@ fn fix_writes_what_is_meant() {
         let name = path.file_name().unwrap();
         let copy = folder.join(name);
         fs::copy(&path, &copy).unwrap();
-        let fixed = Command::new(env!("CARGO_BIN_EXE_flowt"))
+        let fixed = Command::new(common::flowt())
             .arg("fix")
             .arg(name)
             .current_dir(&folder)

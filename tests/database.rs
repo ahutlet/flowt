@@ -1,6 +1,8 @@
 //! Databases with several users at once: visitors of a site, some of whose
 //! answers stop in the middle of a change, and two programs with one file.
 
+mod common;
+
 use std::fs;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -21,7 +23,7 @@ fn folder(name: &str) -> PathBuf {
 }
 
 fn build(folder: &Path, source: &Path, sanitizer: Option<&str>) -> PathBuf {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_flowt"));
+    let mut command = Command::new(common::flowt());
     command.arg("build").arg(source).current_dir(folder);
     if let Some(sanitizer) = sanitizer {
         command.env("FLOWT_SANITIZE", sanitizer);
@@ -190,7 +192,7 @@ fn a_file_that_is_no_database_stays_as_it_is() {
     let folder = folder("damaged");
     fs::write(folder.join("count.db"), "This is a letter.\n".repeat(100)).unwrap();
     fs::write(folder.join("counting.flowt"), COUNTING).unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_flowt"))
+    let output = Command::new(common::flowt())
         .args(["run", "counting.flowt"])
         .current_dir(&folder)
         .output()
@@ -210,7 +212,7 @@ fn sqlite_is_built_once() {
     fs::write(folder.join("counting.flowt"), COUNTING).unwrap();
     let start = |output: &str| {
         fs::create_dir_all(folder.join(output)).unwrap();
-        Command::new(env!("CARGO_BIN_EXE_flowt"))
+        Command::new(common::flowt())
             .args(["build", "../counting.flowt"])
             .env("FLOWT_CACHE", folder.join("kept"))
             .current_dir(folder.join(output))

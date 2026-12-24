@@ -1,6 +1,8 @@
 //! The library part `network`: serving pages and asking for them, with
 //! visitors and sites that do it right, slowly or wrong.
 
+mod common;
+
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
@@ -16,7 +18,7 @@ fn root() -> &'static Path {
 fn build(test: &str, source: &str, sanitizer: Option<&str>) -> PathBuf {
     let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("network-{test}"));
     std::fs::create_dir_all(&folder).unwrap();
-    let mut command = Command::new(env!("CARGO_BIN_EXE_flowt"));
+    let mut command = Command::new(common::flowt());
     command.arg("build").arg(root().join(source));
     if let Some(sanitizer) = sanitizer {
         command.env("FLOWT_SANITIZE", sanitizer);

@@ -9,6 +9,8 @@
 //! and `FLOWT_RANDOM_SEED` starts somewhere else. With `FLOWT_RANDOM_KEEP` the
 //! programs stay in `target/tmp/random`, for tests/parallel.rs.
 
+mod common;
+
 use std::collections::HashMap;
 use std::fmt::Write;
 use std::fs;
@@ -2456,7 +2458,7 @@ struct Tally {
 }
 
 fn flowt(folder: &Path, arguments: &[&str]) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_flowt"));
+    let mut command = Command::new(common::flowt());
     command.args(arguments).current_dir(folder);
     command.env("FLOWT_BUILT_RUNTIMES", folder.join("runtimes"));
     command
