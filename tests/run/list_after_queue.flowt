@@ -1,0 +1,76 @@
+# A long list whose first items were taken out, in everything that works with lists.
+use json
+use lists
+use text
+
+thing Job
+    name: Text
+    size: Int
+
+to queue_of size: Int returns List of Int
+    list: List of Int = []
+    for i in 1 to size
+        add i to changing list
+    for i in 1 to 10
+        remove at 0 from changing list
+    return list
+
+list = queue_of 60
+print "{count of list} {list[0]} {list[49]} {sum of list} {smallest of list} {largest of list}"
+other = copy of list
+print list is other
+print reversed of list is list
+sort changing list
+print list[0]
+print (position of 40 in list) otherwise -1
+print count of (items of list from 5 to 9)
+again: List of Int = []
+read_json (json_of list) into changing again otherwise fail
+print again is list
+# Reading into it, and out of it.
+read_json "[1, 2, 3]" into changing list otherwise fail
+print list
+
+# Rounds that add to it.
+parallel_list = queue_of 100
+parallel for i in 1 to 200
+    add i to changing parallel_list
+print "{count of parallel_list} {parallel_list[0]} {parallel_list[89]} {parallel_list[90]} {parallel_list[289]}"
+
+# Items with memory of their own, handed on, stored and thrown away.
+jobs: List of Job = []
+for i in 1 to 50
+    add Job(name: "job {i}", size: i) to changing jobs
+taken: List of Job = []
+for i in 1 to 12
+    job = remove at 0 from changing jobs
+    add give job to changing taken
+print "{jobs[0].name} {taken[11].name} {count of jobs}"
+moved = give jobs
+jobs = []
+print "{count of jobs} {moved[37].name}"
+by_name: Map of Text to List of Job = ["old": give moved]
+if by_name["old"] is not nothing
+    remove at 0 from changing by_name["old"]
+    add Job(name: "last", size: 0) to changing by_name["old"]
+    remove at 5 from changing by_name["old"]
+    print "{by_name["old"][0].name} {by_name["old"][5].name} {by_name["old"][36].name}"
+by_name["old"] = nothing
+print count of by_name
+
+# Filling up, emptying and filling again.
+line: List of Text = []
+for round in 1 to 5
+    for i in 1 to 40 * round
+        add "{round}.{i}" to changing line
+    while count of line > round
+        remove at 0 from changing line
+print line
+nested = [queue_of 45, queue_of 50]
+remove at 0 from changing nested[1]
+add 7 to changing nested[1]
+print "{count of nested[0]} {nested[1][0]} {nested[1][39]}"
+letters_left = letters of "a queue of letters that is longer than thirty-two of them"
+while count of letters_left > 30
+    remove at 0 from changing letters_left
+print joined from letters_left with ""
