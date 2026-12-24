@@ -54,10 +54,6 @@ static void add_to_list(List *list, const char *letters, int64_t length) {
     list->count++;
 }
 
-static void free_text(void *text) {
-    flowt_text_free(text);
-}
-
 /* Reading numbers */
 
 static bool is_digit(char letter) {

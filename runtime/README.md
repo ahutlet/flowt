@@ -11,7 +11,7 @@ C, and becomes a part of the programs that need it. It is only here for a reason
 | | input | what came in and wasn't read yet has to stay somewhere between two calls |
 | | making a text, and reading decimals | asks for memory, and the system reads decimals to the last digit |
 | | where random numbers go on | has to stay somewhere between two calls |
-| `json.c` | reading JSON | writes straight into the things of a program |
+| `json.c` | reading JSON into things and lists | writes straight into the memory of a program |
 | `network.c` | `use network` | talks to the operating system, with a thread for each visitor |
 | `database.c` | `use database` | talks to [SQLite](sqlite), which is in C too |
 | `foreign.c` | programs that call C, or are called from it | turns texts into those of C and back |

@@ -26,7 +26,7 @@ version without those checks, and picks one of the two each time.
 
 ## The library
 
-Of the 147 functions in the library 122 are
+Of the 148 functions in the library 126 are
 [written in Flowt](https://github.com/ahutlet/flowt/tree/main/library). The others, and what
 every program needs while it runs, are in
 [C](https://github.com/ahutlet/flowt/tree/main/runtime). More of that moves to Flowt with each
