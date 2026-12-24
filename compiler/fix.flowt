@@ -53,10 +53,15 @@ to follows new: Trial from before: Trial by error: Report with edit: Edit return
     if size >= old_size and not is_inner, return false
     # These can uncover other mistakes, but not make new ones.
     if edit is UseEdit or edit is RenameEdit, return true
+    line = 0
+    if edit is WriteEdit, line = line_of edit.span in before.sources
     for other in new.left
         is_new = count_like other in new > count_like other in before
         if is_new and count of other.edits is 0 and stage_of other.code <= stage_of error.code
-            return false
+            # A mistake in how something is written only spoils its own line. One in another
+            # line was there before, and only comes to light now.
+            if not (stage_of other.code is 1 and line_of other.span in new.sources is not line)
+                return false
     return true
 
 # The compiler reads a program, works out its types, and then looks at who owns what. Each

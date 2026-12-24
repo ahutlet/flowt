@@ -658,6 +658,16 @@ fn fix_leaves_the_rest_to_you() {
     // The errors are about the new file.
     let errors = text(&output.stderr);
     assert!(errors.contains("a.flowt line 4\n"), "{errors}");
+
+    // A line that does nothing is only seen when the one above it is written well.
+    let function = "to doubled n: Int returns Int\n    return n * 2\n\nlist: List of Int = []\n";
+    let before = format!("{function}add doubled 3 to changing list\ndoubled 4\nprint list\n");
+    let (output, new) = fixed("uncovered", &before);
+    assert_eq!(output.status.code(), Some(1));
+    let after = format!("{function}add (doubled 3) to changing list\ndoubled 4\nprint list\n");
+    assert_eq!(new, after);
+    let errors = text(&output.stderr);
+    assert!(errors.starts_with("E0114 a.flowt line 6\n"), "{errors}");
 }
 
 /// A program finds the files that belong to it, wherever it is started from.
