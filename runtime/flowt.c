@@ -108,8 +108,10 @@ typedef void *WayOut[5];
 #else
 #include <setjmp.h>
 typedef jmp_buf WayOut;
-#define REMEMBER(way) setjmp(way)
-#define GO_BACK(way) longjmp(way, 1)
+/* The plain ones also keep what the system knows about signals on a Mac. That belongs to
+ * the thread, and not to a place in the program. */
+#define REMEMBER(way) _setjmp(way)
+#define GO_BACK(way) _longjmp(way, 1)
 #endif
 
 /* A hash table of pieces of memory, with 0 where there is none. */
