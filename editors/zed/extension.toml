@@ -12,5 +12,5 @@ languages = ["Flowt"]
 
 [grammars.flowt]
 repository = "https://github.com/ahutlet/flowt"
-rev = "REVISION"
+rev = "68b465154853f608b2c7a01c62de71afdd6f8e0d"
 path = "editors/tree-sitter-flowt"
