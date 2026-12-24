@@ -9,7 +9,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use flowt::diagnostic::Format;
-use flowt::driver::{Compiler, Failure, Speed};
+use flowt::driver::{Compiler, Failure};
+
+/// The compiler in Rust follows a program with recursion, and `flowt` gives it as
+/// much room as this.
+const STACK: usize = 256 << 20;
 
 fn root() -> &'static Path {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -41,10 +45,13 @@ fn compiler() -> &'static Path {
         let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("itself");
         fs::create_dir_all(&folder).unwrap();
         let output = folder.join("flowt");
-        let main = root().join("compiler/flowt.flowt");
-        let built =
-            Compiler::new(Format::Person).build(main.to_str().unwrap(), &output, Speed::Optimized);
-        assert!(built.is_ok(), "the compiler in Flowt doesn't build");
+        let built = Command::new(env!("CARGO_BIN_EXE_flowt"))
+            .arg("build")
+            .arg(root().join("compiler/flowt.flowt"))
+            .current_dir(&folder)
+            .status()
+            .unwrap();
+        assert!(built.success(), "the compiler in Flowt doesn't build");
         output
     })
 }
@@ -175,7 +182,7 @@ fn both_compilers_say_the_same() {
     let threads = std::thread::available_parallelism().map_or(1, usize::from);
     std::thread::scope(|scope| {
         for _ in 0..threads {
-            scope.spawn(|| {
+            let work = || {
                 loop {
                     let at = next.fetch_add(1, Ordering::Relaxed);
                     let Some(path) = programs.get(at) else { break };
@@ -193,7 +200,9 @@ fn both_compilers_say_the_same() {
                     }
                     let _ = fs::remove_file(output);
                 }
-            });
+            };
+            let thread = std::thread::Builder::new().stack_size(STACK);
+            thread.spawn_scoped(scope, work).unwrap();
         }
     });
     let mut differences = differences.into_inner().unwrap();

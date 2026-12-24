@@ -518,7 +518,7 @@ Not part of milestones 1 to 14. Don't build these early, but don't make choices 
 
 **Proof it worked**
 
-- The Flowt compiler, written in Flowt
+- The Flowt compiler, written in Flowt. This exists, in `compiler/`. It has every command of the one in Rust, builds itself, and writes the same LLVM code for every program here. The one in Rust stays, because something has to build the first one.
 - One large real program, such as a chess engine, database or small OS kernel
 
 **What this means for the compiler now**

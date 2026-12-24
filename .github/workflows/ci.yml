@@ -35,6 +35,28 @@ jobs:
         run: rustc --version && clang --version
       - run: cargo test
 
+  itself:
+    name: The compiler in Flowt
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      FLOWT_LIBRARY: ${{ github.workspace }}/library
+      FLOWT_COMPILER: ${{ github.workspace }}/flowt
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: cargo build --release
+      - name: Build it, and build it again with itself
+        run: |
+          mkdir first
+          (cd first && ../target/release/flowt build ../compiler/flowt.flowt)
+          ./first/flowt build compiler/flowt.flowt
+      - name: Every test that starts "flowt" starts this one
+        run: >
+          cargo test --release --test programs --test commands --test testing
+          --test fix --test format --test foreign --test json --test database
+          --test network --test parallel --test chess --test language_server
+          --test random
+
   editors:
     name: Editors
     runs-on: ubuntu-24.04

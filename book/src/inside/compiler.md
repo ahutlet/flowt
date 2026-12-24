@@ -1,6 +1,7 @@
 # How the compiler works
 
-The compiler is written in Rust and depends on nothing else. It turns a Flowt program into
+The compiler is written in Rust and depends on nothing else. There is a second one, written
+in Flowt, which works the same way. It turns a Flowt program into
 the language of LLVM, and `clang` makes a program for your computer out of that. C and Rust
 get their speed from the same LLVM.
 
@@ -35,6 +36,10 @@ brings [SQLite](https://sqlite.org) along, and builds it once on each computer.
 ## Tested on itself
 
 Random programs run in the compiled version and in a separate interpreter, and both have to
-agree. Every example in this book and in the spec is a test as well. The first step of a
-compiler in Flowt itself exists already: [its lexer](https://github.com/ahutlet/flowt/tree/main/compiler)
-gives the same result as the one in Rust.
+agree. Every example in this book and in the spec is a test as well.
+
+The largest program in Flowt is
+[the compiler written in Flowt](https://github.com/ahutlet/flowt/tree/main/compiler), with
+about 23,000 lines. It can build itself, and what comes out builds itself again to the same
+program. Every change is checked with both compilers: they have to report the same mistakes
+and write the same code for LLVM, to the last byte.

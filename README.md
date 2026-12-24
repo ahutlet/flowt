@@ -67,9 +67,9 @@ that is enough for:
 
 <p align="center"><img src="docs/chess.png" width="720" alt="A chess game in the browser, with what the engine thinks of each side"></p>
 
-The first stage of the compiler, the lexer, is also written
-[in Flowt](compiler/lexer.flowt). It gives the same tokens as the one in Rust
-for every program here.
+The compiler is written twice: in Rust, and [in Flowt](compiler). The one in
+Flowt can build itself. For every program here both report the same mistakes and
+write the same code for LLVM, to the last byte.
 
 | Milestone | Adds | |
 |---|---|---|
