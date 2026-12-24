@@ -1,6 +1,6 @@
 # Changes
 
-## 0.4.0
+## 0.3.1
 
 - **Databases:** `use database` keeps things in a file, with SQLite. `run_sql_with`
   puts a thing or a list of them in, and `read_rows` fills a list from a table. SQLite
@@ -19,6 +19,9 @@
   goes through, and for a page that isn't JSON at all.
 - `save` replaces a file in one step, so nobody ever sees half of it, and the old one
   stays if the disk is full.
+
+If a function of yours is called `setting` and its file has `use input`, or `encoded` with
+`use network`, Flowt asks you to rename it.
 
 ## 0.3.0
 

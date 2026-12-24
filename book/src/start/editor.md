@@ -6,7 +6,7 @@ Point at a function, and you see what it needs and what its comment says.
 
 ## Zed
 
-This needs Flowt 0.4.0 or newer. The extension isn't in Zed's own list yet, so install it from
+This needs Flowt 0.3.1 or newer. The extension isn't in Zed's own list yet, so install it from
 the source code:
 
 ```sh
