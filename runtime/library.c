@@ -21,11 +21,6 @@
 
 typedef struct {
     bool there;
-    int64_t value;
-} MaybeInt;
-
-typedef struct {
-    bool there;
     Text value;
 } MaybeText;
 
@@ -83,56 +78,6 @@ static bool refuse_number(Text *reason, const Text *line, const char *why) {
     add_words(reason, why);
     return true;
 }
-
-/* `lowest` is how far below zero it goes, without the minus sign. */
-static bool read_whole(int64_t *result, Text *reason, const Text *line, const char *name,
-                       uint64_t lowest, uint64_t highest) {
-    bool negative = line->length > 0 && line->letters[0] == '-';
-    if (line->length == negative || skip_digits(line, negative) != line->length) {
-        return refuse_number(reason, line, " isn't a whole number.");
-    }
-    uint64_t size = 0;
-    bool fits = true;
-    for (int64_t at = negative; at < line->length && fits; at++) {
-        uint64_t digit = (uint64_t)(line->letters[at] - '0');
-        fits = size <= (UINT64_MAX - digit) / 10;
-        size = size * 10 + digit;
-    }
-    if (!fits || size > (negative ? lowest : highest)) {
-        refuse_number(reason, line, " doesn't fit in ");
-        add_words(reason, name);
-        add_words(reason, name[1] == 'n' ? ". An" : ". A");
-        add_words(reason, strchr(name, ' '));
-        add_words(reason, " goes from ");
-        add_words(reason, lowest == 0 ? "" : "-");
-        flowt_text_add_whole(reason, (int64_t)lowest, false);
-        add_words(reason, " to ");
-        flowt_text_add_whole(reason, (int64_t)highest, false);
-        add_words(reason, ".");
-        return true;
-    }
-    *result = (int64_t)(negative ? 0 - size : size);
-    return false;
-}
-
-#define READ_WHOLE(function, type, name, lowest, highest)              \
-    bool function(type *result, Text *reason, const Text *line) {      \
-        int64_t value;                                                 \
-        if (read_whole(&value, reason, line, name, lowest, highest)) { \
-            return true;                                               \
-        }                                                              \
-        *result = (type)value;                                         \
-        return false;                                                  \
-    }
-
-READ_WHOLE(flowt_read_int, int64_t, "an Int", (uint64_t)1 << 63, INT64_MAX)
-READ_WHOLE(flowt_read_int8, int8_t, "an Int8", 128, INT8_MAX)
-READ_WHOLE(flowt_read_int16, int16_t, "an Int16", 32768, INT16_MAX)
-READ_WHOLE(flowt_read_int32, int32_t, "an Int32", 2147483648, INT32_MAX)
-READ_WHOLE(flowt_read_uint8, uint8_t, "a UInt8", 0, UINT8_MAX)
-READ_WHOLE(flowt_read_uint16, uint16_t, "a UInt16", 0, UINT16_MAX)
-READ_WHOLE(flowt_read_uint32, uint32_t, "a UInt32", 0, UINT32_MAX)
-READ_WHOLE(flowt_read_uint64, uint64_t, "a UInt64", 0, UINT64_MAX)
 
 /* Checks the form first, because strtod reads much more than Flowt writes. */
 static bool read_decimal(double *result, Text *reason, const Text *line, bool small) {
@@ -197,111 +142,9 @@ static bool refuse(Text *reason, const char *before, const char *path, const cha
 
 /* Text */
 
-static bool is_space(char letter) {
-    return letter == ' ' || (letter >= '\t' && letter <= '\r');
-}
-
-/* Counts the letters in this many bytes. Only the first byte of a letter
- * doesn't look like 10xxxxxx. */
-static int64_t count_letters(const char *letters, int64_t length) {
-    int64_t count = 0;
-    for (int64_t at = 0; at < length; at++) {
-        count += ((unsigned char)letters[at] & 0xC0) != 0x80;
-    }
-    return count;
-}
-
-int64_t flowt_text_length(const Text *word) {
-    return count_letters(word->letters, word->length);
-}
-
-void flowt_text_lines(List *result, const Text *page) {
-    start_list(result);
-    const char *at = page->letters;
-    const char *end = at + page->length;
-    while (at < end) {
-        const char *next = memchr(at, '\n', (size_t)(end - at));
-        const char *stop = next == NULL ? end : next;
-        int64_t length = stop - at;
-        if (length > 0 && stop[-1] == '\r') {
-            length--;
-        }
-        add_to_list(result, at, length);
-        at = stop + 1;
-    }
-}
-
-void flowt_text_words(List *result, const Text *line) {
-    start_list(result);
-    int64_t at = 0;
-    while (at < line->length) {
-        int64_t start = at;
-        while (at < line->length && !is_space(line->letters[at])) {
-            at++;
-        }
-        if (at > start) {
-            add_to_list(result, line->letters + start, at - start);
-        }
-        at++;
-    }
-}
-
-void flowt_text_parts(List *result, const Text *line, const Text *mark) {
-    start_list(result);
-    int64_t start = 0;
-    for (;;) {
-        int64_t at = mark->length == 0 ? -1 : find_letters(line, mark, start);
-        if (at < 0) {
-            break;
-        }
-        add_to_list(result, line->letters + start, at - start);
-        start = at + mark->length;
-    }
-    add_to_list(result, line->letters + start, line->length - start);
-}
-
-void flowt_text_part(Text *result, const Text *word, int64_t first, int64_t last) {
-    int64_t start = -1;
-    int64_t position = 0;
-    int64_t at = 0;
-    for (; at < word->length && position <= last; position++) {
-        if (position >= first && start < 0) {
-            start = at;
-        }
-        at += letter_size(word->letters[at]);
-    }
-    copy_letters(result, word->letters + start, start < 0 ? 0 : at - start);
-}
-
-void flowt_text_place(MaybeInt *result, const Text *wanted, const Text *word) {
-    int64_t at = find_letters(word, wanted, 0);
-    result->there = at >= 0;
-    if (at >= 0) {
-        result->value = count_letters(word->letters, at);
-    }
-}
-
-bool flowt_text_starts(const Text *word, const Text *start) {
-    return word->length >= start->length &&
-           memcmp(word->letters, start->letters, (size_t)start->length) == 0;
-}
-
-bool flowt_text_ends(const Text *word, const Text *end) {
-    return word->length >= end->length &&
-           memcmp(word->letters + word->length - end->length, end->letters,
-                  (size_t)end->length) == 0;
-}
-
-void flowt_text_trimmed(Text *result, const Text *line) {
-    int64_t start = 0;
-    int64_t end = line->length;
-    while (start < end && is_space(line->letters[start])) {
-        start++;
-    }
-    while (end > start && is_space(line->letters[end - 1])) {
-        end--;
-    }
-    copy_letters(result, line->letters + start, end - start);
+/* The bytes from one position up to another one. Both are where a letter starts. */
+void flowt_text_cut(Text *result, const Text *word, int64_t start, int64_t end) {
+    copy_letters(result, word->letters + start, end - start);
 }
 
 /* The letter that starts here. */
@@ -806,7 +649,7 @@ static uint64_t turned(uint64_t bits, int by) {
     return bits << by | bits >> (64 - by);
 }
 
-static uint64_t next_random(void) {
+uint64_t flowt_random_bits(void) {
     if (!random_started) {
         uint64_t number;
         if (getentropy(&number, sizeof number) != 0) {
@@ -828,44 +671,20 @@ static uint64_t next_random(void) {
     return result;
 }
 
-int64_t flowt_random(int64_t first, int64_t last) {
-    if (last <= first) {
-        return first;
-    }
-    /* How many numbers there are, less one. */
-    uint64_t span = (uint64_t)last - (uint64_t)first;
-    if (span == UINT64_MAX) {
-        return (int64_t)next_random();
-    }
-    /* Leaves out the last few, so that each one is as likely as the others. */
-    uint64_t count = span + 1;
-    uint64_t limit = UINT64_MAX - UINT64_MAX % count;
-    uint64_t number;
-    do {
-        number = next_random();
-    } while (number >= limit);
-    return (int64_t)((uint64_t)first + number % count);
-}
-
-double flowt_random_part(void) {
-    return (double)(next_random() >> 11) * 0x1p-53;
-}
-
 void flowt_random_seed(int64_t number) {
     start_random((uint64_t)number);
 }
 
-void flowt_list_shuffle(List *list, int64_t size, const void *unused) {
+void flowt_list_swap(List *list, int64_t one, int64_t other, int64_t size, const void *unused) {
     (void)unused;
-    char *room = resize(NULL, size);
     char *items = list->items;
-    for (int64_t last = list->count - 1; last > 0; last--) {
-        int64_t other = flowt_random(0, last);
-        memcpy(room, items + last * size, (size_t)size);
-        memmove(items + last * size, items + other * size, (size_t)size);
-        memcpy(items + other * size, room, (size_t)size);
+    char *a = items + one * size;
+    char *b = items + other * size;
+    for (int64_t at = 0; at < size; at++) {
+        char byte = a[at];
+        a[at] = b[at];
+        b[at] = byte;
     }
-    release(room);
 }
 
 /* Lists */

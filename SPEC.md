@@ -469,7 +469,7 @@ Written in Flowt, in `compiler/`. Until 0.4.0 it was in Rust. The stages are lex
 - Emit textual LLVM IR and pass it to `clang`. Don't bind to the LLVM libraries yet.
 - Borrowed parameters should carry `readonly` and `changing` ones `noalias`, but only where the ownership checker guarantees it. A wrong attribute is a miscompile.
 - The library is written in Flowt, in files that come with the compiler. What needs the system, or would be slow in Flowt, is a function in C behind it, which knows how Flowt keeps its values.
-- The runtime is about 6,500 lines of C that come with the compiler, and are built by the same `clang` as the program. What is in C has a reason to be, which stands in `runtime/README.md`. Everything that stops a program goes through one function in it, which a system without an OS can replace.
+- The runtime is about 6,300 lines of C that come with the compiler, and are built by the same `clang` as the program. What is in C has a reason to be, which stands in `runtime/README.md`. Everything that stops a program goes through one function in it, which a system without an OS can replace.
 
 Commands:
 
@@ -532,10 +532,10 @@ Not part of milestones 1 to 14. Don't build these early, but don't make choices 
 
 **The runtime in Flowt**
 
-What is under every program is still in C: about 6,500 lines, each with a reason in `runtime/README.md`. The goal is that Flowt can do everything that C is needed for, and then has its own runtime. A part moves when it gives the same answers as the one in C and is about as fast. In this order:
+What is under every program is still in C: about 6,300 lines, each with a reason in `runtime/README.md`. The goal is that Flowt can do everything that C is needed for, and then has its own runtime. A part moves when it gives the same answers as the one in C and is about as fast. In this order:
 
 1. **Bytes of a text without a copy.** Done: `text_bytes of word` looks at the text itself while nobody changes one of the two. **Single bits.** Done (section 27).
-2. **Text and numbers:** cutting and finding text, reading numbers, showing them.
+2. **Text and numbers.** Done: cutting and finding text, and reading whole numbers. To do: reading and showing decimals.
 3. **Memory:** asking for it, giving it back, and reading and writing at a place in it, only under `unsafe`. Also how large a value of any type is, and moving one without copying it.
 4. **What stays between two calls,** for a runtime only: what was read and isn't used yet, the start of random numbers, and what each thread has of its own.
 5. **Lists, maps, sets and texts** on top of these, then sorting, JSON, and what frees them.

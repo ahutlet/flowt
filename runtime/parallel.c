@@ -254,7 +254,7 @@ void flowt_parallel(int64_t count, Round *round, const void *context, int64_t li
     loop.is_guarded = way_out != NULL;
     loop.busy_with = busy_with;
 #endif
-    loop.random = next_random();
+    loop.random = flowt_random_bits();
     uint64_t outer_random[4];
     memcpy(outer_random, random_state, sizeof outer_random);
 

@@ -1,0 +1,16 @@
+# Items of every size change places.
+use random
+
+for size in [0, 1, 2, 7, 40]
+    texts: List of Text = []
+    pairs: List of List of Int = []
+    small: List of UInt8 = []
+    for i in 1 to size
+        add "t{i}" to changing texts
+        add [i, i * i] to changing pairs
+        add (UInt8 of i) to changing small
+    seed_random with (size + 3)
+    shuffle changing texts
+    shuffle changing pairs
+    shuffle changing small
+    print "{texts} {pairs} {small}"

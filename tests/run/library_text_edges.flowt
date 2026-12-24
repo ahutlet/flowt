@@ -1,0 +1,27 @@
+# Taking random texts apart, with letters of one to four bytes.
+use random
+use text
+
+pieces = ["a", "é", "日", " ", "\n", "\r\n", ",", ",,", "ab", "\t", "😀", "", "\r", "b,a"]
+seed_random with 11
+
+to made most: Int about pieces: List of Text returns Text
+    word = ""
+    for i in 1 to (random from 0 to most)
+        word = "{word}{pieces[random from 0 to (count of pieces - 1)]}"
+    return word
+
+# Counting the rounds keeps a loop from being parallel, where random numbers are others.
+rounds = 0
+for round in 1 to 120
+    rounds = rounds + 1
+    word = made 9 about pieces
+    mark = made 2 about pieces
+    first = random from -3 to 8
+    last = random from -3 to 12
+    print "{word} {mark} {first} {last}"
+    print "{length of word} {lines of word} {words of word} {parts of word by mark} {part of word from first to last}"
+    print "{place of mark in word otherwise -1} {starts word with mark} {ends word with mark} {trimmed of word} {replace mark with "x" in word} {rest of word from first}"
+    print "{mark is in word}"
+print part of "abc" from 0 to 9223372036854775807
+print part of "abc" from -9223372036854775807 to 1

@@ -1,0 +1,581 @@
+Int 127
+Int8 127
+Int16 127
+Int32 127
+UInt8 127
+UInt16 127
+UInt32 127
+UInt64 127
+Int -129
+Int8: "-129" doesn't fit in an Int8. An Int8 goes from -128 to 127.
+Int16 -129
+Int32 -129
+UInt8: "-129" doesn't fit in a UInt8. A UInt8 goes from 0 to 255.
+UInt16: "-129" doesn't fit in a UInt16. A UInt16 goes from 0 to 65535.
+UInt32: "-129" doesn't fit in a UInt32. A UInt32 goes from 0 to 4294967295.
+UInt64: "-129" doesn't fit in a UInt64. A UInt64 goes from 0 to 18446744073709551615.
+Int 128
+Int8: "128" doesn't fit in an Int8. An Int8 goes from -128 to 127.
+Int16 128
+Int32 128
+UInt8 128
+UInt16 128
+UInt32 128
+UInt64 128
+Int -128
+Int8 -128
+Int16 -128
+Int32 -128
+UInt8: "-128" doesn't fit in a UInt8. A UInt8 goes from 0 to 255.
+UInt16: "-128" doesn't fit in a UInt16. A UInt16 goes from 0 to 65535.
+UInt32: "-128" doesn't fit in a UInt32. A UInt32 goes from 0 to 4294967295.
+UInt64: "-128" doesn't fit in a UInt64. A UInt64 goes from 0 to 18446744073709551615.
+Int 129
+Int8: "129" doesn't fit in an Int8. An Int8 goes from -128 to 127.
+Int16 129
+Int32 129
+UInt8 129
+UInt16 129
+UInt32 129
+UInt64 129
+Int -127
+Int8 -127
+Int16 -127
+Int32 -127
+UInt8: "-127" doesn't fit in a UInt8. A UInt8 goes from 0 to 255.
+UInt16: "-127" doesn't fit in a UInt16. A UInt16 goes from 0 to 65535.
+UInt32: "-127" doesn't fit in a UInt32. A UInt32 goes from 0 to 4294967295.
+UInt64: "-127" doesn't fit in a UInt64. A UInt64 goes from 0 to 18446744073709551615.
+Int 255
+Int8: "255" doesn't fit in an Int8. An Int8 goes from -128 to 127.
+Int16 255
+Int32 255
+UInt8 255
+UInt16 255
+UInt32 255
+UInt64 255
+Int -257
+Int8: "-257" doesn't fit in an Int8. An Int8 goes from -128 to 127.
+Int16 -257
+Int32 -257
+UInt8: "-257" doesn't fit in a UInt8. A UInt8 goes from 0 to 255.
+UInt16: "-257" doesn't fit in a UInt16. A UInt16 goes from 0 to 65535.
+UInt32: "-257" doesn't fit in a UInt32. A UInt32 goes from 0 to 4294967295.
+UInt64: "-257" doesn't fit in a UInt64. A UInt64 goes from 0 to 18446744073709551615.
+Int 256
+Int8: "256" doesn't fit in an Int8. An Int8 goes from -128 to 127.
+Int16 256
+Int32 256
+UInt8: "256" doesn't fit in a UInt8. A UInt8 goes from 0 to 255.
+UInt16 256
+UInt32 256
+UInt64 256
+Int -256
+Int8: "-256" doesn't fit in an Int8. An Int8 goes from -128 to 127.
+Int16 -256
+Int32 -256
+UInt8: "-256" doesn't fit in a UInt8. A UInt8 goes from 0 to 255.
+UInt16: "-256" doesn't fit in a UInt16. A UInt16 goes from 0 to 65535.
+UInt32: "-256" doesn't fit in a UInt32. A UInt32 goes from 0 to 4294967295.
+UInt64: "-256" doesn't fit in a UInt64. A UInt64 goes from 0 to 18446744073709551615.
+Int 257
+Int8: "257" doesn't fit in an Int8. An Int8 goes from -128 to 127.
+Int16 257
+Int32 257
+UInt8: "257" doesn't fit in a UInt8. A UInt8 goes from 0 to 255.
+UInt16 257
+UInt32 257
+UInt64 257
+Int -255
+Int8: "-255" doesn't fit in an Int8. An Int8 goes from -128 to 127.
+Int16 -255
+Int32 -255
+UInt8: "-255" doesn't fit in a UInt8. A UInt8 goes from 0 to 255.
+UInt16: "-255" doesn't fit in a UInt16. A UInt16 goes from 0 to 65535.
+UInt32: "-255" doesn't fit in a UInt32. A UInt32 goes from 0 to 4294967295.
+UInt64: "-255" doesn't fit in a UInt64. A UInt64 goes from 0 to 18446744073709551615.
+Int 32767
+Int8: "32767" doesn't fit in an Int8. An Int8 goes from -128 to 127.
+Int16 32767
+Int32 32767
+UInt8: "32767" doesn't fit in a UInt8. A UInt8 goes from 0 to 255.
+UInt16 32767
+UInt32 32767
+UInt64 32767
+Int -32769
+Int8: "-32769" doesn't fit in an Int8. An Int8 goes from -128 to 127.
+Int16: "-32769" doesn't fit in an Int16. An Int16 goes from -32768 to 32767.
+Int32 -32769
+UInt8: "-32769" doesn't fit in a UInt8. A UInt8 goes from 0 to 255.
+UInt16: "-32769" doesn't fit in a UInt16. A UInt16 goes from 0 to 65535.
+UInt32: "-32769" doesn't fit in a UInt32. A UInt32 goes from 0 to 4294967295.
+UInt64: "-32769" doesn't fit in a UInt64. A UInt64 goes from 0 to 18446744073709551615.
+Int 32768
+Int8: "32768" doesn't fit in an Int8. An Int8 goes from -128 to 127.
+Int16: "32768" doesn't fit in an Int16. An Int16 goes from -32768 to 32767.
+Int32 32768
+UInt8: "32768" doesn't fit in a UInt8. A UInt8 goes from 0 to 255.
+UInt16 32768
+UInt32 32768
+UInt64 32768
+Int -32768
+Int8: "-32768" doesn't fit in an Int8. An Int8 goes from -128 to 127.
+Int16 -32768
+Int32 -32768
+UInt8: "-32768" doesn't fit in a UInt8. A UInt8 goes from 0 to 255.
+UInt16: "-32768" doesn't fit in a UInt16. A UInt16 goes from 0 to 65535.
+UInt32: "-32768" doesn't fit in a UInt32. A UInt32 goes from 0 to 4294967295.
+UInt64: "-32768" doesn't fit in a UInt64. A UInt64 goes from 0 to 18446744073709551615.
+Int 32769
+Int8: "32769" doesn't fit in an Int8. An Int8 goes from -128 to 127.
+Int16: "32769" doesn't fit in an Int16. An Int16 goes from -32768 to 32767.
+Int32 32769
+UInt8: "32769" doesn't fit in a UInt8. A UInt8 goes from 0 to 255.
+UInt16 32769
+UInt32 32769
+UInt64 32769
+Int -32767
+Int8: "-32767" doesn't fit in an Int8. An Int8 goes from -128 to 127.
+Int16 -32767
+Int32 -32767
+UInt8: "-32767" doesn't fit in a UInt8. A UInt8 goes from 0 to 255.
+UInt16: "-32767" doesn't fit in a UInt16. A UInt16 goes from 0 to 65535.
+UInt32: "-32767" doesn't fit in a UInt32. A UInt32 goes from 0 to 4294967295.
+UInt64: "-32767" doesn't fit in a UInt64. A UInt64 goes from 0 to 18446744073709551615.
+Int 65535
+Int8: "65535" doesn't fit in an Int8. An Int8 goes from -128 to 127.
+Int16: "65535" doesn't fit in an Int16. An Int16 goes from -32768 to 32767.
+Int32 65535
+UInt8: "65535" doesn't fit in a UInt8. A UInt8 goes from 0 to 255.
+UInt16 65535
+UInt32 65535
+UInt64 65535
+Int -65537
+Int8: "-65537" doesn't fit in an Int8. An Int8 goes from -128 to 127.
+Int16: "-65537" doesn't fit in an Int16. An Int16 goes from -32768 to 32767.
+Int32 -65537
+UInt8: "-65537" doesn't fit in a UInt8. A UInt8 goes from 0 to 255.
+UInt16: "-65537" doesn't fit in a UInt16. A UInt16 goes from 0 to 65535.
+UInt32: "-65537" doesn't fit in a UInt32. A UInt32 goes from 0 to 4294967295.
+UInt64: "-65537" doesn't fit in a UInt64. A UInt64 goes from 0 to 18446744073709551615.
+Int 65536
+Int8: "65536" doesn't fit in an Int8. An Int8 goes from -128 to 127.
+Int16: "65536" doesn't fit in an Int16. An Int16 goes from -32768 to 32767.
+Int32 65536
+UInt8: "65536" doesn't fit in a UInt8. A UInt8 goes from 0 to 255.
+UInt16: "65536" doesn't fit in a UInt16. A UInt16 goes from 0 to 65535.
+UInt32 65536
+UInt64 65536
+Int -65536
+Int8: "-65536" doesn't fit in an Int8. An Int8 goes from -128 to 127.
+Int16: "-65536" doesn't fit in an Int16. An Int16 goes from -32768 to 32767.
+Int32 -65536
+UInt8: "-65536" doesn't fit in a UInt8. A UInt8 goes from 0 to 255.
+UInt16: "-65536" doesn't fit in a UInt16. A UInt16 goes from 0 to 65535.
+UInt32: "-65536" doesn't fit in a UInt32. A UInt32 goes from 0 to 4294967295.
+UInt64: "-65536" doesn't fit in a UInt64. A UInt64 goes from 0 to 18446744073709551615.
+Int 65537
+Int8: "65537" doesn't fit in an Int8. An Int8 goes from -128 to 127.
+Int16: "65537" doesn't fit in an Int16. An Int16 goes from -32768 to 32767.
+Int32 65537
+UInt8: "65537" doesn't fit in a UInt8. A UInt8 goes from 0 to 255.
+UInt16: "65537" doesn't fit in a UInt16. A UInt16 goes from 0 to 65535.
+UInt32 65537
+UInt64 65537
+Int -65535
+Int8: "-65535" doesn't fit in an Int8. An Int8 goes from -128 to 127.
+Int16: "-65535" doesn't fit in an Int16. An Int16 goes from -32768 to 32767.
+Int32 -65535
+UInt8: "-65535" doesn't fit in a UInt8. A UInt8 goes from 0 to 255.
+UInt16: "-65535" doesn't fit in a UInt16. A UInt16 goes from 0 to 65535.
+UInt32: "-65535" doesn't fit in a UInt32. A UInt32 goes from 0 to 4294967295.
+UInt64: "-65535" doesn't fit in a UInt64. A UInt64 goes from 0 to 18446744073709551615.
+Int 2147483647
+Int8: "2147483647" doesn't fit in an Int8. An Int8 goes from -128 to 127.
+Int16: "2147483647" doesn't fit in an Int16. An Int16 goes from -32768 to 32767.
+Int32 2147483647
+UInt8: "2147483647" doesn't fit in a UInt8. A UInt8 goes from 0 to 255.
+UInt16: "2147483647" doesn't fit in a UInt16. A UInt16 goes from 0 to 65535.
+UInt32 2147483647
+UInt64 2147483647
+Int -2147483649
+Int8: "-2147483649" doesn't fit in an Int8. An Int8 goes from -128 to 127.
+Int16: "-2147483649" doesn't fit in an Int16. An Int16 goes from -32768 to 32767.
+Int32: "-2147483649" doesn't fit in an Int32. An Int32 goes from -2147483648 to 2147483647.
+UInt8: "-2147483649" doesn't fit in a UInt8. A UInt8 goes from 0 to 255.
+UInt16: "-2147483649" doesn't fit in a UInt16. A UInt16 goes from 0 to 65535.
+UInt32: "-2147483649" doesn't fit in a UInt32. A UInt32 goes from 0 to 4294967295.
+UInt64: "-2147483649" doesn't fit in a UInt64. A UInt64 goes from 0 to 18446744073709551615.
+Int 2147483648
+Int8: "2147483648" doesn't fit in an Int8. An Int8 goes from -128 to 127.
+Int16: "2147483648" doesn't fit in an Int16. An Int16 goes from -32768 to 32767.
+Int32: "2147483648" doesn't fit in an Int32. An Int32 goes from -2147483648 to 2147483647.
+UInt8: "2147483648" doesn't fit in a UInt8. A UInt8 goes from 0 to 255.
+UInt16: "2147483648" doesn't fit in a UInt16. A UInt16 goes from 0 to 65535.
+UInt32 2147483648
+UInt64 2147483648
+Int -2147483648
+Int8: "-2147483648" doesn't fit in an Int8. An Int8 goes from -128 to 127.
+Int16: "-2147483648" doesn't fit in an Int16. An Int16 goes from -32768 to 32767.
+Int32 -2147483648
+UInt8: "-2147483648" doesn't fit in a UInt8. A UInt8 goes from 0 to 255.
+UInt16: "-2147483648" doesn't fit in a UInt16. A UInt16 goes from 0 to 65535.
+UInt32: "-2147483648" doesn't fit in a UInt32. A UInt32 goes from 0 to 4294967295.
+UInt64: "-2147483648" doesn't fit in a UInt64. A UInt64 goes from 0 to 18446744073709551615.
+Int 2147483649
+Int8: "2147483649" doesn't fit in an Int8. An Int8 goes from -128 to 127.
+Int16: "2147483649" doesn't fit in an Int16. An Int16 goes from -32768 to 32767.
+Int32: "2147483649" doesn't fit in an Int32. An Int32 goes from -2147483648 to 2147483647.
+UInt8: "2147483649" doesn't fit in a UInt8. A UInt8 goes from 0 to 255.
+UInt16: "2147483649" doesn't fit in a UInt16. A UInt16 goes from 0 to 65535.
+UInt32 2147483649
+UInt64 2147483649
+Int -2147483647
+Int8: "-2147483647" doesn't fit in an Int8. An Int8 goes from -128 to 127.
+Int16: "-2147483647" doesn't fit in an Int16. An Int16 goes from -32768 to 32767.
+Int32 -2147483647
+UInt8: "-2147483647" doesn't fit in a UInt8. A UInt8 goes from 0 to 255.
+UInt16: "-2147483647" doesn't fit in a UInt16. A UInt16 goes from 0 to 65535.
+UInt32: "-2147483647" doesn't fit in a UInt32. A UInt32 goes from 0 to 4294967295.
+UInt64: "-2147483647" doesn't fit in a UInt64. A UInt64 goes from 0 to 18446744073709551615.
+Int 4294967295
+Int8: "4294967295" doesn't fit in an Int8. An Int8 goes from -128 to 127.
+Int16: "4294967295" doesn't fit in an Int16. An Int16 goes from -32768 to 32767.
+Int32: "4294967295" doesn't fit in an Int32. An Int32 goes from -2147483648 to 2147483647.
+UInt8: "4294967295" doesn't fit in a UInt8. A UInt8 goes from 0 to 255.
+UInt16: "4294967295" doesn't fit in a UInt16. A UInt16 goes from 0 to 65535.
+UInt32 4294967295
+UInt64 4294967295
+Int -4294967297
+Int8: "-4294967297" doesn't fit in an Int8. An Int8 goes from -128 to 127.
+Int16: "-4294967297" doesn't fit in an Int16. An Int16 goes from -32768 to 32767.
+Int32: "-4294967297" doesn't fit in an Int32. An Int32 goes from -2147483648 to 2147483647.
+UInt8: "-4294967297" doesn't fit in a UInt8. A UInt8 goes from 0 to 255.
+UInt16: "-4294967297" doesn't fit in a UInt16. A UInt16 goes from 0 to 65535.
+UInt32: "-4294967297" doesn't fit in a UInt32. A UInt32 goes from 0 to 4294967295.
+UInt64: "-4294967297" doesn't fit in a UInt64. A UInt64 goes from 0 to 18446744073709551615.
+Int 4294967296
+Int8: "4294967296" doesn't fit in an Int8. An Int8 goes from -128 to 127.
+Int16: "4294967296" doesn't fit in an Int16. An Int16 goes from -32768 to 32767.
+Int32: "4294967296" doesn't fit in an Int32. An Int32 goes from -2147483648 to 2147483647.
+UInt8: "4294967296" doesn't fit in a UInt8. A UInt8 goes from 0 to 255.
+UInt16: "4294967296" doesn't fit in a UInt16. A UInt16 goes from 0 to 65535.
+UInt32: "4294967296" doesn't fit in a UInt32. A UInt32 goes from 0 to 4294967295.
+UInt64 4294967296
+Int -4294967296
+Int8: "-4294967296" doesn't fit in an Int8. An Int8 goes from -128 to 127.
+Int16: "-4294967296" doesn't fit in an Int16. An Int16 goes from -32768 to 32767.
+Int32: "-4294967296" doesn't fit in an Int32. An Int32 goes from -2147483648 to 2147483647.
+UInt8: "-4294967296" doesn't fit in a UInt8. A UInt8 goes from 0 to 255.
+UInt16: "-4294967296" doesn't fit in a UInt16. A UInt16 goes from 0 to 65535.
+UInt32: "-4294967296" doesn't fit in a UInt32. A UInt32 goes from 0 to 4294967295.
+UInt64: "-4294967296" doesn't fit in a UInt64. A UInt64 goes from 0 to 18446744073709551615.
+Int 4294967297
+Int8: "4294967297" doesn't fit in an Int8. An Int8 goes from -128 to 127.
+Int16: "4294967297" doesn't fit in an Int16. An Int16 goes from -32768 to 32767.
+Int32: "4294967297" doesn't fit in an Int32. An Int32 goes from -2147483648 to 2147483647.
+UInt8: "4294967297" doesn't fit in a UInt8. A UInt8 goes from 0 to 255.
+UInt16: "4294967297" doesn't fit in a UInt16. A UInt16 goes from 0 to 65535.
+UInt32: "4294967297" doesn't fit in a UInt32. A UInt32 goes from 0 to 4294967295.
+UInt64 4294967297
+Int -4294967295
+Int8: "-4294967295" doesn't fit in an Int8. An Int8 goes from -128 to 127.
+Int16: "-4294967295" doesn't fit in an Int16. An Int16 goes from -32768 to 32767.
+Int32: "-4294967295" doesn't fit in an Int32. An Int32 goes from -2147483648 to 2147483647.
+UInt8: "-4294967295" doesn't fit in a UInt8. A UInt8 goes from 0 to 255.
+UInt16: "-4294967295" doesn't fit in a UInt16. A UInt16 goes from 0 to 65535.
+UInt32: "-4294967295" doesn't fit in a UInt32. A UInt32 goes from 0 to 4294967295.
+UInt64: "-4294967295" doesn't fit in a UInt64. A UInt64 goes from 0 to 18446744073709551615.
+Int 9223372036854775807
+Int8: "9223372036854775807" doesn't fit in an Int8. An Int8 goes from -128 to 127.
+Int16: "9223372036854775807" doesn't fit in an Int16. An Int16 goes from -32768 to 32767.
+Int32: "9223372036854775807" doesn't fit in an Int32. An Int32 goes from -2147483648 to 2147483647.
+UInt8: "9223372036854775807" doesn't fit in a UInt8. A UInt8 goes from 0 to 255.
+UInt16: "9223372036854775807" doesn't fit in a UInt16. A UInt16 goes from 0 to 65535.
+UInt32: "9223372036854775807" doesn't fit in a UInt32. A UInt32 goes from 0 to 4294967295.
+UInt64 9223372036854775807
+Int: "-9223372036854775809" doesn't fit in an Int. An Int goes from -9223372036854775808 to 9223372036854775807.
+Int8: "-9223372036854775809" doesn't fit in an Int8. An Int8 goes from -128 to 127.
+Int16: "-9223372036854775809" doesn't fit in an Int16. An Int16 goes from -32768 to 32767.
+Int32: "-9223372036854775809" doesn't fit in an Int32. An Int32 goes from -2147483648 to 2147483647.
+UInt8: "-9223372036854775809" doesn't fit in a UInt8. A UInt8 goes from 0 to 255.
+UInt16: "-9223372036854775809" doesn't fit in a UInt16. A UInt16 goes from 0 to 65535.
+UInt32: "-9223372036854775809" doesn't fit in a UInt32. A UInt32 goes from 0 to 4294967295.
+UInt64: "-9223372036854775809" doesn't fit in a UInt64. A UInt64 goes from 0 to 18446744073709551615.
+Int: "9223372036854775808" doesn't fit in an Int. An Int goes from -9223372036854775808 to 9223372036854775807.
+Int8: "9223372036854775808" doesn't fit in an Int8. An Int8 goes from -128 to 127.
+Int16: "9223372036854775808" doesn't fit in an Int16. An Int16 goes from -32768 to 32767.
+Int32: "9223372036854775808" doesn't fit in an Int32. An Int32 goes from -2147483648 to 2147483647.
+UInt8: "9223372036854775808" doesn't fit in a UInt8. A UInt8 goes from 0 to 255.
+UInt16: "9223372036854775808" doesn't fit in a UInt16. A UInt16 goes from 0 to 65535.
+UInt32: "9223372036854775808" doesn't fit in a UInt32. A UInt32 goes from 0 to 4294967295.
+UInt64 9223372036854775808
+Int -9223372036854775808
+Int8: "-9223372036854775808" doesn't fit in an Int8. An Int8 goes from -128 to 127.
+Int16: "-9223372036854775808" doesn't fit in an Int16. An Int16 goes from -32768 to 32767.
+Int32: "-9223372036854775808" doesn't fit in an Int32. An Int32 goes from -2147483648 to 2147483647.
+UInt8: "-9223372036854775808" doesn't fit in a UInt8. A UInt8 goes from 0 to 255.
+UInt16: "-9223372036854775808" doesn't fit in a UInt16. A UInt16 goes from 0 to 65535.
+UInt32: "-9223372036854775808" doesn't fit in a UInt32. A UInt32 goes from 0 to 4294967295.
+UInt64: "-9223372036854775808" doesn't fit in a UInt64. A UInt64 goes from 0 to 18446744073709551615.
+Int: "9223372036854775809" doesn't fit in an Int. An Int goes from -9223372036854775808 to 9223372036854775807.
+Int8: "9223372036854775809" doesn't fit in an Int8. An Int8 goes from -128 to 127.
+Int16: "9223372036854775809" doesn't fit in an Int16. An Int16 goes from -32768 to 32767.
+Int32: "9223372036854775809" doesn't fit in an Int32. An Int32 goes from -2147483648 to 2147483647.
+UInt8: "9223372036854775809" doesn't fit in a UInt8. A UInt8 goes from 0 to 255.
+UInt16: "9223372036854775809" doesn't fit in a UInt16. A UInt16 goes from 0 to 65535.
+UInt32: "9223372036854775809" doesn't fit in a UInt32. A UInt32 goes from 0 to 4294967295.
+UInt64 9223372036854775809
+Int -9223372036854775807
+Int8: "-9223372036854775807" doesn't fit in an Int8. An Int8 goes from -128 to 127.
+Int16: "-9223372036854775807" doesn't fit in an Int16. An Int16 goes from -32768 to 32767.
+Int32: "-9223372036854775807" doesn't fit in an Int32. An Int32 goes from -2147483648 to 2147483647.
+UInt8: "-9223372036854775807" doesn't fit in a UInt8. A UInt8 goes from 0 to 255.
+UInt16: "-9223372036854775807" doesn't fit in a UInt16. A UInt16 goes from 0 to 65535.
+UInt32: "-9223372036854775807" doesn't fit in a UInt32. A UInt32 goes from 0 to 4294967295.
+UInt64: "-9223372036854775807" doesn't fit in a UInt64. A UInt64 goes from 0 to 18446744073709551615.
+Int: "18446744073709551615" doesn't fit in an Int. An Int goes from -9223372036854775808 to 9223372036854775807.
+Int8: "18446744073709551615" doesn't fit in an Int8. An Int8 goes from -128 to 127.
+Int16: "18446744073709551615" doesn't fit in an Int16. An Int16 goes from -32768 to 32767.
+Int32: "18446744073709551615" doesn't fit in an Int32. An Int32 goes from -2147483648 to 2147483647.
+UInt8: "18446744073709551615" doesn't fit in a UInt8. A UInt8 goes from 0 to 255.
+UInt16: "18446744073709551615" doesn't fit in a UInt16. A UInt16 goes from 0 to 65535.
+UInt32: "18446744073709551615" doesn't fit in a UInt32. A UInt32 goes from 0 to 4294967295.
+UInt64 18446744073709551615
+Int: "-18446744073709551617" doesn't fit in an Int. An Int goes from -9223372036854775808 to 9223372036854775807.
+Int8: "-18446744073709551617" doesn't fit in an Int8. An Int8 goes from -128 to 127.
+Int16: "-18446744073709551617" doesn't fit in an Int16. An Int16 goes from -32768 to 32767.
+Int32: "-18446744073709551617" doesn't fit in an Int32. An Int32 goes from -2147483648 to 2147483647.
+UInt8: "-18446744073709551617" doesn't fit in a UInt8. A UInt8 goes from 0 to 255.
+UInt16: "-18446744073709551617" doesn't fit in a UInt16. A UInt16 goes from 0 to 65535.
+UInt32: "-18446744073709551617" doesn't fit in a UInt32. A UInt32 goes from 0 to 4294967295.
+UInt64: "-18446744073709551617" doesn't fit in a UInt64. A UInt64 goes from 0 to 18446744073709551615.
+Int: "18446744073709551616" doesn't fit in an Int. An Int goes from -9223372036854775808 to 9223372036854775807.
+Int8: "18446744073709551616" doesn't fit in an Int8. An Int8 goes from -128 to 127.
+Int16: "18446744073709551616" doesn't fit in an Int16. An Int16 goes from -32768 to 32767.
+Int32: "18446744073709551616" doesn't fit in an Int32. An Int32 goes from -2147483648 to 2147483647.
+UInt8: "18446744073709551616" doesn't fit in a UInt8. A UInt8 goes from 0 to 255.
+UInt16: "18446744073709551616" doesn't fit in a UInt16. A UInt16 goes from 0 to 65535.
+UInt32: "18446744073709551616" doesn't fit in a UInt32. A UInt32 goes from 0 to 4294967295.
+UInt64: "18446744073709551616" doesn't fit in a UInt64. A UInt64 goes from 0 to 18446744073709551615.
+Int: "-18446744073709551616" doesn't fit in an Int. An Int goes from -9223372036854775808 to 9223372036854775807.
+Int8: "-18446744073709551616" doesn't fit in an Int8. An Int8 goes from -128 to 127.
+Int16: "-18446744073709551616" doesn't fit in an Int16. An Int16 goes from -32768 to 32767.
+Int32: "-18446744073709551616" doesn't fit in an Int32. An Int32 goes from -2147483648 to 2147483647.
+UInt8: "-18446744073709551616" doesn't fit in a UInt8. A UInt8 goes from 0 to 255.
+UInt16: "-18446744073709551616" doesn't fit in a UInt16. A UInt16 goes from 0 to 65535.
+UInt32: "-18446744073709551616" doesn't fit in a UInt32. A UInt32 goes from 0 to 4294967295.
+UInt64: "-18446744073709551616" doesn't fit in a UInt64. A UInt64 goes from 0 to 18446744073709551615.
+Int: "18446744073709551617" doesn't fit in an Int. An Int goes from -9223372036854775808 to 9223372036854775807.
+Int8: "18446744073709551617" doesn't fit in an Int8. An Int8 goes from -128 to 127.
+Int16: "18446744073709551617" doesn't fit in an Int16. An Int16 goes from -32768 to 32767.
+Int32: "18446744073709551617" doesn't fit in an Int32. An Int32 goes from -2147483648 to 2147483647.
+UInt8: "18446744073709551617" doesn't fit in a UInt8. A UInt8 goes from 0 to 255.
+UInt16: "18446744073709551617" doesn't fit in a UInt16. A UInt16 goes from 0 to 65535.
+UInt32: "18446744073709551617" doesn't fit in a UInt32. A UInt32 goes from 0 to 4294967295.
+UInt64: "18446744073709551617" doesn't fit in a UInt64. A UInt64 goes from 0 to 18446744073709551615.
+Int: "-18446744073709551615" doesn't fit in an Int. An Int goes from -9223372036854775808 to 9223372036854775807.
+Int8: "-18446744073709551615" doesn't fit in an Int8. An Int8 goes from -128 to 127.
+Int16: "-18446744073709551615" doesn't fit in an Int16. An Int16 goes from -32768 to 32767.
+Int32: "-18446744073709551615" doesn't fit in an Int32. An Int32 goes from -2147483648 to 2147483647.
+UInt8: "-18446744073709551615" doesn't fit in a UInt8. A UInt8 goes from 0 to 255.
+UInt16: "-18446744073709551615" doesn't fit in a UInt16. A UInt16 goes from 0 to 65535.
+UInt32: "-18446744073709551615" doesn't fit in a UInt32. A UInt32 goes from 0 to 4294967295.
+UInt64: "-18446744073709551615" doesn't fit in a UInt64. A UInt64 goes from 0 to 18446744073709551615.
+Int: "" isn't a whole number.
+Int8: "" isn't a whole number.
+Int16: "" isn't a whole number.
+Int32: "" isn't a whole number.
+UInt8: "" isn't a whole number.
+UInt16: "" isn't a whole number.
+UInt32: "" isn't a whole number.
+UInt64: "" isn't a whole number.
+Int: "-" isn't a whole number.
+Int8: "-" isn't a whole number.
+Int16: "-" isn't a whole number.
+Int32: "-" isn't a whole number.
+UInt8: "-" isn't a whole number.
+UInt16: "-" isn't a whole number.
+UInt32: "-" isn't a whole number.
+UInt64: "-" isn't a whole number.
+Int: "--1" isn't a whole number.
+Int8: "--1" isn't a whole number.
+Int16: "--1" isn't a whole number.
+Int32: "--1" isn't a whole number.
+UInt8: "--1" isn't a whole number.
+UInt16: "--1" isn't a whole number.
+UInt32: "--1" isn't a whole number.
+UInt64: "--1" isn't a whole number.
+Int: "+1" isn't a whole number.
+Int8: "+1" isn't a whole number.
+Int16: "+1" isn't a whole number.
+Int32: "+1" isn't a whole number.
+UInt8: "+1" isn't a whole number.
+UInt16: "+1" isn't a whole number.
+UInt32: "+1" isn't a whole number.
+UInt64: "+1" isn't a whole number.
+Int: " 1" isn't a whole number.
+Int8: " 1" isn't a whole number.
+Int16: " 1" isn't a whole number.
+Int32: " 1" isn't a whole number.
+UInt8: " 1" isn't a whole number.
+UInt16: " 1" isn't a whole number.
+UInt32: " 1" isn't a whole number.
+UInt64: " 1" isn't a whole number.
+Int: "1 " isn't a whole number.
+Int8: "1 " isn't a whole number.
+Int16: "1 " isn't a whole number.
+Int32: "1 " isn't a whole number.
+UInt8: "1 " isn't a whole number.
+UInt16: "1 " isn't a whole number.
+UInt32: "1 " isn't a whole number.
+UInt64: "1 " isn't a whole number.
+Int: "1.5" isn't a whole number.
+Int8: "1.5" isn't a whole number.
+Int16: "1.5" isn't a whole number.
+Int32: "1.5" isn't a whole number.
+UInt8: "1.5" isn't a whole number.
+UInt16: "1.5" isn't a whole number.
+UInt32: "1.5" isn't a whole number.
+UInt64: "1.5" isn't a whole number.
+Int: "1e3" isn't a whole number.
+Int8: "1e3" isn't a whole number.
+Int16: "1e3" isn't a whole number.
+Int32: "1e3" isn't a whole number.
+UInt8: "1e3" isn't a whole number.
+UInt16: "1e3" isn't a whole number.
+UInt32: "1e3" isn't a whole number.
+UInt64: "1e3" isn't a whole number.
+0
+6976827202264503745
+1
+3796296939145303644
+0
+1081960695757752875
+0
+3186031580076241866
+2
+2318286735033271195
+4
+3619524421395719880
+0
+2778667265172847598
+3
+8146500016422522358
+8
+1946739224308148897
+2
+5286948216366153237
+5
+2969627835016377838
+0
+24630257879871930
+5
+9058861729118866562
+3
+2847888855259845606
+2
+7600631491649454338
+15
+851971918052093242
+8
+4821316038607317624
+2
+3372968515825349251
+19
+145809696804589376
+0
+5374567655845197663
+3
+5354190850763155034
+15
+4852911013647926629
+18
+8619415844830782631
+6
+3792062559359895527
+1
+8594561399008179169
+9
+1358662756417589350
+5
+4252152421788753624
+26
+494557047809436610
+15
+3964298395857036587
+10
+5285155866217256341
+15
+7737869916000148400
+20
+2487839365512267200
+14
+6265050714922056930
+6
+1802928597956755511
+17
+2617483416357851811
+10
+2283398199560321814
+34
+4763728714810669388
+18
+2507706642234804668
+5
+3592280365047911584
+16
+8930834758287372141
+-7213833844115716096
+5
+5
+0.07480061147260508
+0.904704633651707
+0.09830502756632886
+0.6018121208826576
+0.5652223646617011
+0.9338771578751544
+0.8754287450399452
+0.5546216644084948
+0.997118165714015
+0.9866494256703903
+0.8533023789494231
+0.002198733229144989
+0.3746205042807741
+0.29815372234228954
+0.27534289982111504
+0.9285721209838029
+0.1089564830376678
+0.2700884709085052
+0.8008021543785355
+0.007261329475203748
+0.4044860638169786
+0.8662282267196407
+0.7082223739461511
+0.3560718833656886
+0.6278142816520216
+0.2263039357975245
+0.7940816661602218
+0.42714941332564116
+0.5857554044584524
+0.8142138385701481
+0.6265715598322471
+0.1239790869164007
+0.777561231624349
+0.4414500415481992
+0.8380402707173851
+0.47781799490718835
+0.17301634591491544
+0.6832144011592842
+0.5065812858957223
+0.11420768523326641
+0.6415296474305433
+0.25205339592575293
+0.04001188143371326
+0.9965128381995321
+0.2981778088984216
+0.9989565959141172
+0.6120201466552204
+0.28840735988995536
+0.0372827798643981
+0.8499339294362631

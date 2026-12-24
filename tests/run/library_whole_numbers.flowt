@@ -1,0 +1,132 @@
+# Numbers at the edge of what fits, and what is no number. Then random ones.
+use random
+
+lines = [
+    "127",
+    "-129",
+    "128",
+    "-128",
+    "129",
+    "-127",
+    "255",
+    "-257",
+    "256",
+    "-256",
+    "257",
+    "-255",
+    "32767",
+    "-32769",
+    "32768",
+    "-32768",
+    "32769",
+    "-32767",
+    "65535",
+    "-65537",
+    "65536",
+    "-65536",
+    "65537",
+    "-65535",
+    "2147483647",
+    "-2147483649",
+    "2147483648",
+    "-2147483648",
+    "2147483649",
+    "-2147483647",
+    "4294967295",
+    "-4294967297",
+    "4294967296",
+    "-4294967296",
+    "4294967297",
+    "-4294967295",
+    "9223372036854775807",
+    "-9223372036854775809",
+    "9223372036854775808",
+    "-9223372036854775808",
+    "9223372036854775809",
+    "-9223372036854775807",
+    "18446744073709551615",
+    "-18446744073709551617",
+    "18446744073709551616",
+    "-18446744073709551616",
+    "18446744073709551617",
+    "-18446744073709551615",
+    "",
+    "-",
+    "--1",
+    "+1",
+    " 1",
+    "1 ",
+    "1.5",
+    "1e3",
+]
+for line in lines
+    show_int line
+    show_int8 line
+    show_int16 line
+    show_int32 line
+    show_uint8 line
+    show_uint16 line
+    show_uint32 line
+    show_uint64 line
+
+to show_int line: Text
+    number = Int from line otherwise
+        print "Int: {problem}"
+        return
+    print "Int {number}"
+
+to show_int8 line: Text
+    number = Int8 from line otherwise
+        print "Int8: {problem}"
+        return
+    print "Int8 {number}"
+
+to show_int16 line: Text
+    number = Int16 from line otherwise
+        print "Int16: {problem}"
+        return
+    print "Int16 {number}"
+
+to show_int32 line: Text
+    number = Int32 from line otherwise
+        print "Int32: {problem}"
+        return
+    print "Int32 {number}"
+
+to show_uint8 line: Text
+    number = UInt8 from line otherwise
+        print "UInt8: {problem}"
+        return
+    print "UInt8 {number}"
+
+to show_uint16 line: Text
+    number = UInt16 from line otherwise
+        print "UInt16: {problem}"
+        return
+    print "UInt16 {number}"
+
+to show_uint32 line: Text
+    number = UInt32 from line otherwise
+        print "UInt32: {problem}"
+        return
+    print "UInt32 {number}"
+
+to show_uint64 line: Text
+    number = UInt64 from line otherwise
+        print "UInt64: {problem}"
+        return
+    print "UInt64 {number}"
+
+seed_random with 99
+# Counting the rounds keeps a loop from being parallel, where random numbers are others.
+rounds = 0
+for i in 1 to 40
+    rounds = rounds + 1
+    print random from 0 to i
+    print random from -i to 9223372036854775807 - i
+print random from -9223372036854775807 to 9223372036854775807
+print random from 5 to 5
+print random from 5 to 1
+for i in 1 to 50
+    rounds = rounds + 1
+    print random_part
