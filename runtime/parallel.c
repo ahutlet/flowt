@@ -5,7 +5,9 @@
  * they print. Both are put together in the order of the rounds, so that the
  * result is the same as that of a plain loop. */
 
+#include <errno.h>
 #include <pthread.h>
+#include <time.h>
 
 /* One round. It gets the new lists of its chunk. */
 typedef void Round(const void *context, List *parts, int64_t round);
@@ -22,6 +24,8 @@ enum {
     MOST_THREADS = 256,
     CHUNKS_FOR_EACH = 8,
     THREAD_STACK = 8 << 20,
+    /* Seconds that an error waits for the rounds before its own. */
+    LONGEST_WAIT = 5,
 };
 
 typedef struct {
@@ -40,7 +44,10 @@ typedef struct {
     /* The next chunk to do, and the next one whose output is shown. */
     int64_t next;
     int64_t shown;
+    /* The first chunk with a round that stops, or the number of chunks. */
+    int64_t stopped_at;
     pthread_mutex_t lock;
+    pthread_cond_t has_changed;
 #ifdef FLOWT_GUARDED
     /* A round of a loop in an answer for a web site can stop that answer. The
      * other threads then finish what they are doing, and `pieces` gets what
@@ -53,14 +60,40 @@ typedef struct {
 #endif
 } Loop;
 
-/* Whether no more rounds should start. */
-static bool has_stopped(const Loop *loop) {
+/* What this thread is doing, or NULL between two chunks. */
+static _Thread_local Loop *busy_loop;
+static _Thread_local int64_t busy_chunk;
+
 #ifdef FLOWT_GUARDED
-    return __atomic_load_n(&loop->stopped, __ATOMIC_RELAXED);
-#else
-    (void)loop;
-    return false;
+static bool leaves_a_loop(void) {
+    return busy_loop != NULL && busy_loop->is_guarded;
+}
 #endif
+
+static bool is_first_to_stop(void) {
+    Loop *loop = busy_loop;
+    /* The rounds of a web site have no end to wait for. */
+    if (loop == NULL || shows_lines) {
+        return true;
+    }
+    busy_loop = NULL;
+    pthread_mutex_lock(&loop->lock);
+    if (busy_chunk < loop->stopped_at) {
+        __atomic_store_n(&loop->stopped_at, busy_chunk, __ATOMIC_RELAXED);
+        pthread_cond_broadcast(&loop->has_changed);
+    }
+    /* Threads take the chunks in order, so all the ones before this are being done. If one
+     * of them has no end, the error still has to be shown. */
+    struct timespec limit;
+    clock_gettime(CLOCK_REALTIME, &limit);
+    limit.tv_sec += LONGEST_WAIT;
+    int waited = 0;
+    while (loop->shown < busy_chunk && loop->stopped_at == busy_chunk && waited != ETIMEDOUT) {
+        waited = pthread_cond_timedwait(&loop->has_changed, &loop->lock, &limit);
+    }
+    bool is_first = loop->stopped_at == busy_chunk;
+    pthread_mutex_unlock(&loop->lock);
+    return is_first;
 }
 
 /* Every round has random numbers of its own, which don't depend on the thread
@@ -73,16 +106,20 @@ static void do_round(const Loop *loop, List *parts, int64_t round) {
 static void do_chunks(Loop *loop) {
     for (;;) {
         int64_t chunk = __atomic_fetch_add(&loop->next, 1, __ATOMIC_RELAXED);
-        if (chunk >= loop->chunks || has_stopped(loop)) {
+        /* This is the number of chunks if no round has stopped. */
+        if (chunk >= __atomic_load_n(&loop->stopped_at, __ATOMIC_RELAXED)) {
             return;
         }
         output = &loop->outputs[chunk];
         int64_t end = (chunk + 1) * loop->length;
         end = end < loop->count ? end : loop->count;
+        busy_chunk = chunk;
+        busy_loop = loop;
         for (int64_t round = chunk * loop->length; round < end; round++) {
             do_round(loop, loop->parts + chunk * loop->lists, round);
         }
         output = NULL;
+        busy_loop = NULL;
         pthread_mutex_lock(&loop->lock);
         loop->done[chunk] = true;
         while (loop->shown < loop->chunks && loop->done[loop->shown]) {
@@ -90,6 +127,7 @@ static void do_chunks(Loop *loop) {
             write_out(shown->letters, shown->length);
             free(shown->letters);
         }
+        pthread_cond_broadcast(&loop->has_changed);
         pthread_mutex_unlock(&loop->lock);
     }
 }
@@ -236,7 +274,9 @@ void flowt_parallel(int64_t count, Round *round, const void *context, int64_t li
         loop.parts = empty_lists(loop.chunks * lists);
         loop.outputs = cleared(loop.chunks, sizeof(Output));
         loop.done = cleared(loop.chunks, sizeof(bool));
+        loop.stopped_at = loop.chunks;
         pthread_mutex_init(&loop.lock, NULL);
+        pthread_cond_init(&loop.has_changed, NULL);
         pthread_attr_t settings;
         pthread_attr_init(&settings);
         pthread_attr_setstacksize(&settings, THREAD_STACK);
@@ -254,6 +294,7 @@ void flowt_parallel(int64_t count, Round *round, const void *context, int64_t li
         for (int64_t at = 0; at < started_threads; at++) {
             pthread_join(others[at], NULL);
         }
+        pthread_cond_destroy(&loop.has_changed);
         pthread_mutex_destroy(&loop.lock);
         finish_guarded(&loop);
         free(loop.outputs);

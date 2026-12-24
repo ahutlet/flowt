@@ -147,7 +147,8 @@ to names_a_type tokens: List of Token about name: Text returns Bool
             if tokens[before].kind is Symbol
                 if tokens[before].kind.symbol is ":", return true
             if tokens[before].kind is Word
-                if tokens[before].kind.word is in ["returns", "thing", "choice"], return true
+                if tokens[before].kind.word is in ["returns", "thing", "choice"]
+                    return true
                 if tokens[before].kind.word is "for", is_stored = true
             if tokens[before].kind is Name
                 if tokens[before].kind.name is "any", return true

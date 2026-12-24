@@ -79,6 +79,16 @@ static EACH_THREAD bool shows_lines;
 static EACH_THREAD bool in_loop;
 #endif
 
+#ifdef FLOWT_PARALLEL
+/* Several rounds of a parallel loop can stop. This waits for the rounds before this one,
+ * and then says whether none of them did, so that it is always the same one. */
+static bool is_first_to_stop(void);
+#ifdef FLOWT_GUARDED
+/* Whether the round itself stops, and not only something that it does. */
+static bool leaves_a_loop(void);
+#endif
+#endif
+
 #ifdef FLOWT_GUARDED
 /* Web sites go on when one of their answers stops. So everything that an answer
  * takes from the memory is written down, and goes back if it stops. */
@@ -192,6 +202,9 @@ static void clear(Pieces *in, bool kept) {
 /* Shows why it stopped, and leaves what the thread was doing. */
 static _Noreturn void give_up(const char *message, int64_t length) {
 #ifdef FLOWT_PARALLEL
+    if (leaves_a_loop() && !is_first_to_stop()) {
+        GO_BACK(*way_out);
+    }
     if (output != NULL && output->length > 0) {
         fwrite(output->letters, 1, (size_t)output->length, stdout);
         output->length = 0;
@@ -219,6 +232,12 @@ _Noreturn void flowt_stop(const char *message, int64_t length) {
     }
 #endif
 #ifdef FLOWT_PARALLEL
+    if (!is_first_to_stop()) {
+        /* The thread of that round ends the program. */
+        for (;;) {
+            pause();
+        }
+    }
     /* The first thread that stops the program does it for all of them. */
     static pthread_mutex_t stopping = PTHREAD_MUTEX_INITIALIZER;
     static EACH_THREAD bool is_stopping;

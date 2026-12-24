@@ -1,0 +1,7 @@
+# Counting what is written there, also if it holds memory.
+print count of ["a", "b"]
+l = [1, 2]
+x = count of [give l]
+print x
+if count of [[1]] is 1, print "one"
+print count of [[1], [2, 3]]

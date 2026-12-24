@@ -1,0 +1,10 @@
+# error: E0906 line 10
+# Many rounds stop here, and later ones often do it sooner. What the rounds before the first
+# of them print is shown, and its error, every time.
+one = [1]
+parallel for i in 1 to 200
+    size = 0
+    for n in 1 to (201 - i) * 2000
+        size = size + n % 7
+    print "round {i} {size > 0}"
+    if i >= 100, print one[i]

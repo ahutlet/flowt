@@ -317,7 +317,8 @@ to has_space place: Int from first: Int in cut: Cut with is_apart: Bool returns 
     if is_symbol "-" at place in cut
         if place is first, return false
         # After a number it can only be math.
-        if is_number (place - 1) in cut or closes (place - 1) in cut, return true
+        if is_number (place - 1) in cut or closes (place - 1) in cut
+            return true
         # "keep -3" hands over a number, and "a - 3" is math.
         is_apart_before = (space_after (place - 1) in cut) is not ""
         return ends_value (place - 1) in cut and (is_apart or not is_apart_before)

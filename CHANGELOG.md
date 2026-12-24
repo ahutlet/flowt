@@ -24,6 +24,10 @@
   memory. It is an error now, like it is for a `List of (Int or nothing)`.
 - `read_json` and `read_rows` can store `nothing` in a value that may be missing, also after
   the program knew that something was in it.
+- If rounds of a parallel loop stop with an error, it is always the first of them that is
+  shown, after everything that the rounds before it printed.
+- `flowt fix` never renames a type or a shape, and `flowt fmt` leaves a `use` line in the
+  wrong place for its error to explain.
 - Dates in a parallel loop don't wait for each other any more.
 - In JSON a shape is its name as the key of a map too: `{"Sunday": 2}`.
 - **Speed:** a loop over a picture or a board looks once before it starts whether every

@@ -828,7 +828,8 @@ to read_long_line into changing text: Reading in changing lexer: Lexer returns n
 
 # Pages have braces in them that hold no value, such as those of a style, and so does JSON.
 to refuse_plain_braces in changing lexer: Lexer returns nothing or fails
-    if not (is_here "{{" in lexer) or is_here "{{{{" in lexer or lexer.inserts > 0, return
+    if not (is_here "{{" in lexer) or is_here "{{{{" in lexer or lexer.inserts > 0
+        return
     end = end_without_value lexer
     if end is nothing, end = end_of_plain_braces lexer
     if end is nothing, return
@@ -880,7 +881,8 @@ to end_of_plain_braces lexer: Lexer returns Int or nothing
         if lexer.letters[place] is not " ", break
         place = place + 1
     is_json = false
-    if place + 1 < size, is_json = lexer.letters[place] is "\\" and lexer.letters[place + 1] is "\""
+    if place + 1 < size
+        is_json = lexer.letters[place] is "\\" and lexer.letters[place + 1] is "\""
     depth = 1
     has_more = false
     has_mark = false

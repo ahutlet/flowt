@@ -130,7 +130,8 @@ to may_be_missing value: Typed with world: World in changing checker: Checker
         match value.kind
             TypedCall or TypedValueCall or TypedRemove
                 instead = "{without_brackets source} otherwise {example}"
-                if is_part_of_more value.span in world.sources, instead = "({instead})"
+                if is_part_of_more value.span in world.sources
+                    instead = "({instead})"
                 fix = "store it in a name and check that with \"is nothing\", or write what to use instead: \"{instead}\"."
             TypedOtherwise
                 fix = "add one more \"otherwise\" with a value that is always there, like \"otherwise {example}\"."
@@ -151,7 +152,8 @@ to is_part_of_more span: Span in sources: Sources returns Bool
         if letters[after] is not " ", break
         after = after + 1
     if after < count of letters
-        if not (letters[after] is in ["\n", "\r", ")", "]", ",", "}}", "#"]), return true
+        if not (letters[after] is in ["\n", "\r", ")", "]", ",", "}}", "#"])
+            return true
     before = span.start - 1
     while before >= 0
         if letters[before] is not " ", break

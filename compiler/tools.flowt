@@ -57,17 +57,9 @@ to is_fine result: Formatted at path: Text in sources: Sources by is_json: Bool 
 public to format_files paths: List of Text with library: Text by only_checks: Bool about is_json: Bool returns Int or fails
     if count of paths is 1
         if paths[0] is "-"
-            page = ""
-            line = next_line
-            while line is not nothing
-                page = "{page}{line}\n"
-                line = next_line
-            # Some editors put a mark there that nobody sees.
-            for letter in part of page from 0 to 0
-                if unicode of letter is 65279, page = rest of page from 1
-            # That is what comes in place of something that isn't text.
-            if "�" is in page
-                complain "The input has something in it that isn't UTF-8 text.\n"
+            # Read like any file, so that what isn't text is refused, and not lost.
+            page = contents of "/dev/stdin" otherwise
+                complain "The input can't be read as UTF-8 text.\n"
                 return 1
             sources = sources_with page at "input" by library otherwise fail
             result = formatted 0 in sources

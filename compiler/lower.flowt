@@ -1331,7 +1331,7 @@ to single_value value: Typed with unit: Unit in changing lowering: Lowering retu
                 return ValueOf(value: made)
             if value.kind.inner.kind is TypedList
                 size = count of value.kind.inner.kind.items
-                if size >= 1 and size <= few_items
+                if size >= 1 and size <= few_items and is_single value.kind.inner.kind.items[0].type in unit.types
                     result = over_items value.kind.which about value.kind.inner.kind.items by type at value.span with unit in changing lowering
                     return result
             temporaries: List of Temporary = []

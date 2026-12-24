@@ -860,6 +860,7 @@ to check_header_end about function: Text in changing reader: Reader returns noth
 to read_thing from start: Int in changing reader: Reader
     add TokenPlace(file: reader.file, token: start) to changing reader.headers.thing_starts
     is_public = reader.place > start
+    errors = count of reader.reports
     found = read_thing_name about "thing" in changing reader otherwise nothing
     skip_to_line_end in changing reader
     here = reader.place
@@ -869,11 +870,15 @@ to read_thing from start: Int in changing reader: Reader
     if reader.tokens[here].kind is Indent
         reader.place = here + 1
         fields = read_fields in changing reader
-    else if found is not nothing
+    else if found is not nothing and count of reader.reports is errors
         add Report(code: "E0127", span: found.name.span, message: "{found.name.text} has no fields: nothing is indented under it.", fix: "write each field on its own line under it, like \"temp: Float\".") to changing reader.reports
     if found is nothing, return
     thing_line = give found
+    known = count of reader.reports
     is_free = check_type_name thing_line.name about "a thing" in changing reader
+    # With a mistake in its first line, its name can be one that nobody meant.
+    while known > errors and count of reader.reports > known
+        remove at known from changing reader.reports
     if not is_free, return
     number = count of reader.headers.things
     file = reader.file
@@ -922,12 +927,15 @@ to read_choice from start: Int in changing reader: Reader
             add Report(code: "E0135", span: line.name.span, message: "{line.name.text} has no shapes: nothing is indented under it.", fix: copy of choice_form) to changing reader.reports
         return
     reader.place = here + 1
+    has_mistake = count of reader.reports > errors
     choice_line = Definition(is_public: is_public, name: give line.name, any: give line.any)
     while true
         here = reader.place
         if reader.tokens[here].kind is Outdent or reader.tokens[here].kind is End
             break
+        known = count of reader.reports
         shape = read_shape_name in changing reader otherwise nothing
+        if count of reader.reports > known, has_mistake = true
         skip_to_line_end in changing reader
         here = reader.place
         if reader.tokens[here].kind is NewLine, here = here + 1
@@ -937,7 +945,11 @@ to read_choice from start: Int in changing reader: Reader
             reader.place = here + 1
             fields = read_fields in changing reader
         if shape is nothing, continue
+        known = count of reader.reports
         add_shape give shape with give fields to changing choice_line in changing reader
+        # In a choice that has a mistake already, a name can be one that nobody meant.
+        while has_mistake and count of reader.reports > known
+            remove at known from changing reader.reports
     here = reader.place
     if reader.tokens[here].kind is Outdent, reader.place = here + 1
     if not has_name or count of choice_line.shapes is 0, return
