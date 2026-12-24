@@ -16,7 +16,7 @@ use "system.flowt"
 use "testing.flowt"
 use "tools.flowt"
 
-constant version = "0.5.0"
+constant version = "0.6.0"
 
 # The folder with the library, which is next to the compiler or above it.
 to library_folder returns Text
@@ -160,7 +160,11 @@ to compile_file request: Request with library: Text returns Int or fails
             runtime = runtime_for machine.program about false from "{library}/../runtime" otherwise fail
             save runtime to request.paths[2] otherwise fail
         if count of request.paths is 4
-            part = runtime_part runtime_parts from library otherwise fail
+            parts: List of Text = []
+            for group in part_groups_for machine.program about false
+                for part_name in group
+                    add copy of part_name to changing parts
+            part = runtime_part parts from library otherwise fail
             save part to request.paths[3] otherwise fail
         return 0
     if request.command is "run"

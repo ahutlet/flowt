@@ -129,6 +129,8 @@ public to llvm_text machine: Machine returns Text
     for function in writer.declared
         add copy of function to changing declared
     for function in sorted of declared
+        # The parts of the runtime can call each other, and those are here already.
+        if name_declared_in function is in machine.program.for_runtime, continue
         put_global "declare {function}" to changing writer
     return "{writer.globals}{writer.page}\n{mark_lines}"
 
@@ -141,6 +143,11 @@ to write_message code: Text at name: Text about message: Text by hidden: Text in
     message_text = rendered_without_line code about machine.options.path with message by machine.options.is_json
     put_global "@flowt_{name}_message = {hidden}constant {letters_constant message_text}" to changing writer
     put_global "@flowt_{name}_message_length = {hidden}constant i64 {size_of_text message_text}" to changing writer
+
+# The name in "void @flowt_stop(ptr) nounwind".
+to name_declared_in function: Text returns Text
+    after = parts of function by "@"
+    return copy of (parts of after[1] by "(")[0]
 
 # A function of the library under the name that the runtime calls it by.
 to write_for_runtime name: Text about number: Int in machine: Machine with changing writer: Writer

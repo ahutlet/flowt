@@ -165,7 +165,7 @@ Random numbers. They are for games and tests, not for keeping secrets.
 
 ## bits
 
-Single bits of a number, for formats and codes that other programs made. This part comes after version 0.5.0.
+Single bits of a number, for formats and codes that other programs made.
 
 | Call | Gives | |
 |---|---|---|
@@ -190,7 +190,7 @@ Single bits of a number, for formats and codes that other programs made. This pa
 
 ## memory
 
-Memory that a program looks after itself, only under `unsafe`. It is for building things such as lists. This part comes after version 0.5.0.
+Memory that a program looks after itself, only under `unsafe`. It is for building things such as lists.
 
 | Call | Gives | |
 |---|---|---|

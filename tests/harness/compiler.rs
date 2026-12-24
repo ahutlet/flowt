@@ -52,6 +52,47 @@ fn it_builds_itself() {
     );
 }
 
+/// A release and the starter are built from these files with only clang, so all
+/// that a program stands on has to be in them.
+#[test]
+fn a_program_can_be_built_from_its_llvm_files() {
+    let programs = [
+        ("small", "print 1 + 1\n", "2\n"),
+        (
+            "large",
+            r#"use json
+use network
+use text
+
+number = Float from "2.5" otherwise fail
+print number
+print text_from [72, 105] otherwise "?"
+numbers: List of Float = []
+read_json "[1.5, 2]" into changing numbers otherwise fail
+print numbers
+print status_of "http://127.0.0.1:1/"
+
+to status_of address: Text returns Text
+    answer = fetch from address otherwise return problem
+    return "{answer.status}"
+"#,
+            "2.5\nHi\n[1.5, 2.0]\n127.0.0.1:1 doesn't answer.\n",
+        ),
+    ];
+    let folder = folder("llvm_files");
+    for (name, program, expected) in programs {
+        fs::write(folder.join("test.flowt"), program).unwrap();
+        let words = ["llvm", "test.flowt", "test.ll", "test.c", "part.ll"];
+        run(&flowt_tests::flowt(), &words, &folder);
+        // The settings of tools/package.sh.
+        let mut clang = vec!["-O3", "-Wno-override-module", "-pthread"];
+        clang.extend(["test.ll", "test.c", "part.ll", "-o", name, "-lm", "-ldl"]);
+        run("clang", &clang, &folder);
+        let output = Command::new(folder.join(name)).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&output.stdout), expected, "{name}");
+    }
+}
+
 /// How many places can stop because a number doesn't fit, or for a zero. A loop
 /// can have a second version for small numbers, with the same places.
 fn checks(source: &str, name: &str) -> usize {

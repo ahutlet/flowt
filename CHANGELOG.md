@@ -1,34 +1,41 @@
 # Changes
 
-## Not released yet
+## 0.6.0
 
-- Showing long decimals is about six times as fast. The function that does it is written in
-  Flowt, and is the first part of the runtime that is.
-- `Float from "2.5"` is written in Flowt too, and three to four times as fast for ordinary
-  numbers.
-- Whether bytes are text is checked by Flowt. For English that is nearly three times as fast.
-- Sorting is about twice as fast, and shuffling is in Flowt too. Looking for an
-  item in a list, and comparing lists, takes up to six times less.
-- JSON is written and read by functions that the compiler makes for each type. If JSON has
-  two mistakes in one place, the reason names the one that breaks it.
-- Tables that are constants are a part of the program itself, so nothing has to make them
-  when it starts.
 - **Programs start much sooner.** What is under every program is built once and kept, so
   `flowt run` takes about 0.05 seconds for a small program, and took 0.3.
-- What a request or an answer on the web says before its body is read by Flowt. An answer
-  without a status no longer gets one from its body.
-- The error for a `use` that doesn't exist names all parts of the library, also `bits` and
-  `memory`.
-- `changed_at path` says when somebody last wrote into a file.
+- **More of Flowt is written in Flowt**: JSON, numbers, dates, files, sorting, and what the
+  web says before a page. About 4,700 lines of C are left under a program.
+
+New in the language and the library:
+
 - `use bits` has functions for single bits and for math that goes around, such as
   `shared_bits of a with b`.
 - `use memory` gives a program memory that it looks after itself, only under `unsafe`. A
   list written with it is as fast as the built-in one.
 - A thing can say how it is copied and freed: `copied by copy_row` and `freed by free_row`.
+- `changed_at path` says when somebody last wrote into a file.
+
+Faster:
+
+- Sorting takes about half the time. Looking for an item in a list, and comparing lists,
+  takes up to six times less.
+- `Float from "2.5"` is three to four times as fast for ordinary numbers, and showing long
+  decimals about six times.
+- Checking that bytes are text is nearly three times as fast for English.
 - `text_bytes of word` makes no copy while nobody changes the bytes or the text. Going
   through the bytes of a text is nearly as fast as in C.
-- More of the library is written in Flowt: files, dates, and capital and small letters.
+- Tables that are constants are a part of the program itself, so nothing has to make them
+  when it starts.
+
+Slower: reading JSON takes about 12% longer.
+
+Corrected:
+
+- If JSON has two mistakes in one place, the reason names the one that breaks it.
+- An answer from the web without a status no longer gets one from its body.
 - `make_folder` says it if a link is in the way.
+- The error for a `use` that doesn't exist names all parts of the library.
 - `flowt fmt` no longer gives up on a line with `- =` in it, which is a mistake anyway.
 
 ## 0.5.0

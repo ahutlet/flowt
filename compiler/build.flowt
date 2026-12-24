@@ -57,6 +57,20 @@ public to runtime_for program: LowProgram about is_library: Bool from folder: Te
         page = "{page}{part_text}"
     return page
 
+# Which parts of the runtime in Flowt a program needs. Each group is built once and kept.
+public to part_groups_for program: LowProgram about is_library: Bool returns List of List of Text
+    groups = [copy of runtime_parts]
+    if needs_c_library program about is_library
+        add copy of text_parts to changing groups
+    reads_json = calls_runtime program with "flowt_json_" or calls_runtime program with "flowt_database_"
+    if reads_json, add copy of json_parts to changing groups
+    # JSON has decimals too.
+    if reads_json or calls_runtime program with "flowt_read_float"
+        add copy of number_parts to changing groups
+    if calls_runtime program with "flowt_net_"
+        add copy of web_parts to changing groups
+    return groups
+
 # Builds a program, and puts it at a path.
 public to build_program page: Text from program: LowProgram at output: Text with tools: Tools by options: Options returns nothing or fails
     folder = new_folder otherwise fail
@@ -78,16 +92,7 @@ to build_in folder: Text about page: Text from program: LowProgram at output: Te
     kept = setting "FLOWT_BUILT_RUNTIMES" otherwise ""
     keeps_all = kept is not "" or options.sanitizer is Unwatched
     if kept is "", kept = cache_folder
-    groups = [copy of runtime_parts]
-    if needs_c_library program about is_library
-        add copy of text_parts to changing groups
-    reads_json = calls_runtime program with "flowt_json_" or calls_runtime program with "flowt_database_"
-    if reads_json, add copy of json_parts to changing groups
-    # JSON has decimals too.
-    if reads_json or calls_runtime program with "flowt_read_float"
-        add copy of number_parts to changing groups
-    if calls_runtime program with "flowt_net_"
-        add copy of web_parts to changing groups
+    groups = part_groups_for program about is_library
     part = flowt_parts groups in kept about folder with tools otherwise fail
     built_path = copy of runtime_path
     if keeps_all and not is_library and kept is not ""
