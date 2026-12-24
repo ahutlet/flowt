@@ -126,6 +126,19 @@ public to part_with name: Text in sources: Sources returns Text or nothing
 public to missing_use of part: Text about name: Text returns Text
     return "write \"use {part}\" at the top of the file. That part of the library has {name}."
 
+# The spaces that the line of this place starts with.
+public to indentation_at place: Span in sources: Sources returns Text
+    start = place.start
+    while start > 0
+        if sources.files[place.file].letters[start - 1] is "\n", break
+        start = start - 1
+    spaces = ""
+    while start < place.start
+        if sources.files[place.file].letters[start] is not " ", break
+        spaces = "{spaces} "
+        start = start + 1
+    return spaces
+
 # "(a + b)" without the ( ) around all of it. "(a) + (b)" stays.
 public to without_brackets source: Text returns Text
     letters = letters of source

@@ -1,0 +1,10 @@
+# error: E0310 line 9
+# A call that changes something as the condition of a loop.
+to took_one from changing list: List of Int returns Bool
+    if count of list is 0, return false
+    remove at 0 from changing list
+    return true
+
+list = [1, 2]
+while took_one from changing list
+    print list

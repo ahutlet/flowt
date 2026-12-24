@@ -1,0 +1,10 @@
+to put line: Text into changing list: List of Int returns nothing or fails
+    number = Int from line otherwise fail "{line} isn't a number."
+    add number to changing list
+
+numbers: List of Int = []
+failed = 0
+for line in ["1", "x", "3"]
+    put line into changing numbers otherwise print problem
+put "y" into changing numbers otherwise failed = failed + 1
+print "{numbers} {failed}"

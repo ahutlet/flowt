@@ -1237,7 +1237,13 @@ to check_instead at start: Span in changing reader: Reader returns nothing or fa
     if (name_at here in reader) is not "" and next_is_store reader
         is_action = true
     if not is_action, return
-    note Report(code: "E0130", span: start, message: "On the same line, only a value or one of \"return\", \"break\", \"continue\" and \"fail\" can come after \"otherwise\".", fix: "put this on its own line under it, indented by 4 spaces.") in changing reader
+    edits: List of Edit = []
+    if (word_at here in reader) is "print" or next_is_store reader
+        word = span_at (here - 1) in reader
+        spaces = indentation_at start in reader.sources
+        gap = Span(file: start.file, start: word.end, end: start.start)
+        add WriteEdit(span: gap, words: "\n{spaces}    ") to changing edits
+    note Report(code: "E0130", span: start, message: "On the same line, only a value or one of \"return\", \"break\", \"continue\" and \"fail\" can come after \"otherwise\".", fix: "put this on its own line under it, indented by 4 spaces.", edits: give edits) in changing reader
     fail "reported"
 
 to pair_of take left: Expression with take right: Expression by operator: Operator returns Expression

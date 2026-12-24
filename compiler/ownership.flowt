@@ -130,6 +130,8 @@ thing Owner
     around: Span or nothing = nothing
     # How this line leaves the function: "return" or "fail".
     leaving: Text = "return"
+    # In the condition of a "while", which is worked out for every round.
+    in_while: Bool = false
     # Names that this line or the one after it gives a new value.
     refilled: List of Int = []
 
@@ -480,7 +482,9 @@ to follow_line line: TypedLine in view: View by changing owner: Owner
             owner.around = line.kind.condition.span
             before = copy of owner.state
             add OpenBlock(is_loop: true, before: copy of before.given) to changing owner.open
+            owner.in_while = true
             look_at line.kind.condition in view by changing owner
+            owner.in_while = false
             check_round in view by changing owner
             remove at (count of owner.open - 1) from changing owner.open
             owner.state = give before
@@ -636,7 +640,11 @@ to change_before_math left: Typed with right: Typed in view: View returns Report
 # The error for a call that changes something in the middle of a line.
 to hidden_change call: Typed in view: View by changing owner: Owner
     source = without_brackets (source_of call.span in view.sources)
-    add Report(code: "E0310", span: call.span, message: "This call changes something, so it can't be in the middle of a line, where that is easy to miss.", fix: "store what it returns first, on a line like \"result = {source}\".") to changing owner.errors
+    fix = "store what it returns first, on a line like \"result = {source}\"."
+    # What is stored above a loop would stay the same in every round.
+    if owner.in_while
+        fix = "write \"while true\", then \"result = {source}\" as the first line under it, and leave with \"break\"."
+    add Report(code: "E0310", span: call.span, message: "This call changes something, so it can't be in the middle of a line, where that is easy to miss.", fix: give fix) to changing owner.errors
 
 # Takes back what was in use after this many.
 to stop_using from start: Int in changing owner: Owner

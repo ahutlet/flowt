@@ -1,0 +1,5 @@
+E0310 tests/reject/changing_in_while.flowt line 9
+    while took_one from changing list
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+This call changes something, so it can't be in the middle of a line, where that is easy to miss.
+Fix: write "while true", then "result = took_one from changing list" as the first line under it, and leave with "break".
