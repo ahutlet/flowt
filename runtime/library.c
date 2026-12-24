@@ -687,6 +687,26 @@ void flowt_list_swap(List *list, int64_t one, int64_t other, int64_t size, const
     }
 }
 
+/* Memory */
+
+/* A Memory in library/memory.flowt. */
+typedef struct {
+    bool there;
+    void *start;
+} Room;
+
+void flowt_memory_resize(Room *room, int64_t places, int64_t size, const void *unused) {
+    (void)unused;
+    void *old = room->there ? room->start : NULL;
+    if (places > 0) {
+        room->start = list_memory(old, places, size);
+        room->there = true;
+    } else {
+        release(old);
+        room->there = false;
+    }
+}
+
 /* Lists */
 
 typedef int64_t OrderItems(const void *a, const void *b);

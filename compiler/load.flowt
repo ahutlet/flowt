@@ -39,7 +39,7 @@ public thing Loader
     # What an editor has for these files, in place of what is saved.
     unsaved: Map of Text to Text = []
 
-constant part_names = ["bits", "database", "files", "input", "json", "lists", "network", "random", "text", "time"]
+constant part_names = ["bits", "database", "files", "input", "json", "lists", "memory", "network", "random", "text", "time"]
 
 # The library of Flowt, from the folder that it is in.
 public to new_loader from folder: Text returns Loader or fails

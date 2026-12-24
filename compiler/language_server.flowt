@@ -620,7 +620,7 @@ constant word_meanings = [
     Meant(word: "problem", words: "The reason why the last thing failed."),
     Meant(word: "use", words: "Brings in a part of Flowt's library, or another file."),
     Meant(word: "parallel", words: "Does the rounds of the loop at the same time, on several cores of the computer."),
-    Meant(word: "unsafe", words: "The lines under it use code in C, which Flowt can't check."),
+    Meant(word: "unsafe", words: "The lines under it use code in C, or memory directly, which Flowt can't check."),
     Meant(word: "foreign", words: "Describes functions that are written in C."),
     Meant(word: "needs", words: "Says what a type has to be able to do, such as being compared."),
     Meant(word: "to", words: "At the start of a line, this begins a function: what follows says how to do it. In other places it connects two parts, as in `1 to 10`."),

@@ -1,7 +1,7 @@
 E0142 tests/reject/foreign_unsafe_forms.flowt line 5
     unsafe
     ^^^^^^
-Nothing under this "unsafe" calls a function in C, so it isn't needed.
+Nothing under this "unsafe" calls a function in C or works with memory, so it isn't needed.
 Fix: leave it out.
 E0142 tests/reject/foreign_unsafe_forms.flowt line 7
     unsafe print 3
@@ -11,5 +11,5 @@ Fix: indent what belongs to it on the lines below.
 E0142 tests/reject/foreign_unsafe_forms.flowt line 9
         unsafe
         ^^^^^^
-Nothing under this "unsafe" calls a function in C, so it isn't needed.
+Nothing under this "unsafe" calls a function in C or works with memory, so it isn't needed.
 Fix: leave it out.

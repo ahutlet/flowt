@@ -24,6 +24,7 @@ public to named_function value: Expression with world: World in checker: Checker
     if world.headers.list[number].function is not CallsDefined, return nothing
     if count of world.headers.list[number].parameters is 0 or world.headers.list[number].c_name is not nothing
         return nothing
+    if world.headers.list[number].is_unsafe, return nothing
     if is_bound value.kind.name in checker, return nothing
     return world.headers.list[number].function.number
 

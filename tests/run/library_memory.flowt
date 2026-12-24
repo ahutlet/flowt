@@ -1,0 +1,89 @@
+# A list of our own, made of nothing but memory.
+use memory
+
+thing Row of any Item
+    room: Memory of Item
+    size: Int = 0
+    places: Int = 0
+
+to push take item: any Item into changing row: Row of Item
+    unsafe
+        if row.size is row.places
+            row.places = row.places * 2 + 4
+            resize changing row.room to row.places
+        put give item into row.room at row.size
+    row.size = row.size + 1
+
+to pop from changing row: Row of any Item returns Item or nothing
+    if row.size is 0, return nothing
+    row.size = row.size - 1
+    unsafe
+        return taken from row.room at row.size
+
+to item_at place: Int in row: Row of any Item returns Item
+    unsafe
+        return copy_at place in row.room
+
+# Everything after this place moves up by one.
+to insert take item: any Item into changing row: Row of Item at place: Int
+    push copy of item into changing row
+    unsafe
+        gone = taken from row.room at (row.size - 1)
+        move_items in row.room from place to (place + 1) by (row.size - 1 - place)
+        put give item into row.room at place
+
+to clear changing row: Row of any Item
+    while row.size > 0
+        gone = pop from changing row
+    unsafe
+        resize changing row.room to 0
+    row.places = 0
+
+thing Hen
+    name: Text
+    eggs: List of Int
+
+numbers: Row of Int = Row(room: Memory())
+for i in 1 to 1000
+    push i * i into changing numbers
+print "{item_at 0 in numbers} {item_at 999 in numbers}"
+total = 0
+while numbers.size > 0
+    number = pop from changing numbers otherwise 0
+    total = total + number
+print total
+print pop from changing numbers otherwise -1
+clear changing numbers
+
+names: Row of Text = Row(room: Memory())
+for i in 1 to 20
+    push "hen number {i}" into changing names
+insert "the {1 + 1}nd" into changing names at 1
+insert "the last" into changing names at (names.size - 1)
+for i in 0 to names.size - 1
+    print item_at i in names
+last = pop from changing names otherwise "?"
+print last
+clear changing names
+
+hens: Row of Hen = Row(room: Memory())
+push Hen(name: "Ada {1}", eggs: [1, 2]) into changing hens
+push Hen(name: "Rosa {2}", eggs: []) into changing hens
+hen = item_at 0 in hens
+add 3 to changing hen.eggs
+print hen
+print item_at 0 in hens
+clear changing hens
+
+small: Row of UInt8 = Row(room: Memory())
+for i in 1 to 300
+    push (UInt8 of (i % 256)) into changing small
+print "{item_at 255 in small} {item_at 299 in small} {small.size}"
+clear changing small
+
+maybe: Row of (Text or nothing) = Row(room: Memory())
+push nothing into changing maybe
+push "there {1}" into changing maybe
+print item_at 0 in maybe otherwise "nothing"
+print item_at 1 in maybe otherwise "nothing"
+clear changing maybe

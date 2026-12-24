@@ -187,6 +187,20 @@ Single bits of a number, for formats and codes that other programs made.
 | `bits_of_decimal number` | UInt64 |  |
 | `decimal_from_bits bits` | Float |  |
 
+## memory
+
+Memory that a program looks after itself, only under `unsafe`. Nearly no program needs it.
+
+| Call | Gives | |
+|---|---|---|
+| `resize changing memory to places` |  | Gives it room for so many values. Those that are in it stay, as far as there is room. With 0 all of it goes back to the system. The values in it aren't freed. |
+| `put take item into memory at place` |  | Moves a value into a place. What was there before isn't freed. |
+| `taken from memory at place` | Item | Moves the value out of a place. After that there is nothing in it. |
+| `copy_at place in memory` | Item | A copy of the value in a place, which stays there. |
+| `move_items in memory from first to other by number` |  | Moves so many values to other places in the same memory, also if the old and the new places overlap. |
+
+A **`Memory of any Item`** has `start: Handle or nothing = nothing`. Room for values of one type, side by side. Memory() has no room yet.
+
 ## network
 
 Web pages: asking for them, and answering those who ask.

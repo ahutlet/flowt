@@ -1,0 +1,10 @@
+# error: E0268 line 10
+use memory
+
+to asked question: (function of Int in Memory of Int returns Int) in room: Memory of Int returns Int
+    return question of 0 in room
+
+room: Memory of Int = Memory()
+
+# This would get around "unsafe".
+print asked copy_at in room

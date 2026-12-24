@@ -27,6 +27,8 @@ public thing Header
     is_public: Bool = false
     # The name of the function in C that this is.
     c_name: Text or nothing = nothing
+    # Whether it works with memory that Flowt can't check.
+    is_unsafe: Bool = false
     function: Called
     # Where the name is written. Built-in functions have no place.
     span: Span or nothing = nothing
@@ -703,6 +705,8 @@ to read_header into changing line: FirstLine in changing reader: Reader returns 
         check_foreign header at span in changing reader otherwise fail
         c_name = read_name_in_c about name in changing reader otherwise fail
         header.c_name = give c_name
+    is_memory = reader.sources.files[span.file].is_library and reader.sources.files[span.file].path is "memory"
+    header.is_unsafe = is_memory and is_public
     check_header_end about name in changing reader otherwise fail
     return header
 

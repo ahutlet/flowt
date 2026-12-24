@@ -463,11 +463,11 @@ Fix: use "continue" to end only this round, or leave out "parallel".
 Calling C outside of `unsafe`, or an `unsafe` that is written wrongly or not needed.
 
 ```text
-E0142 foreign_unsafe_forms.flowt line 5
-    unsafe
+E0142 foreign_unsafe_forms.flowt line 7
+    unsafe print 3
     ^^^^^^
-Nothing under this "unsafe" calls a function in C, so it isn't needed.
-Fix: leave it out.
+"unsafe" goes on a line of its own.
+Fix: indent what belongs to it on the lines below.
 ```
 
 ### E0143

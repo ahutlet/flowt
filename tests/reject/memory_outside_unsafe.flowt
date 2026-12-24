@@ -1,0 +1,6 @@
+# error: E0142 line 6
+# Flowt can't check what happens in memory that a program looks after itself.
+use memory
+
+room: Memory of Int = Memory()
+resize changing room to 10

@@ -1,0 +1,5 @@
+E0142 tests/reject/memory_outside_unsafe.flowt line 6
+    resize changing room to 10
+    ^^^^^^
+resize works with memory directly, where Flowt can't check what happens. So it can only be called under "unsafe".
+Fix: write a line with only "unsafe" above this one, and indent this one under it.

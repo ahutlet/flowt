@@ -121,6 +121,9 @@ to named_value name: Text at span: Span with world: World in changing checker: C
         if world.headers.list[number].c_name is not nothing
             add_error Report(code: "E0268", span: span, message: "{name} is a function in C, which can only be called.", fix: "write a function of your own that calls it, and use that.") in changing checker
             return unknown_value at span
+        if world.headers.list[number].is_unsafe
+            add_error Report(code: "E0268", span: span, message: "{name} works with memory directly, so it can only be called.", fix: "write a function of your own that calls it, and use that.") in changing checker
+            return unknown_value at span
     known = constant_value name at span with world in changing checker
     if known is not nothing, return known
     note_missing_name name at span with world in changing checker

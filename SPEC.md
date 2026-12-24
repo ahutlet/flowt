@@ -1,4 +1,4 @@
-# Flowt language spec, v0.30
+# Flowt language spec, v0.31
 
 Files end in `.flowt`.
 
@@ -526,7 +526,7 @@ Not part of milestones 1 to 14. Don't build these early, but don't make choices 
 
 **Systems work**
 
-- The rest of `unsafe`: raw pointers, manual memory, inline assembly
+- The rest of `unsafe`: raw pointers, inline assembly
 - Custom allocators, and running with no operating system or standard library
 - ESP32 and other microcontrollers
 
@@ -536,7 +536,7 @@ What is under every program is still in C: about 6,300 lines, each with a reason
 
 1. **Bytes of a text without a copy.** Done: `text_bytes of word` looks at the text itself while nobody changes one of the two. **Single bits.** Done (section 27).
 2. **Text and numbers.** Done: cutting and finding text, and reading whole numbers. To do: reading and showing decimals.
-3. **Memory:** asking for it, giving it back, and reading and writing at a place in it, only under `unsafe`. Also how large a value of any type is, and moving one without copying it.
+3. **Memory.** Done: asking for it, giving it back, and moving values in and out, only under `unsafe` (section 28). A list written with it is as fast as the one in C. To do: a thing that says how it is copied and freed, so that a mistake with it is an error too.
 4. **What stays between two calls,** for a runtime only: what was read and isn't used yet, the start of random numbers, and what each thread has of its own.
 5. **Lists, maps, sets and texts** on top of these, then sorting, JSON, and what frees them.
 6. **The system:** threads and what waits for them, the network, input, and stopping with an error. Its functions differ between systems, so Flowt has to know for which one it builds.
@@ -1324,3 +1324,51 @@ print count_of_bits in 255              # 8
 | `bits_of_decimal x`, `decimal_from_bits b` | the same for a `Float` |
 
 They work with `UInt64`. Each is one instruction of the computer, or very few.
+
+## 28. Memory
+
+Lists, maps and texts look after their memory themselves, and that is right for nearly every program. `use memory` is for building such things, like a list that works in a way of its own:
+
+```flowt
+use memory
+
+thing Row of any Item
+    room: Memory of Item
+    size: Int = 0
+    places: Int = 0
+
+to push take item: any Item into changing row: Row of Item
+    unsafe
+        if row.size is row.places
+            row.places = row.places * 2 + 4
+            resize changing row.room to row.places
+        put give item into row.room at row.size
+    row.size = row.size + 1
+
+to item_at place: Int in row: Row of any Item returns Item or nothing
+    if place < 0 or place >= row.size, return nothing
+    unsafe
+        return copy_at place in row.room
+
+numbers: Row of Int = Row(room: Memory())
+push 7 into changing numbers
+push 9 into changing numbers
+print item_at 1 in numbers otherwise 0  # 9
+print item_at 2 in numbers otherwise 0  # 0
+unsafe
+    resize changing numbers.room to 0
+```
+
+| Function | Does |
+|---|---|
+| `Memory()` | memory for values of one type, without any room yet. Its type is written: `room: Memory of Int` |
+| `resize changing room to 100` | gives it room for so many values. Those that are in it stay. With 0 the memory goes back to the system |
+| `put give item into room at 3` | moves a value into a place |
+| `taken from room at 3` | moves it out again |
+| `copy_at 3 in room` | gives a copy, and the value stays |
+| `move_items in room from 3 to 4 by 10` | moves 10 values to other places, also if those overlap |
+
+- Flowt can't check any of this: whether there is room at a place, whether something is in it, or whether the memory went back to the system already. So these can only be called under `unsafe` (section 23), and belong into a small file with safe functions around them. `FLOWT_SANITIZE=1 flowt run file` finds most mistakes.
+- Nothing in it is freed by itself. Take out every value, and then resize it to 0.
+- `put` doesn't free what was in the place before, and after `taken` there is nothing in it.
+- A copy of a `Memory` is the same memory, like a copy of a `Handle`. So a thing with one in it shouldn't be copied. That a thing can say how it is copied and freed comes next.

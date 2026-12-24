@@ -128,7 +128,7 @@ to read_unsafe in changing reader: Reader returns List of Statement or fails
     calls_c = reader.calls_c otherwise false
     reader.calls_c = outer
     if not calls_c and count of reader.reports is errors
-        add Report(code: "E0142", span: start, message: "Nothing under this \"unsafe\" calls a function in C, so it isn't needed.", fix: "leave it out.") to changing reader.reports
+        add Report(code: "E0142", span: start, message: "Nothing under this \"unsafe\" calls a function in C or works with memory, so it isn't needed.", fix: "leave it out.") to changing reader.reports
     if outer is not nothing, reader.calls_c = outer or calls_c
     return block.statements
 
@@ -1621,6 +1621,12 @@ to read_call to header: Int in changing reader: Reader returns Expression or fai
         if reader.calls_c is nothing
             name = copy of reader.headers.list[header].name
             note Report(code: "E0142", span: start, message: "{name} is a function in C, where Flowt can't check what happens. So it can only be called under \"unsafe\".", fix: "write a line with only \"unsafe\" above this one, and indent this one under it.") in changing reader
+            fail "reported"
+        reader.calls_c = true
+    if reader.headers.list[header].is_unsafe
+        if reader.calls_c is nothing
+            name = copy of reader.headers.list[header].name
+            note Report(code: "E0142", span: start, message: "{name} works with memory directly, where Flowt can't check what happens. So it can only be called under \"unsafe\".", fix: "write a line with only \"unsafe\" above this one, and indent this one under it.") in changing reader
             fail "reported"
         reader.calls_c = true
     go_on in changing reader

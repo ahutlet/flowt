@@ -1,0 +1,32 @@
+# Memory that a program looks after itself, for building things such as lists. Flowt can't
+# check what happens in it, so all of this can only be called under "unsafe".
+
+# Room for values of one type, side by side. Memory() has no room yet.
+public thing Memory of any Item
+    start: Handle or nothing = nothing
+
+# Gives it room for so many values. Those that are in it stay, as far as there is room. With
+# 0 all of it goes back to the system. The values in it aren't freed.
+public to resize changing memory: Memory of any Item to places: Int
+    foreign flowt_memory_resize
+
+# Moves a value into a place. What was there before isn't freed.
+public to put take item: any Item into memory: Memory of Item at place: Int
+    foreign flowt_memory_put
+
+# Moves the value out of a place. After that there is nothing in it.
+public to taken from memory: Memory of any Item at place: Int returns Item
+    foreign flowt_memory_take
+
+# A copy of the value in a place, which stays there.
+public to copy_at place: Int in memory: Memory of any Item returns Item
+    unsafe
+        item = taken from memory at place
+        new = copy of item
+        put give item into memory at place
+    return new
+
+# Moves so many values to other places in the same memory, also if the old and the new
+# places overlap.
+public to move_items in memory: Memory of any Item from first: Int to other: Int by number: Int
+    foreign flowt_memory_move

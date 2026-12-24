@@ -314,6 +314,42 @@ to write_look step: Step with changing writer: Writer
     put "  {whole}.room = getelementptr inbounds %List, ptr %s{list}, i32 0, i32 2" to changing writer
     put "  store i64 0, ptr {whole}.room" to changing writer
 
+# Moves values in and out of the memory that a program looks after itself. In a Memory, a
+# Bool says whether there is any, and the place where it starts comes 8 bytes later.
+to write_memory step: Step in machine: Machine with changing writer: Writer
+    if step is not CallRuntime, return
+    places: List of Int = []
+    numbers: List of Text = []
+    type = 0
+    for argument in step.arguments
+        match argument
+            PassPlace, add argument.slot to changing places
+            PassValue, add (operand_words argument.value about argument.type in machine) to changing numbers
+            PassType, type = argument.type
+    size = size_words type in machine
+    # A number or a Bool that goes in comes as a value, and anything else is in a slot.
+    is_put = step.function is "flowt_memory_put"
+    memory = places[count of places - 1]
+    place = copy of numbers[count of numbers - 1]
+    if not is_put, place = copy of numbers[0]
+    base = extra_name in changing writer
+    put "  {base}.from = getelementptr i8, ptr %s{memory}, i64 8" to changing writer
+    put "  {base} = load ptr, ptr {base}.from" to changing writer
+    put "  {base}.place = getelementptr {machine.names[type]}, ptr {base}, i64 {place}" to changing writer
+    if is_put and count of numbers > 1
+        put "  store {machine.names[type]} {numbers[0]}, ptr {base}.place" to changing writer
+    else if is_put
+        put "  call void @llvm.memcpy.p0.p0.i64(ptr {base}.place, ptr %s{places[0]}, {size}, i1 false)" to changing writer
+    else if step.function is "flowt_memory_move"
+        put "  {base}.other = getelementptr {machine.names[type]}, ptr {base}, i64 {numbers[1]}" to changing writer
+        put "  {base}.size = mul i64 {numbers[2]}, ptrtoint (ptr getelementptr ({machine.names[type]}, ptr null, i64 1) to i64)" to changing writer
+        declare "void @llvm.memmove.p0.p0.i64(ptr, ptr, i64, i1)" in changing writer
+        put "  call void @llvm.memmove.p0.p0.i64(ptr {base}.other, ptr {base}.place, i64 {base}.size, i1 false)" to changing writer
+    else if step.made is not nothing
+        put "  %v{step.made} = load {machine.names[type]}, ptr {base}.place" to changing writer
+    else
+        put "  call void @llvm.memcpy.p0.p0.i64(ptr %s{step.results[0]}, ptr {base}.place, {size}, i1 false)" to changing writer
+
 # What bits.flowt in the library calls the simple ones, and what LLVM calls them.
 constant bit_names = ["and", "or", "xor", "sum", "difference", "product"]
 constant bit_math = ["and", "or", "xor", "add", "sub", "mul"]
@@ -562,6 +598,9 @@ to write_step step: Step from function: LowFunction in machine: Machine with cha
         CallRuntime
             if step.function is look_at_bytes
                 write_look step with changing writer
+                return
+            if step.function is in ["flowt_memory_put", "flowt_memory_take", "flowt_memory_move"]
+                write_memory step in machine with changing writer
                 return
             if starts step.function with "flowt_bits_"
                 write_bits step in machine with changing writer

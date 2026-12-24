@@ -1,0 +1,27 @@
+use memory
+
+thing Row of any Item
+    room: Memory of Item
+    size: Int = 0
+    places: Int = 0
+
+to push take item: any Item into changing row: Row of Item
+    unsafe
+        if row.size is row.places
+            row.places = row.places * 2 + 4
+            resize changing row.room to row.places
+        put give item into row.room at row.size
+    row.size = row.size + 1
+
+to item_at place: Int in row: Row of any Item returns Item or nothing
+    if place < 0 or place >= row.size, return nothing
+    unsafe
+        return copy_at place in row.room
+
+numbers: Row of Int = Row(room: Memory())
+push 7 into changing numbers
+push 9 into changing numbers
+print item_at 1 in numbers otherwise 0  # 9
+print item_at 2 in numbers otherwise 0  # 0
+unsafe
+    resize changing numbers.room to 0

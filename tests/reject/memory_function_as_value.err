@@ -1,0 +1,5 @@
+E0268 tests/reject/memory_function_as_value.flowt line 10
+    print asked copy_at in room
+                ^^^^^^^
+copy_at works with memory directly, so it can only be called.
+Fix: write a function of your own that calls it, and use that.
