@@ -476,6 +476,14 @@ fn fix_writes_what_the_errors_say() {
         ),
         // Calls inside calls.
         (
+            "# What it is.\nto shout word: Text\n    print uppercase of word\n",
+            "use text\n\n# What it is.\nto shout word: Text\n    print uppercase of word\n",
+        ),
+        (
+            "# About all of it.\n\n# What it is.\npublic to shout word: Text\n    print uppercase of word\n",
+            "# About all of it.\n\nuse text\n\n# What it is.\npublic to shout word: Text\n    print uppercase of word\n",
+        ),
+        (
             "use text\n\nprint count of words of \"a b\"\n",
             "use text\n\nprint count of (words of \"a b\")\n",
         ),

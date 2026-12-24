@@ -1,5 +1,14 @@
 # Changes
 
+## 0.3.2
+
+- **Editors:** VS Code and Grok Build (formerly Cursor) now show mistakes while you
+  type, write fixes and explain words, and have a button beside each test. The extension
+  is the file `flowt.vsix` here. [Neovim and
+  Helix](https://ahutlet.github.io/flowt/start/editor) are new.
+- `flowt test --json` says which test a failure belongs to.
+- `flowt fix` puts a new `use` line above a comment that belongs to what comes next.
+
 ## 0.3.1
 
 - **Databases:** `use database` keeps things in a file, with SQLite. `run_sql_with`

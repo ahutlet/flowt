@@ -150,7 +150,21 @@ fn with_use(text: &str, part: &str) -> String {
     let mut lines: Vec<&str> = text.lines().collect();
     let last_use = lines.iter().rposition(|line| is_use(line));
     let place = lines.iter().position(|line| comes_after(line));
-    let place = place.or(last_use.map(|at| at + 1)).unwrap_or(lines.len());
+    let mut place = place.or(last_use.map(|at| at + 1)).unwrap_or(lines.len());
+    // A comment right above a definition belongs to it.
+    let defines = [
+        "to ",
+        "thing ",
+        "choice ",
+        "constant ",
+        "public ",
+        "test \"",
+    ];
+    let is_definition = |line: &&str| defines.iter().any(|start| line.starts_with(start));
+    if !has_uses && lines.get(place).is_some_and(is_definition) {
+        let above = lines[..place].iter().rev();
+        place -= above.take_while(|line| line.starts_with('#')).count();
+    }
     lines.insert(place, &line);
     if !has_uses {
         lines.insert(place + 1, "");

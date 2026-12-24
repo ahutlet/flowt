@@ -59,10 +59,26 @@ jobs:
           merge-multiple: true
       - run: tools/try_release.sh files
 
+  # A job of its own, because the tool from npm shouldn't have the right to publish.
+  extension:
+    name: Extension for VS Code
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: cd editors/vscode && npx --yes @vscode/vsce@3.6.2 package --out ../../flowt.vsix
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: extension
+          path: flowt.vsix
+          if-no-files-found: error
+
   publish:
     name: Publish
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: try
+    needs: [try, extension]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -80,7 +96,7 @@ jobs:
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)
           [ "$TAG" = "v$version" ] || { echo "The tag is $TAG, and Cargo.toml says $version."; exit 1; }
-          (cd files && sha256sum *.tar.gz > SHA256SUMS && cat SHA256SUMS)
+          (cd files && sha256sum *.tar.gz flowt.vsix > SHA256SUMS && cat SHA256SUMS)
           # The part of the changelog about this version.
           sed -n "/^## $version/,/^## /p" CHANGELOG.md | sed '1d;/^## /d' > notes.md
-          gh release create "$TAG" files/*.tar.gz files/SHA256SUMS --title "Flowt $version" --notes-file notes.md
+          gh release create "$TAG" files/*.tar.gz files/flowt.vsix files/SHA256SUMS --title "Flowt $version" --notes-file notes.md

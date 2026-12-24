@@ -1101,7 +1101,7 @@ This is 5.0, and not 5.4.
 - Each test runs by itself, so one that stops with an error doesn't disturb the others. One that takes longer than 60 seconds has failed.
 - `flowt run` and `flowt build` leave the tests out. Mistakes in them are found all the same.
 - `test` and `check` are no reserved words. A program can still use them as names, but in a test a line that starts with `check` is always a check.
-- `--json` writes one line for each test that failed, like an error, and then `{"tests":2,"failed":0}`.
+- `--json` writes one line for each test that failed, like an error with its name as `"test"`, and then `{"tests":2,"failed":0}`.
 
 ## 25. JSON and dates
 

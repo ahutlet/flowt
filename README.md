@@ -164,8 +164,10 @@ cargo build --release
 | `flowt skills` | teaches your agents Flowt |
 
 `--json` writes each error as one JSON object per line, for agents and
-editors. There are extensions for [Zed](editors/zed) and
-[VS Code](editors/vscode), and `flowt lsp` is a language server for other editors.
+editors. There is [support](https://ahutlet.github.io/flowt/start/editor) for
+[VS Code and Grok Build](editors/vscode) (formerly Cursor), [Zed](editors/zed),
+[Neovim](editors/neovim) and [Helix](editors/helix), and `flowt lsp` is a language
+server for other editors.
 
 ## Errors
 

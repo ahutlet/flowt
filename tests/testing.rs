@@ -95,6 +95,13 @@ fn tools_get_one_line_for_each() {
         "{}",
         lines[0]
     );
+    assert!(
+        lines[0].ends_with(",\"test\":\"decimals\"}"),
+        "{}",
+        lines[0]
+    );
+    // This one stops outside of any check.
+    assert!(lines[18].contains("\"code\":\"E0910\"") && lines[18].ends_with(",\"test\":\"fail\"}"));
     assert_eq!(lines[20], "{\"tests\":21,\"failed\":20}");
 }
 

@@ -1,0 +1,21 @@
+# Flowt for Helix, for ~/.config/helix/languages.toml.
+
+# "hx --grammar" gets only this one. The others came with Helix. This line has to
+# stand above everything with [ ] in the file.
+use-grammars = { only = ["flowt"] }
+
+[language-server.flowt]
+command = "flowt"
+args = ["lsp"]
+
+[[language]]
+name = "flowt"
+scope = "source.flowt"
+file-types = ["flowt"]
+comment-token = "#"
+indent = { tab-width = 4, unit = "    " }
+language-servers = ["flowt"]
+
+[[grammar]]
+name = "flowt"
+source = { git = "https://github.com/ahutlet/flowt", rev = "68b465154853f608b2c7a01c62de71afdd6f8e0d", subpath = "editors/tree-sitter-flowt" }

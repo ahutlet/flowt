@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use flowt::diagnostic::Format;
 use flowt::driver::{Compiler, Failure, Scratch, Speed};
+use flowt::json::Json;
 
 use crate::{STACK, tools, wrong};
 
@@ -208,7 +209,7 @@ impl Report {
                 } = test;
                 self.failures += &format!("\n{file} line {line}, \"{name}\"\n{problem}");
             } else {
-                print!("{problem}");
+                print!("{}", with_name(&problem, &test.name));
             }
             failed += 1;
         }
@@ -242,6 +243,17 @@ impl Report {
             }
         );
     }
+}
+
+/// Each line is one JSON object. It says which test it belongs to, because the
+/// place of a mistake can be in a function that several tests use.
+fn with_name(problem: &str, name: &str) -> String {
+    let name = Json::from(name).write();
+    let lines = problem.lines().map(|line| match line.strip_suffix('}') {
+        Some(start) => format!("{start},\"test\":{name}}}\n"),
+        None => format!("{line}\n"),
+    });
+    lines.collect()
 }
 
 fn counted(tests: usize) -> String {
@@ -335,6 +347,6 @@ fn ended(status: ExitStatus) -> String {
 fn plain(message: &str, format: Format) -> String {
     match format {
         Format::Person => format!("{message}\n"),
-        Format::Json => format!("{{\"message\":\"{message}\"}}\n"),
+        Format::Json => format!("{{\"message\":{}}}\n", Json::from(message).write()),
     }
 }

@@ -1,8 +1,8 @@
 {
   "name": "flowt",
   "displayName": "Flowt",
-  "description": "Colours, errors and formatting for the Flowt language",
-  "version": "0.1.0",
+  "description": "Flowt: colours, mistakes while you type, fixes, explanations, formatting and tests",
+  "version": "0.2.0",
   "publisher": "ahutlet",
   "license": "MIT",
   "repository": {
@@ -10,13 +10,15 @@
     "url": "https://github.com/ahutlet/flowt"
   },
   "engines": {
-    "vscode": "^1.75.0"
+    "vscode": "^1.77.0"
   },
   "categories": [
     "Programming Languages",
     "Formatters",
-    "Linters"
+    "Linters",
+    "Testing"
   ],
+  "icon": "icon.png",
   "main": "./extension.js",
   "contributes": {
     "languages": [
@@ -32,6 +34,13 @@
         "language": "flowt",
         "scopeName": "source.flowt",
         "path": "./syntaxes/flowt.tmLanguage.json"
+      }
+    ],
+    "commands": [
+      {
+        "command": "flowt.restart",
+        "title": "Restart",
+        "category": "Flowt"
       }
     ],
     "configuration": {

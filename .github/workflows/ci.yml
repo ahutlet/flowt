@@ -35,6 +35,15 @@ jobs:
         run: rustc --version && clang --version
       - run: cargo test
 
+  editors:
+    name: Editors
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: cargo build --release
+      - run: tools/try_editors.sh target/release/flowt target/editors
+
   lint:
     name: Lint, and the oldest Rust
     runs-on: ubuntu-24.04
