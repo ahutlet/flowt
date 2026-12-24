@@ -195,8 +195,8 @@ Written in Flowt. Something has to build the first one, so
 already translated for clang. `./build.sh` builds that, uses it to build the
 compiler, and lets the new compiler build itself.
 
-Until version 0.4.0 the compiler was written in Rust. That one is in
-[`archive/`](archive) for a while, to compare the two.
+Until version 0.4.0 the compiler was written in Rust. That one is still in
+the [history](https://github.com/ahutlet/flowt/tree/v0.4.0).
 
 Each stage has its own files and its own data:
 

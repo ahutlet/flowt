@@ -47,8 +47,8 @@ Write the tests for a feature first, including programs that must be rejected.
   language: add it, build, and only then use it in `compiler/`. After that
   `./build.sh --renew` makes a new starter. Do that rarely, it is 1.3 MB.
 - A new error code goes into `compiler/codes.txt` too.
-- `archive/rust` is the old compiler in Rust. Nothing needs it, and it gets no
-  changes. `tests/harness` is a tool in Rust that runs the tests.
+- The only Rust is `tests/harness`, the tool that runs the tests, and
+  `editors/zed`, because Zed wants its extensions in it.
 - Library functions go in `library/`, in Flowt. Only what needs the system or
   would be slow goes in `runtime/library.c`. They never stop the program: they
   fail with a reason, or give something sensible.

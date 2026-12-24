@@ -13,6 +13,5 @@ editors/tree-sitter-flowt/src/parser.c linguist-generated -diff
 editors/tree-sitter-flowt/src/*.json linguist-generated
 editors/tree-sitter-flowt/src/tree_sitter/** linguist-vendored
 
-# The compiler as it was in Rust, and the starter that builds the first one.
-archive/** linguist-vendored
+# The starter that builds the first compiler.
 compiler/starter.tar.gz binary linguist-generated
