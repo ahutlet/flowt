@@ -185,7 +185,7 @@ static void write_json(Text *out, const char *value, const Description *is) {
     }
     case IS_LIST: {
         const List *list = (const List *)value;
-        check_depth();
+        flowt_check_depth();
         flowt_text_add_letters(out, "[", 1);
         for (int64_t at = 0; at < list->count; at++) {
             if (at > 0) {
@@ -200,7 +200,7 @@ static void write_json(Text *out, const char *value, const Description *is) {
     case IS_SET: {
         const Map *map = (const Map *)value;
         bool is_set = is->what == IS_SET;
-        check_depth();
+        flowt_check_depth();
         add_words(out, is_set ? "[" : "{");
         int64_t at = 0;
         const char *before = "";
@@ -241,7 +241,7 @@ static void write_json(Text *out, const char *value, const Description *is) {
         break;
     }
     case IS_APART:
-        check_depth();
+        flowt_check_depth();
         write_json(out, *(const char *const *)value, is->item);
         break;
     default: add_words(out, "null");

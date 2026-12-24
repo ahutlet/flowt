@@ -10,7 +10,6 @@ C, and becomes a part of the programs that need it. It is only here for a reason
 | `library.c` | files and the clock | asks the operating system, one function for each question. Its answers look different on each system. What to do with them is in Flowt |
 | | input | what came in and wasn't read yet has to stay somewhere between two calls |
 | | making a text, and reading decimals | asks for memory, and the system reads decimals to the last digit |
-| | sorting and shuffling | moves items without copying them. Sorting in Flowt took 1.5 times as long |
 | | where random numbers go on | has to stay somewhere between two calls |
 | `json.c` | `use json` | writes straight into the things of a program |
 | `network.c` | `use network` | talks to the operating system, with a thread for each visitor |

@@ -46,9 +46,10 @@ Write the tests for a feature first, including programs that must be rejected.
 - Keep the reserved words reserved.
 - The compiler can only use what the starter knows. For something new in the
   language: add it, build, and only then use it in `compiler/`. After that
-  `./build.sh --renew` makes a new starter. Do that rarely, it is 1.8 MB.
-- The starter also builds with what is in `library/` and `runtime/`. So before a push
-  that changes one of them, run `./build.sh --starter`, as GitHub does.
+  `./build.sh --renew` makes a new starter. Do that rarely, it is 1.9 MB.
+- The starter brings its own library and runtime, so those here can change. But if
+  `compiler/` uses a new function of the library, the starter doesn't have it. So
+  before a push run `./build.sh --starter`, as GitHub does.
 - A new error code goes into `compiler/codes.txt` too.
 - The only Rust is `tests/harness`, the tool that runs the tests, and
   `editors/zed`, because Zed wants its extensions in it.

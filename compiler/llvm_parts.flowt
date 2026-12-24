@@ -19,8 +19,10 @@ public choice Action
     Orders
     # Not a function, but a constant that says what a type is made of.
     Describes
+    # Whether a list has an item that is equal to a value.
+    Holds
 
-constant actions = [Copies, Frees, Equals, Shows, Hashes, Orders, Describes]
+constant actions = [Copies, Frees, Equals, Shows, Hashes, Orders, Describes, Holds]
 
 # More than there are types in any program.
 constant most_types = 1000000000
@@ -34,6 +36,7 @@ to action_name of what: Action returns Text
         Hashes, return "hash"
         Orders, return "order"
         Describes, return "described"
+        Holds, return "has"
 
 # Asks for the function that does this to one value of a type.
 public to ask_for what: Action about type: Int in changing writer: Writer
@@ -52,13 +55,18 @@ public to helper what: Action about type: Int in changing writer: Writer returns
 # The call that does this to one value. The values are pointers, such as "ptr %a, ptr %b".
 public to action_call what: Action about type: Int with values: Text in machine: Machine by changing writer: Writer returns Text
     result = "void"
-    if what is Equals, result = "i1"
+    if what is Equals or what is Holds, result = "i1"
     if what is Hashes or what is Orders, result = "i64"
     name = action_name of what
     kind = kind_of type in machine.types
     match kind
-        TextKind, return "call {result} @flowt_text_{name}({values})"
+        TextKind
+            if what is Equals, return "call i1 @same_text({values})"
+            return "call {result} @flowt_text_{name}({values})"
         ListKind
+            if what is not Frees and what is not Hashes
+                does = helper what about type in changing writer
+                return "call {result} {does}({values})"
             # Without a function for its items, a list is one piece of memory.
             for_items = "null"
             if not ((what is Copies or what is Frees) and copies_freely kind.item in machine.types)
@@ -287,7 +295,7 @@ to parameters_of what: Action returns Text
     return "ptr %a, ptr %b"
 
 to result_of what: Action returns Text
-    if what is Equals, return "zeroext i1"
+    if what is Equals or what is Holds, return "zeroext i1"
     if what is Hashes or what is Orders, return "i64"
     return "void"
 
@@ -311,6 +319,9 @@ to write_helper what: Action about type: Int in machine: Machine with changing w
         return
     if kind is MaybeKind
         write_maybe what about type by kind.inner in machine with changing writer
+        return
+    if kind is ListKind and what is not Frees and what is not Hashes
+        write_list_loop what about kind.item in machine with changing writer
         return
     if is_one
         match what
@@ -341,6 +352,93 @@ to write_helper what: Action about type: Int in machine: Machine with changing w
     if what is Frees and freer is not nothing
         put "  call void {function_name (freer + 1) in machine}(ptr %a)" to changing writer
     write_parts what about type from 0 to (count of machine.types.entries[type].fields) in machine with changing writer
+
+# The rest of a helper that goes through the items of a list. The second value is another
+# list, or the item that is wanted, or the list to show in the text that comes first.
+to write_list_loop what: Action about item: Int in machine: Machine with changing writer: Writer
+    name = copy of machine.names[item]
+    is_one = is_single item in machine.types
+    is_plain = copies_freely item in machine.types
+    list = "%a"
+    if what is Copies or what is Shows, list = "%b"
+    put "  %count.at = getelementptr inbounds %List, ptr {list}, i32 0, i32 1" to changing writer
+    put "  %count = load i64, ptr %count.at{header_mark}" to changing writer
+    put "  %items = load ptr, ptr {list}{header_mark}" to changing writer
+    put "  %has_some = icmp sgt i64 %count, 0" to changing writer
+    # Where it goes when there is nothing to look at, or nothing left.
+    done = "done"
+    match what
+        Equals
+            put "  %other.at = getelementptr inbounds %List, ptr %b, i32 0, i32 1" to changing writer
+            put "  %other = load i64, ptr %other.at{header_mark}" to changing writer
+            put "  %others = load ptr, ptr %b{header_mark}" to changing writer
+            put "  %alike = icmp eq i64 %count, %other" to changing writer
+            put "  br i1 %alike, label %begin, label %different\nbegin:" to changing writer
+        Copies
+            keep = ""
+            # The leak checker has to find it, even if the program stops right after this.
+            if machine.options.sanitizer is not Unwatched, keep = "volatile "
+            put "  %new.at = getelementptr inbounds %List, ptr %a, i32 0, i32 1" to changing writer
+            put "  %room.at = getelementptr inbounds %List, ptr %a, i32 0, i32 2" to changing writer
+            put "  store i64 %count, ptr %new.at{header_mark}\n  store i64 %count, ptr %room.at{header_mark}" to changing writer
+            put "  br i1 %has_some, label %fill, label %empty" to changing writer
+            put "empty:\n  store ptr null, ptr %a{header_mark}\n  ret void\nfill:" to changing writer
+            put "  %new = call ptr @flowt_list_memory(i64 %count, {size_words item in machine})" to changing writer
+            put "  store {keep}ptr %new, ptr %a{header_mark}" to changing writer
+            if is_plain
+                put "  %size = mul i64 %count, {part of (size_words item in machine) from 4 to 1000}" to changing writer
+                put "  call void @llvm.memcpy.p0.p0.i64(ptr %new, ptr %items, i64 %size, i1 false)\n  ret void\n}}" to changing writer
+                return
+        Shows, put "  call void @flowt_text_add_letters(ptr %a, ptr @list_start, i64 1)" to changing writer
+        Holds
+            if is_one, put "  %wanted = load {name}, ptr %b" to changing writer
+        else, done = "done"
+    # Lists and things can go on inside each other, further than there is room for.
+    if not is_plain and item is not text_type
+        put "  call void @flowt_check_depth()" to changing writer
+    start = "begin"
+    if what is Copies, start = "fill"
+    if what is Shows or what is Holds
+        put "  br label %begin\nbegin:" to changing writer
+    put "  br i1 %has_some, label %look, label %done" to changing writer
+    put "look:\n  %place = phi i64 [ 0, %{start} ], [ %next, %on ]" to changing writer
+    put "  %x = getelementptr inbounds {name}, ptr %items, i64 %place" to changing writer
+    match what
+        Copies
+            put "  %y = getelementptr inbounds {name}, ptr %new, i64 %place" to changing writer
+            call = action_call Copies about item with "ptr %y, ptr %x" in machine by changing writer
+            put "  {call}\n  br label %on\non:" to changing writer
+        Shows
+            put "  %is_first = icmp eq i64 %place, 0\n  br i1 %is_first, label %show, label %between" to changing writer
+            put "between:\n  call void @flowt_text_add_letters(ptr %a, ptr @list_comma, i64 2)\n  br label %show\nshow:" to changing writer
+            call = action_call Shows about item with "ptr %a, ptr %x" in machine by changing writer
+            put "  {call}\n  br label %on\non:" to changing writer
+        else
+            other = "%b"
+            if what is Equals
+                other = "%y"
+                put "  %y = getelementptr inbounds {name}, ptr %others, i64 %place" to changing writer
+            if is_one
+                put "  %left = load {name}, ptr %x" to changing writer
+                right = "%wanted"
+                if what is Equals
+                    right = "%right"
+                    put "  %right = load {name}, ptr %y" to changing writer
+                put "  %equal = {comparison Is about item in machine.types} {name} %left, {right}" to changing writer
+            else
+                call = action_call Equals about item with "ptr %x, ptr {other}" in machine by changing writer
+                put "  %equal = {call}" to changing writer
+            if what is Equals
+                put "  br i1 %equal, label %on, label %different\non:" to changing writer
+            else
+                put "  br i1 %equal, label %found, label %on\non:" to changing writer
+    put "  %next = add nuw nsw i64 %place, 1\n  %has_more = icmp slt i64 %next, %count" to changing writer
+    put "  br i1 %has_more, label %look, label %done\ndone:" to changing writer
+    match what
+        Equals, put "  ret i1 true\ndifferent:\n  ret i1 false\n}}" to changing writer
+        Holds, put "  ret i1 false\nfound:\n  ret i1 true\n}}" to changing writer
+        Shows, put "  call void @flowt_text_add_letters(ptr %a, ptr @list_end, i64 1)\n  ret void\n}}" to changing writer
+        else, put "  ret void\n}}" to changing writer
 
 # The rest of a helper for a choice. It finds out the shape, and leaves the rest to a helper
 # for that shape.

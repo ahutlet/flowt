@@ -2,6 +2,7 @@
 # keeping secrets.
 
 use bits
+use memory
 
 # If the last one is below the first, this gives the first.
 public to random from first: Int to last: Int returns Int
@@ -34,14 +35,16 @@ public to random_item of list: List of any Item returns Item or nothing
 
 # Puts the items in an order that nobody can predict.
 public to shuffle changing list: List of any Item
-    for i in 1 to count of list - 1
-        last = count of list - i
-        swap_items changing list at last with (random from 0 to last)
+    unsafe
+        items = items_of changing list
+        for i in 1 to count of list - 1
+            last = count of list - i
+            other = random from 0 to last
+            if other is not last
+                item = taken from items at last
+                put (taken from items at other) into items at last
+                put give item into items at other
 
 # 64 bits that nobody can predict.
 to next_bits returns UInt64
     foreign flowt_random_bits
-
-# Lets two items change places, without copying them.
-to swap_items changing list: List of any Item at one: Int with other: Int
-    foreign flowt_list_swap

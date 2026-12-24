@@ -1,0 +1,47 @@
+# Lists of every small size, and some large ones, sorted in the simplest way too.
+use lists
+use random
+
+to put_in_order changing list: List of any Item needs Item to compare
+    for i in 1 to count of list - 1
+        place = i
+        while place > 0
+            if not (list[place] < list[place - 1]), break
+            item = copy of list[place]
+            list[place] = copy of list[place - 1]
+            list[place - 1] = give item
+            place = place - 1
+
+to is_sorted_right list: List of any Item returns Bool needs Item to compare
+    simple = copy of list
+    put_in_order changing simple
+    return (sorted of list) is simple
+
+seed_random with 21
+wrong: List of Int = []
+rounds = 0
+for size in 0 to 80
+    rounds = rounds + 1
+    for most in [1, 5, 1000]
+        numbers: List of Int = []
+        words: List of Text = []
+        small: List of UInt8 = []
+        for i in 1 to size
+            number = random from -most to most
+            add number to changing numbers
+            add "n{number}" to changing words
+            add (UInt8 of (number * number % 256)) to changing small
+        fits = is_sorted_right numbers and is_sorted_right words and is_sorted_right small
+        if not fits, add size to changing wrong
+print wrong
+large: List of Int = []
+for i in 1 to 100000
+    rounds = rounds + 1
+    add (random from 0 to 50000) to changing large
+sort changing large
+is_fine = true
+for i in 1 to count of large - 1
+    if large[i] < large[i - 1], is_fine = false
+print is_fine
+print sorted of [2.5, -0.0, 0.0, -1.5]
+print sorted of ["b", "", "é", "a", "ab", "日"]

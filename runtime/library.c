@@ -677,18 +677,6 @@ void flowt_random_seed(int64_t number) {
     start_random((uint64_t)number);
 }
 
-void flowt_list_swap(List *list, int64_t one, int64_t other, int64_t size, const void *unused) {
-    (void)unused;
-    char *items = list->items;
-    char *a = items + one * size;
-    char *b = items + other * size;
-    for (int64_t at = 0; at < size; at++) {
-        char byte = a[at];
-        a[at] = b[at];
-        b[at] = byte;
-    }
-}
-
 /* Memory */
 
 /* A Memory in library/memory.flowt. */
@@ -709,39 +697,9 @@ void flowt_memory_resize(Room *room, int64_t places, int64_t size, const void *u
     }
 }
 
-/* Lists */
-
-typedef int64_t OrderItems(const void *a, const void *b);
-
-/* Merges longer and longer stretches that are in order already. Items only move,
- * so nothing is copied or freed. */
-void flowt_list_sort(List *list, int64_t size, OrderItems *order) {
-    int64_t count = list->count;
-    if (count < 2) {
-        return;
-    }
-    char *from = list->items;
-    char *room = list_memory(NULL, count, size);
-    char *to = room;
-    for (int64_t length = 1; length < count; length *= 2) {
-        for (int64_t start = 0; start < count; start += length * 2) {
-            int64_t middle = start + length < count ? start + length : count;
-            int64_t end = middle + length < count ? middle + length : count;
-            int64_t left = start;
-            int64_t right = middle;
-            for (int64_t at = start; at < end; at++) {
-                bool is_left = left < middle && (right == end || order(from + left * size,
-                                                                      from + right * size) <= 0);
-                int64_t next = is_left ? left++ : right++;
-                memcpy(to + at * size, from + next * size, (size_t)size);
-            }
-        }
-        char *other = from;
-        from = to;
-        to = other;
-    }
-    if (from == room) {
-        memcpy(list->items, room, (size_t)(count * size));
-    }
-    release(room);
+/* The items of a list, as a Memory. */
+void flowt_memory_of_list(Room *result, const List *list, int64_t size, const void *unused) {
+    (void)size;
+    (void)unused;
+    *result = (Room){list->count > 0, list->items};
 }

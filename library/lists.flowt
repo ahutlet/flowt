@@ -1,5 +1,7 @@
 # Lists of anything: putting them in order, and finding things in them.
 
+use memory
+
 # A new list, from the smallest to the largest.
 public to sorted of list: List of any Item returns List of Item needs Item to compare
     new = copy of list
@@ -8,7 +10,30 @@ public to sorted of list: List of any Item returns List of Item needs Item to co
 
 # From the smallest to the largest. Those that are equal keep their order.
 public to sort changing list: List of any Item needs Item to compare
-    foreign flowt_list_sort
+    size = count of list
+    if size < 2, return
+    room: Memory of Item = Memory()
+    unsafe
+        items = items_of changing list
+        start = 0
+        while start < size
+            sort_few items from start to (smallest of [start + few, size])
+            start = start + few
+        if size > few
+            resize changing room to size
+            length = few
+            is_in_room = false
+            while length < size
+                if is_in_room
+                    merge_all room into items by length to size
+                else
+                    merge_all items into room by length to size
+                is_in_room = not is_in_room
+                length = length * 2
+            if is_in_room
+                for i in 0 to size - 1
+                    put (taken from room at i) into items at i
+            resize changing room to 0
 
 # The same value many times, such as "filled with 0 by 240".
 public to filled with item: any Item by size: Int returns List of Item
@@ -111,3 +136,58 @@ to order_of keys: List of any Key returns List of Int needs Key to compare
         places = give new
         length = length * 2
     return places
+
+# Sorting
+
+# So many items next to each other are put in order one by one, which is faster for few.
+constant few = 12
+
+to sort_few items: Memory of any Item from start: Int to end: Int needs Item to compare
+    for i in start + 1 to end - 1
+        place = i
+        unsafe
+            item = taken from items at i
+            while place > start
+                before = taken from items at (place - 1)
+                is_there = not (item < before)
+                if is_there
+                    put give before into items at (place - 1)
+                    break
+                put give before into items at place
+                place = place - 1
+            put give item into items at place
+
+# Merges each two neighbours that are in order, from one memory into the other.
+to merge_all from_items: Memory of any Item into to_items: Memory of Item by length: Int to size: Int needs Item to compare
+    start = 0
+    while start < size
+        middle = smallest of [start + length, size]
+        end = smallest of [middle + length, size]
+        merge from_items into to_items from start to middle with end
+        start = end
+
+to merge from_items: Memory of any Item into to_items: Memory of Item from start: Int to middle: Int with end: Int needs Item to compare
+    left = start
+    right = middle
+    place = start
+    unsafe
+        while left < middle and right < end
+            a = taken from from_items at left
+            b = taken from from_items at right
+            if b < a
+                put give b into to_items at place
+                put give a into from_items at left
+                right = right + 1
+            else
+                put give a into to_items at place
+                put give b into from_items at right
+                left = left + 1
+            place = place + 1
+        while left < middle
+            put (taken from from_items at left) into to_items at place
+            left = left + 1
+            place = place + 1
+        while right < end
+            put (taken from from_items at right) into to_items at place
+            right = right + 1
+            place = place + 1

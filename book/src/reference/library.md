@@ -199,6 +199,7 @@ Memory that a program looks after itself, only under `unsafe`. It is for buildin
 | `taken from memory at place` | Item | Moves the value out of a place. After that there is nothing in it. |
 | `copy_at place in memory` | Item | A copy of the value in a place, which stays there. |
 | `move_items in memory from first to other by number` |  | Moves so many values to other places in the same memory, also if the old and the new places overlap. |
+| `items_of changing list` | Memory of Item | The memory of a list, for moving its items to other places. In the end each place has to have an item again. It counts only until the list changes in another way. |
 
 A **`Memory of any Item`** has `start: Handle or nothing = nothing`. Room for values of one type, side by side. Memory() has no room yet.
 

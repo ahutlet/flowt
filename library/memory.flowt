@@ -30,3 +30,8 @@ public to copy_at place: Int in memory: Memory of any Item returns Item
 # places overlap.
 public to move_items in memory: Memory of any Item from first: Int to other: Int by number: Int
     foreign flowt_memory_move
+
+# The memory of a list, for moving its items to other places. In the end each place has to
+# have an item again. It counts only until the list changes in another way.
+public to items_of changing list: List of any Item returns Memory of Item
+    foreign flowt_memory_of_list

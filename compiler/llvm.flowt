@@ -743,8 +743,8 @@ to write_ask_in step: Step about function: LowFunction in machine: Machine with 
     if item is nothing
         put "  %v{step.made} = call i1 @flowt_text_has({values})" to changing writer
         return
-    equal = helper Equals about item in changing writer
-    put "  %v{step.made} = call i1 @flowt_list_has({values}, {size_words item in machine}, ptr {equal})" to changing writer
+    call = action_call Holds about type with values in machine by changing writer
+    put "  %v{step.made} = {call}" to changing writer
 
 # Lists
 

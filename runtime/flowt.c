@@ -661,7 +661,7 @@ void *flowt_list_memory(int64_t count, int64_t size) {
 
 /* The items are lists or things too, which can go on inside each other. Stop
  * before that fills the stack. */
-static void check_depth(void) {
+void flowt_check_depth(void) {
     if ((char *)__builtin_frame_address(0) < flowt_stack_limit) {
         flowt_stop(flowt_nested_message, flowt_nested_message_length);
     }
@@ -712,57 +712,6 @@ void flowt_list_grow(List *list, int64_t size) {
     list->room = room;
 }
 
-void flowt_list_copy(List *to, const List *from, int64_t size, CopyItem *copy_item) {
-    *to = (List){NULL, from->count, from->count};
-    if (from->count == 0) {
-        return;
-    }
-    to->items = flowt_list_memory(from->count, size);
-    if (copy_item == NULL) {
-        memcpy(to->items, from->items, (size_t)(from->count * size));
-        return;
-    }
-    check_depth();
-    for (int64_t at = 0; at < from->count; at++) {
-        copy_item((char *)to->items + at * size, (const char *)from->items + at * size);
-    }
-}
-
-bool flowt_list_equal(const List *a, const List *b, int64_t size, EqualItems *equal_items) {
-    if (a->count != b->count) {
-        return false;
-    }
-    check_depth();
-    for (int64_t at = 0; at < a->count; at++) {
-        if (!equal_items((const char *)a->items + at * size, (const char *)b->items + at * size)) {
-            return false;
-        }
-    }
-    return true;
-}
-
-bool flowt_list_has(const List *list, const void *wanted, int64_t size, EqualItems *equal_items) {
-    for (int64_t at = 0; at < list->count; at++) {
-        if (equal_items((const char *)list->items + at * size, wanted)) {
-            return true;
-        }
-    }
-    return false;
-}
-
-/* Adds a list to a text the way it is written in code. */
-void flowt_list_show(Text *text, const List *list, int64_t size, ShowItem *show_item) {
-    check_depth();
-    flowt_text_add_letters(text, "[", 1);
-    for (int64_t at = 0; at < list->count; at++) {
-        if (at != 0) {
-            flowt_text_add_letters(text, ", ", 2);
-        }
-        show_item(text, (const char *)list->items + at * size);
-    }
-    flowt_text_add_letters(text, "]", 1);
-}
-
 /* Found for a key that isn't there, and what is in a field of its own memory that has
  * no value. It reads as nothing, whatever the type of
  * the value is, and no thing is larger than this. The program has one of its own, so
@@ -777,7 +726,7 @@ void flowt_apart_copy(void **to, void *const *from, int64_t size, CopyItem *copy
         *to = *from;
         return;
     }
-    check_depth();
+    flowt_check_depth();
     void *copy = flowt_list_memory(1, size);
     copy_item(copy, *from);
     *to = copy;
@@ -794,19 +743,19 @@ void *flowt_apart_own(void **field, int64_t size) {
 
 bool flowt_apart_equal(void *const *a, void *const *b, int64_t size, EqualItems *equal_items) {
     (void)size;
-    check_depth();
+    flowt_check_depth();
     return equal_items(*a, *b);
 }
 
 void flowt_apart_show(Text *text, void *const *from, int64_t size, ShowItem *show_item) {
     (void)size;
-    check_depth();
+    flowt_check_depth();
     show_item(text, *from);
 }
 
 int64_t flowt_apart_hash(void *const *from, int64_t size, HashItem *hash_item) {
     (void)size;
-    check_depth();
+    flowt_check_depth();
     return hash_item(*from);
 }
 
@@ -911,7 +860,7 @@ int64_t flowt_text_hash(const Text *text) {
 }
 
 int64_t flowt_list_hash(const List *list, int64_t size, HashItem *hash_item) {
-    check_depth();
+    flowt_check_depth();
     int64_t hash = list->count;
     for (int64_t at = 0; at < list->count; at++) {
         hash = flowt_hash_both(hash, hash_item((const char *)list->items + at * size));
@@ -1200,7 +1149,7 @@ void flowt_map_copy(Map *to, const Map *from, const MapKind *kind) {
     if (from->count == 0) {
         return;
     }
-    check_depth();
+    flowt_check_depth();
     int64_t room = 8;
     while (room < from->count) {
         room *= 2;
@@ -1346,7 +1295,7 @@ bool flowt_map_equal(const Map *a, const Map *b, const MapKind *kind) {
     if (a->count != b->count) {
         return false;
     }
-    check_depth();
+    flowt_check_depth();
     int64_t at = 0;
     const char *entry;
     while ((entry = flowt_map_next(a, &at, kind)) != NULL) {
@@ -1361,7 +1310,7 @@ bool flowt_map_equal(const Map *a, const Map *b, const MapKind *kind) {
 
 /* Adds a map or a set to a text the way it is written in code. */
 void flowt_map_show(Text *text, const Map *map, const MapKind *kind) {
-    check_depth();
+    flowt_check_depth();
     flowt_text_add_letters(text, "[", 1);
     int64_t at = 0;
     bool is_first = true;

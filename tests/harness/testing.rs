@@ -127,6 +127,32 @@ fn our_own_tests_pass() {
     assert_eq!(output.status.code(), Some(0), "{shown}");
 }
 
+/// The programs are built at the same time, and all of them want to keep the
+/// runtime when there is none yet.
+#[test]
+fn the_first_tests_of_all_can_run_together() {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("first_tests");
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    for number in 0..12 {
+        let program = format!("test \"number {number}\"\n    check {number} is {number}\n");
+        std::fs::write(folder.join(format!("t{number}.flowt")), program).unwrap();
+    }
+    for round in 0..4 {
+        let kept = folder.join(format!("kept{round}"));
+        let output = Command::new(flowt_tests::flowt())
+            .args(["test", "."])
+            .env("FLOWT_CACHE", &kept)
+            .env_remove("FLOWT_BUILT_RUNTIMES")
+            .current_dir(&folder)
+            .output()
+            .unwrap();
+        assert_eq!(String::from_utf8_lossy(&output.stderr), "");
+        assert_eq!(output.status.code(), Some(0));
+        assert_eq!(std::fs::read_dir(&kept).unwrap().count(), 2);
+    }
+}
+
 #[test]
 fn a_test_that_never_ends_is_stopped() {
     let runtimes = Path::new(env!("CARGO_TARGET_TMPDIR")).join("testing");

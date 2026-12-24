@@ -154,8 +154,9 @@ to flowt_part in kept: Text about folder: Text with tools: Tools returns Text or
 # Moves a file to where it is kept. Another build may be doing the same, so it appears there
 # all at once.
 to keep built: Text to object: Text returns nothing or fails
-    beside = "{object}-{process_number}"
-    status = run "mkdir -p {quoted (folder_of object)} 2> /dev/null && cp {quoted built} {quoted beside} 2> /dev/null && mv {quoted beside} {quoted object}"
+    # Each build has a folder of its own, also when one program makes several.
+    beside = "{object}-{last_name of (folder_of built)}"
+    status = run "mkdir -p {quoted (folder_of object)} 2> /dev/null && cp {quoted built} {quoted beside} 2> /dev/null && mv {quoted beside} {quoted object} 2> /dev/null"
     if status is not 0
         ignored = run "rm -f {quoted beside} 2> /dev/null"
         fail "It couldn't be kept."
