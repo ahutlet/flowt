@@ -271,8 +271,8 @@ impl<'a> Checker<'a> {
             let value = self.any_call(call, handles);
             let is_unused = !matches!(value.ty, Types::NOTHING | Types::UNKNOWN);
             // The error about the failure comes first.
-            if is_unused && !self.can_fail(call) {
-                self.unused_result(value.span, self.changes_something(call));
+            if is_unused && !self.can_fail(call) && !self.changes_something(call) {
+                self.unused_result(value.span, false);
             }
             let is_call = matches!(value.kind, ExpressionKind::CallValue(..));
             return is_call.then_some(StatementKind::Call(value));
@@ -291,12 +291,14 @@ impl<'a> Checker<'a> {
             // Its mistakes are reported.
             return None;
         };
+        let changes = self.changes_something(call);
         let state = &mut self.instances[instance.0 as usize];
         match state.result {
             Some(Types::NOTHING | Types::UNKNOWN) => {}
             // The error about the failure comes first.
             Some(_) if self.headers.defined(*id).can_fail => {}
-            Some(_) => self.unused_result(value.span, self.changes_something(call)),
+            Some(_) if changes => {}
+            Some(_) => self.unused_result(value.span, false),
             None => state.unused_results.push(call.span),
         }
         Some(StatementKind::Call(value))

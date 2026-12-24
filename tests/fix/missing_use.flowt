@@ -1,0 +1,6 @@
+name = answer to "Name? " otherwise ""
+print "Hi {name}"
+names = files in "." otherwise []
+print count of names > 0
+for i in 1 to 2
+    print i

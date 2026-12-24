@@ -1,0 +1,22 @@
+use text
+
+to area of width: Int by height: Int returns Int
+    return width * height
+
+to half of number: Int returns Int
+    return number // 2
+
+to sum_of left: Int with right: Int returns Int
+    return left + right
+
+parts: List of Text = []
+sizes: List of Int = []
+n = 2
+add part of "abcdef" from 0 to n - 1 to changing parts
+add area of 3 by n * 2 - 1 to changing sizes
+add half of half of 8 to changing sizes
+print sum_of 1 with half of half of half of 80
+print sum_of 1 with -half of 8
+print sum_of 1 with half of 8
+print parts
+print sizes

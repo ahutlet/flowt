@@ -908,7 +908,11 @@ impl Compiler {
             return Err(Failure::Other(format!("{path} is too large.")));
         }
         match String::from_utf8(bytes) {
-            Ok(text) => Ok(self.sources.add(SourceFile::new(path.into(), text))),
+            Ok(text) => {
+                // Some editors start a file with a mark that nobody sees.
+                let text = text.strip_prefix('\u{feff}').unwrap_or(&text).to_string();
+                Ok(self.sources.add(SourceFile::new(path.into(), text)))
+            }
             Err(error) => {
                 let at = error.utf8_error().valid_up_to();
                 // The part before the mistake is enough to show its line.

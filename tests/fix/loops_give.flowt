@@ -1,0 +1,20 @@
+use lists
+
+choice Sum
+    Number
+        amount: Int
+    Plus
+        sides: List of Sum
+
+sum = Number(amount: 0)
+for i in 1 to 3
+    sum = Plus(sides: [sum, Number(amount: i)])
+print sum
+rows: List of List of Int = []
+row: List of Int = []
+for i in 1 to 4
+    add i to changing row
+    if i % 2 is 0
+        add row to changing rows
+        row = []
+print rows

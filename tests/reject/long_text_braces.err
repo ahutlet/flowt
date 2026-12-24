@@ -16,7 +16,7 @@ Fix: write {{ and }} to show braces in text.
 E0106 tests/reject/long_text_braces.flowt line 11
         \d+
         ^^
-This \ is followed by something that has no meaning. Text can use \n for a new line, \t for a tab, \" for a quote and \\ for a backslash.
+This \ is followed by something that has no meaning. Text can use \n for a new line, \t for a tab, \r for a carriage return, \" for a quote and \\ for a backslash.
 Fix: write \\ to show a backslash.
 E0107 tests/reject/long_text_braces.flowt line 12
         {"name": "Bella"} and {1 + 1}

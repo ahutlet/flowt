@@ -1,0 +1,10 @@
+to factorial of n: Int returns Int
+    if n < 2, return 1
+    return n * factorial of n - 1
+
+to fib of n: Int returns Int
+    if n < 2, return n
+    return fib of n - 1 + (fib of n - 2)
+
+print factorial of 5
+print fib of 10

@@ -424,8 +424,7 @@ impl<'a> Checker<'a> {
                 let (block, inside) =
                     self.block(written.word, block, binding.into_iter().collect());
                 self.frame.ending = ending;
-                let can_go_on = gives == Types::NOTHING && !needs_value;
-                if !inside.leaves && !can_go_on && is_needed {
+                if !inside.leaves && needs_value && is_needed {
                     self.must_leave(written.word);
                 }
                 let after = (!inside.leaves).then(|| std::mem::take(&mut self.frame.facts));
@@ -590,8 +589,11 @@ impl<'a> Checker<'a> {
             unreachable!("the call can fail");
         };
         if !matches!(checked.value.ty, Types::NOTHING | Types::UNKNOWN) {
+            // Nothing uses the other value after "otherwise" either.
             let changes = self.changes_something(&written.value);
-            self.unused_result(written.value.span, changes);
+            if !changes || matches!(checked.instead, Instead::Value(..)) {
+                self.unused_result(written.value.span, changes);
+            }
         }
         Some(StatementKind::Call(value))
     }

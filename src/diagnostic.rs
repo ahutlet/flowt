@@ -120,6 +120,8 @@ codes! {
     E0143,
     /// A `test` or a `check` that is written wrongly, or in the wrong place.
     E0144,
+    /// A function that calls itself with the same values, with math after that.
+    E0145,
     /// Part of Flowt, but not built yet.
     E0199,
 

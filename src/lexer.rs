@@ -821,6 +821,7 @@ impl<'a> Lexer<'a> {
         match escaped {
             Some('n') => Ok('\n'),
             Some('t') => Ok('\t'),
+            Some('r') => Ok('\r'),
             Some('"') => Ok('"'),
             Some('\\') => Ok('\\'),
             Some('{') => self.error(
@@ -831,7 +832,7 @@ impl<'a> Lexer<'a> {
                 Diagnostic::new(
                     Code::E0106,
                     self.span(start),
-                    "This \\ is followed by something that has no meaning. Text can use \\n for a new line, \\t for a tab, \\\" for a quote and \\\\ for a backslash.",
+                    "This \\ is followed by something that has no meaning. Text can use \\n for a new line, \\t for a tab, \\r for a carriage return, \\\" for a quote and \\\\ for a backslash.",
                 )
                 .fix("write \\\\ to show a backslash."),
             ),

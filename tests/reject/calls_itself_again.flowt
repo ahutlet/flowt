@@ -1,0 +1,21 @@
+# error: E0145 line 7
+# error: E0145 line 11
+# Math at the end of a call belongs to the whole call, so these would never end.
+use input
+to factorial of n: Int returns Int
+    if n < 2, return 1
+    return n * factorial of n - 1
+
+to power of base: Int by n: Int returns Int
+    if n is 0, return 1
+    return power of base by n - 1 * base
+
+# These are right. The last one reads another line each time.
+to total of n: Int with sum: Int returns Int
+    if n is 0, return sum
+    return total of (n - 1) with (sum + n)
+to lines_left of mark: Text returns Int
+    line = next_line otherwise return 0
+    if line is mark, return 0
+    return (lines_left of mark) + 1
+print factorial of 3

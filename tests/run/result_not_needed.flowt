@@ -1,0 +1,23 @@
+# A call that changes something can stand alone, also if it returns something.
+to next changing number: Int returns Int or fails
+    number = number + 1
+    if number > 3, fail "There are no more."
+    return number
+
+to put word: Text into changing words: List of Text returns Text
+    add copy of word to changing words
+    return "{word} is in"
+
+number = 1
+next changing number otherwise fail
+print number
+words: List of Text = []
+put "a" into changing words
+for i in 1 to 3
+    put "b{i}" into changing words
+print words
+for i in 1 to 3
+    next changing number otherwise
+        print problem
+        break
+print number

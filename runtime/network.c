@@ -22,6 +22,8 @@ enum {
     MOST_CONNECTIONS = 512,
     MOST_ADDRESSES = 8,
     SECONDS_TO_WAIT = 30,
+    /* Bytes of a body in each second. */
+    SLOWEST_BODY = 16 << 10,
     CONNECTION_STACK = 256 << 10,
 };
 
@@ -181,8 +183,82 @@ static bool header_has(const char *head, size_t length, const char *name, const 
     return false;
 }
 
-/* The length that a message says its body has: 0 without one, and -1 if it
- * can't be read or is over the limit. */
+/* What a name or a method can be made of. */
+static bool is_token(char letter) {
+    return (letter >= 'a' && letter <= 'z') || (letter >= 'A' && letter <= 'Z') ||
+           (letter >= '0' && letter <= '9') ||
+           (letter != '\0' && strchr("!#$%&'*+-.^_`|~", letter) != NULL);
+}
+
+/* Whether the first line of a request is "GET /page HTTP/1.1". */
+static bool is_request_line(const char *line, size_t length) {
+    size_t at = 0;
+    while (at < length && is_token(line[at])) {
+        at++;
+    }
+    if (at == 0 || at == length || line[at] != ' ') {
+        return false;
+    }
+    const char *place = line + at + 1;
+    size_t left = length - at - 1;
+    bool is_whole = left > 8 && (memcmp(place, "http://", 7) == 0 || memcmp(place, "https://", 8) == 0);
+    size_t end = 0;
+    while (end < left && place[end] != ' ') {
+        end++;
+    }
+    static const char version[] = " HTTP/1.";
+    size_t size = sizeof version - 1;
+    return left > 0 && (place[0] == '/' || is_whole) && left - end == size + 1 &&
+           memcmp(place + end, version, size) == 0 &&
+           (place[left - 1] == '0' || place[left - 1] == '1');
+}
+
+/* Whether every line before the body is one that all programs read in the same
+ * way. Otherwise one of them could see two requests where another sees one. */
+static bool is_plain_head(const char *head, size_t length) {
+    size_t start = 0;
+    bool is_first = true;
+    bool has_length = false;
+    while (start < length) {
+        size_t end = start;
+        while (end < length && head[end] != '\r' && head[end] != '\n' && head[end] != '\0') {
+            end++;
+        }
+        if (end + 1 >= length || head[end] != '\r' || head[end + 1] != '\n') {
+            return false;
+        }
+        if (end == start) {
+            /* The empty line at the end. */
+            return !is_first && end + 2 == length;
+        }
+        if (is_first) {
+            if (!is_request_line(head, end)) {
+                return false;
+            }
+        } else {
+            size_t name = start;
+            while (name < end && is_token(head[name])) {
+                name++;
+            }
+            if (name == start || name == end || head[name] != ':') {
+                return false;
+            }
+            size_t size;
+            if (find_header(head + start, end - start + 1, "content-length:", &size) != NULL) {
+                if (has_length) {
+                    return false;
+                }
+                has_length = true;
+            }
+        }
+        is_first = false;
+        start = end + 2;
+    }
+    return false;
+}
+
+/* The length that a message says its body has: 0 without one, -1 if it can't be
+ * read, and -2 if it is over the limit. */
 static int64_t body_length(const char *head, size_t length, int64_t most) {
     size_t size;
     const char *value = find_header(head, length, "content-length:", &size);
@@ -191,12 +267,12 @@ static int64_t body_length(const char *head, size_t length, int64_t most) {
     }
     int64_t number = 0;
     for (size_t at = 0; at < size; at++) {
-        if (value[at] < '0' || value[at] > '9' || number > most) {
+        if (value[at] < '0' || value[at] > '9') {
             return -1;
         }
-        number = number * 10 + (value[at] - '0');
+        number = number > most ? number : number * 10 + (value[at] - '0');
     }
-    return size == 0 || number > most ? -1 : number;
+    return size == 0 ? -1 : number > most ? -2 : number;
 }
 
 /* Serving */
@@ -213,12 +289,24 @@ static void refuse_request(int socket, const char *status) {
     }
 }
 
-/* Reads one whole request. Refuses what this server can't deal with. */
+static double now_in_seconds(void) {
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (double)now.tv_sec + (double)now.tv_nsec / 1e9;
+}
+
+/* Reads one whole request. Refuses what this server can't deal with, and those
+ * who send so slowly that they only take up a place. */
 static bool read_request(Connection *connection) {
     Bytes *input = &connection->input;
     int socket = connection->socket;
     size_t head;
+    double start = input->length > 0 ? now_in_seconds() : 0;
     while ((head = find_head(input)) == 0) {
+        if (start != 0 && now_in_seconds() - start > SECONDS_TO_WAIT) {
+            refuse_request(socket, "408 Request Timeout");
+            return false;
+        }
         if (input->length > MOST_HEAD) {
             refuse_request(socket, "431 Request Header Fields Too Large");
             return false;
@@ -226,6 +314,11 @@ static bool read_request(Connection *connection) {
         if (!receive(socket, input)) {
             return false;
         }
+        start = start == 0 ? now_in_seconds() : start;
+    }
+    if (!is_plain_head(input->letters, head)) {
+        refuse_request(socket, "400 Bad Request");
+        return false;
     }
     int64_t body = body_length(input->letters, head, MOST_BODY);
     size_t size;
@@ -234,7 +327,7 @@ static bool read_request(Connection *connection) {
         return false;
     }
     if (body < 0) {
-        refuse_request(socket, "413 Content Too Large");
+        refuse_request(socket, body == -1 ? "400 Bad Request" : "413 Content Too Large");
         return false;
     }
     size_t end = head + (size_t)body;
@@ -242,7 +335,13 @@ static bool read_request(Connection *connection) {
         const char *go_on = "HTTP/1.1 100 Continue\r\n\r\n";
         send_all(socket, go_on, strlen(go_on));
     }
+    double limit = SECONDS_TO_WAIT + (double)body / SLOWEST_BODY;
+    start = now_in_seconds();
     while (input->length < end) {
+        if (now_in_seconds() - start > limit) {
+            refuse_request(socket, "408 Request Timeout");
+            return false;
+        }
         if (!receive(socket, input)) {
             return false;
         }

@@ -55,6 +55,21 @@ impl<'a> Checker<'a> {
         else {
             return self.expression(value);
         };
+        if let ast::ExpressionKind::Shape(name) = &right.kind
+            && matches!(compare, Compare::Is | Compare::IsNot)
+            && self.can_fail(left)
+        {
+            let left = self.has_to_work(left);
+            let asked = self.has_shape(value.span, left, &[name]);
+            return match compare {
+                Compare::Is => asked,
+                _ => Expression {
+                    ty: Types::BOOL,
+                    span: value.span,
+                    kind: ExpressionKind::Not(Box::new(asked)),
+                },
+            };
+        }
         let (left, right) = match (self.can_fail(left), self.can_fail(right)) {
             (true, true) => (self.has_to_work(left), self.has_to_work(right)),
             (true, false) if !is_special(right) => {

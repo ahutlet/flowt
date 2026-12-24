@@ -1,6 +1,5 @@
-# error: E0220 line 7
-# error: E0231 line 10
-# error: E0217 line 13
+# error: E0220 line 6
+# error: E0231 line 9
 use text
 use time
 
@@ -11,4 +10,5 @@ thing Time
     hour: Int
 
 now = 3
+if now < 5, print "early"
 print length of "a"

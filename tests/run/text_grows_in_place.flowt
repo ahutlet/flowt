@@ -1,0 +1,53 @@
+# Adding to a text costs the same wherever it is.
+use text
+
+thing Page
+    title: Text
+    body: Text = ""
+    note: Text or nothing = nothing
+
+thing Book
+    pages: List of Page
+    name: Text
+
+to shout word: Text returns Text
+    return "{word}!"
+
+page = Page(title: "ab")
+for i in 1 to 300000
+    page.body = "{page.body}{i % 10}{page.title}"
+print length of page.body
+print part of page.body from 0 to 11
+
+lines = ["", ""]
+for i in 1 to 300000
+    lines[i % 2] = "{lines[i % 2]}x"
+    lines[0] = "{lines[0]}y"
+print length of lines[0]
+print length of lines[1]
+
+book = Book(pages: [Page(title: "one")], name: "n")
+for i in 1 to 100000
+    book.pages[0].body = "{book.pages[0].body}{book.name}{shout book.name}"
+print length of book.pages[0].body
+
+# Where the text itself is added, or something in the same place.
+page = Page(title: "t", body: "abc")
+page.body = "{page.body}{page.body}"
+print page.body
+page.body = "{page.body}-{shout page.body}"
+print page.body
+lines = ["a", "b"]
+i = 0
+lines[i] = "{lines[i]}{lines[1]}{lines[0]}"
+print lines
+page.note = "n"
+if page.note is not nothing
+    page.note = "{page.note}, {page.title}{page.note otherwise ""}"
+print page
+name = "x"
+name = "{name}{shout name}{name}"
+print name
+list = [Page(title: "q", body: "1")]
+list[0].body = "{list[0].body}{list[0].title}{count of list}"
+print list[0].body

@@ -1,0 +1,15 @@
+choice Command
+    Go
+        steps: Int
+    Help
+
+to command_from steps: Int returns Command or fails
+    if steps < 0, fail "no"
+    if steps is 0, return Help
+    return Go(steps: steps)
+
+test "shapes"
+    check command_from 3 is Go(steps: 3)
+    check command_from 0 is Help
+    check command_from 3 is not Help
+    check command_from -1 fails with "no"

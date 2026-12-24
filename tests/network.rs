@@ -197,12 +197,29 @@ fn visit_farm(test: &str, sanitizer: Option<&str>) {
             b"POST / HTTP/1.1\r\nContent-Length: 999999999\r\n\r\n",
             "413",
         ),
-        (b"POST / HTTP/1.1\r\nContent-Length: -1\r\n\r\n", "413"),
+        (b"POST / HTTP/1.1\r\nContent-Length: -1\r\n\r\n", "400"),
+        (b"POST / HTTP/1.1\r\nContent-Length: five\r\n\r\n", "400"),
         (
             b"POST / HTTP/1.1\r\nContent-Length: 99999999999999999999999\r\n\r\n",
             "413",
         ),
-        (b"POST / HTTP/1.1\r\nContent-Length: \r\n\r\n", "413"),
+        (b"POST / HTTP/1.1\r\nContent-Length: \r\n\r\n", "400"),
+        // Another program in front of this one could read these in another way,
+        // and then one request could hide a second one.
+        (b"POST / HTTP/1.1\r\nContent-Length : 4\r\n\r\nabcd", "400"),
+        (
+            b"POST / HTTP/1.1\r\nContent-Length: 0\r\nContent-Length: 4\r\n\r\nabcd",
+            "400",
+        ),
+        (b"GET / HTTP/1.1\r\nX: a\r\n b\r\n\r\n", "400"),
+        (b"GET / HTTP/1.1\r\nno colon\r\n\r\n", "400"),
+        (b"GET / HTTP/1.1\r\nX: a\rY: b\r\n\r\n", "400"),
+        (b"GET / HTTP/1.1\r\nX: a\nY: b\r\n\r\n", "400"),
+        (b"GET hens HTTP/1.1\r\n\r\n", "400"),
+        (b"GET  / HTTP/1.1\r\n\r\n", "400"),
+        (b"GET / / HTTP/1.1\r\n\r\n", "400"),
+        (b"GET / HTTP/2.0\r\n\r\n", "400"),
+        (b"GET\t/ HTTP/1.1\r\n\r\n", "400"),
     ] {
         let answer = site.send(request);
         let shown = String::from_utf8_lossy(request);
@@ -211,6 +228,12 @@ fn visit_farm(test: &str, sanitizer: Option<&str>) {
             "{shown}: {answer}"
         );
     }
+    // The whole address, which is how it is asked through another computer.
+    let whole = site.send(b"GET http://a:80/nowhere HTTP/1.1\r\nConnection: close\r\n\r\n");
+    assert!(
+        whole.contains("/nowhere") && !whole.contains("http"),
+        "{whole}"
+    );
     let long = format!("GET / HTTP/1.1\r\nX: {}", "a".repeat(100 << 10));
     assert!(site.send(long.as_bytes()).starts_with("HTTP/1.1 431 "));
     // What isn't a request at all.

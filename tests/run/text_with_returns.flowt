@@ -1,0 +1,8 @@
+use text
+
+page = "a,b\r\nc,d\r\n"
+print length of page
+print count of (lines of page)
+print unicode of "\r"
+print "x\ry" is in page
+print replace "\r\n" with "|" in page

@@ -123,6 +123,15 @@ impl Header {
         self.first_connector().is_none()
     }
 
+    /// The same for a name that nothing else can have. What the library brings
+    /// makes way for the names of a program.
+    pub fn keeps_name(&self, sources: &Sources) -> bool {
+        self.owns_name()
+            && !self
+                .span
+                .is_some_and(|span| sources.file(span.file).is_library)
+    }
+
     /// The name as errors show it. `Int` alone would look like the type.
     pub fn shown(&self) -> String {
         match self.name.starts_with(char::is_uppercase) {
@@ -565,7 +574,7 @@ impl Headers {
         }
         scope.uses = uses;
         self.scopes.insert(file, scope);
-        self.check_parameters(file, &mut errors);
+        self.check_parameters(file, sources, &mut errors);
         errors
     }
 
@@ -581,14 +590,14 @@ impl Headers {
 
     /// Parameters can't take the name of a function that keeps its name, and
     /// that is only known once every header is read.
-    fn check_parameters(&self, file: FileId, errors: &mut Vec<Diagnostic>) {
+    fn check_parameters(&self, file: FileId, sources: &Sources, errors: &mut Vec<Diagnostic>) {
         let is_own = |header: &&Rc<Header>| header.span.is_some_and(|span| span.file == file);
         for header in self.headers.iter().filter(is_own) {
             for parameter in &header.parameters {
                 let is_function = (parameter.written_type.as_ref())
                     .is_some_and(|ty| matches!(ty.kind, TypeNameKind::Function(_)));
                 let taken = (self.get(&parameter.name, file))
-                    .is_some_and(|header| header.owns_name() || is_function);
+                    .is_some_and(|header| header.keeps_name(sources) || is_function);
                 if let Some(span) = parameter.span.filter(|_| taken) {
                     errors.push(name_taken(&parameter.name, span));
                 }

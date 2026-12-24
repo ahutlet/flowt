@@ -1,0 +1,7 @@
+# error: E0210 line 5
+# error: E0210 line 6
+# error: E0210 line 7
+x = 9
+if x is 5 or 6, print "a"
+if x is 5 or x is 7 or 8, print "b"
+if x > 5 or 6, print "c"

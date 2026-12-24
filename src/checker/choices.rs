@@ -92,6 +92,16 @@ impl<'a> Checker<'a> {
         names: &[&ast::Name],
     ) -> Expression {
         let value = self.expression(value);
+        self.has_shape(span, value, names)
+    }
+
+    /// The same for a value that is typed already.
+    pub(super) fn has_shape(
+        &mut self,
+        span: Span,
+        value: Expression,
+        names: &[&ast::Name],
+    ) -> Expression {
         let value = self.present(value);
         let shapes = self.types.shapes(value.ty);
         if shapes.is_empty() {

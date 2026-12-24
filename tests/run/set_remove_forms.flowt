@@ -1,0 +1,8 @@
+groups: Set of List of Int = []
+add [1, 2] to changing groups
+add [3] to changing groups
+add [4] to changing groups
+remove [1, 2] from changing groups
+gone = [3]
+remove (gone) from changing groups
+print groups

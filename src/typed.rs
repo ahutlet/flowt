@@ -270,15 +270,6 @@ pub enum Piece {
     Rounded(Expression, u8),
 }
 
-impl Piece {
-    fn uses(&self, local: Local) -> bool {
-        match self {
-            Piece::Letters(_) => false,
-            Piece::Value(value) | Piece::Rounded(value, _) => value.uses(local),
-        }
-    }
-}
-
 impl Expression {
     /// Whether this is the same name, number or part as another one. It only
     /// says yes if that is easy to see.
@@ -294,6 +285,9 @@ impl Expression {
                 one.is_same(other) && at.is_same(other_at)
             }
             (ExpressionKind::Inside(one), ExpressionKind::Inside(other)) => one.is_same(other),
+            (ExpressionKind::Math(math, a, b), ExpressionKind::Math(other, c, d)) => {
+                math == other && a.is_same(c) && b.is_same(d)
+            }
             _ => false,
         }
     }
@@ -352,64 +346,59 @@ impl Expression {
         self.is_quiet().then(|| find(self, map, key)).flatten()
     }
 
-    /// Whether working this out can use what is in a name.
-    fn uses(&self, local: Local) -> bool {
-        use ExpressionKind::*;
-        let any = |parts: &[Piece]| parts.iter().any(|piece| piece.uses(local));
-        match &self.kind {
-            Local(other) | HandOver(other) => *other == local,
-            Whole(_) | Decimal(_) | Bool(_) | Function(_) | IsTest(_) | Nothing | Unknown => false,
-            Text(pieces) => any(pieces),
-            Convert(inner)
-            | Negate(inner)
-            | Not(inner)
-            | Copy(inner)
-            | Give(inner)
-            | BuiltIn(_, inner)
-            | Remove(inner)
-            | Field(inner, _)
-            | There(inner)
-            | Inside(inner)
-            | IsThere(inner)
-            | IsShape(inner, _) => inner.uses(local),
-            Math(_, left, right)
-            | Compare(_, left, right)
-            | IsIn(left, right)
-            | And(left, right)
-            | Or(left, right)
-            | Item(left, right)
-            | Entry(left, right) => left.uses(local) || right.uses(local),
-            List(items) | Set(items) => items.iter().any(|item| item.uses(local)),
-            Map(entries) => {
-                (entries.iter()).any(|(key, value)| key.uses(local) || value.uses(local))
-            }
-            Thing(fields) | Shape(_, fields) => fields.iter().any(|(_, value)| value.uses(local)),
-            Call(_, arguments) => arguments.iter().any(|argument| argument.value.uses(local)),
-            CallValue(function, arguments) => {
-                let mut values = arguments.iter().map(|argument| &argument.value);
-                function.uses(local) || values.any(|value| value.uses(local))
-            }
-            Otherwise(otherwise) => {
-                otherwise.value.uses(local)
-                    || match &otherwise.instead {
-                        Instead::Value(_, value) => value.uses(local),
-                        Instead::Block(_) => true,
-                    }
-            }
-        }
-    }
-
-    /// What is added, if this is the text in a name with more after it.
-    pub fn added_to(&self, local: Local) -> Option<&[Piece]> {
+    /// What is added, if this is the text in a place with more after it. What is
+    /// added is worked out first, so only something that is still in the same place
+    /// would get in the way.
+    pub fn added_to(&self, place: &Expression) -> Option<&[Piece]> {
         let ExpressionKind::Text(pieces) = &self.kind else {
             return None;
         };
         let (Piece::Value(first), added) = pieces.split_first()? else {
             return None;
         };
-        let is_same = matches!(first.kind, ExpressionKind::Local(other) if other == local);
-        let uses_it = added.iter().any(|piece| piece.uses(local));
-        (is_same && !uses_it).then_some(added)
+        let gets_in_the_way = |piece: &Piece| match piece {
+            Piece::Letters(_) => false,
+            Piece::Value(value) | Piece::Rounded(value, _) => value.may_overlap(place),
+        };
+        (first.is_same(place) && !added.iter().any(gets_in_the_way)).then_some(added)
+    }
+
+    /// Whether this may lead into a place, or to something around it. A new value
+    /// never does.
+    fn may_overlap(&self, place: &Expression) -> bool {
+        match (&self.kind, self.is_place()) {
+            (ExpressionKind::There(inner), _) => inner.may_overlap(place),
+            (ExpressionKind::Otherwise(_), _) => true,
+            (_, true) => {
+                let (mine, other) = (self.path(), place.path());
+                let (Some(mine), Some(other)) = (mine, other) else {
+                    return true;
+                };
+                // Two items of a list may be the same one, and two fields aren't.
+                mine.iter().zip(&other).all(|(a, b)| match (a, b) {
+                    (Some(a), Some(b)) => a == b,
+                    _ => true,
+                })
+            }
+            _ => false,
+        }
+    }
+
+    /// The name that a place is in, and the fields on the way from there. An item
+    /// or an entry has no number.
+    fn path(&self) -> Option<Vec<Option<u32>>> {
+        let step = |inner: &Expression, step| {
+            let mut path = inner.path()?;
+            path.push(step);
+            Some(path)
+        };
+        match &self.kind {
+            ExpressionKind::Local(local) => Some(vec![Some(local.0)]),
+            ExpressionKind::Field(inner, field) => step(inner, Some(*field)),
+            ExpressionKind::Item(inner, _) | ExpressionKind::Entry(inner, _) => step(inner, None),
+            ExpressionKind::Inside(inner) => inner.path(),
+            _ => None,
+        }
     }
 
     /// Whether it is an existing value, or part of one, and not a new one.

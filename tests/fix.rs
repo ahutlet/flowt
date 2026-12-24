@@ -117,3 +117,34 @@ fn fix_repairs_what_agents_forget() {
     eprintln!("{repaired} of {} work again", programs.len());
     assert!(repaired > programs.len() / 2, "only {repaired} work again");
 }
+
+/// Programs in `tests/fix`, each with what `flowt fix` makes of it.
+#[test]
+fn fix_writes_what_is_meant() {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("written");
+    let _ = fs::remove_dir_all(&folder);
+    fs::create_dir_all(&folder).unwrap();
+    let mut wrong = String::new();
+    for entry in fs::read_dir(root().join("tests/fix")).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_none_or(|end| end != "flowt") {
+            continue;
+        }
+        let name = path.file_name().unwrap();
+        let copy = folder.join(name);
+        fs::copy(&path, &copy).unwrap();
+        let fixed = Command::new(env!("CARGO_BIN_EXE_flowt"))
+            .arg("fix")
+            .arg(name)
+            .current_dir(&folder)
+            .output()
+            .unwrap();
+        let new = fs::read_to_string(&copy).unwrap();
+        let expected = fs::read_to_string(path.with_extension("fixed")).unwrap();
+        if new != expected || !fixed.status.success() {
+            let errors = String::from_utf8_lossy(&fixed.stderr);
+            wrong += &format!("== {}\n{new}\n{errors}\n", path.display());
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong}");
+}

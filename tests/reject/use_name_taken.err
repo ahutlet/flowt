@@ -1,15 +1,10 @@
-E0220 tests/reject/use_name_taken.flowt line 7
+E0220 tests/reject/use_name_taken.flowt line 6
     to lines of page
        ^^^^^
 "use text" already has a function called lines.
 Fix: give this one another name.
-E0231 tests/reject/use_name_taken.flowt line 10
+E0231 tests/reject/use_name_taken.flowt line 9
     thing Time
           ^^^^
 "use time" already has a thing called Time.
 Fix: give this one another name.
-E0217 tests/reject/use_name_taken.flowt line 13
-    now = 3
-    ^^^
-now is a function, so a value can't have that name.
-Fix: pick another name.

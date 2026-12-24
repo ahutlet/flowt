@@ -365,9 +365,18 @@ to headers_in lines: List of Text returns Map of Text to Text
             headers[name] = trimmed of (rest of line from (colon + 1))
     return headers
 
+# "http://farm.ca/hens" asks for the same as "/hens".
+to without_site address: Text returns Text
+    if starts address with "/", return copy of address
+    path = ""
+    for i, part in parts of address by "/"
+        if i > 2, path = "{path}/{part}"
+    if path is "", return "/"
+    return path
+
 to request_in incoming: Incoming returns Request
     lines = lines of incoming.head
-    path = word_at 1 in lines[0]
+    path = without_site (word_at 1 in lines[0])
     query: Map of Text to Text = []
     mark = place of "?" in path
     if mark is not nothing

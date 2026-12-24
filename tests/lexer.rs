@@ -114,6 +114,8 @@ fn files() -> Vec<(String, String)> {
     for path in &paths {
         // The library function that reads a file refuses what isn't text.
         if let Ok(text) = String::from_utf8(fs::read(path).unwrap()) {
+            // Both compilers leave out this mark before they look at a file.
+            let text = text.trim_start_matches('\u{feff}').to_string();
             let name = path.strip_prefix(root()).unwrap().to_str().unwrap();
             files.push((name.to_string(), text));
         }

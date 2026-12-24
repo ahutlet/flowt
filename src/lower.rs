@@ -274,6 +274,8 @@ enum How {
     /// What is in a name still belongs to it. This slot says whether the value
     /// is a new one instead.
     Lend(Slot),
+    /// As a new value that nothing needs, so it goes right away.
+    Drop,
 }
 
 struct Lowering<'a> {
@@ -578,7 +580,12 @@ impl<'a> Lowering<'a> {
                 id, local, value, ..
             } => {
                 let slot = self.slot_of(*local);
-                if let Some(added) = value.added_to(*local) {
+                let place = typed::Expression {
+                    kind: ExpressionKind::Local(*local),
+                    ty: value.ty,
+                    span: value.span,
+                };
+                if let Some(added) = value.added_to(&place) {
                     // Copying the whole text each time would take ever longer.
                     let mut temporaries = Vec::new();
                     let pieces = self.pieces(added, &mut temporaries);
@@ -591,7 +598,13 @@ impl<'a> Lowering<'a> {
             StatementKind::StoreInto { id, place, value } => {
                 let mut temporaries = Vec::new();
                 let (slot, steps) = self.steps(place, &mut temporaries);
-                self.replace(*id, value, |lowering| lowering.reach(slot, steps));
+                if let Some(added) = value.added_to(place) {
+                    let pieces = self.pieces(added, &mut temporaries);
+                    let to = self.reach(slot, steps);
+                    self.push(Instruction::TextAdd { to, pieces });
+                } else {
+                    self.replace(*id, value, |lowering| lowering.reach(slot, steps));
+                }
                 self.done(temporaries);
             }
             StatementKind::StoreEntry { map, key, value } => {
@@ -794,6 +807,12 @@ impl<'a> Lowering<'a> {
                 self.current = self.new_block();
             }
             StatementKind::Call(call) => match &call.kind {
+                ExpressionKind::Otherwise(otherwise) if otherwise.value.ty != Types::NOTHING => {
+                    // Nothing needs what it returns.
+                    let slot = self.temporary(otherwise.value.ty);
+                    self.otherwise(Some(slot), otherwise, How::Drop);
+                    self.moved_out(slot);
+                }
                 ExpressionKind::Otherwise(otherwise) => self.otherwise(None, otherwise, How::New),
                 ExpressionKind::Remove(item) => {
                     let mut temporaries = Vec::new();
@@ -801,6 +820,12 @@ impl<'a> Lowering<'a> {
                     self.free(item);
                     self.push(Instruction::ListClose { list, item });
                     self.done(temporaries);
+                }
+                _ if call.ty != Types::NOTHING && !self.types.is_single(call.ty) => {
+                    let slot = self.temporary(call.ty);
+                    self.call(call, vec![slot], false);
+                    self.free(slot);
+                    self.moved_out(slot);
                 }
                 _ => {
                     self.call(call, Vec::new(), false);
@@ -1648,6 +1673,9 @@ impl<'a> Lowering<'a> {
                 self.push(Instruction::Root { to, ty, from });
                 Operand::Value(to)
             }
+            ExpressionKind::BuiltIn(function, list) if is_written_out(list) => {
+                self.over_items(*function, list, ty, expression.span)
+            }
             ExpressionKind::BuiltIn(function, list) => {
                 let mut temporaries = Vec::new();
                 let slot = self.borrow(list, &mut temporaries);
@@ -1772,6 +1800,9 @@ impl<'a> Lowering<'a> {
             });
             self.current = there;
             self.lent(how, false);
+            if let (How::Drop, Some(slot)) = (how, to) {
+                self.free(slot);
+            }
         } else {
             let to = to.expect("a value that may be missing has a place to go");
             let inner = self.types.present(value.ty);
@@ -1966,6 +1997,73 @@ impl<'a> Lowering<'a> {
     }
 
     // Built-in functions on lists
+
+    /// The same as `over_list` for a list that is written out, such as
+    /// `smallest of [a, b]`. That needs no list.
+    fn over_items(
+        &mut self,
+        function: BuiltIn,
+        list: &typed::Expression,
+        ty: TypeId,
+        span: Span,
+    ) -> Operand {
+        let ExpressionKind::List(items) = &list.kind else {
+            unreachable!("the caller checked");
+        };
+        let item_ty = items[0].ty;
+        // All of them are worked out before the math starts, as in a list.
+        let mut slots = Vec::new();
+        for item in items {
+            let value = self.expression(item);
+            let to = self.temporary(item_ty);
+            self.push(Instruction::Store { to, value });
+            slots.push(to);
+        }
+        let count = Operand::Whole(items.len() as i128);
+        if function == BuiltIn::Count {
+            slots.into_iter().for_each(|slot| self.moved_out(slot));
+            return count;
+        }
+        let adds = matches!(function, BuiltIn::Sum | BuiltIn::Average);
+        let result = self.temporary(ty);
+        let mut first = self.load(slots[0]);
+        if adds && item_ty != ty {
+            first = self.convert(first, item_ty, ty, span);
+        }
+        if adds && self.types.is_decimal(ty) {
+            // The sum of a list starts at 0.0, which matters for -0.0.
+            first = self.decimal_math(Math::Add, ty, Operand::Decimal(0.0), first);
+        }
+        let to = result;
+        self.push(Instruction::Store { to, value: first });
+        for slot in &slots[1..] {
+            let mut value = self.load(*slot);
+            let so_far = self.load(result);
+            let next = self.new_block();
+            if adds {
+                if item_ty != ty {
+                    value = self.convert(value, item_ty, ty, span);
+                }
+                value = match self.types.is_whole(ty) {
+                    true => self.whole_math(Math::Add, ty, so_far, value, span),
+                    false => self.decimal_math(Math::Add, ty, so_far, value),
+                };
+            } else {
+                self.keep_better(function, ty, so_far, value, next);
+            }
+            self.push(Instruction::Store { to, value });
+            self.end(End::Jump(next));
+            self.current = next;
+        }
+        let mut value = self.load(result);
+        self.moved_out(result);
+        slots.into_iter().for_each(|slot| self.moved_out(slot));
+        if function == BuiltIn::Average {
+            let count = self.convert(count, Types::INT, ty, span);
+            value = self.decimal_math(Math::Divide, ty, value, count);
+        }
+        value
+    }
 
     fn over_list(&mut self, function: BuiltIn, list: Slot, ty: TypeId, span: Span) -> Operand {
         let count = self.count(list);
@@ -2280,6 +2378,12 @@ fn root(value: &typed::Expression) -> Option<Local> {
         | ExpressionKind::Inside(inner) => root(inner),
         _ => None,
     }
+}
+
+/// Whether this is a list of numbers that are all written out, and not many.
+fn is_written_out(list: &typed::Expression) -> bool {
+    const MOST: usize = 8;
+    matches!(&list.kind, ExpressionKind::List(items) if (1..=MOST).contains(&items.len()))
 }
 
 /// Whether this is a function that looks at a value of any type. The others only

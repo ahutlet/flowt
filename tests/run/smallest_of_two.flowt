@@ -1,0 +1,20 @@
+# Between numbers that are written out, no list is made.
+to lower_of left: Int with right: Int returns Int
+    return smallest of [left, right]
+
+print lower_of 3 with 5
+print largest of [2.5, 1.5, 9.25]
+print sum of [1, 2, 3]
+print average of [1, 2]
+small: UInt8 = 200
+print largest of [small, 7]
+print smallest of [lower_of 4 with 2, 3 * 5, 1 + 1]
+nan = 0.0 / 0.0
+print smallest of [1.0, nan]
+print largest of [nan, 1.0]
+total = 0
+for i in 1 to 50000000
+    total = total + smallest of [i, 25000000]
+print total
+print sum of [200, 100]
+print count of [1, 2]

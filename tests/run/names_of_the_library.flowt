@@ -1,0 +1,15 @@
+# What the library calls something can still be a name of the program's own.
+use lists
+use text
+
+to first_of starts: List of Int with repeated: Int returns Int
+    return starts[0] * repeated
+
+order = 3
+if order < 5, print "early"
+print first_of [4, 5] with order
+for ends in ["a", "b"]
+    print ends
+print repeated "ab" by 2
+sort = [2, 1]
+print sorted of sort

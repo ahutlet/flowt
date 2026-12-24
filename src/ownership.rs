@@ -56,6 +56,7 @@ pub fn check(body: &Body, types: &Types, sources: &Sources) -> (Frees, Vec<Diagn
         after: None,
         around: None,
         leaving: "return",
+        refilled: Vec::new(),
     };
     let taken = body.parameters.iter().filter(|p| p.mode == Mode::Take);
     let open = OpenBlock {
@@ -226,6 +227,8 @@ struct Checker<'a> {
     around: Option<Span>,
     /// How this line leaves the function: "return" or "fail".
     leaving: &'static str,
+    /// Names that this line or the one after it gives a new value.
+    refilled: Vec<Local>,
 }
 
 impl<'a> Checker<'a> {
@@ -234,7 +237,16 @@ impl<'a> Checker<'a> {
     /// `keeps` are the names that move to the block around this one.
     fn block(&mut self, block: &Block, open: OpenBlock, keeps: &[Local]) {
         self.open.push(open);
-        for statement in &block.statements {
+        for (at, statement) in block.statements.iter().enumerate() {
+            let next = block
+                .statements
+                .get(at..at + 2)
+                .unwrap_or(&block.statements[at..]);
+            let stored = next.iter().filter_map(|statement| match &statement.kind {
+                StatementKind::Store { local, .. } => Some(*local),
+                _ => None,
+            });
+            self.refilled = stored.collect();
             self.statement(statement);
         }
         let open = self.open.last_mut().expect("pushed above");
@@ -1165,7 +1177,7 @@ impl<'a> Checker<'a> {
         !place.is_in_list()
             && self.after.is_none()
             && self.is_own(place.local)
-            && !self.is_outside_loop(place.local)
+            && (!self.is_outside_loop(place.local) || self.refilled.contains(&place.local))
             && !self.is_in_use(place)
             && self.loop_through(place).is_none()
     }

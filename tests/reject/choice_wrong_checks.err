@@ -11,6 +11,7 @@ E0210 tests/reject/choice_wrong_checks.flowt line 17
     if payment is Cash or Unpaid, print 1
                           ^^^^^^
 "or" works on true and false, but this is a Payment.
+Fix: write "payment is Unpaid".
 E0208 tests/reject/choice_wrong_checks.flowt line 18
     print payment < Cash
           ^^^^^^^

@@ -53,7 +53,10 @@ impl State {
     fn follows(&self, before: &State, error: &Diagnostic, edit: &Edit) -> bool {
         // These can uncover other mistakes, but not make new ones.
         let is_harmless = matches!(edit, Edit::Use(_) | Edit::Rename(..));
-        self.count(error) < before.count(error)
+        // Of several calls inside each other the innermost gets its parentheses
+        // first, and then the same error is about the one around it.
+        let is_inner = error.code == Code::E0124 && self.count(error) == before.count(error);
+        (is_inner || self.count(error) < before.count(error))
             && (is_harmless
                 || self.left.iter().all(|new| {
                     self.count(new) <= before.count(new)

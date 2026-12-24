@@ -70,7 +70,7 @@ An unknown escape in text.
 E0106 long_text_braces.flowt line 11
         \d+
         ^^
-This \ is followed by something that has no meaning. Text can use \n for a new line, \t for a tab, \" for a quote and \\ for a backslash.
+This \ is followed by something that has no meaning. Text can use \n for a new line, \t for a tab, \r for a carriage return, \" for a quote and \\ for a backslash.
 Fix: write \\ to show a backslash.
 ```
 
@@ -493,6 +493,10 @@ This doesn't say what to check.
 Fix: write what has to be true after it, such as: check 1 + 1 is 2
 ```
 
+### E0145
+
+A function that calls itself with the same values, with math after that.
+
 ### E0199
 
 Part of Flowt, but not built yet.
@@ -665,10 +669,10 @@ A type written on a name that already has one.
 A name that belongs to a function.
 
 ```text
-E0217 use_name_taken.flowt line 13
-    now = 3
-    ^^^
-now is a function, so a value can't have that name.
+E0217 function_values_names.flowt line 10
+    double: function of Int returns Int = test
+    ^^^^^^
+double is a function, so a value can't have that name.
 Fix: pick another name.
 ```
 
@@ -700,7 +704,7 @@ Fix: add a parameter for it, and pass total in when calling bump.
 Two functions with one name.
 
 ```text
-E0220 use_name_taken.flowt line 7
+E0220 use_name_taken.flowt line 6
     to lines of page
        ^^^^^
 "use text" already has a function called lines.

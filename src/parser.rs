@@ -38,6 +38,8 @@ pub fn parse(tokens: &[Token], headers: &Headers, sources: &Sources) -> (Program
         usual: Vec::new(),
         in_function: false,
         after_comma: false,
+        middle: None,
+        function: None,
         block_word: None,
         values: HashMap::new(),
         stored: HashSet::new(),
@@ -86,6 +88,11 @@ struct Parser<'a> {
     in_function: bool,
     /// Whether this is the action after the comma of an `if`.
     after_comma: bool,
+    /// The depth of a value that comes before another connector of its call. Math
+    /// there belongs to the last value.
+    middle: Option<usize>,
+    /// The function whose lines these are.
+    function: Option<FunctionId>,
     /// The last `otherwise` that a block ended for.
     block_word: Option<Span>,
     /// How the functions in names are called, for those whose type is written.
@@ -602,7 +609,9 @@ impl<'a> Parser<'a> {
             };
             self.name_stored(&name, parameter.written_type.as_ref());
         }
+        self.function = Some(id);
         let body = self.block(opener);
+        self.function = None;
         (self.values, self.stored) = outer;
         self.in_function = false;
         self.functions.push((id, body?));
@@ -850,7 +859,13 @@ impl<'a> Parser<'a> {
     fn other_name(&mut self, name: &str) -> Result<StatementKind> {
         let start = self.span();
         let is_position = *self.next_kind() == TokenKind::Word(Word::At);
-        if name == "remove" && !is_position && !matches!(self.next_kind(), TokenKind::Symbol(_)) {
+        // "remove[0] = 1" is a list of the program's own.
+        let is_value = match self.next_kind() {
+            TokenKind::Symbol(Symbol::Open | Symbol::OpenList) => !self.stored.contains(name),
+            TokenKind::Symbol(_) => false,
+            _ => true,
+        };
+        if name == "remove" && !is_position && is_value {
             return self.remove_value();
         }
         if matches!(name, "elif" | "elseif" | "elsif") {
@@ -1484,6 +1499,13 @@ impl<'a> Parser<'a> {
         }
     }
 
+    /// Whether the token before this one is a name that nothing has.
+    fn is_unknown_before(&self) -> bool {
+        let before = &self.tokens[self.at.saturating_sub(1)];
+        matches!(&before.kind, TokenKind::Name(name)
+            if self.headers.get(name, self.file).is_none() && !self.stored.contains(name))
+    }
+
     /// The function whose name is the token before this one.
     fn function_before(&self) -> Option<&'a Header> {
         match &self.tokens[self.at.checked_sub(1)?].kind {
@@ -1511,7 +1533,15 @@ impl<'a> Parser<'a> {
         let before = &self.tokens[self.at.saturating_sub(1)];
         if word == Word::With && self.chooses_decimals() {
             let end = self.tokens[self.at + 2].span;
-            let value = self.sources.text(before.span);
+            let value = self.sources.text(match &self.tokens[..self.at] {
+                [.., word, minus, _]
+                    if minus.kind == TokenKind::Symbol(Symbol::Minus)
+                        && matches!(word.kind, TokenKind::Word(_) | TokenKind::NewLine) =>
+                {
+                    minus.span.to(before.span)
+                }
+                _ => before.span,
+            });
             let choice = self.sources.text(span.to(end));
             let error = Diagnostic::new(
                 Code::E0125,
@@ -1519,6 +1549,9 @@ impl<'a> Parser<'a> {
                 "Choosing the decimals only works inside {} in text.",
             );
             return error.fix(format!("write \"{{{value} {choice}}}\" with its quotes."));
+        }
+        if let Some(error) = self.library_call_before() {
+            return error;
         }
         if word == Word::To {
             return Diagnostic::new(
@@ -1543,9 +1576,6 @@ impl<'a> Parser<'a> {
             [.., word, _] => is_connector(word),
             _ => false,
         };
-        if let Some(error) = self.library_call_before() {
-            return error;
-        }
         if let TokenKind::Name(name) = &before.kind
             && !is_argument
         {
@@ -1619,11 +1649,8 @@ impl<'a> Parser<'a> {
         let span = self.span();
         match self.kind() {
             TokenKind::Name(name) => {
-                if self
-                    .headers
-                    .get(name, self.file)
-                    .is_some_and(Header::owns_name)
-                {
+                let header = self.headers.get(name, self.file);
+                if header.is_some_and(|header| header.keeps_name(self.sources)) {
                     return self.error(headers::name_taken(name, span));
                 }
                 self.advance();
@@ -1846,7 +1873,12 @@ impl<'a> Parser<'a> {
                 Self::times_or_divided,
             )
         };
-        self.nested(|parser| parser.chain(product, Self::plus_or_minus))
+        self.nested(|parser| {
+            let outer = parser.middle.replace(parser.depth);
+            let value = parser.chain(product, Self::plus_or_minus);
+            parser.middle = outer;
+            value
+        })
     }
 
     fn plus_or_minus(&mut self) -> Option<Operator> {
@@ -1879,10 +1911,14 @@ impl<'a> Parser<'a> {
     ) -> Result<Expression> {
         let mut left = operand(self)?;
         for _ in 0..LONGEST {
+            let start = self.span();
             let Some(operator) = operator(self) else {
                 return Ok(left);
             };
             let right = operand(self)?;
+            if matches!(operator, Operator::Math(_)) {
+                self.check_calls_itself(&left, start, &right);
+            }
             left = binary(operator, left, right);
         }
         self.error(
@@ -1893,6 +1929,50 @@ impl<'a> Parser<'a> {
             )
             .fix("store parts of it in names first."),
         )
+    }
+
+    /// `n * factorial of n - 1` in `factorial` was meant to be about `n - 1`. As it
+    /// is written, it calls itself with the same `n` again and again.
+    fn check_calls_itself(&mut self, left: &Expression, sign: Span, right: &Expression) {
+        let mut call = left;
+        while let ExpressionKind::Binary { right, .. } = &call.kind {
+            call = right;
+        }
+        let ExpressionKind::Call {
+            function: Function::Defined(id),
+            arguments,
+        } = &call.kind
+        else {
+            return;
+        };
+        let Some(last) = arguments.last().filter(|_| self.function == Some(*id)) else {
+            return;
+        };
+        let header = self.headers.defined(*id);
+        let is_same = |(value, parameter): (&Expression, &Parameter)| {
+            parameter.mode == Mode::Look
+                && matches!(&value.kind, ExpressionKind::Name(name) if *name == parameter.name)
+        };
+        let has_own = self.sources.text(call.span).starts_with('(');
+        if has_own || !arguments.iter().zip(&header.parameters).all(is_same) {
+            return;
+        }
+        let (whole, math) = (call.span.to(right.span), last.span.to(right.span));
+        let source = |span: Span| self.sources.text(span);
+        let start = Span {
+            end: last.span.start,
+            ..call.span
+        };
+        let own = format!("{}({})", source(start), source(math));
+        let other = format!("({}) {}", source(call.span), source(sign.to(right.span)));
+        let message = format!(
+            "This calls {} with the same values again, and only then does the math after it.",
+            header.name
+        );
+        let error = Diagnostic::new(Code::E0145, whole, message)
+            .fix(format!("write \"{own}\", or \"{other}\" if that is meant."))
+            .edit(Edit::Write(whole, own));
+        self.errors.push(error);
     }
 
     fn negative(&mut self, value: fn(&mut Self) -> Result<Expression>) -> Result<Expression> {
@@ -1971,6 +2051,9 @@ impl<'a> Parser<'a> {
         };
         let value = self.values.get(name).cloned();
         let header = value.or_else(|| self.headers.get_shared(name, self.file).cloned())?;
+        if self.stored.contains(name) && header.owns_name() && !header.keeps_name(self.sources) {
+            return None;
+        }
         let is_own = matches!(header.function, Function::Defined(_)) && header.foreign.is_none();
         let starts = match header.first_connector() {
             Some(connector) => *self.next_kind() == TokenKind::Word(connector),
@@ -2136,12 +2219,9 @@ impl<'a> Parser<'a> {
                 "put ( ) around the inner call, from \"{}\" to its last value.",
                 self.sources.text(span)
             ));
-            let call = self.inner_call(header);
-            return self.error(match call {
-                Some(call) => {
-                    let text = format!("({})", self.sources.text(call));
-                    error.edit(Edit::Write(call, text))
-                }
+            let edit = self.inner_call(header);
+            return self.error(match edit {
+                Some(edit) => error.edit(edit),
                 None => error,
             });
         }
@@ -2151,17 +2231,64 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// How far a call goes that has no parentheses around it, if it is right
-    /// apart from that.
-    fn inner_call(&mut self, header: Option<&Header>) -> Option<Span> {
+    /// Where the parentheses go around a call that has none, if it is right apart
+    /// from that. If there is another call like that in it, that one comes first.
+    fn inner_call(&mut self, header: Option<&Header>) -> Option<Edit> {
         let (at, errors) = (self.at, self.errors.len());
+        let in_middle = self.middle == Some(self.depth);
         let call = self.nested(|parser| match header {
             Some(header) => parser.call(header),
             None => parser.conversion(),
         });
+        let edit = match call {
+            Ok(call) => self.in_parentheses(call.span, last_value(&call), in_middle),
+            Err(Reported) => {
+                let found = self.errors.get(errors..).and_then(|errors| errors.first());
+                let inner = found.filter(|error| error.code == Code::E0124);
+                inner.and_then(|error| error.edits.first().cloned())
+            }
+        };
         self.at = at;
         self.errors.truncate(errors);
-        call.ok().map(|call| call.span)
+        edit
+    }
+
+    /// The edit for a call that was just read. Math after it belongs to its last
+    /// value if the call around it goes on, and else that isn't clear.
+    fn in_parentheses(&mut self, call: Span, last: Option<Span>, in_middle: bool) -> Option<Edit> {
+        let is_math = |parser: &Self| {
+            matches!(
+                parser.kind(),
+                TokenKind::Symbol(
+                    Symbol::Plus
+                        | Symbol::Minus
+                        | Symbol::Star
+                        | Symbol::Slash
+                        | Symbol::SlashSlash
+                        | Symbol::Percent
+                )
+            )
+        };
+        if !is_math(self) {
+            let text = format!("({})", self.sources.text(call));
+            return Some(Edit::Write(call, text));
+        }
+        let last = last.filter(|_| in_middle)?;
+        while is_math(self) {
+            self.advance();
+            self.negative(Self::argument).ok()?;
+        }
+        let math = last.to(self.before());
+        let start = Span {
+            end: last.start,
+            ..call
+        };
+        let text = format!(
+            "({}({}))",
+            self.sources.text(start),
+            self.sources.text(math)
+        );
+        Some(Edit::Write(call.to(math), text))
     }
 
     fn single_value(&mut self) -> Result<Expression> {
@@ -2358,6 +2485,10 @@ impl<'a> Parser<'a> {
                 _ if self.library_call_before().is_some() => {
                     self.library_call_before().expect("just checked")
                 }
+                TokenKind::Word(word) if word.is_connector() && self.is_unknown_before() => {
+                    let before = self.before();
+                    self.unknown_function(self.sources.text(before), before)
+                }
                 _ => Diagnostic::new(
                     Code::E0111,
                     span,
@@ -2404,7 +2535,8 @@ impl<'a> Parser<'a> {
                     kind: ExpressionKind::Field(Box::new(value), name),
                 };
             } else if self.is_symbol(Symbol::OpenList) {
-                let position = self.position()?;
+                let unknown = self.is_unknown_before().then_some(value.span);
+                let position = self.position(unknown)?;
                 value = Expression {
                     span: start.to(self.before()),
                     kind: ExpressionKind::Item(Box::new(value), Box::new(position)),
@@ -2461,7 +2593,8 @@ impl<'a> Parser<'a> {
     }
 
     /// `[0]`, after a list.
-    fn position(&mut self) -> Result<Expression> {
+    /// `unknown` is a name before it that nothing has.
+    fn position(&mut self, unknown: Option<Span>) -> Result<Expression> {
         let open = self.advance();
         let position = self.expression()?;
         if self.eat_symbol(Symbol::CloseList) {
@@ -2470,6 +2603,10 @@ impl<'a> Parser<'a> {
         let span = self.span();
         let error = match self.kind() {
             TokenKind::NewLine | TokenKind::End => self.never_closed(open, Symbol::CloseList),
+            TokenKind::Symbol(Symbol::Comma) if unknown.is_some() => {
+                let name = unknown.expect("just checked");
+                self.unknown_function(self.sources.text(name), name)
+            }
             TokenKind::Symbol(Symbol::Comma) => {
                 Diagnostic::new(Code::E0111, span, "Only one position goes between [ and ].")
                     .fix("give each position its own brackets: \"grid[0][1]\".")
@@ -2566,11 +2703,21 @@ impl<'a> Parser<'a> {
             }
             // `page of -side`
             TokenKind::Symbol(Symbol::Minus) if matches!(self.next_kind(), TokenKind::Name(_)) => {
-                let name = self.sources.text(self.tokens[self.at + 1].span);
-                self.error(
-                    Diagnostic::new(Code::E0111, span, "A value should come here, not -.")
-                        .fix(format!("put ( ) around it: \"(-{name})\".")),
-                )
+                let error =
+                    Diagnostic::new(Code::E0111, span, "A value should come here, not -.");
+                self.at += 1;
+                let call = self.call_header().filter(|h| !h.parameters.is_empty());
+                let edit = call.and_then(|header| self.inner_call(Some(&header)));
+                let name = self.sources.text(self.span());
+                self.at -= 1;
+                self.error(match edit {
+                    Some(Edit::Write(call, text)) => {
+                        let text = format!("(-{text})");
+                        let error = error.fix(format!("put ( ) around it: \"{text}\"."));
+                        error.edit(Edit::Write(span.to(call), text))
+                    }
+                    _ => error.fix(format!("put ( ) around it: \"(-{name})\".")),
+                })
             }
             _ => {
                 let text = match self.sources.text(span) {
@@ -2672,6 +2819,17 @@ fn binary(operator: Operator, left: Expression, right: Expression) -> Expression
             left: Box::new(left),
             right: Box::new(right),
         },
+    }
+}
+
+/// Where the last value of a call is.
+fn last_value(call: &Expression) -> Option<Span> {
+    match &call.kind {
+        ExpressionKind::Call { arguments, .. } | ExpressionKind::CallValue { arguments, .. } => {
+            arguments.last().map(|last| last.span)
+        }
+        ExpressionKind::Convert { value, .. } => Some(value.span),
+        _ => None,
     }
 }
 

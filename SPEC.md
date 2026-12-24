@@ -162,7 +162,7 @@ A decimal number that becomes a whole one loses the part after its point, the sa
 
 **Printing numbers.** Floats print in the shortest form that reads back exactly, always with a decimal point. From 0.00001 up to 10,000,000,000,000,000 they print in full, and outside that range like `1.0e300`. The values that aren't ordinary numbers print as `infinity`, `-infinity` and `nan`.
 
-**Text.** `{}` inserts any expression, including one that contains text. `{{` and `}}` print braces. `\n` is a new line, `\t` a tab, `\"` a quote and `\\` a backslash. Other escapes are errors. `+` on text is an error that suggests `{}`.
+**Text.** `{}` inserts any expression, including one that contains text. `{{` and `}}` print braces. `\n` is a new line, `\t` a tab, `\r` the carriage return that Windows puts before a new line, `\"` a quote and `\\` a backslash. Other escapes are errors. `+` on text is an error that suggests `{}`.
 
 **Text of several lines** stands between `"""` and `"""`:
 
@@ -272,13 +272,14 @@ The pattern is strict:
 - Function names are unique. No overloading.
 - An argument is a single value, a `.field`/`[index]` access, or something in parentheses. A negative number such as `-3` is a single value. Nested calls need parentheses: `count of (lines of file)`. Only `copy of` doesn't, because it takes a single value and so ends where that does: `add copy of name to changing names`.
 - Math can come before another connector, which shows where it ends: `add n * 2 to changing list`. At the end of a call it would belong to the whole call, so there it needs parentheses: `area of 3 by (n - 1)`.
+- `n * factorial of n - 1` in `factorial` itself would call it with the same `n` again and again, so that is an error which asks for the parentheses.
 - `print` and `return` are statements, not functions. They take a whole expression, so `print area of 3 by 4` needs no parentheses.
 - A function can have no parameters. Its name alone calls it.
 - Functions are defined at the top level, not inside other blocks.
 - Only a parameter that says `changing` or `take` can be stored into (section 11).
 - A function sees only its parameters and the names it stores itself, not the ones outside. If it stores into a name that also exists outside and never uses it, that is an error, because it looks like it changes the one outside.
 
-**Names shared with variables.** A variable may have the same name as a function whose first parameter follows a connector: `count = count of temps` is fine, because `count of` can only be the function. A function that takes its first value directly, such as `add` or `archive`, keeps its name to itself.
+**Names shared with variables.** A variable may have the same name as a function whose first parameter follows a connector: `count = count of temps` is fine, because `count of` can only be the function. A function that takes its first value directly, such as `add` or `archive`, keeps its name to itself. Only the functions that `use` brings from the library make way: with `use lists`, `order = 3` is fine, and `order` is that value from then on.
 
 **Functions only see what they are given.** They can't use names stored at the top level. Pass the value in.
 
@@ -308,7 +309,7 @@ Recursion that never ends stops the program with an error.
 Built in for v0.1: `print`, `count of`, `sum of`, `average of`, `smallest of`, `largest of`, `root of` (square root), `add _ to changing _`, `remove at _ from changing _`, `copy of`. This set is always available and won't grow after v0.1. Later library functions come in with `use` (section 18), so a new one never breaks a program that doesn't use its part of the library.
 
 - `count of` counts the items of a list. The four after it work on lists of numbers. `sum`, `smallest` and `largest` give the type of the items, and `average` always gives a decimal number.
-- `add` puts a value at the end of a list. `remove at 0 from changing jobs` takes out the item at that position, and the ones after it move up. It also returns the item: `job = remove at 0 from changing jobs`. It is the only function whose result can be left unused, because taking the item out is a reason to call it.
+- `add` puts a value at the end of a list. `remove at 0 from changing jobs` takes out the item at that position, and the ones after it move up. It also returns the item: `job = remove at 0 from changing jobs`. Its result can be left unused, because taking the item out is a reason to call it. The same goes for any call that changes something: `next changing number` can stand alone on a line, also if it returns the number.
 - `average`, `smallest` and `largest` of an empty list stop the program with a clear error. The `sum of` one is 0.
 - If one of the numbers in a list is `nan`, all four give `nan`.
 - `root of` a negative number is `nan`.

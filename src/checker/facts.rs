@@ -502,6 +502,35 @@ impl<'a> Checker<'a> {
         (self.true_or_false(value, word, code), yes, no)
     }
 
+    /// `x is 5 or 6` is an error about 6, which says to repeat what comes before
+    /// it.
+    fn suggest_repeating(&mut self, errors: usize, left: &Expression, right: Span) {
+        let mut last = left;
+        while let ExpressionKind::Or(_, inner) = &last.kind {
+            last = inner;
+        }
+        let compared = match &last.kind {
+            ExpressionKind::Compare(Compare::Is, value, _) => value.span,
+            ExpressionKind::IsShape(value, _) => value.span,
+            _ => return,
+        };
+        let source = self.sources;
+        let fix = format!(
+            "write \"{} is {}\".",
+            source.text(compared),
+            source.text(right)
+        );
+        if let Some(error) = self
+            .errors
+            .get_mut(errors..)
+            .and_then(|new| new.first_mut())
+            && error.span == right
+        {
+            error.fix = Some(fix);
+            error.edits.clear();
+        }
+    }
+
     pub(super) fn true_or_false(
         &mut self,
         value: Expression,
@@ -566,7 +595,12 @@ impl<'a> Checker<'a> {
                 // The right side only runs if the left one isn't the answer.
                 let (more, answered) = if is_and { (yes, no) } else { (no, yes) };
                 let before = std::mem::replace(&mut self.frame.facts, more);
-                let (right, yes, no) = self.condition(right, word, Code::E0210);
+                let errors = self.errors.len();
+                let (typed_right, yes, no) = self.condition(right, word, Code::E0210);
+                if !is_and && typed_right.ty != Types::BOOL {
+                    self.suggest_repeating(errors, &left, right.span);
+                }
+                let right = typed_right;
                 self.frame.facts = before;
                 let (left, right) = (Box::new(left), Box::new(right));
                 let either = |facts| meet(Some(answered), Some(facts)).unwrap_or_default();
