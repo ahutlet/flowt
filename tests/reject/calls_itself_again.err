@@ -1,0 +1,10 @@
+E0145 tests/reject/calls_itself_again.flowt line 7
+        return n * factorial of n - 1
+                   ^^^^^^^^^^^^^^^^^^
+This calls factorial with the same values again, and only then does the math after it.
+Fix: write "factorial of (n - 1)", or "(factorial of n) - 1" if that is meant.
+E0145 tests/reject/calls_itself_again.flowt line 11
+        return power of base by n - 1 * base
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+This calls power with the same values again, and only then does the math after it.
+Fix: put ( ) around exactly what power should get, and around the whole call if there is math after it.

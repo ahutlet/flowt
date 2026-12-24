@@ -22,4 +22,4 @@ E0246 tests/reject/fail_reason.flowt line 20
     fail word
          ^^^^
 word may be nothing, so it needs a check before this.
-Fix: put this under "if word is not nothing", or write what to use instead: "word otherwise "none"".
+Fix: put this under "if word is not nothing", or write what to use instead: "(word otherwise "none")".

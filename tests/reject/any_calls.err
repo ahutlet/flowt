@@ -42,7 +42,7 @@ E0246 tests/reject/any_calls.flowt line 38
     print x + 1
           ^
 x may be nothing, so it needs a check before this.
-Fix: put this under "if x is not nothing", or write what to use instead: "x otherwise 0".
+Fix: put this under "if x is not nothing", or write what to use instead: "(x otherwise 0)".
 E0203 tests/reject/any_calls.flowt line 40
     number: Int = first_of ["a"] otherwise "b"
                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^

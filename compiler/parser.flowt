@@ -1274,6 +1274,11 @@ to check_calls_itself value: Expression from sign: Span with right: Span in chan
     after = source_of (join of sign to right) in reader.sources
     own = "{start}({math})"
     name = copy of reader.headers.list[header].name
+    product = source_of right in reader.sources
+    if not (starts product with "(") and ("*" is in product or "/" is in product or "%" is in product)
+        # "power of base by n - 1 * base" can be meant in more ways.
+        add Report(code: "E0145", span: whole, message: "This calls {name} with the same values again, and only then does the math after it.", fix: "put ( ) around exactly what {name} should get, and around the whole call if there is math after it.") to changing reader.reports
+        return
     add Report(code: "E0145", span: whole, message: "This calls {name} with the same values again, and only then does the math after it.", fix: "write \"{own}\", or \"({call}) {after}\" if that is meant.", edits: [WriteEdit(span: whole, words: copy of own)]) to changing reader.reports
 
 to read_or in changing reader: Reader returns Expression or fails

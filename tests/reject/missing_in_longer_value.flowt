@@ -1,0 +1,19 @@
+# error: E0246 line 13
+# error: E0246 line 14
+# error: E0246 line 16
+# error: E0246 line 17
+# error: E0246 line 18
+# error: E0246 line 19
+# What to use instead needs ( ) around it if there is more than this value.
+to double_of n: Int returns Int
+    return n * 2
+
+counts: Map of Text to Int = []
+for word in ["hen", "cow"]
+    counts[word] = counts[word] + 1
+    counts[word] = 1 + counts[word]
+    counts[word] = counts[word]
+    print counts[word]
+    print double_of counts[word]
+    print (counts[word])
+    print "{counts[word]}"

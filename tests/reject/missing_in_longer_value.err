@@ -1,0 +1,30 @@
+E0246 tests/reject/missing_in_longer_value.flowt line 13
+        counts[word] = counts[word] + 1
+                       ^^^^^^^^^^^^
+counts[word] may be nothing, so it needs a check before this.
+Fix: put this under "if counts[word] is not nothing", or write what to use instead: "(counts[word] otherwise 0)".
+E0246 tests/reject/missing_in_longer_value.flowt line 14
+        counts[word] = 1 + counts[word]
+                           ^^^^^^^^^^^^
+counts[word] may be nothing, so it needs a check before this.
+Fix: put this under "if counts[word] is not nothing", or write what to use instead: "(counts[word] otherwise 0)".
+E0246 tests/reject/missing_in_longer_value.flowt line 16
+        print counts[word]
+              ^^^^^^^^^^^^
+counts[word] may be nothing, so it needs a check before this.
+Fix: put this under "if counts[word] is not nothing", or write what to use instead: "counts[word] otherwise 0".
+E0246 tests/reject/missing_in_longer_value.flowt line 17
+        print double_of counts[word]
+                        ^^^^^^^^^^^^
+counts[word] may be nothing, so it needs a check before this.
+Fix: put this under "if counts[word] is not nothing", or write what to use instead: "(counts[word] otherwise 0)".
+E0246 tests/reject/missing_in_longer_value.flowt line 18
+        print (counts[word])
+              ^^^^^^^^^^^^^^
+(counts[word]) may be nothing, so it needs a check before this.
+Fix: put this under "if (counts[word]) is not nothing", or write what to use instead: "(counts[word]) otherwise 0".
+E0246 tests/reject/missing_in_longer_value.flowt line 19
+        print "{counts[word]}"
+                ^^^^^^^^^^^^
+counts[word] may be nothing, so it needs a check before this.
+Fix: put this under "if counts[word] is not nothing", or write what to use instead: "counts[word] otherwise 0".

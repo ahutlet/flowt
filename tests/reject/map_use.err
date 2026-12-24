@@ -2,7 +2,7 @@ E0246 tests/reject/map_use.flowt line 21
     print prices["eggs"] + 1
           ^^^^^^^^^^^^^^
 prices["eggs"] may be nothing, so it needs a check before this.
-Fix: put this under "if prices["eggs"] is not nothing", or write what to use instead: "prices["eggs"] otherwise 0.0".
+Fix: put this under "if prices["eggs"] is not nothing", or write what to use instead: "(prices["eggs"] otherwise 0.0)".
 E0267 tests/reject/map_use.flowt line 22
     print prices[0]
                  ^
@@ -49,12 +49,12 @@ E0246 tests/reject/map_use.flowt line 37
         print prices[name] + 1
               ^^^^^^^^^^^^
 prices[name] may be nothing here. Line 35 makes sure that it isn't, but line 36 can change it after that.
-Fix: put this under "if prices[name] is not nothing", or write what to use instead: "prices[name] otherwise 0.0".
+Fix: put this under "if prices[name] is not nothing", or write what to use instead: "(prices[name] otherwise 0.0)".
 E0246 tests/reject/map_use.flowt line 40
         print prices[name] + 1
               ^^^^^^^^^^^^
 prices[name] may be nothing here. Line 38 makes sure that it isn't, but line 39 can change it after that.
-Fix: put this under "if prices[name] is not nothing", or write what to use instead: "prices[name] otherwise 0.0".
+Fix: put this under "if prices[name] is not nothing", or write what to use instead: "(prices[name] otherwise 0.0)".
 E0267 tests/reject/map_use.flowt line 46
     change_it changing prices["eggs"]
                        ^^^^^^^^^^^^^^

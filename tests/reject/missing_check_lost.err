@@ -2,32 +2,32 @@ E0246 tests/reject/missing_check_lost.flowt line 33
         print found + 1
               ^^^^^
 found may be nothing here. Line 31 makes sure that it isn't, but line 32 can change it after that.
-Fix: put this under "if found is not nothing", or write what to use instead: "found otherwise 0".
+Fix: put this under "if found is not nothing", or write what to use instead: "(found otherwise 0)".
 E0246 tests/reject/missing_check_lost.flowt line 35
         print found + 2
               ^^^^^
 found may be nothing, so it needs a check before this.
-Fix: put this under "if found is not nothing", or write what to use instead: "found otherwise 0".
+Fix: put this under "if found is not nothing", or write what to use instead: "(found otherwise 0)".
 E0246 tests/reject/missing_check_lost.flowt line 39
         print found + 3
               ^^^^^
 found may be nothing here. Line 37 makes sure that it isn't, but line 38 can change it after that.
-Fix: put this under "if found is not nothing", or write what to use instead: "found otherwise 0".
+Fix: put this under "if found is not nothing", or write what to use instead: "(found otherwise 0)".
 E0246 tests/reject/missing_check_lost.flowt line 43
             print found + 4
                   ^^^^^
 found may be nothing here. Line 41 makes sure that it isn't, but line 44 can change it after that.
-Fix: put this under "if found is not nothing", or write what to use instead: "found otherwise 0".
+Fix: put this under "if found is not nothing", or write what to use instead: "(found otherwise 0)".
 E0246 tests/reject/missing_check_lost.flowt line 47
         while found > 2
               ^^^^^
 found may be nothing here. Line 46 makes sure that it isn't, but line 48 can change it after that.
-Fix: put this under "if found is not nothing", or write what to use instead: "found otherwise 0".
+Fix: put this under "if found is not nothing", or write what to use instead: "(found otherwise 0)".
 E0246 tests/reject/missing_check_lost.flowt line 51
         print found + 5
               ^^^^^
 found may be nothing, so it needs a check before this.
-Fix: put this under "if found is not nothing", or write what to use instead: "found otherwise 0".
+Fix: put this under "if found is not nothing", or write what to use instead: "(found otherwise 0)".
 E0246 tests/reject/missing_check_lost.flowt line 52
     if found is not nothing or found > 2
                                ^^^^^
@@ -36,34 +36,34 @@ E0246 tests/reject/missing_check_lost.flowt line 54
     if found > 2 and found is not nothing
        ^^^^^
 found may be nothing, so it needs a check before this.
-Fix: put this under "if found is not nothing", or write what to use instead: "found otherwise 0".
+Fix: put this under "if found is not nothing", or write what to use instead: "(found otherwise 0)".
 E0246 tests/reject/missing_check_lost.flowt line 60
         print order.limit + 6
               ^^^^^^^^^^^
 order.limit may be nothing here. Line 58 makes sure that it isn't, but line 59 can change it after that.
-Fix: put this under "if order.limit is not nothing", or write what to use instead: "order.limit otherwise 0".
+Fix: put this under "if order.limit is not nothing", or write what to use instead: "(order.limit otherwise 0)".
 E0246 tests/reject/missing_check_lost.flowt line 63
         print order.limit + 7
               ^^^^^^^^^^^
 order.limit may be nothing here. Line 61 makes sure that it isn't, but line 62 can change it after that.
-Fix: put this under "if order.limit is not nothing", or write what to use instead: "order.limit otherwise 0".
+Fix: put this under "if order.limit is not nothing", or write what to use instead: "(order.limit otherwise 0)".
 E0246 tests/reject/missing_check_lost.flowt line 68
     print found + 8
           ^^^^^
 found may be nothing, so it needs a check before this.
-Fix: put this under "if found is not nothing", or write what to use instead: "found otherwise 0".
+Fix: put this under "if found is not nothing", or write what to use instead: "(found otherwise 0)".
 E0246 tests/reject/missing_check_lost.flowt line 73
         print list[0] + 9
               ^^^^^^^
 list[0] may be nothing here. Line 71 makes sure that it isn't, but line 72 can change it after that.
-Fix: put this under "if list[0] is not nothing", or write what to use instead: "list[0] otherwise 0".
+Fix: put this under "if list[0] is not nothing", or write what to use instead: "(list[0] otherwise 0)".
 E0246 tests/reject/missing_check_lost.flowt line 79
         print maybe_order.limit + 10
               ^^^^^^^^^^^^^^^^^
 maybe_order.limit may be nothing here. Line 76 makes sure that it isn't, but line 77 can change it after that.
-Fix: put this under "if maybe_order.limit is not nothing", or write what to use instead: "maybe_order.limit otherwise 0".
+Fix: put this under "if maybe_order.limit is not nothing", or write what to use instead: "(maybe_order.limit otherwise 0)".
 E0246 tests/reject/missing_check_lost.flowt line 85
             print maybe_order.limit + 11
                   ^^^^^^^^^^^^^^^^^
 maybe_order.limit may be nothing here. Line 81 makes sure that it isn't, but line 86 can change it after that.
-Fix: put this under "if maybe_order.limit is not nothing", or write what to use instead: "maybe_order.limit otherwise 0".
+Fix: put this under "if maybe_order.limit is not nothing", or write what to use instead: "(maybe_order.limit otherwise 0)".

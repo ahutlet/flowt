@@ -18,7 +18,7 @@ E0246 tests/reject/is_in_types.flowt line 19
     print found is in [3]
           ^^^^^
 found may be nothing, so it needs a check before this.
-Fix: put this under "if found is not nothing", or write what to use instead: "found otherwise 0".
+Fix: put this under "if found is not nothing", or write what to use instead: "(found otherwise 0)".
 E0246 tests/reject/is_in_types.flowt line 20
     print 1 is in found
                   ^^^^^

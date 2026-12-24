@@ -121,13 +121,17 @@ to may_be_missing value: Typed with world: World in changing checker: Checker
         lost = checker.frame.lost[key]
         if lost is not nothing
             message = "{source} may be nothing here. Line {line_of lost.check_span in world.sources} makes sure that it isn't, but line {line_of lost.change in world.sources} can change it after that."
-        fix = "put this under \"if {source} is not nothing\", or write what to use instead: \"{source} otherwise {example}\"."
+        instead = "{source} otherwise {example}"
+        if is_part_of_more value.span in world.sources, instead = "({instead})"
+        fix = "put this under \"if {source} is not nothing\", or write what to use instead: \"{instead}\"."
         if is_after_changing value.span in world.sources
             fix = "put this under \"if {source} is not nothing\"."
     else
         match value.kind
             TypedCall or TypedValueCall or TypedRemove
-                fix = "store it in a name and check that with \"is nothing\", or write what to use instead: \"{without_brackets source} otherwise {example}\"."
+                instead = "{without_brackets source} otherwise {example}"
+                if is_part_of_more value.span in world.sources, instead = "({instead})"
+                fix = "store it in a name and check that with \"is nothing\", or write what to use instead: \"{instead}\"."
             TypedOtherwise
                 fix = "add one more \"otherwise\" with a value that is always there, like \"otherwise {example}\"."
             TypedEntryOf
@@ -137,6 +141,30 @@ to may_be_missing value: Typed with world: World in changing checker: Checker
             else
                 is_plain = true
     add_error Report(code: "E0246", span: value.span, message: give message, fix: give fix) in changing checker
+
+# Whether this is only a part of a longer value, as in "counts[word] + 1". An "otherwise"
+# after it would be about more than this, or have more after it.
+to is_part_of_more span: Span in sources: Sources returns Bool
+    letters = copy of sources.files[span.file].letters
+    after = span.end
+    while after < count of letters
+        if letters[after] is not " ", break
+        after = after + 1
+    if after < count of letters
+        if not (letters[after] is in ["\n", "\r", ")", "]", ",", "}}", "#"]), return true
+    before = span.start - 1
+    while before >= 0
+        if letters[before] is not " ", break
+        before = before - 1
+    if before < 0, return false
+    if letters[before] is in ["\n", "=", "(", "[", ",", ":", "{{"], return false
+    # "print x" and "return x" are whole values too.
+    word = ""
+    while before >= 0
+        if not (is_letter letters[before]), break
+        word = "{letters[before]}{word}"
+        before = before - 1
+    return not (word is in ["print", "return", "in"])
 
 # Whether "changing" stands right before this. A function can't change what is written after
 # an "otherwise".

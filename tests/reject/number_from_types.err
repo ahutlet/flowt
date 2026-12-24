@@ -25,7 +25,7 @@ E0246 tests/reject/number_from_types.flowt line 16
     t = Int from line otherwise 0
                  ^^^^
 line may be nothing, so it needs a check before this.
-Fix: put this under "if line is not nothing", or write what to use instead: "line otherwise "none"".
+Fix: put this under "if line is not nothing", or write what to use instead: "(line otherwise "none")".
 E0223 tests/reject/number_from_types.flowt line 17
     s = Int from nothing otherwise 0
                  ^^^^^^^
