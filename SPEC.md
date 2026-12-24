@@ -160,7 +160,7 @@ A decimal number that becomes a whole one loses the part after its point, the sa
 
 **Writing numbers.** `12`, `2.5`, `1.5e9`, `1.5e-9`. A `Float` always has a digit on both sides of the point, so `.5` and `5.` are errors with a fix.
 
-**Printing numbers.** Floats print in the shortest form that reads back exactly, always with a decimal point. From 0.00001 up to 10,000,000,000,000,000 they print in full, and outside that range like `1.0e300`. The values that aren't ordinary numbers print as `infinity`, `-infinity` and `nan`.
+**Printing numbers.** Floats print in the shortest form that reads back exactly, always with a decimal point. From 0.00001 to just below 10,000,000,000,000,000 they print in full, and outside that range like `1.0e300`. The values that aren't ordinary numbers print as `infinity`, `-infinity` and `nan`.
 
 **Text.** `{}` inserts any expression, including one that contains text. `{{` and `}}` print braces. `\n` is a new line, `\t` a tab, `\r` the carriage return that Windows puts before a new line, `\"` a quote and `\\` a backslash. Other escapes are errors. `+` on text is an error that suggests `{}`.
 
@@ -660,7 +660,7 @@ age = Int from "42" otherwise 0
 - `for letter in word` goes through the letters. A letter is one Unicode character, and is a `Text` too. It belongs to the word, so keeping it needs `copy of`.
 - Adding to the end of a text, `line = "{line}{letter}"`, doesn't copy what is already there.
 - `is in` looks for a text in a text, or for an item in a list. `is not in` is the opposite. They stand where `is` does in section 7.
-- `Int from line` reads a number that is written in a text, and fails if it isn't one: `"4o" isn't a whole number.` It works for every number type. The number has to be written the way Flowt writes it, with nothing around it.
+- `Int from line` reads a number that is written in a text, and fails if it isn't one: `"4o" isn't a whole number.` It works for every number type. The number has to be written the way Flowt writes it, with nothing around it. Only zeros before it are fine, so `"007"` is 7.
 
 **`text`**
 

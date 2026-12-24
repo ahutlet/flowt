@@ -1,0 +1,5 @@
+# Zeros before a number that someone wrote.
+print Int from "007" otherwise -1
+print Int from "-05" otherwise -1
+print Float from "03.50" otherwise -1.0
+print UInt8 from "0000255" otherwise 1
