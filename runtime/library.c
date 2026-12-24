@@ -11,8 +11,11 @@
 #include <fcntl.h>
 #include <limits.h>
 #include <poll.h>
+#include <signal.h>
+#include <spawn.h>
 #include <sys/random.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 #ifdef __APPLE__
@@ -101,6 +104,10 @@ static void copy_outside(Text *result, const char *letters, int64_t length) {
     List data = {(void *)letters, length, 0};
     flowt_text_start(result);
     flowt_text_without_faults(&data, result);
+}
+
+void flowt_system_text(Text *result, const List *data) {
+    copy_outside(result, data->items, data->count);
 }
 
 /* Files
@@ -479,6 +486,168 @@ double flowt_seconds_running(void) {
     return steady_seconds() - started;
 }
 
+/* Other programs
+ *
+ * library/programs.flowt says what comes out of this. */
+
+extern char **environ;
+#ifndef __APPLE__
+int pipe2(int ends[2], int ways);
+#endif
+
+/* Two ends of a pipe that other programs don't get by accident. */
+static bool new_pipe(int ends[2]) {
+#ifdef __APPLE__
+    if (pipe(ends) != 0) {
+        return false;
+    }
+    fcntl(ends[0], F_SETFD, FD_CLOEXEC);
+    fcntl(ends[1], F_SETFD, FD_CLOEXEC);
+#else
+    if (pipe2(ends, O_CLOEXEC) != 0) {
+        return false;
+    }
+#endif
+    fcntl(ends[0], F_SETFL, O_NONBLOCK);
+    return true;
+}
+
+/* A file with this in it that has no name, so it goes when it is closed. */
+static int nameless_file(const Text *page) {
+    FILE *file = tmpfile();
+    if (file == NULL) {
+        return -1;
+    }
+    int number = fcntl(fileno(file), F_DUPFD_CLOEXEC, 3);
+    fclose(file);
+    if (number >= 0 && (write_all(number, page->letters, page->length) != 0 ||
+                        lseek(number, 0, SEEK_SET) != 0)) {
+        close(number);
+        return -1;
+    }
+    return number;
+}
+
+/* Takes what is there now. Returns whether more can come. */
+static bool take_output(int from, List *data) {
+    /* A program that never stops talking still has to end in time. */
+    for (int turn = 0; turn < 64; turn++) {
+        int64_t got = flowt_system_read(data, from, 65536);
+        if (got == -EAGAIN || got == -EWOULDBLOCK) {
+            return true;
+        }
+        if (got <= 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/* Starts a program with these words after its name, and waits until it ends. Its status is
+ * 128 and the signal if one ended it. Returns 0, an error, or -1 if it took longer than so
+ * many seconds, which is no limit below zero. */
+int64_t flowt_system_program(const Text *name, const List *words, const Text *input,
+                             const Text *folder, double seconds, List *said, List *complained,
+                             int64_t *status) {
+    char place[PATH_MAX + 1];
+    int error = folder->length > 0 ? system_path(place, folder) : 0;
+    if (error != 0) {
+        return error;
+    }
+    const Text *all = words->items;
+    char **strings = (char **)resize(NULL, (words->count + 2) * (int64_t)sizeof *strings);
+    int64_t count = 0;
+    for (int64_t at = -1; at < words->count; at++) {
+        const Text *word = at < 0 ? name : &all[at];
+        /* C ends a word at a zero, so what comes after it would be lost. */
+        if (memchr(word->letters, 0, (size_t)word->length) != NULL) {
+            error = EINVAL;
+            break;
+        }
+        char *string = resize(NULL, word->length + 1);
+        memcpy(string, word->letters, (size_t)word->length);
+        string[word->length] = '\0';
+        strings[count++] = string;
+    }
+    strings[count] = NULL;
+    int from_output[2] = {-1, -1};
+    int from_errors[2] = {-1, -1};
+    int to_input = -1;
+    pid_t program = 0;
+    if (error == 0) {
+        to_input = input->length > 0 ? nameless_file(input) : open("/dev/null", O_RDONLY | O_CLOEXEC);
+        bool is_ready = to_input >= 0 && new_pipe(from_output) && new_pipe(from_errors);
+        error = is_ready ? 0 : errno;
+    }
+    if (error == 0) {
+        posix_spawn_file_actions_t steps;
+        posix_spawn_file_actions_init(&steps);
+        posix_spawn_file_actions_adddup2(&steps, to_input, 0);
+        posix_spawn_file_actions_adddup2(&steps, from_output[1], 1);
+        posix_spawn_file_actions_adddup2(&steps, from_errors[1], 2);
+        if (folder->length > 0) {
+            error = posix_spawn_file_actions_addchdir_np(&steps, place);
+        }
+        posix_spawnattr_t settings;
+        posix_spawnattr_init(&settings);
+#ifdef __APPLE__
+        posix_spawnattr_setflags(&settings, POSIX_SPAWN_CLOEXEC_DEFAULT);
+#endif
+        if (error == 0) {
+            error = posix_spawnp(&program, strings[0], &steps, &settings, strings, environ);
+        }
+        posix_spawnattr_destroy(&settings);
+        posix_spawn_file_actions_destroy(&steps);
+    }
+    for (int64_t at = 0; at < count; at++) {
+        release(strings[at]);
+    }
+    release((void *)strings);
+    for (int at = 0; at < 3; at++) {
+        int done = at == 0 ? to_input : at == 1 ? from_output[1] : from_errors[1];
+        if (done >= 0) {
+            close(done);
+        }
+    }
+    struct pollfd both[2] = {{from_output[0], POLLIN, 0}, {from_errors[0], POLLIN, 0}};
+    List *into[2] = {said, complained};
+    double start = steady_seconds();
+    int ended = 0;
+    bool has_ended = error != 0;
+    bool took_too_long = false;
+    while (!has_ended) {
+        /* What it started itself can keep the pipes open after its own end, so that is
+         * looked at too, and not only whether something comes. */
+        pid_t found = waitpid(program, &ended, both[0].fd < 0 && both[1].fd < 0 && seconds < 0 ? 0 : WNOHANG);
+        has_ended = found == program || (found < 0 && errno != EINTR);
+        if (!has_ended && seconds >= 0 && steady_seconds() - start > seconds) {
+            took_too_long = true;
+            kill(program, SIGKILL);
+            while (waitpid(program, &ended, 0) < 0 && errno == EINTR) {
+            }
+            has_ended = true;
+        }
+        if (!has_ended) {
+            /* Short at first, because most programs are quick. */
+            double passed = steady_seconds() - start;
+            poll(both, 2, passed < 0.05 ? 1 : 20);
+        }
+        for (int at = 0; at < 2; at++) {
+            if (both[at].fd >= 0 && !take_output(both[at].fd, into[at])) {
+                close(both[at].fd);
+                both[at].fd = -1;
+            }
+        }
+    }
+    for (int at = 0; at < 2; at++) {
+        if (both[at].fd >= 0) {
+            close(both[at].fd);
+        }
+    }
+    *status = WIFSIGNALED(ended) ? 128 + WTERMSIG(ended) : WEXITSTATUS(ended);
+    return error != 0 ? error : took_too_long ? -1 : 0;
+}
+
 /* Random numbers
  *
  * This is xoshiro256** by David Blackman and Sebastiano Vigna, started from
@@ -522,6 +691,26 @@ uint64_t flowt_random_bits(void) {
     state[2] ^= next;
     state[3] = turned(state[3], 45);
     return result;
+}
+
+/* Bytes that nobody can guess. The system gives them, or an error. */
+int64_t flowt_system_secrets(List *data, int64_t size) {
+    settle(data, 1);
+    unsigned char part[256];
+    for (int64_t left = size; left > 0;) {
+        size_t next = left < (int64_t)sizeof part ? (size_t)left : sizeof part;
+        if (getentropy(part, next) != 0) {
+            return errno;
+        }
+        for (size_t at = 0; at < next; at++) {
+            if (data->count == data->room) {
+                flowt_list_grow(data, 1);
+            }
+            ((unsigned char *)data->items)[data->count++] = part[at];
+        }
+        left -= (int64_t)next;
+    }
+    return 0;
 }
 
 void flowt_random_seed(int64_t number) {

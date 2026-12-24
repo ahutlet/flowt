@@ -1,0 +1,9 @@
+# Section 30.
+use codes
+use text
+
+print fingerprint of (text_bytes of "hen")
+print base64 of [72, 101, 110]          # SGVu
+print hex of [0, 255]                   # 00ff
+print from_base64 "SGVu" otherwise []   # [72, 101, 110]
+print signature of (text_bytes of "3 hens") with "a key" is signature of (text_bytes of "4 hens") with "a key"

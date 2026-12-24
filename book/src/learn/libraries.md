@@ -13,7 +13,7 @@ It says first what that is, and asks:
 charts 1.2.0, from github.com/someone/charts
   Its author says: Draws charts as pictures for web pages.
   800 lines of Flowt, no C, nothing unsafe
-  It uses files. It doesn't use the network or databases.
+  It uses files. It doesn't use the network, databases or other programs.
 
 Add this to the program? (yes or no)
 ```

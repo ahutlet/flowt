@@ -1,0 +1,161 @@
+# Other ways to write bytes, fingerprints of them, and what nobody else can guess.
+
+use bits
+use fingerprints
+use text
+
+# 64 digits that belong to these bytes alone: with SHA-256, nobody can make other bytes that
+# have the same ones. It isn't for passwords, which `logins` looks after.
+public to fingerprint of data: List of UInt8 returns Text
+    return fingerprint_text of data
+
+# Two digits for each byte, from 0 to 9 and a to f.
+public to hex of data: List of UInt8 returns Text
+    return digits_of data
+
+public to from_hex word: Text returns List of UInt8 or fails
+    bytes = text_bytes of word
+    if count of bytes % 2 is 1, fail not_hex word
+    data: List of UInt8 = []
+    for i in 0 to count of bytes // 2 - 1
+        high = value_of_digit bytes[i * 2]
+        low = value_of_digit bytes[i * 2 + 1]
+        if high > 15 or low > 15, fail not_hex word
+        add (high * 16 + low) to changing data
+    return data
+
+# Four letters for three bytes, as in emails and web pages.
+public to base64 of data: List of UInt8 returns Text
+    signs = text_bytes of base64_signs
+    new: List of UInt8 = []
+    for i in 0 to (count of data + 2) // 3 - 1
+        number = 0
+        for j in 0 to 2
+            number = number * 256
+            if i * 3 + j < count of data
+                number = number + Int of data[i * 3 + j]
+        left = count of data - i * 3
+        add signs[number // 262144] to changing new
+        add signs[number // 4096 % 64] to changing new
+        if left > 1
+            add signs[number // 64 % 64] to changing new
+        else
+            add 61 to changing new
+        if left > 2
+            add signs[number % 64] to changing new
+        else
+            add 61 to changing new
+    return text_from new otherwise ""
+
+# With or without "=" at the end, and also with "-" and "_", as web addresses have it.
+public to from_base64 word: Text returns List of UInt8 or fails
+    bytes = text_bytes of word
+    size = count of bytes
+    while size > 0 and count of bytes - size < 2
+        if bytes[size - 1] is not 61, break
+        size = size - 1
+    # With "=", there are four signs for every three bytes.
+    if size < count of bytes and count of bytes % 4 is not 0
+        fail not_base64 word
+    if size % 4 is 1, fail not_base64 word
+    data: List of UInt8 = []
+    number = 0
+    for i in 0 to size - 1
+        value = value_of_sign bytes[i]
+        if value > 63, fail not_base64 word
+        number = number * 64 + value
+        if i % 4 is 3
+            add (UInt8 of (number // 65536)) to changing data
+            add (UInt8 of (number // 256 % 256)) to changing data
+            add (UInt8 of (number % 256)) to changing data
+            number = 0
+    # What is left over has to be zeros, so that there is one way to write each byte.
+    if size % 4 is 2
+        if number % 16 is not 0, fail not_base64 word
+        add (UInt8 of (number // 16)) to changing data
+    if size % 4 is 3
+        if number % 4 is not 0, fail not_base64 word
+        add (UInt8 of (number // 1024)) to changing data
+        add (UInt8 of (number // 4 % 256)) to changing data
+    return data
+
+# Bytes that nobody can guess, from the system. The random numbers in `random` are for games.
+public to secret_bytes of size: Int returns List of UInt8 or fails
+    data: List of UInt8 = []
+    error = fill_with_secrets changing data by size
+    if error is not 0
+        fail "This computer has no secret numbers to give: {words_for error}."
+    return data
+
+# A key of 64 digits that nobody can guess.
+public to secret_key returns Text or fails
+    data = secret_bytes of 32 otherwise fail
+    return digits_of data
+
+# 64 digits that only somebody with this key can make for these bytes, with HMAC-SHA256. So
+# they show who a message is from, and that nobody changed it.
+public to signature of data: List of UInt8 with key: Text returns Text
+    start = copy of (text_bytes of key)
+    if count of start > 64, start = fingerprint_bytes of start
+    while count of start < 64
+        add 0 to changing start
+    inner: List of UInt8 = []
+    outer: List of UInt8 = []
+    for byte in start
+        add (flipped byte by 54) to changing inner
+        add (flipped byte by 92) to changing outer
+    for byte in data
+        add byte to changing inner
+    for byte in fingerprint_bytes of inner
+        add byte to changing outer
+    return fingerprint_text of outer
+
+# Whether two secrets are the same. `is` stops at the first letter that differs, and how long
+# that takes tells somebody who guesses how far they are. This always takes as long.
+public to is_same_secret one: Text with other: Text returns Bool
+    first = text_bytes of one
+    second = text_bytes of other
+    if count of first is not count of second, return false
+    different = 0
+    for i, byte in first
+        different = different + Int of (flipped byte by second[i])
+    return different is 0
+
+# Parts
+
+constant base64_signs = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+to not_hex word: Text returns Text
+    return "{shortened word} isn't written in pairs of the digits 0 to 9 and a to f."
+
+to not_base64 word: Text returns Text
+    return "{shortened word} isn't written in base64."
+
+# It can be very long, and nobody wants to read that.
+to shortened word: Text returns Text
+    if length of word <= 40, return "\"{word}\""
+    return "\"{part of word from 0 to 39}...\""
+
+to value_of_digit byte: UInt8 returns UInt8
+    if byte >= 48 and byte <= 57, return byte - 48
+    if byte >= 65 and byte <= 70, return byte - 55
+    if byte >= 97 and byte <= 102, return byte - 87
+    return 16
+
+to value_of_sign byte: UInt8 returns Int
+    if byte >= 65 and byte <= 90, return Int of byte - 65
+    if byte >= 97 and byte <= 122, return Int of byte - 71
+    if byte >= 48 and byte <= 57, return Int of byte + 4
+    if byte is 43 or byte is 45, return 62
+    if byte is 47 or byte is 95, return 63
+    return 64
+
+to flipped byte: UInt8 by other: UInt8 returns UInt8
+    return UInt8 of (different_bits of (UInt64 of byte) with (UInt64 of other))
+
+# The number of the error, or 0.
+to fill_with_secrets changing data: List of UInt8 by size: Int returns Int
+    foreign flowt_system_secrets
+
+to words_for error: Int returns Text
+    foreign flowt_system_words

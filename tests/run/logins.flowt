@@ -1,0 +1,89 @@
+# Passwords that the original Argon2 in C stored, and who is signed in.
+use logins
+use network
+use text
+use time
+
+thing Known
+    word: Text
+    stored: Text
+
+known = [
+    Known(word: "hen", stored: "$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHQ$ZR4O8V1siYAcuWfieUCzhHCAOh2ek/7RydF83ZN9Tu0"),
+    Known(word: "", stored: "$argon2id$v=19$m=64,t=3,p=1$c29tZXNhbHQ$YhAOHvfvIwCbVPULCdmOp8qszMxLldib66mlMNOLeiQ"),
+    Known(word: "Zoë's 🐔 likes corn", stored: "$argon2id$v=19$m=256,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$A1Xz6GMW3GGMbObaW6uQ6Mma98SzDNZ/lKnFw74LYhY"),
+    Known(word: repeated "p" by 4096, stored: "$argon2id$v=19$m=77,t=2,p=1$YSBsb25nZXIgc2FsdCB0aGFuIG1vc3Q$lDZARWMWO1sBYGFltfslkA8tyRny/C7mN1dDZocXK+o"),
+]
+for one in known
+    print password_fits one.word to one.stored
+    print password_fits "{one.word}." to one.stored
+
+# None of these is a password that somebody stored here.
+good = "$argon2id$v=19$m=64,t=3,p=1$c29tZXNhbHQ$naMqdlqIPHj81uSPowv6cBNDw3PZWB6IN2HMJdP3IRI"
+print password_fits "hen" to good
+for stored in [
+    "",
+    "hen",
+    "$argon2id$v=19$m=64,t=3,p=1$c29tZXNhbHQ$naMqdlqIPHj81uSPowv6cBNDw3PZWB6IN2HMJdP3IRIA",
+    replace "$argon2id" with "$argon2i" in good,
+    replace "v=19" with "v=16" in good,
+    replace "t=3" with "t=4" in good,
+    replace "t=3" with "t=0" in good,
+    replace "m=64" with "m=99999999999" in good,
+    replace "t=3" with "t=-3" in good,
+    replace "$c29t" with "$c29u" in good,
+    "$argon2id$v=19$m=64,t=3,p=2$c29tZXNhbHQ$JHXa2YVyO3AdlCLQlNpTsc1B7c60UipcA5WMZ6rJ3jc",
+    "$argon2id$v=19$m=64,t=3,p=1$$",
+    "$$$$$",
+]
+    print password_fits "hen" to stored
+
+print too_long (repeated "p" by 4097)
+print password_fits (repeated "p" by 16000000) to good
+one = password_hash of "hen" otherwise fail
+two = password_hash of "hen" otherwise fail
+print "{part of one from 0 to 29} {length of one} {one is two}"
+print password_fits "hen" to one
+print password_fits "Hen" to one
+
+# Signing in
+
+to request_with value: Text returns Request
+    return Request(method: "GET", path: "/", query: [], headers: ["cookie": "a=b; signed_in={value}; c"], body: "")
+
+to shown name: Text or nothing returns Text
+    return copy of name otherwise "nobody"
+
+key = site_key_from (repeated "k" by 32) otherwise fail
+other_key = site_key_from (repeated "l" by 32) otherwise fail
+response = redirect to "/"
+sign_in "Zoë; the=1st" in changing response with key
+cookie = copy of response.cookies[0]
+print "{cookie.name} {cookie.days otherwise 0} {cookie.scripts_can_read}"
+value = copy of cookie.value
+print shown (signed_in_name of (request_with value) with key)
+print shown (signed_in_name of (request_with value) with other_key)
+print shown (signed_in_name of (request_with "") with key)
+
+# Another name, a later end, and an old one.
+pieces = parts of value by "."
+print shown (signed_in_name of (request_with "42.{pieces[1]}.{pieces[2]}") with key)
+print shown (signed_in_name of (request_with "{pieces[0]}.9{pieces[1]}.{pieces[2]}") with key)
+print shown (signed_in_name of (request_with "{pieces[0]}.{pieces[1]}.{uppercase of pieces[2]}") with key)
+print shown (signed_in_name of (request_with "{pieces[0]}.{pieces[1]}.") with key)
+print shown (signed_in_name of (request_with "{value}.") with key)
+print shown (signed_in_name of (request_with (replace "." with "" in value)) with key)
+is_a_month = (Int from pieces[1] otherwise 0) - seconds_since_1970 > 29 * 86400
+print is_a_month
+
+sign_out changing response
+print response.cookies[1]
+
+print said_about "hen"
+
+to said_about word: Text returns Text
+    ignored = site_key_from word otherwise return problem
+    return "fine"
+
+to too_long word: Text returns Text
+    return password_hash of word otherwise problem

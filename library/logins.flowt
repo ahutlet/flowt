@@ -1,0 +1,141 @@
+# Passwords, and who is signed in on a site.
+
+use argon2
+use codes
+use files
+use network
+use text
+use time
+
+# What makes the cookies of a site its own. Whoever has it can sign in as anybody.
+public thing SiteKey
+    secret: Text
+
+# Passwords
+
+# What to store in place of a password. Nobody can get the password back from it, and the
+# same password gives something else each time. It fails with more than 4096 bytes.
+public to password_hash of word: Text returns Text or fails
+    if count of (text_bytes of word) > longest_password
+        fail "A password can't have more than {longest_password} bytes."
+    salt = secret_bytes of 16 otherwise fail
+    return written_hash (text_bytes of word) with salt by usual_work
+
+# Whether a password is the one that this was made from. It takes about as long if there is
+# nothing stored, so that nobody can find out in that way who has a login.
+public to password_fits word: Text to stored: Text returns Bool
+    bytes = text_bytes of word
+    # Nobody has one like that, and it would only keep the site busy.
+    if count of bytes > longest_password, return false
+    kept = parts_of_hash stored
+    if kept is nothing
+        ignored = argon2 bytes with (text_bytes of "no such login") by usual_work
+        return false
+    return is_same_secret (written_hash bytes with kept.salt by kept.work) with stored
+
+# Who is signed in
+
+# The key of a site from a file, which is made if it isn't there. Only the program should be
+# able to read it, and it doesn't belong into git. Without it, everybody has to sign in again.
+public to site_key at path: Text returns SiteKey or fails
+    file = open_file at path to 3
+    if file < 0
+        page = contents of path otherwise fail
+        key = site_key_from (trimmed of page) otherwise fail "{path} has no key for a site in it. To make a new one, delete that file."
+        return key
+    # Nobody else on this computer can read it.
+    error = allow file by 384 to -1
+    secret = secret_key otherwise fail
+    if error is 0, error = write "{secret}\n" to file
+    closed = close_file file
+    if error is 0, error = closed
+    if error is not 0, fail "{path} couldn't be written: {words_for error}."
+    return SiteKey(secret: give secret)
+
+# The key from somewhere else, such as a setting.
+public to site_key_from word: Text returns SiteKey or fails
+    if length of word < 32
+        fail "A key for a site needs at least 32 letters that nobody can guess."
+    return SiteKey(secret: copy of word)
+
+# Remembers who somebody is, for 30 days. The browser gets a cookie that says so, and only
+# this key can make one.
+public to sign_in name: Text in changing response: Response with key: SiteKey
+    until = seconds_since_1970 + days_signed_in * 86400
+    who = hex of (text_bytes of name)
+    value = "{who}.{until}.{proof of who with until by key}"
+    add Cookie(name: copy of cookie_name, value: give value, days: days_signed_in) to changing response.cookies
+
+public to sign_out changing response: Response
+    add Cookie(name: copy of cookie_name, value: "", days: 0) to changing response.cookies
+
+# Who sent this request, or nothing if nobody is signed in.
+public to signed_in_name of request: Request with key: SiteKey returns Text or nothing
+    kept = cookies of request
+    value = copy of kept[cookie_name] otherwise return nothing
+    pieces = parts of value by "."
+    if count of pieces is not 3, return nothing
+    until = Int from pieces[1] otherwise return nothing
+    if until < seconds_since_1970, return nothing
+    if not (is_same_secret pieces[2] with (proof of pieces[0] with until by key))
+        return nothing
+    bytes = from_hex pieces[0] otherwise return nothing
+    return text_from bytes otherwise nothing
+
+# Parts
+
+constant cookie_name = "signed_in"
+constant days_signed_in = 30
+constant longest_password = 4096
+
+# 19 MiB and two passes, which is what OWASP asks for at least.
+constant usual_work = Work(memory: 19456, passes: 2)
+
+to proof of who: Text with until: Int by key: SiteKey returns Text
+    return signature of (text_bytes of "signed in {who} {until}") with key.secret
+
+# What a stored password is made of.
+thing Stored
+    work: Work
+    salt: List of UInt8
+
+# The way everybody writes it: $argon2id$v=19$m=19456,t=2,p=1$salt$bytes
+to written_hash password: List of UInt8 with salt: List of UInt8 by work: Work returns Text
+    result = argon2 password with salt by work
+    return "$argon2id$v=19$m={work.memory},t={work.passes},p=1${plain_base64 salt}${plain_base64 result}"
+
+to plain_base64 data: List of UInt8 returns Text
+    return replace "=" with "" in (base64 of data)
+
+to parts_of_hash stored: Text returns Stored or nothing
+    pieces = parts of stored by "$"
+    if count of pieces is not 6, return nothing
+    if pieces[1] is not "argon2id" or pieces[2] is not "v=19", return nothing
+    settings = parts of pieces[3] by ","
+    if count of settings is not 3, return nothing
+    if not (starts settings[0] with "m=" and starts settings[1] with "t=")
+        return nothing
+    if settings[2] is not "p=1", return nothing
+    memory = Int from (rest of settings[0] from 2) otherwise return nothing
+    passes = Int from (rest of settings[1] from 2) otherwise return nothing
+    # More than this would only keep the site busy.
+    if memory < 8 or memory > 1048576 or passes < 1 or passes > 100
+        return nothing
+    salt = from_base64 pieces[4] otherwise return nothing
+    if count of salt < 8, return nothing
+    return Stored(work: Work(memory: memory, passes: passes), salt: give salt)
+
+to open_file at path: Text to way: Int returns Int
+    foreign flowt_system_open
+
+to close_file file: Int returns Int
+    foreign flowt_system_close
+
+to write page: Text to file: Int returns Int
+    foreign flowt_system_write
+
+to allow file: Int by rights: Int to group: Int returns Int
+    foreign flowt_system_allow
+
+to words_for error: Int returns Text
+    foreign flowt_system_words

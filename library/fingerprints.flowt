@@ -1,10 +1,11 @@
 # The fingerprint of some bytes, SHA-256. Nobody knows how to make other bytes with the same
-# one. This follows FIPS 180-4, with its names in the comments.
+# one. This follows FIPS 180-4, with its names in the comments. Programs use codes.flowt, and
+# the compiler uses this file for the libraries that "flowt add" gets.
 
 use bits
 use text
 
-public to fingerprint_of data: List of UInt8 returns Text
+public to fingerprint_bytes of data: List of UInt8 returns List of UInt8
     # The bytes, a mark, zeros up to a full block, and the length in bits.
     page = copy of data
     add 128 to changing page
@@ -20,18 +21,30 @@ public to fingerprint_of data: List of UInt8 returns Text
     while start < count of page
         take_block of page from start into changing state
         start = start + 64
-    digits = letters of "0123456789abcdef"
-    line = ""
+    result: List of UInt8 = []
     for word in state
-        for i in 0 to 7
-            line = "{line}{digits[Int of (shared_bits of (moved_down word by (28 - i * 4)) with 15)]}"
-    return line
+        for i in 0 to 3
+            byte = UInt8 of (shared_bits of (moved_down word by (24 - i * 8)) with 255)
+            add byte to changing result
+    return result
+
+public to fingerprint_text of data: List of UInt8 returns Text
+    return digits_of (fingerprint_bytes of data)
+
+# Two digits for each byte.
+public to digits_of data: List of UInt8 returns Text
+    digits = text_bytes of "0123456789abcdef"
+    new: List of UInt8 = []
+    for byte in data
+        add digits[byte // 16] to changing new
+        add digits[byte % 16] to changing new
+    return text_from new otherwise ""
 
 test "the fingerprints in the standard"
-    check fingerprint_of (text_bytes of "") is "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-    check fingerprint_of (text_bytes of "abc") is "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    check fingerprint_text of (text_bytes of "") is "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    check fingerprint_text of (text_bytes of "abc") is "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
     two_blocks = "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"
-    check fingerprint_of (text_bytes of two_blocks) is "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
+    check fingerprint_text of (text_bytes of two_blocks) is "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
 
 # One block of 64 bytes. Every number has 32 bits, in the lower half of a UInt64.
 to take_block of page: List of UInt8 from start: Int into changing state: List of UInt64

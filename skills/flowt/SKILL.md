@@ -7,8 +7,8 @@ description: Write, run and repair programs in Flowt, a compiled language made f
 
 Read [guide.md](guide.md) in this folder first. It is the whole language on two
 pages. Flowt is new, so don't guess from other languages. Read
-[library.md](library.md) as well if the program needs dates, JSON, a database or
-the network.
+[library.md](library.md) as well if the program needs dates, JSON, tables, a
+database, the network, logins, or other programs.
 
 ## How to work
 

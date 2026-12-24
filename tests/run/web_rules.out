@@ -104,7 +104,7 @@ ffffffffffffffffffffffff|hel
 5|hello|
     is broken
 [""]
-["A: b\n"]
-["A: b\nC: d\n"]
-["A: b\nB: c\n"]
-["\nX: y\n"]
+["A: b\r\n"]
+["A: b\r\nC: d\r\n"]
+["A: b\r\nB: c\r\n"]
+["\r\nX: y\r\n"]

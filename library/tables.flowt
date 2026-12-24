@@ -1,0 +1,137 @@
+# Tables the way spreadsheets save them: a line for each row, with commas between the fields
+# (CSV).
+
+use text
+
+# Every row with its fields. Between those can also be ";" or a tab, as some spreadsheets
+# write it: it is the sign that the first line has most of. Empty lines are left out.
+public to rows_in page: Text returns List of List of Text or fails
+    bytes = text_bytes of page
+    sign = sign_in bytes
+    rows: List of List of Text = []
+    row: List of Text = []
+    field: List of UInt8 = []
+    was_quoted = false
+    line = 1
+    here = start_of bytes
+    while here < count of bytes
+        byte = bytes[here]
+        if byte is 34 and count of field is 0 and not was_quoted
+            was_quoted = true
+            end = quoted_field in bytes from here into changing field
+            if end < 0, fail "Line {line} starts a quote that never ends."
+            for i in here to end - 1
+                if bytes[i] is 10, line = line + 1
+            here = end
+            if here < count of bytes
+                if not (bytes[here] is sign or bytes[here] is 10 or bytes[here] is 13)
+                    fail "Line {line} has something between a closing quote and the next field."
+            continue
+        here = here + 1
+        if byte is sign
+            add (text_from field otherwise "") to changing row
+            field = []
+            was_quoted = false
+            continue
+        if byte is not 10 and byte is not 13
+            add byte to changing field
+            continue
+        # Windows ends a line with two of them.
+        if byte is 13 and here < count of bytes
+            if bytes[here] is 10, here = here + 1
+        line = line + 1
+        if count of row > 0 or count of field > 0 or was_quoted
+            add (text_from field otherwise "") to changing row
+            add give row to changing rows
+        row = []
+        field = []
+        was_quoted = false
+    if count of row > 0 or count of field > 0 or was_quoted
+        add (text_from field otherwise "") to changing row
+        add give row to changing rows
+    return rows
+
+# The same with the names from the first line: each row knows its fields by them. A row can
+# leave out the last ones.
+public to records_in page: Text returns List of Map of Text to Text or fails
+    rows = rows_in page otherwise fail
+    records: List of Map of Text to Text = []
+    if count of rows is 0, return records
+    names = copy of rows[0]
+    known: Set of Text = []
+    for i, name in names
+        if name is "", fail "Column {i + 1} has no name in the first line."
+        if name is in known, fail "The first line has the name {name} twice."
+        add copy of name to changing known
+    for i in 1 to count of rows - 1
+        if count of rows[i] > count of names
+            fail "Row {i + 1} has {count of rows[i]} fields, and the first line has {count of names} names."
+        record: Map of Text to Text = []
+        for j, name in names
+            value = ""
+            if j < count of rows[i], value = copy of rows[i][j]
+            record[name] = give value
+        add give record to changing records
+    return records
+
+# The text of a table, with commas. Fields get quotes where they need them.
+public to table_page of rows: List of List of Text returns Text
+    page = ""
+    for row in rows
+        for i, field in row
+            if i > 0, page = "{page},"
+            if needs_quotes field or (field is "" and count of row is 1)
+                page = "{page}\"{replace "\"" with "\"\"" in field}\""
+            else
+                page = "{page}{field}"
+        page = "{page}\n"
+    return page
+
+to needs_quotes field: Text returns Bool
+    for byte in text_bytes of field
+        if byte is 34 or byte is 44 or byte is 10 or byte is 13, return true
+    # Other programs may take these away or see another sign in them.
+    return starts field with " " or ends field with " " or ";" is in field or "\t" is in field
+
+# Some programs put an invisible mark before the first letter.
+to start_of bytes: List of UInt8 returns Int
+    if count of bytes < 3, return 0
+    if bytes[0] is 239 and bytes[1] is 187 and bytes[2] is 191, return 3
+    return 0
+
+# Which sign the first line has most of, outside of quotes.
+to sign_in bytes: List of UInt8 returns UInt8
+    commas = 0
+    semicolons = 0
+    tabs = 0
+    is_inside = false
+    for i in start_of bytes to count of bytes - 1
+        byte = bytes[i]
+        if byte is 34, is_inside = not is_inside
+        if is_inside, continue
+        if byte is 10 or byte is 13
+            # Empty lines before the first one don't count.
+            if commas + semicolons + tabs > 0, break
+        if byte is 44, commas = commas + 1
+        if byte is 59, semicolons = semicolons + 1
+        if byte is 9, tabs = tabs + 1
+    if semicolons > commas and semicolons >= tabs, return 59
+    if tabs > commas, return 9
+    return 44
+
+# Reads what is between quotes, where two of them mean one. Gives the position after the
+# last one, or -1 if there is none.
+to quoted_field in bytes: List of UInt8 from start: Int into changing field: List of UInt8 returns Int
+    here = start + 1
+    while here < count of bytes
+        if bytes[here] is not 34
+            add bytes[here] to changing field
+            here = here + 1
+            continue
+        if here + 1 < count of bytes
+            if bytes[here + 1] is 34
+                add 34 to changing field
+                here = here + 2
+                continue
+        return here + 1
+    return -1

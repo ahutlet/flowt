@@ -1,6 +1,6 @@
 
 	abab   -2 4
-8 ["", "\tabab "] ["abab"] ["\n\tabab "] 
+8 ["", "\tabab "] ["abab"] ["\r\n\tabab "] 
 	ab
 0 true true abab 
 	abab  
@@ -8,7 +8,7 @@
 true
  ,日
 ab,	b,a  -3 -1
-13 [" ,日", "ab,\tb,a"] [",日", "ab,", "b,a"] [" ,日\nab,\tb,a"] 
+13 ["\r ,日", "ab,\tb,a"] [",日", "ab,", "b,a"] ["\r ,日\r\nab,\tb,a"] 
 0 true true ,日
 ab,	b,a  ,日
 ab,	b,a  ,日
@@ -24,7 +24,7 @@ true
 false
 日
 b,a abé 日 2 9
-11 ["日", "b,a abé"] ["日", "b,a", "abé"] ["", "\nb,a abé"] 
+11 ["日", "b,a\r abé"] ["日", "b,a", "abé"] ["", "\r\nb,a\r abé"] 
 b,a ab
 0 true false 日
 b,a abé x
@@ -55,7 +55,7 @@ true
 	b,a,,a	
 
   5 9
-11 ["\tb,a,,a\t", ""] ["b,a,,a"] ["\tb,a,,a\t\n\n"] ,a	
+11 ["\tb,a,,a\t", ""] ["b,a,,a"] ["\tb,a,,a\t\n\r\n"] ,a	
 
 0 true true b,a,,a 	b,a,,a	
 
@@ -78,7 +78,7 @@ b,a,,
 true
 日😀b,a,,ab
 b,aa,, ,, 7 0
-17 ["日😀b,a,,ab", "b,aa,,"] ["日😀b,a,,ab", "b,aa,,"] ["日😀b,a,,ab\nb,aa,,"] 
+17 ["日😀b,a,,ab", "b,aa,,"] ["日😀b,a,,ab", "b,aa,,"] ["日😀b,a,,ab\r\nb,aa,,"] 
 -1 false false 日😀b,a,,ab
 b,aa,, 日😀b,a,,ab
 b,aa,, ab
@@ -86,7 +86,7 @@ b,aa,,
 false
 a
 日😀b,a  6 9
-8 ["a", "日😀b,a"] ["a", "日😀", "b,a"] ["a\n日😀b,a"] ,a
+8 ["a", "日😀\rb,a"] ["a", "日😀", "b,a"] ["a\n日😀\rb,a"] ,a
 0 true true a
 日😀b,a a
 日😀b,a ,a
@@ -94,7 +94,7 @@ true
 ,,,,
 
 a😀 😀  -3 8
-9 [",,,,", "", "a😀"] [",,,,", "a", "😀"] [",,,,\n\na😀"] ,,,,
+9 [",,,,", "", "a\r😀"] [",,,,", "a", "😀"] [",,,,\n\na\r😀"] ,,,,
 
 a😀
 -1 false false ,,,,
@@ -132,13 +132,13 @@ b,a -3 10
 false
  ,,
 😀日ab  7 8
-10 [" ,,", "😀日ab"] [",,", "😀日ab"] [" ,,\n😀日ab"] 日a
+10 [" ,,\r", "😀日ab"] [",,", "😀日ab"] [" ,,\r\r\n😀日ab"] 日a
 0 true true ,,
 😀日ab  ,,
 😀日ab 日ab
 true
 ,😀	b,ab,a,, 日日 5 11
-13 [",😀\tb,ab,a,,"] [",😀", "b,ab,a,,"] [",😀\tb,ab,a,,"] b,ab,a,
+13 ["\r\r,😀\tb,ab,a,,"] [",😀", "b,ab,a,,"] ["\r\r,😀\tb,ab,a,,"] b,ab,a,
 -1 false false ,😀	b,ab,a,, ,😀	b,ab,a,, b,ab,a,,
 false
 , 	 2 10
@@ -151,7 +151,7 @@ false
 true
 ,,,,aé😀日 
  6 4
-9 [",,,,aé😀日"] [",,,,aé😀", "日"] [",,,,aé😀日"] 
+9 [",,,,aé😀\r日"] [",,,,aé😀", "日"] [",,,,aé😀\r日"] 
 -1 false false ,,,,aé😀日 ,,,,aé😀日 😀日
 false
  , -2 10
@@ -180,7 +180,7 @@ false
 😀日
 	aé
 ,,  a 4 11
-12 ["😀日", "\taé", ",,"] ["😀日", "aé", ",,"] ["😀日\n\taé\n,,"] 
+12 ["😀日\r", "\taé", ",,"] ["😀日", "aé", ",,"] ["😀日\r\r\n\taé\r\n,,"] 
 	aé
 ,,
 -1 false false 😀日
@@ -198,7 +198,7 @@ false
 日a 
 true
 é  日 5 5
-2 ["é"] ["é"] ["é"] 
+2 ["\ré"] ["é"] ["\ré"] 
 -1 false false é é 
 false
  ab,a 5 7
@@ -225,7 +225,7 @@ false
 b,a😀,,
  	
  -1 10
-11 [", ", "b,a😀,,"] [",", "b,a😀,,"] [", \nb,a😀,,\n"] , 
+11 [", ", "b,a😀,,"] [",", "b,a😀,,"] [", \r\nb,a😀,,\n"] , 
 b,a😀,,
 
 -1 false false , 
@@ -236,16 +236,16 @@ b,a😀,,
 
 false
 ,,   -3 0
-3 [",,"] [",,"] [",,"] ,
+3 [",,"] [",,"] [",,\r"] ,
 -1 false false ,, ,, ,,
 false
 日	é😀	aba ab 5 12
-10 ["日\té😀\taba"] ["日", "é😀", "aba"] ["日\té😀\t", "a"] 😀	aba
+10 ["\r日\r\té😀\taba"] ["日", "é😀", "aba"] ["\r日\r\té😀\t", "a"] 😀	aba
 7 false false 日	é😀	aba 日	é😀	xa 😀	aba
 true
 
 ,,a,  ,, 8 1
-7 ["", ",,a, "] [",,a,"] ["\n", "a, "] 
+7 ["", ",,a, "] [",,a,"] ["\r\n", "a, "] 
 2 false false ,,a, 
 xa,  
 true
@@ -288,14 +288,14 @@ true
 -1 false false 日 a日 日 a日 日 a日
 false
 é日éa,,b,a   4 12
-11 ["é日éa,,b,a "] ["é日é", "a,,b,a"] ["é日éa,,b,a "] a,,b,a 
+11 ["é日é\ra,,b,a "] ["é日é", "a,,b,a"] ["é日é\ra,,b,a "] a,,b,a 
 0 true true é日éa,,b,a é日éa,,b,a  a,,b,a 
 true
 😀
 😀
 ,,b,a
  b,a 8 4
-14 ["😀", "😀", ",,b,a", ""] ["😀", "😀", ",,b,a"] ["😀\n😀\n,,", "\n"] 
+14 ["😀", "😀\r", ",,b,a", ""] ["😀", "😀", ",,b,a"] ["😀\n😀\r\r\n,,", "\r\n\r"] 
 8 false false 😀
 😀
 ,,b,a 😀
@@ -314,19 +314,19 @@ ab
 false
 ab
 b,aaba	 	, 8 5
-11 ["ab", "b,aaba\t"] ["ab", "b,aaba"] ["ab\nb,aaba\t"] 
+11 ["ab", "b,aaba\t"] ["ab", "b,aaba"] ["ab\r\nb,aaba\t"] 
 -1 false false ab
 b,aaba ab
 b,aaba	 ba	
 false
 😀aéaa  4 12
-6 ["😀aéaa"] ["😀aé", "aa"] ["😀aé", "aa"] aa
+6 ["😀aé\raa"] ["😀aé", "aa"] ["😀aé", "aa"] aa
 3 false false 😀aéaa 😀aéxaa aa
 true
 b,a,
 😀日, 
  -3 12
-9 ["b,a,", "😀日,"] ["b,a,", "😀日,"] ["b,a,\n😀日,"] b,a,
+9 ["b,a,", "😀日,"] ["b,a,", "😀日,"] ["b,a,\r\n😀日,"] b,a,
 😀日,
 -1 false false b,a,
 😀日, b,a,
@@ -358,13 +358,13 @@ true
 -1 false false   
 false
 aéab	,aa 😀b,a 1 10
-9 ["aéab\t,aa"] ["aé", "ab", ",aa"] ["aéab\t,aa"] éab	,aa
+9 ["aé\rab\t,aa"] ["aé", "ab", ",aa"] ["aé\rab\t,aa"] éab	,aa
 -1 false false aéab	,aa aéab	,aa éab	,aa
 false
 a😀日
 b,a😀a  	
  0 -3
-11 ["a😀日", "b,a😀a "] ["a😀日", "b,a😀a"] ["a😀日\nb,a😀a "] 
+11 ["a😀日", "b,a😀a "] ["a😀日", "b,a😀a"] ["a😀日\r\nb,a😀a "] 
 -1 false false a😀日
 b,a😀a a😀日
 b,a😀a  a😀日
@@ -372,7 +372,7 @@ b,a😀a
 false
 😀
 ,,日 ab -3 12
-6 ["😀", ",,日"] ["😀", ",,日"] ["😀\n,,日"] 😀
+6 ["😀", ",,日"] ["😀", ",,日"] ["😀\r\n,,日"] 😀
 ,,日
 -1 false false 😀
 ,,日 😀
@@ -381,7 +381,7 @@ false
 false
 
 a  -2 8
-3 ["", "a"] ["a"] ["\na"] 
+3 ["", "a"] ["a"] ["\r\na"] 
 a
 0 true true a 
 a 
@@ -419,7 +419,7 @@ true
 false
 é,,,b,a,,
  日 0 11
-11 ["é,,,b,a,,"] ["é,,,b,a,,"] ["é,,,b,a,,\n"] é,,,b,a,,
+11 ["é,,,b,a,,"] ["é,,,b,a,,"] ["é,,,b,a,,\r\n"] é,,,b,a,,
 
 -1 false false é,,,b,a,, é,,,b,a,,
  é,,,b,a,,
@@ -432,7 +432,7 @@ false
 日b,a
 
  	 4 12
-8 ["日b,a", ""] ["日b,a"] ["日b,a\n\n"] 
+8 ["日b,a", ""] ["日b,a"] ["日b,a\r\n\r\n"] 
 
 
 -1 false false 日b,a 日b,a
@@ -444,7 +444,7 @@ false
 ,
 
 é  6 2
-6 [",", "", "é"] [",", "é"] [",\n\né"] 
+6 ["\r,", "", "é"] [",", "é"] ["\r,\n\r\né"] 
 0 true true ,
 
 é ,
@@ -459,7 +459,7 @@ aba
 ,
 ,,ab b,a
  1 0
-11 ["aba", ",", ",,ab"] ["aba", ",", ",,ab"] ["aba\n,\n,,ab"] 
+11 ["aba", ",", ",,ab"] ["aba", ",", ",,ab"] ["aba\r\n,\n,,ab"] 
 -1 false false aba
 ,
 ,,ab aba
@@ -470,7 +470,7 @@ aba
 false
 
 éé ,ab日  1 7
-9 ["", "éé ,ab日"] ["éé", ",ab日"] ["\néé ,ab日"] 
+9 ["", "éé ,ab日"] ["éé", ",ab日"] ["\r\néé ,ab日"] 
 éé ,ab
 0 true true éé ,ab日 
 éé ,ab日 
@@ -485,7 +485,7 @@ true
 日
 true
 日ab,a ,,a   -3 2
-10 ["日ab,a ,,a"] ["日ab,a", ",,a"] ["日ab,a", ",,a"] 日ab
+10 ["日ab,a ,,a"] ["日ab,a", ",,a"] ["日ab,a", ",,a\r"] 日ab
 5 false false 日ab,a ,,a 日ab,ax,,a 日ab,a ,,a
 true
  	
@@ -504,7 +504,7 @@ false
 true
 
 😀 a日é 😀 0 3
-8 ["", "😀 a日é"] ["😀", "a日é"] ["\n😀 a日é"] 
+8 ["", "😀\r\r a日é"] ["😀", "a日é"] ["\n😀\r\r a日é"] 
 😀
 -1 false false 😀 a日é 
 😀 a日é 
@@ -513,7 +513,7 @@ false
 ,日
 ab 
  1 1
-6 [",日", "ab"] [",日", "ab"] [",日\nab"] 日
+6 [",日", "\rab"] [",日", "ab"] [",日\n\rab"] 日
 -1 false false ,日
 ab ,日
 ab 日
@@ -537,14 +537,14 @@ true
 true
 
   2 9
-2 [""] [] ["\n"] 
+2 [""] [] ["\r\n"] 
 0 true true  
  
 true
  日,日,
 ,,日 
  -2 6
-10 [" 日,日,", ",,日"] ["日,日", ",", ",,日"] [" 日,日,\n,,日"]  日,日,
+10 [" 日,日\r,", ",,日"] ["日,日", ",", ",,日"] [" 日,日\r,\n,,日"]  日,日,
 
 -1 false false 日,日,
 ,,日  日,日,
@@ -559,7 +559,7 @@ false
 b,a
 😀
  ab😀 7 4
-11 ["日 ", "b,a", "😀"] ["日", "b,a", "😀"] ["日 \nb,a\n😀\n"] 
+11 ["日 ", "b,a", "😀"] ["日", "b,a", "😀"] ["日 \r\nb,a\n😀\r\n"] 
 -1 false false 日 
 b,a
 😀 日 
@@ -570,7 +570,7 @@ b,a
 
 false
 ab	,, ab 8 5
-6 ["ab\t,,"] ["ab", ",,"] ["", "\t,,"] 
+6 ["\rab\t,,"] ["ab", ",,"] ["\r", "\t,,"] 
 1 false false ab	,, x	,, 
 true
 éab,,
@@ -595,16 +595,16 @@ a
 true
 	a	
  a 8 2
-5 ["\ta\t"] ["a"] ["\t", "\t\n"] 
+5 ["\ta\t"] ["a"] ["\t", "\t\r\n"] 
 1 false false a 	x	
  
 true
 éabb,a  é😀 2 4
-8 ["éabb,a "] ["é", "abb,a"] ["éabb,a "] abb
+8 ["é\rabb,a "] ["é", "abb,a"] ["é\rabb,a "] abb
 -1 false false éabb,a éabb,a  abb,a 
 false
  😀  0 6
-4 [" 😀"] ["😀"] [" 😀"]  😀
+4 ["\r \r😀"] ["😀"] ["\r \r😀"]  😀
 0 true true 😀  😀  😀
 true
  
@@ -623,7 +623,7 @@ ab
 false
 	
 a  0 1
-4 ["\t", "a"] ["a"] ["\t\na"] 	
+4 ["\t", "a"] ["a"] ["\t\r\na"] 	
 0 true true a 	
 a 	
 a
@@ -637,13 +637,13 @@ true
 -1 false false ,a ,a 
 false
 b,a é😀ab,, b,a 7 12
-11 ["b,a é😀ab,,"] ["b,a", "é😀", "ab,,"] ["", " é😀ab,,"] ab,,
+11 ["b,a é😀\rab,,"] ["b,a", "é😀", "ab,,"] ["", " é😀\rab,,"] ab,,
 0 true false b,a é😀ab,, x é😀ab,, ab,,
 true
 , 
  ab	 é
  6 8
-8 [", ", " ab\t"] [",", "ab"] [", \n ab\t"] 	
+8 [", ", " ab\r\t"] [",", "ab"] [", \n ab\r\t"] 	
 -1 false false , 
  ab , 
  ab	 	
@@ -652,7 +652,7 @@ false
 
 éb,a
  b,a -1 6
-12 [",,", "", "éb,a", ""] [",,", "éb,a"] [",,\n\né", "\n"] ,,
+12 [",,", "", "éb,a", ""] [",,", "éb,a"] [",,\n\r\né", "\r\n\r"] ,,
 
 éb
 6 false false ,,
@@ -666,7 +666,7 @@ false
 
 true
 😀b,a日b,a  -3 3
-9 ["😀b,a日b,a"] ["😀", "b,a日b,a"] ["😀b,a日b,a"] 😀b,
+9 ["😀\rb,a日b,a"] ["😀", "b,a日b,a"] ["😀\rb,a日b,a"] 😀b,
 0 true true 😀b,a日b,a 😀b,a日b,a 😀b,a日b,a
 true
  ,, 7 5
@@ -675,7 +675,7 @@ true
 false
 日
 b,a日  2 8
-8 ["日", "b,a日"] ["日", "b,a日"] ["日\nb,a日"] 
+8 ["日\r", "b,a日"] ["日", "b,a日"] ["日\r\r\nb,a日"] 
 b,a日
 0 true true 日
 b,a日 日
@@ -699,7 +699,7 @@ false
 
  
 	ab  4 6
-8 ["", "", " ", "\tab"] ["ab"] ["\n\n \n\tab"] 
+8 ["", "", " ", "\tab"] ["ab"] ["\n\r\n \n\tab"] 
 	a
 0 true true ab 
 
@@ -709,7 +709,7 @@ false
 true
 é
 b,aa  1 4
-7 ["é", "b,aa"] ["é", "b,aa"] ["é\nb,aa"] 
+7 ["é", "b,aa"] ["é", "b,aa"] ["é\r\nb,aa"] 
 b,
 0 true true é
 b,aa é
@@ -729,7 +729,7 @@ true
 -1 false false b,aé, 	b,aé,	 aé,	
 false
 é,,ab,,😀	,,ab ab 7 11
-14 ["é,,ab,,😀\t,,ab"] ["é,,ab", ",,😀", ",,ab"] ["é,,", ",,😀\t,,", ""] ,😀	,,
+14 ["é,,ab\r,,😀\t,,ab"] ["é,,ab", ",,😀", ",,ab"] ["é,,", "\r,,😀\t,,", ""] ,😀	,,
 3 false true é,,ab,,😀	,,ab é,,x,,😀	,,x ,😀	,,ab
 true
 ab  -2 -1
@@ -746,7 +746,7 @@ false
 
 é
 ab 日  -3 10
-12 ["", " ", "", "", "é", "ab"] ["é", "ab"] ["\n \n\n\né\nab"] 
+12 ["", " ", "", "", "é", "ab"] ["é", "ab"] ["\n \r\n\r\n\r\né\nab"] 
  
 
 

@@ -2,6 +2,7 @@
 # programs on the network.
 
 use files
+use lists
 use text
 
 public thing Request
@@ -13,7 +14,30 @@ public thing Request
     query: Map of Text to Text
     # The names are in small letters.
     headers: Map of Text to Text
+    # What was sent along, such as a form. It is empty if that isn't text.
     body: Text
+    # What was sent, if it isn't text, such as a form with a picture in it.
+    bytes: List of UInt8 or nothing = nothing
+
+# A file that a visitor sent with a form.
+public thing Upload
+    # The name of its field in the form.
+    field: Text
+    # The name of the file, without folders. The visitor chose it.
+    name: Text
+    # What the browser thinks it is, such as "image/png". Nobody has checked that.
+    kind: Text
+    bytes: List of UInt8
+
+# Something small that a browser keeps for a site, and sends along with each request.
+public thing Cookie
+    name: Text
+    value: Text
+    # How long the browser keeps it. With nothing it goes when the browser is closed, and
+    # with 0 right away.
+    days: Int or nothing = nothing
+    # Scripts on a page only need to see it if they do something with it.
+    scripts_can_read: Bool = false
 
 public thing Response
     # 200 if all went well, and 404 for a page that doesn't exist.
@@ -22,6 +46,8 @@ public thing Response
     body: Text = ""
     # What to send in place of the body if it isn't text, such as a picture.
     bytes: List of UInt8 or nothing = nothing
+    # What the browser should keep from now on.
+    cookies: List of Cookie = []
 
 # To another program. Copies of it are still the same connection.
 public thing Connection
@@ -84,9 +110,48 @@ public to encoded of words: Text returns Text
                 line = "{line}%{digits[byte // 16]}{digits[byte % 16]}"
     return line
 
-# The fields of a form that was sent, by their names.
+# The fields of a form that was sent, by their names. The files in it are in the uploads.
 public to form of request: Request returns Map of Text to Text
-    return fields_in request.body
+    mark = form_mark request
+    if mark is nothing, return fields_in request.body
+    fields: Map of Text to Text = []
+    for part in form_parts of request by mark
+        if part.is_file, continue
+        fields[part.field] = text_from part.bytes otherwise ""
+    return fields
+
+# The files that came with a form. Its page needs
+# `<form method="post" enctype="multipart/form-data">`.
+public to uploads of request: Request returns List of Upload
+    mark = form_mark request
+    if mark is nothing, return []
+    found: List of Upload = []
+    for part in form_parts of request by mark
+        # A field for a file that nobody chose has neither a name nor bytes.
+        if not part.is_file or (part.name is "" and count of part.bytes is 0)
+            continue
+        name = last_part_of part.name
+        add Upload(field: copy of part.field, name: give name, kind: copy of part.kind, bytes: copy of part.bytes) to changing found
+    return found
+
+# Whether an upload really is a picture that browsers show: PNG, JPEG, GIF or WebP, with the
+# right end of its name. Anything can be in a file that is only called so.
+public to is_picture upload: Upload returns Bool
+    kind = picture_kind upload.bytes
+    if kind is "", return false
+    return kind is kind_of upload.name
+
+# What the browser kept for this site, by name.
+public to cookies of request: Request returns Map of Text to Text
+    kept: Map of Text to Text = []
+    line = copy of request.headers["cookie"] otherwise ""
+    for piece in parts of line by ";"
+        equal = place of "=" in piece
+        if equal is nothing, continue
+        name = decoded_plainly (trimmed of (part of piece from 0 to (equal - 1)))
+        if kept[name] is nothing
+            kept[name] = decoded_plainly (trimmed of (rest of piece from (equal + 1)))
+    return kept
 
 # Serving
 
@@ -103,7 +168,7 @@ public to serve at address: Text by answer: (function of Request returns Respons
         while true
             incoming = next_request of server
             response = guarded answered of incoming by answer otherwise went_wrong
-            send_response response to incoming.connection
+            send_response response to incoming
 
 # The same with something that all answers look at and none of them changes, such
 # as tables that take a while to make. It isn't copied for each answer.
@@ -116,7 +181,7 @@ public to serve_sharing shared: any Shared at address: Text by answer: (function
         while true
             incoming = next_request of server
             response = guarded_sharing answered_sharing of incoming with whole by answer otherwise went_wrong
-            send_response response to incoming.connection
+            send_response response to incoming
 
 # The same with something that the answers can change. They come one after the
 # other, so that each sees what the one before it did. One that stops with an
@@ -127,9 +192,9 @@ public to serve_with changing state: any State at address: Text by answer: (func
         incoming = next_request of server
         done = guarded_with answered_with of incoming with changing state by answer otherwise nothing
         if done is nothing
-            send_response went_wrong to incoming.connection
+            send_response went_wrong to incoming
         else
-            send_response done.response to incoming.connection
+            send_response done.response to incoming
             state = give done.state
 
 # Asking
@@ -199,7 +264,15 @@ public to close connection: Connection
 thing Incoming
     connection: Int
     head: Text
-    body: Text
+    body: List of UInt8
+
+# A field of a form with files in it.
+thing FormPart
+    field: Text
+    name: Text = ""
+    kind: Text = ""
+    is_file: Bool = false
+    bytes: List of UInt8 = []
 
 thing Answer
     head: Text
@@ -381,6 +454,136 @@ to decoded word: Text returns Text
         place = place + 1
     return text_from new otherwise copy of word
 
+# The same without making a "+" a space, as in cookies.
+to decoded_plainly word: Text returns Text
+    return decoded (replace "+" with "%2B" in word)
+
+to cookie_line cookie: Cookie with is_safe: Bool returns Text
+    # Other sites can lead here with a link, but can't send a form in the visitor's name.
+    line = "{encoded of cookie.name}={encoded of cookie.value}; Path=/; SameSite=Lax"
+    if cookie.days is not nothing
+        days = smallest of [largest of [cookie.days, 0], 400]
+        line = "{line}; Max-Age={days * 86400}"
+    if not cookie.scripts_can_read, line = "{line}; HttpOnly"
+    if is_safe, line = "{line}; Secure"
+    return line
+
+# Forms with files
+
+# What stands between the fields of such a form, or nothing if this isn't one.
+to form_mark request: Request returns Text or nothing
+    kind = copy of request.headers["content-type"] otherwise ""
+    pieces = parts of kind by ";"
+    if lowercase of (trimmed of pieces[0]) is not "multipart/form-data"
+        return nothing
+    for piece in pieces
+        setting = trimmed of piece
+        if not (starts (lowercase of setting) with "boundary="), continue
+        mark = replace "\"" with "" in (rest of setting from 9)
+        if mark is "" or length of mark > 70, return nothing
+        return mark
+    return nothing
+
+# Every field that came whole. What isn't written the way browsers do it is left out.
+to form_parts of request: Request by mark: Text returns List of FormPart
+    data = copy of (request.bytes otherwise text_bytes of request.body)
+    line = copy of (text_bytes of "\r\n--{mark}")
+    found: List of FormPart = []
+    # The first mark has no line before it.
+    here = place_after line in data from -2 to (count of data)
+    while here >= 0 and here + 1 < count of data
+        # Two dashes after the mark end the form.
+        if data[here] is 45 and data[here + 1] is 45, break
+        next = place_after line in data from here to (count of data)
+        if next < 0, break
+        end = next - count of line
+        # Only up to the next mark, or a form with many marks would take forever.
+        blank = place_after (text_bytes of "\r\n\r\n") in data from here to (end + 2)
+        if blank >= 0
+            head = text_from (items of data from (here + 2) to (blank - 5)) otherwise ""
+            part = form_part_of head
+            if part.field is not "" or part.is_file
+                if blank < end
+                    part.bytes = items of data from blank to (end - 1)
+                add give part to changing found
+        here = next
+    return found
+
+# Where the bytes after these ones start, if they are all before the end, or -1. The two
+# before the start count as an end of a line.
+to place_after wanted: List of UInt8 in data: List of UInt8 from start: Int to end: Int returns Int
+    size = count of wanted
+    here = start
+    while here + size <= end
+        same = 0
+        if here < 0, same = -here
+        while same < size
+            if data[here + same] is not wanted[same], break
+            same = same + 1
+        if same is size, return here + size
+        here = here + 1
+    return -1
+
+# Content-Disposition: form-data; name="photo"; filename="hen.png"
+to form_part_of head: Text returns FormPart
+    part = FormPart(field: "")
+    for line in lines of head
+        colon = place of ":" in line
+        if colon is nothing, continue
+        header = lowercase of (part_before colon in line)
+        value = trimmed of (rest of line from (colon + 1))
+        if header is "content-type", part.kind = copy of value
+        if header is not "content-disposition", continue
+        field = quoted_value "name" in value
+        name = quoted_value "filename" in value
+        if field is not nothing, part.field = give field
+        if name is not nothing
+            part.name = give name
+            part.is_file = true
+    return part
+
+to part_before position: Int in line: Text returns Text
+    return part of line from 0 to (position - 1)
+
+# The text after name=, without its quotes. Browsers write a quote in it as %22.
+to quoted_value name: Text in line: Text returns Text or nothing
+    start = place of "; {name}=\"" in line
+    if start is nothing, return nothing
+    after = rest of line from (start + length of name + 4)
+    end = place of "\"" in after
+    if end is nothing, return nothing
+    value = part_before end in after
+    value = replace "%22" with "\"" in value
+    value = replace "%0D" with "" in value
+    return replace "%0A" with " " in value
+
+# A name for a file without folders, dots at the start, and signs that mean something.
+to last_part_of path: Text returns Text
+    pieces = parts of (replace "\\" with "/" in path) by "/"
+    name = ""
+    for letter in pieces[count of pieces - 1]
+        number = unicode of letter
+        if number < 32 or number is 127 or (name is "" and letter is in [".", " "])
+            continue
+        name = "{name}{letter}"
+    if name is "", return "file"
+    return name
+
+to picture_kind data: List of UInt8 returns Text
+    start: List of UInt8 = []
+    for i, byte in data
+        if i > 11, break
+        add byte to changing start
+    if count of start < 12, return ""
+    if items of start from 0 to 7 is [137, 80, 78, 71, 13, 10, 26, 10]
+        return "image/png"
+    if items of start from 0 to 2 is [255, 216, 255], return "image/jpeg"
+    word = text_from (items of start from 0 to 3) otherwise ""
+    if word is "GIF8", return "image/gif"
+    if word is "RIFF" and (text_from (items of start from 8 to 11) otherwise "") is "WEBP"
+        return "image/webp"
+    return ""
+
 # What a digit from 0 to 9 or a to f counts, or 16 if it isn't one.
 to hex_value of byte: UInt8 returns UInt8
     if byte >= 48 and byte <= 57, return byte - 48
@@ -430,16 +633,27 @@ to request_in incoming: Incoming returns Request
     if mark is not nothing
         query = fields_in (rest of path from (mark + 1))
         path = part of path from 0 to (mark - 1)
+    data: List of UInt8 or nothing = nothing
+    body = text_from incoming.body otherwise ""
+    if body is "" and count of incoming.body > 0, data = copy of incoming.body
     return Request(
         method: word_at 0 in lines[0],
         path: decoded path,
         query: give query,
         headers: headers_in lines,
-        body: copy of incoming.body,
+        body: give body,
+        bytes: give data,
     )
 
-to send_response response: Response to connection: Int
+to send_response response: Response to incoming: Incoming
+    connection = incoming.connection
     headers = header_lines response.headers
+    if count of response.cookies > 0
+        # A program in front of this one that does https:// says so.
+        asked = headers_in (lines of incoming.head)
+        is_safe = (asked["x-forwarded-proto"] otherwise "") is "https"
+        for cookie in response.cookies
+            headers = "{headers}Set-Cookie: {cookie_line cookie with is_safe}\n"
     if response.bytes is nothing
         send connection with response.status with headers with response.body
     else

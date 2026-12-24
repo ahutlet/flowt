@@ -1,12 +1,43 @@
-# The columns of a table of numbers line up.
-constant places = [
-      0,   5, 10, -7,
-    -20, -10,  0,  3,
-      1,   2,
+# Tables from spreadsheets, whole and damaged ones.
+use tables
+
+to shown page: Text returns Text
+    rows = rows_in page otherwise return problem
+    return "{rows}"
+
+for page in [
+    "",
+    "\n\r\n\r",
+    "a",
+    "a,b\nc,d\n",
+    "a,b\r\nc,d",
+    "a,b\rc,d\r",
+    "a,,\n,,\n",
+    "a;b,c;d\n1;2\n",
+    "a\tb\n1,5\t2\n",
+    "\n\na;b\n",
+    "\"a;b\",\"c;d;e\"\n1,2\n",
+    "\"a \"\"b\"\", c\",\"\"\n",
+    "\"two\nlines\",x\n\"\"\n",
+    "a \"b\" c, d\n",
+    "é",
+    "\"a\"b,c\n",
+    "a,b\n1,\"two\nlines\"x\n",
+    "a,b\n\n1,\"never\nends\n",
+    "\"",
+    "\"\"\"",
 ]
-heights = [
-     1.5,  2.25,
-    10.0, 300.0,
-]
-print places
-print "{count of places} {places[4]} {heights}"
+    print shown page
+
+for page in ["name,eggs\nHenry,3\nBella\n", "name,eggs\n", "", "name,name\n1,2\n", "name,,eggs\n", "name\nHenry,3\n"]
+    records = records_in page otherwise
+        print problem
+        continue
+    print records
+
+rows = [["name", "note"], ["Zoë", "says \"hi\", often"], ["", " x"], ["a\nb", "1;5"], [""], ["=1+1", "tab\t"]]
+page = table_page of rows
+print page
+print shown page
+none: List of List of Text = []
+print [table_page of none]

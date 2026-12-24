@@ -629,6 +629,7 @@ void flowt_text_show(Text *text, const Text *shown) {
         switch (shown->letters[at]) {
         case '\n': written = "\\n"; break;
         case '\t': written = "\\t"; break;
+        case '\r': written = "\\r"; break;
         case '"': written = "\\\""; break;
         case '\\': written = "\\\\"; break;
         case '{': written = "{{"; break;

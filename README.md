@@ -211,9 +211,10 @@ Each stage has its own files and its own data:
 | `flowt fix` | `fix.flowt`, and `habits.flowt` for what other languages write |
 | Language server for editors | `language_server.flowt` |
 | `flowt test` | `check_tests.flowt`, `testing.flowt` |
+| `flowt add` | `add.flowt`, `fetch_library.flowt`, `library_list.flowt` |
 
-The library is in `library/`. Of its 148 functions 126 are written in Flowt. Behind
-the others, and under every program, are about 4,700 lines of C. Each of them has a
+The library is in `library/`. Of its 172 functions 154 are written in Flowt. Behind
+the others, and under every program, are about 4,900 lines of C. Each of them has a
 [reason](runtime) to be in C.
 
 Until version 0.4.0 the compiler was written in Rust. That version is in the
@@ -245,8 +246,8 @@ Macs with Apple silicon are tested from time to time.
 
 Bug reports and questions are welcome as [issues](https://github.com/ahutlet/flowt/issues). That
 includes any line or message that is hard to understand, which counts as a bug here.
-[Building and testing](https://ahutlet.github.io/flowt/inside/building) explains how to work on
-Flowt itself.
+[CONTRIBUTING.md](CONTRIBUTING.md) says how to change something, and
+[Building and testing](https://ahutlet.github.io/flowt/inside/building) has the details.
 
 Flowt is written with Claude Code, and I direct it.
 

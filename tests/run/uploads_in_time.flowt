@@ -1,0 +1,16 @@
+# Forms that somebody made to keep a site busy. Reading them has to grow evenly with their
+# size, which takes a part of a second here. The first one once took hours.
+use network
+use text
+use time
+
+to is_quick body: Text returns Bool
+    start = seconds_running
+    request = Request(method: "POST", path: "/", query: [], headers: ["content-type": "multipart/form-data; boundary=m"], body: copy of body)
+    found = count of (uploads of request)
+    return found < 2 and seconds_running - start < 10.0
+
+print is_quick (repeated "\r\n--m" by 400000)
+print is_quick (repeated "\r\n--" by 400000)
+print is_quick "--m\r\nContent-Disposition: form-data; name=\"a\"; filename=\"{repeated "b/.. " by 200000}\"\r\n\r\nx\r\n--m--"
+print is_quick "--m\r\n{repeated "a: b\r\n" by 200000}\r\nx\r\n--m--"

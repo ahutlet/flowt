@@ -1,0 +1,8 @@
+# Section 32.
+use programs
+
+done = run_program "echo" with ["Hello from", "another program"] otherwise fail
+if done.status is 0, print done.output
+
+sorted_lines = finished of Program(name: "sort", input: "hen\ncow\n", seconds: 10.0) otherwise fail
+print sorted_lines.output

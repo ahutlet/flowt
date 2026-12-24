@@ -17,7 +17,7 @@ use "system.flowt"
 use "testing.flowt"
 use "tools.flowt"
 
-constant version = "0.6.0"
+constant version = "0.6.1"
 
 # The folder with the library, which is next to the compiler or above it.
 to library_folder returns Text

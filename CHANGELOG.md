@@ -1,11 +1,32 @@
 # Changes
 
-## Not released yet
+## 0.6.1
 
 - **`flowt add github.com/someone/charts`** puts a library from somebody else beside your
   program. It says first what the library is, and whether it has C or uses files, the
-  network or databases. `flowt update` and `flowt remove` go with it, and anybody can
-  [make a library](https://ahutlet.github.io/flowt/learn/libraries).
+  network, databases or other programs. `flowt update` and `flowt remove` go with it, and
+  anybody can [make a library](https://ahutlet.github.io/flowt/learn/libraries).
+
+New parts of the library:
+
+- `use logins` stores passwords safely and knows who is signed in on a site.
+- `use programs` starts other programs and reads what they say.
+- `use tables` reads and writes tables from spreadsheets (CSV).
+- `use codes` has fingerprints, base64, secret keys and signatures.
+- Sites can take files: `uploads of request`. `cookies of request` and `response.cookies`
+  are what a browser keeps.
+
+Changed:
+
+- A site used to refuse what isn't text. Now `request.bytes` has it, and `request.body` is
+  empty.
+- A program that has a library of its own called `codes`, `logins`, `programs` or `tables`
+  gets Flowt's with `use`. Give yours another name, or use its path:
+  `use "libraries/tables.flowt"`.
+
+Corrected:
+
+- A text in a list shows a carriage return as `\r`, the way it is written in code.
 
 ## 0.6.0
 

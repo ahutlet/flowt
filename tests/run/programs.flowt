@@ -1,0 +1,55 @@
+# folder: tests/files
+# Starting other programs, also those that misbehave.
+use programs
+use text
+use time
+
+to shown program: Program returns Text
+    done = finished of program otherwise return problem
+    return "{done.status} {[copy of done.output, copy of done.errors]}"
+
+to shell line: Text returns Program
+    return Program(name: "sh", words: ["-c", copy of line])
+
+print shown Program(name: "echo", words: ["*; ls $HOME", "é", ""])
+print shown (shell "echo out; echo wrong >&2; exit 3")
+print shown (shell "kill -9 $$")
+print shown (shell "printf 'a\\377b'")
+print shown (shell "true")
+print shown Program(name: "there-is-no-such-program")
+print shown Program(name: "")
+print shown Program(name: "/")
+print shown Program(name: "ls", folder: "farm/nowhere")
+print shown Program(name: "sh", words: ["-c", "basename $PWD"], folder: "farm")
+print shown Program(name: "cat", input: "Zoë\nand more")
+print shown Program(name: "cat")
+
+# Much goes in, and much comes out on both ways at the same time.
+large = repeated "0123456789abcde\n" by 200000
+back = finished of Program(name: "cat", input: copy of large) otherwise fail
+print back.output is large
+both = finished of (shell "yes out | head -n 300000 & yes err | head -n 300000 >&2; wait") otherwise fail
+print "{both.output is (repeated "out\n" by 300000)} {both.errors is (repeated "err\n" by 300000)}"
+
+# One that sleeps, one that never stops talking, and one that leaves another one behind,
+# which still has the way out open.
+start = seconds_running
+slow = shell "sleep 20"
+slow.seconds = 0.2
+print shown slow
+loud = Program(name: "yes", seconds: 0.2)
+print shown loud
+print shown (shell "sleep 5 & echo done")
+print seconds_running - start < 4.0
+
+# Many at once. None of them sees what belongs to another one.
+counting = "ls /dev/fd | wc -l | tr -d ' '"
+alone = shown (shell counting)
+same: List of Int = []
+parallel for i in 1 to 40
+    if shown (shell "echo {i} >/dev/null; {counting}") is alone
+        add i to changing same
+print count of same
+
+short = run_program "echo" with ["short"] otherwise fail
+print short.output

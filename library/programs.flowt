@@ -1,0 +1,66 @@
+# Starting other programs, and reading what they say. They can do anything that the person
+# who started this one can do.
+
+use files
+use text
+
+# A program to start. No shell looks at the words, so signs such as "*" and ";" mean nothing
+# in them, also if a stranger wrote them.
+public thing Program
+    # Such as "git", or a path. Without a "/" it is looked for where the system has its
+    # programs.
+    name: Text
+    # What comes after its name, each word by itself.
+    words: List of Text = []
+    # What it gets to read, as if somebody typed it.
+    input: Text = ""
+    # Where it works, or where this program does if it is empty.
+    folder: Text = ""
+    # When to stop it if it is still busy. With nothing it can take as long as it wants.
+    seconds: Float or nothing = nothing
+
+# What came of it.
+public thing Finished
+    # 0 if all went well, and something else if not. 128 and more means that a signal ended it.
+    status: Int
+    output: Text
+    # Most programs write here what went wrong.
+    errors: Text
+
+# Starts a program and waits for its end. It fails if there is no such program. If that has a
+# problem of its own, its status says so.
+public to run_program name: Text with words: List of Text returns Finished or fails
+    return finished of Program(name: copy of name, words: copy of words) otherwise fail
+
+# The same with everything that can be said about it.
+public to finished of program: Program returns Finished or fails
+    if program.name is "", fail "A program to start needs a name."
+    if program.folder is not "" and not (is_folder at program.folder)
+        fail "There is no folder called {program.folder}."
+    output: List of UInt8 = []
+    errors: List of UInt8 = []
+    status = 0
+    limit = program.seconds otherwise -1.0
+    error = start program.name with program.words by program.input in program.folder to limit into changing output with changing errors by changing status
+    if error is -1
+        fail "{program.name} took longer than {limit} seconds, so it was stopped."
+    # No such file, which is 2 on every system.
+    if error is 2, fail "There is no program called {program.name}."
+    if error is not 0
+        fail "{program.name} couldn't be started: {words_for error}."
+    return Finished(status: status, output: outside output, errors: outside errors)
+
+# What isn't text becomes a question mark in a diamond.
+to outside data: List of UInt8 returns Text
+    page = text_from data otherwise ""
+    if page is "" and count of data > 0, page = without_faults data
+    return page
+
+to start name: Text with words: List of Text by input: Text in folder: Text to limit: Float into changing output: List of UInt8 with changing errors: List of UInt8 by changing status: Int returns Int
+    foreign flowt_system_program
+
+to words_for error: Int returns Text
+    foreign flowt_system_words
+
+to without_faults data: List of UInt8 returns Text
+    foreign flowt_system_text

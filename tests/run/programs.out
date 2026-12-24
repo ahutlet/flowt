@@ -1,0 +1,21 @@
+0 ["*; ls $HOME é \n", ""]
+3 ["out\n", "wrong\n"]
+137 ["", ""]
+0 ["a�b", ""]
+0 ["", ""]
+There is no program called there-is-no-such-program.
+A program to start needs a name.
+/ couldn't be started: Permission denied.
+There is no folder called farm/nowhere.
+0 ["farm\n", ""]
+0 ["Zoë\nand more", ""]
+0 ["", ""]
+true
+true true
+sh took longer than 0.2 seconds, so it was stopped.
+yes took longer than 0.2 seconds, so it was stopped.
+0 ["done\n", ""]
+true
+40
+short
+

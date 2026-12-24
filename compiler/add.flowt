@@ -10,7 +10,7 @@ use text
 use "check.flowt"
 use "compile.flowt"
 use "fetch_library.flowt"
-use "fingerprint.flowt"
+use "../library/fingerprints.flowt"
 use "library_list.flowt"
 use "load.flowt"
 use "source.flowt"
@@ -51,7 +51,7 @@ thing Work
     coming: List of Coming = []
 
 constant own_folder = "libraries"
-constant watched_parts = ["files", "network", "database"]
+constant watched_parts = ["files", "network", "database", "programs"]
 
 # "flowt add" with an address, and maybe a version.
 public to add_library address_word: Text by version_word: Text with says_yes: Bool from library: Text returns Int or fails
@@ -366,7 +366,7 @@ to folder_fingerprint of folder: Text returns Text or fails
             add byte to changing whole
         for byte in data
             add byte to changing whole
-    return fingerprint_of whole
+    return fingerprint_text of whole
 
 # What people read
 
@@ -389,6 +389,8 @@ to describe coming: Coming in work: Work
         say "  C can do anything, also with files and the network, and Flowt can't check it.\n"
     else
         say "  {what_it_uses can}\n"
+        if "programs" is in can.parts
+            say "  Other programs can do anything, also with files and the network.\n"
     for need in entry.needed
         for other in work.entries
             if other.name is need.name
@@ -402,6 +404,7 @@ to counted number: Int by word: Text returns Text
 to shown_part part: Text returns Text
     if part is "network", return "the network"
     if part is "database", return "databases"
+    if part is "programs", return "other programs"
     return copy of part
 
 to what_it_uses can: Abilities returns Text

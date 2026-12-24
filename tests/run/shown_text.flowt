@@ -1,0 +1,2 @@
+# A text in a list is shown the way it is written in code.
+print ["a\r\nb\tc \"d\" \\ {{e}}", "\r", ""]

@@ -1,0 +1,286 @@
+# Argon2id (RFC 9106), which makes passwords into bytes that say nothing about them. It takes
+# time and memory on purpose, so that nobody can try millions of passwords. It is made from
+# BLAKE2b (RFC 7693). The names in the comments are those of the two documents, and
+# logins.flowt is what programs use.
+
+use bits
+use lists
+
+constant first_state: List of UInt64 = [
+    7640891576956012808, 13503953896175478587, 4354685564936845355, 11912009170470909681,
+    5840696475078001361, 11170449401992604703, 2270897969802886507,  6620516959819538809,
+]
+
+# Which part of a block comes when in each round, SIGMA.
+constant orders: List of Int = [
+     0,  1,  2,  3,  4,  5,  6,  7,  8,  9, 10, 11, 12, 13, 14, 15,
+    14, 10,  4,  8,  9, 15, 13,  6,  1, 12,  0,  2, 11,  7,  5,  3,
+    11,  8, 12,  0,  5,  2, 15, 13, 10, 14,  3,  6,  7,  1,  9,  4,
+     7,  9,  3,  1, 13, 12, 11, 14,  2,  6,  5, 10,  4,  0, 15,  8,
+     9,  0,  5,  7,  2,  4, 10, 15, 14,  1, 11, 12,  6,  8,  3, 13,
+     2, 12,  6, 10,  0, 11,  8,  3,  4, 13,  7,  5, 15, 14,  1,  9,
+    12,  5,  1, 15, 14, 13,  4, 10,  0,  7,  6,  3,  9,  2,  8, 11,
+    13, 11,  7, 14, 12,  1,  3,  9,  5,  0, 15,  4,  8,  6,  2, 10,
+     6, 15, 14,  9, 11,  3,  0,  8, 12,  2, 13,  7,  1,  4, 10,  5,
+    10,  2,  8,  4,  7,  6,  1,  5, 15, 11,  9, 14,  3, 12, 13,  0,
+]
+
+# BLAKE2b with a result of so many bytes, at most 64.
+to mixed data: List of UInt8 to size: Int returns List of UInt8
+    state = copy of first_state
+    state[0] = different_bits of state[0] with (16842752 + UInt64 of size)
+    start = 0
+    # The last block is never empty, unless there is nothing at all.
+    while count of data - start > 128
+        mix_block of data from start by 128 with false into changing state
+        start = start + 128
+    mix_block of data from start by (count of data - start) with true into changing state
+    result: List of UInt8 = []
+    for i in 0 to size - 1
+        byte = UInt8 of (shared_bits of (moved_down state[i // 8] by (i % 8 * 8)) with 255)
+        add byte to changing result
+    return result
+
+to mix_block of data: List of UInt8 from start: Int by size: Int with is_last: Bool into changing state: List of UInt64
+    parts: List of UInt64 = []
+    for i in 0 to 15
+        part: UInt64 = 0
+        for j in 0 to 7
+            place = i * 8 + j
+            if place < size
+                part = part + moved_up (UInt64 of data[start + place]) by (j * 8)
+        add part to changing parts
+    v = copy of state
+    for word in first_state
+        add word to changing v
+    v[12] = different_bits of v[12] with (UInt64 of (start + size))
+    if is_last, v[14] = flipped_bits of v[14]
+    for round in 0 to 11
+        row = round % 10 * 16
+        for i in 0 to 7
+            # First the four columns, and then the four diagonals.
+            a = i % 4
+            shift = i // 4
+            b = 4 + (i + shift) % 4
+            c = 8 + (i + shift * 2) % 4
+            d = 12 + (i + shift * 3) % 4
+            first = parts[orders[row + i * 2]]
+            second = parts[orders[row + i * 2 + 1]]
+            v[a] = wrapped_sum of (wrapped_sum of v[a] with v[b]) with first
+            v[d] = turned (different_bits of v[d] with v[a]) by 32
+            v[c] = wrapped_sum of v[c] with v[d]
+            v[b] = turned (different_bits of v[b] with v[c]) by 40
+            v[a] = wrapped_sum of (wrapped_sum of v[a] with v[b]) with second
+            v[d] = turned (different_bits of v[d] with v[a]) by 48
+            v[c] = wrapped_sum of v[c] with v[d]
+            v[b] = turned (different_bits of v[b] with v[c]) by 1
+    for i in 0 to 7
+        state[i] = different_bits of (different_bits of state[i] with v[i]) with v[i + 8]
+
+# Argon2id
+
+# How much work a password is.
+public thing Work
+    # In blocks of 1024 bytes.
+    memory: Int
+    passes: Int
+
+# Argon2id with one lane: 32 bytes that say nothing about the password.
+public to argon2 password: List of UInt8 with salt: List of UInt8 by work: Work returns List of UInt8
+    blocks = work.memory // 4 * 4
+    segment = blocks // 4
+    # H0
+    start: List of UInt8 = []
+    for number in [1, 32, work.memory, work.passes, 19, 2, count of password]
+        add_number number to changing start
+    add_all password to changing start
+    add_number (count of salt) to changing start
+    add_all salt to changing start
+    add_number 0 to changing start
+    add_number 0 to changing start
+    first = mixed start to 64
+    zero: UInt64 = 0
+    # Every block has 128 numbers here, B.
+    memory = filled with zero by (blocks * 128)
+    for i in 0 to 1
+        seed = copy of first
+        add_number i to changing seed
+        add_number 0 to changing seed
+        bytes = long_mix seed to 1024
+        for j in 0 to 127
+            memory[i * 128 + j] = number_at (j * 8) in bytes
+    for pass in 0 to work.passes - 1
+        for slice in 0 to 3
+            fill_segment of changing memory at slice in pass by work with segment
+    last: List of UInt8 = []
+    for j in 0 to 127
+        number = memory[(blocks - 1) * 128 + j]
+        for k in 0 to 7
+            byte = UInt8 of (shared_bits of (moved_down number by (k * 8)) with 255)
+            add byte to changing last
+    return long_mix last to 32
+
+to fill_segment of changing memory: List of UInt64 at slice: Int in pass: Int by work: Work with segment: Int
+    blocks = segment * 4
+    zero: UInt64 = 0
+    # In the first half of the first pass the places don't depend on the password.
+    is_open = pass is 0 and slice < 2
+    addresses = filled with zero by 128
+    input = filled with zero by 128
+    first = 0
+    if pass is 0 and slice is 0, first = 2
+    for i in first to segment - 1
+        if is_open and (i % 128 is 0 or i is first)
+            input[0] = UInt64 of pass
+            input[2] = UInt64 of slice
+            input[3] = UInt64 of blocks
+            input[4] = UInt64 of work.passes
+            input[5] = 2
+            input[6] = UInt64 of (i // 128 + 1)
+            addresses = scrambled (scrambled input)
+        here = slice * segment + i
+        before = here - 1
+        if here is 0, before = blocks - 1
+        chosen = memory[before * 128]
+        if is_open, chosen = addresses[i % 128]
+        # How many blocks there are to choose from, W.
+        size = blocks - segment + i - 1
+        if pass is 0, size = here - 1
+        low = chosen % 4294967296
+        x = upper_half of (wrapped_product of low with low)
+        y = upper_half of (UInt64 of size * x)
+        from_start = 0
+        if pass > 0 and slice < 3, from_start = (slice + 1) * segment
+        other = (from_start + size - 1 - Int of y) % blocks
+        mix_blocks before with other into here in changing memory by (pass > 0)
+
+to upper_half of number: UInt64 returns UInt64
+    return moved_down number by 32
+
+# G with an empty first block.
+to scrambled block: List of UInt64 returns List of UInt64
+    zero: UInt64 = 0
+    memory = filled with zero by 384
+    for i in 0 to 127
+        memory[128 + i] = block[i]
+    mix_blocks 0 with 1 into 2 in changing memory by false
+    return items of memory from 256 to 383
+
+# The compression function G. The new block is mixed from two others, and in later passes
+# also from what was there.
+to mix_blocks first: Int with second: Int into target: Int in changing memory: List of UInt64 by keeps_old: Bool
+    zero: UInt64 = 0
+    z = filled with zero by 128
+    first_place = first * 128
+    second_place = second * 128
+    place = target * 128
+    for i in 0 to 127
+        z[i] = different_bits of memory[first_place + i] with memory[second_place + i]
+    if keeps_old
+        for i in 0 to 127
+            memory[place + i] = different_bits of memory[place + i] with z[i]
+    else
+        for i in 0 to 127
+            memory[place + i] = z[i]
+    # P on every row of 16 numbers, and then on every column of 8 pairs.
+    for row in 0 to 7
+        start = row * 16
+        permute changing z from start by 2
+    for column in 0 to 7
+        start = column * 2
+        permute changing z from start by 16
+    for i in 0 to 127
+        memory[place + i] = different_bits of memory[place + i] with z[i]
+
+# P: 8 pairs of numbers, so far apart.
+to permute changing z: List of UInt64 from start: Int by step: Int
+    v0 = z[start]
+    v1 = z[start + 1]
+    v2 = z[start + step]
+    v3 = z[start + step + 1]
+    v4 = z[start + step * 2]
+    v5 = z[start + step * 2 + 1]
+    v6 = z[start + step * 3]
+    v7 = z[start + step * 3 + 1]
+    v8 = z[start + step * 4]
+    v9 = z[start + step * 4 + 1]
+    v10 = z[start + step * 5]
+    v11 = z[start + step * 5 + 1]
+    v12 = z[start + step * 6]
+    v13 = z[start + step * 6 + 1]
+    v14 = z[start + step * 7]
+    v15 = z[start + step * 7 + 1]
+    stir changing v0 with changing v4 by changing v8 into changing v12
+    stir changing v1 with changing v5 by changing v9 into changing v13
+    stir changing v2 with changing v6 by changing v10 into changing v14
+    stir changing v3 with changing v7 by changing v11 into changing v15
+    stir changing v0 with changing v5 by changing v10 into changing v15
+    stir changing v1 with changing v6 by changing v11 into changing v12
+    stir changing v2 with changing v7 by changing v8 into changing v13
+    stir changing v3 with changing v4 by changing v9 into changing v14
+    z[start] = v0
+    z[start + 1] = v1
+    z[start + step] = v2
+    z[start + step + 1] = v3
+    z[start + step * 2] = v4
+    z[start + step * 2 + 1] = v5
+    z[start + step * 3] = v6
+    z[start + step * 3 + 1] = v7
+    z[start + step * 4] = v8
+    z[start + step * 4 + 1] = v9
+    z[start + step * 5] = v10
+    z[start + step * 5 + 1] = v11
+    z[start + step * 6] = v12
+    z[start + step * 6 + 1] = v13
+    z[start + step * 7] = v14
+    z[start + step * 7 + 1] = v15
+
+# GB
+to stir changing a: UInt64 with changing b: UInt64 by changing c: UInt64 into changing d: UInt64
+    a = grown a with b
+    d = turned (different_bits of d with a) by 32
+    c = grown c with d
+    b = turned (different_bits of b with c) by 40
+    a = grown a with b
+    d = turned (different_bits of d with a) by 48
+    c = grown c with d
+    b = turned (different_bits of b with c) by 1
+
+to grown a: UInt64 with b: UInt64 returns UInt64
+    product = wrapped_product of (a % 4294967296) with (b % 4294967296)
+    return wrapped_sum of (wrapped_sum of a with b) with (moved_up product by 1)
+
+# H', which can give any number of bytes.
+to long_mix data: List of UInt8 to size: Int returns List of UInt8
+    whole: List of UInt8 = []
+    add_number size to changing whole
+    add_all data to changing whole
+    if size <= 64, return mixed whole to size
+    result: List of UInt8 = []
+    left = size
+    part = mixed whole to 64
+    while left > 64
+        for i in 0 to 31
+            add part[i] to changing result
+        left = left - 32
+        part = mixed part to (smallest of [left, 64])
+    add_all part to changing result
+    return result
+
+to number_at place: Int in bytes: List of UInt8 returns UInt64
+    number: UInt64 = 0
+    for i in 0 to 7
+        number = number + moved_up (UInt64 of bytes[place + i]) by (i * 8)
+    return number
+
+# Four bytes, the lowest one first.
+to add_number number: Int to changing data: List of UInt8
+    left = number
+    for i in 1 to 4
+        byte = UInt8 of (left % 256)
+        add byte to changing data
+        left = left // 256
+
+to add_all more: List of UInt8 to changing data: List of UInt8
+    for byte in more
+        add byte to changing data

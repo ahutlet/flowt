@@ -348,7 +348,7 @@ fn every_spec_example_is_a_test() {
         .map(|program| fs::read_to_string(root().join(&program.path)).unwrap())
         .collect();
     // These need somebody at the other end, so tests/network.rs runs them.
-    for program in ["hello_site.flowt", "database.flowt"] {
+    for program in ["hello_site.flowt", "database.flowt", "login_site.flowt"] {
         let path = root().join("tests/network").join(program);
         tests.push(fs::read_to_string(path).unwrap());
     }

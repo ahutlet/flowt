@@ -469,7 +469,7 @@ Written in Flowt, in `compiler/`. Until 0.4.0 it was in Rust. The stages are lex
 - Emit textual LLVM IR and pass it to `clang`. Don't bind to the LLVM libraries yet.
 - Borrowed parameters should carry `readonly` and `changing` ones `noalias`, but only where the ownership checker guarantees it. A wrong attribute is a miscompile.
 - The library is written in Flowt, in files that come with the compiler. What needs the system, or would be slow in Flowt, is a function in C behind it, which knows how Flowt keeps its values.
-- The runtime is about 4,700 lines of C that come with the compiler, and are built by the same `clang` as the program. What is in C has a reason to be, which stands in `runtime/README.md`. Everything that stops a program goes through one function in it, which a system without an OS can replace.
+- The runtime is about 4,900 lines of C that come with the compiler, and are built by the same `clang` as the program. What is in C has a reason to be, which stands in `runtime/README.md`. Everything that stops a program goes through one function in it, which a system without an OS can replace.
 
 Commands:
 
@@ -533,7 +533,7 @@ Not part of milestones 1 to 14. Don't build these early, but don't make choices 
 
 **The runtime in Flowt**
 
-What is under every program is still in C: about 4,700 lines, each with a reason in `runtime/README.md`. The goal is that Flowt can do everything that C is needed for, and then has its own runtime. A part moves when it gives the same answers as the one in C and is about as fast. In this order:
+What is under every program is still in C: about 4,900 lines, each with a reason in `runtime/README.md`. The goal is that Flowt can do everything that C is needed for, and then has its own runtime. A part moves when it gives the same answers as the one in C and is about as fast. In this order:
 
 1. **Bytes of a text without a copy.** Done: `text_bytes of word` looks at the text itself while nobody changes one of the two. **Single bits.** Done (section 27).
 2. **Text and numbers.** Done: cutting and finding text, whether bytes are text, and reading and showing numbers of every kind.
@@ -1072,10 +1072,15 @@ serve at "localhost:8080" by respond otherwise fail
 | `escaped of text` | text that can go into a web page, whatever is in it |
 | `encoded of text` | text that can go into a web address, such as `red%20hens` |
 | `form of request` | the fields of a form that was sent |
+| `uploads of request` | the files that came with a form, each an `Upload` with `field`, `name`, `kind` and `bytes` |
+| `is_picture upload` | whether an upload really is a PNG, JPEG, GIF or WebP, with the right end of its name |
+| `cookies of request` | what the browser kept for this site, by name |
 
-- A `Request` has `method`, `path`, `query`, `headers` and `body`. A `Response` has `status`, `headers`, `body` and `bytes`. If `bytes` isn't nothing, that is sent and not the body. The names of headers that come in are in small letters.
+- A `Request` has `method`, `path`, `query`, `headers` and `body`. A `Response` has `status`, `headers`, `body`, `bytes` and `cookies`. If `bytes` isn't nothing, that is sent and not the body. The names of headers that come in are in small letters.
 - `"localhost:8080"` is only for this computer. `"0.0.0.0:8080"` is for everyone who can reach it.
-- A slow visitor never holds up the others. A request can be up to 16 MB, and has to be text.
+- A slow visitor never holds up the others. A request can be up to 16 MB. If what it brings isn't text, `body` is empty and `bytes` has it.
+- For uploads, the form on the page needs `method="post" enctype="multipart/form-data"`. The visitor chooses the name and the kind of a file, so both can be a lie. The name never has a folder in it.
+- `add Cookie(name: "colour", value: "red", days: 365) to changing response.cookies` lets the browser keep something. With `days: 0` it is gone. Scripts can't read a cookie unless it says `scripts_can_read: true`, other sites can't send forms along with it, and if a program in front does `https://`, it never goes out without that.
 - Because `serve_with` gives its answers one after the other, nothing they change needs protection.
 - An answer that stops with an error, such as a position that isn't in its list, doesn't end the site. That visitor gets a page with the status 500, the program shows the error and what was asked for, and the others don't notice. With `serve_with`, the farm is then as it was before that visitor. What was already written to files or handed to C stays.
 - For that, each answer of `serve_with` works on a copy of the farm. With 10,000 animals that takes about half a millisecond.
@@ -1401,7 +1406,7 @@ print item_at 2 in others otherwise 0   # 11
 charts 1.2.0, from github.com/someone/charts
   Its author says: Draws charts as pictures for web pages.
   800 lines of Flowt, no C, nothing unsafe
-  It uses files. It doesn't use the network or databases.
+  It uses files. It doesn't use the network, databases or other programs.
   It needs colours 1.0.3, from github.com/someone/colours
 
 Add both to this program? (yes or no)
@@ -1426,3 +1431,119 @@ Add both to this program? (yes or no)
 - **To make a library,** put its folder in git: `charts.flowt` with the public functions, any other files it needs, a `README.md` whose first plain line says what it does, a `LICENSE`, and tests. What it needs itself is added to it with `flowt add` too. Then give it a version, such as `git tag v1.0.0`.
 - The name of a library is the last part of its address. It has to be a name that `use` can have, and none that Flowt's own library has.
 - This needs `git`, which is on nearly every computer with clang.
+
+## 30. Codes
+
+```flowt
+use codes
+use text
+
+print fingerprint of (text_bytes of "hen")
+print base64 of [72, 101, 110]          # SGVu
+print hex of [0, 255]                   # 00ff
+print from_base64 "SGVu" otherwise []   # [72, 101, 110]
+print signature of (text_bytes of "3 hens") with "a key" is signature of (text_bytes of "4 hens") with "a key"
+```
+
+| Function | Gives |
+|---|---|
+| `fingerprint of bytes` | 64 digits that belong to these bytes alone (SHA-256) |
+| `hex of bytes`, `from_hex text` | two digits for each byte, and the way back, which can fail |
+| `base64 of bytes`, `from_base64 text` | four letters for three bytes, and the way back, which can fail |
+| `secret_key` | 64 digits that nobody can guess. It fails if the system has none to give |
+| `secret_bytes of 32` | the same as bytes |
+| `signature of bytes with key` | 64 digits that only somebody with the key can make (HMAC-SHA256) |
+| `is_same_secret a with b` | whether two secrets are the same, without telling by its time how much of them is |
+
+- The numbers in `random` are for games. Whoever sees enough of them can work out the next ones.
+- A fingerprint is no way to store a password. Whoever has it can try billions of passwords a second.
+
+## 31. Logins
+
+```flowt
+use logins
+use network
+
+thing Site
+    key: SiteKey
+    # What password_hash gave for the password.
+    password: Text
+
+to respond to request: Request with site: Site returns Response
+    if request.path is "/login" and request.method is "POST"
+        fields = form of request
+        if not (password_fits (fields["password"] otherwise "") to site.password)
+            return plain_page of "That isn't right." with 403
+        response = redirect to "/"
+        sign_in "Alex" in changing response with site.key
+        return response
+    name = signed_in_name of request with site.key
+    if name is nothing
+        return web_page of "<form method='post' action='/login'><input name='password' type='password'></form>"
+    return web_page of "<h1>Hello {escaped of name}</h1>"
+
+key = site_key at "site.key" otherwise fail
+password = password_hash of "corn and oats" otherwise fail
+serve_sharing Site(key: give key, password: give password) at "localhost:8080" by respond otherwise fail
+```
+
+| Function | Does |
+|---|---|
+| `password_hash of typed` | what to store in place of a password. It says nothing about it |
+| `password_fits typed to stored` | whether this is the password |
+| `site_key at "site.key"` | the key of a site from a file, which it makes the first time |
+| `site_key_from text` | the same from a setting. It fails with less than 32 letters |
+| `sign_in name in changing response with key` | remembers for 30 days who this browser belongs to |
+| `signed_in_name of request with key` | who sent this, or `nothing` |
+| `sign_out changing response` | forgets it again |
+
+- **A site never stores a password.** It stores what `password_hash` gives, with Argon2id. Trying one password takes 19 MB of memory and about a twentieth of a second, and that is on purpose.
+- If there is nobody with that name, call `password_fits` with `""` as what is stored. It takes as long, so nobody finds out in that way who has a login.
+- Who is signed in stands in a cookie that only the key of the site can make. Nothing has to be stored for it. Whoever has the key can sign in as anybody, so it doesn't belong into git. With a new key, everybody has to sign in again.
+- Change things only for a `POST`. Other sites can lead a visitor to a page with a link, but can't send a form in their name.
+- What is missing: nothing stops somebody from trying many passwords, and one person can't be signed out from afar.
+
+## 32. Other programs
+
+```flowt
+use programs
+
+done = run_program "echo" with ["Hello from", "another program"] otherwise fail
+if done.status is 0, print done.output
+
+sorted_lines = finished of Program(name: "sort", input: "hen\ncow\n", seconds: 10.0) otherwise fail
+print sorted_lines.output
+```
+
+| Function | Does |
+|---|---|
+| `run_program "git" with ["status"]` | starts a program, waits for its end, and gives a `Finished` with `status`, `output` and `errors` |
+| `finished of Program(...)` | the same. A `Program` has a `name`, and can have `words`, `input`, the `folder` where it works, and `seconds` after which it is stopped |
+
+- It fails if there is no such program, or if it took too long. If the program ran and wasn't happy, that is in its `status`: 0 if all went well.
+- **No shell reads the words**, so `*`, `;` and `$` mean nothing in them, also if a stranger wrote them. Some programs read a word with a `-` before it as an option, so what a stranger wrote shouldn't come first.
+
+## 33. Tables
+
+```flowt
+use tables
+
+rows = rows_in "name,eggs\nHenry,3\n\"Bella, the cow\",0\n" otherwise fail
+print rows[2][0]                        # Bella, the cow
+
+for record in records_in "name;eggs\nHenry;3\n" otherwise []
+    print "{record["name"] otherwise ""} has {record["eggs"] otherwise ""}"
+
+print table_page of [["name", "note"], ["Zoë", "likes corn, and oats"]]
+```
+
+| Function | Gives |
+|---|---|
+| `rows_in page` | each row as a list of its fields, from a CSV file |
+| `records_in page` | each row as a map, with the names from the first line |
+| `table_page of rows` | the text of such a file |
+
+- Between the fields can be `,`, `;` or a tab. It is the one that the first line has most of.
+- Every field is text. `Float from field` makes a number of it.
+- Rows can have different lengths in `rows_in`. In `records_in`, fields that are missing at the end are empty, and more fields than names are a failure.
+- A spreadsheet can take a field that starts with `=` for a formula. If strangers wrote what is in a table, that matters.

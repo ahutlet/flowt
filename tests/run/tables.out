@@ -1,2 +1,36 @@
-[0, 5, 10, -7, -20, -10, 0, 3, 1, 2]
-10 -20 [1.5, 2.25, 10.0, 300.0]
+[]
+[]
+[["a"]]
+[["a", "b"], ["c", "d"]]
+[["a", "b"], ["c", "d"]]
+[["a", "b"], ["c", "d"]]
+[["a", "", ""], ["", "", ""]]
+[["a", "b,c", "d"], ["1", "2"]]
+[["a", "b"], ["1,5", "2"]]
+[["a", "b"]]
+[["a;b", "c;d;e"], ["1", "2"]]
+[["a \"b\", c", ""]]
+[["two\nlines", "x"], [""]]
+[["a \"b\" c", " d"]]
+[["é"]]
+Line 1 has something between a closing quote and the next field.
+Line 3 has something between a closing quote and the next field.
+Line 3 starts a quote that never ends.
+Line 1 starts a quote that never ends.
+Line 1 starts a quote that never ends.
+[["name": "Henry", "eggs": "3"], ["name": "Bella", "eggs": ""]]
+[]
+[]
+The first line has the name name twice.
+Column 2 has no name in the first line.
+Row 2 has 2 fields, and the first line has 1 names.
+name,note
+Zoë,"says ""hi"", often"
+," x"
+"a
+b","1;5"
+""
+=1+1,"tab	"
+
+[["name", "note"], ["Zoë", "says \"hi\", often"], ["", " x"], ["a\nb", "1;5"], [""], ["=1+1", "tab\t"]]
+[""]

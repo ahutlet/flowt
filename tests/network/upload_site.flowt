@@ -1,0 +1,49 @@
+# What a visitor sends with a form, and what a browser keeps.
+use codes
+use files
+use input
+use logins
+use network
+use text
+
+to respond to request: Request with key: SiteKey returns Response
+    if request.path is "/form"
+        page = "body {count of (text_bytes of request.body)}\n"
+        if request.bytes is not nothing
+            page = "bytes {count of request.bytes}\n"
+        for name, value in form of request
+            page = "{page}{name} = {[copy of value]}\n"
+        for upload in uploads of request
+            page = "{page}{upload.field}: {[copy of upload.name]} {upload.kind} {count of upload.bytes} {part of (fingerprint of upload.bytes) from 0 to 7} {is_picture upload}\n"
+        return plain_page of page with 200
+    if request.path is "/keep"
+        response = plain_page of "kept" with 200
+        add Cookie(name: "colour", value: "dark red; and \"more\"\r\nX: y", days: 9999) to changing response.cookies
+        add Cookie(name: "tab", value: "1+1", scripts_can_read: true) to changing response.cookies
+        return response
+    if request.path is "/cookies"
+        page = ""
+        for name, value in cookies of request
+            page = "{page}{name} = {[copy of value]}\n"
+        return plain_page of page with 200
+    if request.path is "/login"
+        fields = form of request
+        # Somebody who isn't there takes as long.
+        stored = ""
+        if fields["name"] is "Alex"
+            stored = "$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHQ$ZR4O8V1siYAcuWfieUCzhHCAOh2ek/7RydF83ZN9Tu0"
+        if not (password_fits (fields["password"] otherwise "") to stored)
+            return plain_page of "That isn't right." with 403
+        response = redirect to "/me"
+        sign_in "Alex" in changing response with key
+        return response
+    if request.path is "/logout"
+        response = redirect to "/me"
+        sign_out changing response
+        return response
+    name = signed_in_name of request with key
+    if name is nothing, return plain_page of "Please sign in." with 401
+    return plain_page of "Hello {name}" with 200
+
+key = site_key at "{program_folder}/site.key" otherwise fail
+serve_sharing key at arguments[0] by respond otherwise fail

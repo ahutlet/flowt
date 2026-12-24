@@ -1,0 +1,10 @@
+# Section 33.
+use tables
+
+rows = rows_in "name,eggs\nHenry,3\n\"Bella, the cow\",0\n" otherwise fail
+print rows[2][0]                        # Bella, the cow
+
+for record in records_in "name;eggs\nHenry;3\n" otherwise []
+    print "{record["name"] otherwise ""} has {record["eggs"] otherwise ""}"
+
+print table_page of [["name", "note"], ["Zoë", "likes corn, and oats"]]

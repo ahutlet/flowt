@@ -10,6 +10,7 @@ C, and becomes a part of the programs that need it. It is only here for a reason
 | `library.c` | files and the clock | asks the operating system, one function for each question. Its answers look different on each system. What to do with them is in Flowt |
 | | input | what came in and wasn't read yet has to stay somewhere between two calls |
 | | making a text | asks for memory |
+| | starting other programs, and secret numbers | only the system can do that |
 | | where random numbers go on | has to stay somewhere between two calls |
 | `json.c` | the start and the end of reading JSON | hands the memory of a program to the function that the compiler writes for its type |
 | `network.c` | `use network` | talks to the operating system, with a thread for each visitor |

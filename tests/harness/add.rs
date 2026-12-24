@@ -203,12 +203,12 @@ fn a_library_is_added_with_what_it_needs() {
         "charts 1.10.0, from github.com/someone/charts
   Its author says: Draws charts as pictures for web pages.
   9 lines of Flowt, no C, nothing unsafe
-  It uses files. It doesn't use the network or databases.
+  It uses files. It doesn't use the network, databases or other programs.
   It needs colours 1.0.3, from github.com/someone/colours
 
 colours 1.0.3, from github.com/someone/colours
   2 lines of Flowt, no C, nothing unsafe
-  It doesn't use files, the network or databases.
+  It doesn't use files, the network, databases or other programs.
 
 Add both to this program? (yes or no) Added charts 1.10.0 and colours 1.0.3. A program that says \"use charts\" can use it now.\n"
     );
@@ -312,6 +312,27 @@ fn what_a_library_can_do_comes_from_its_code() {
     .unwrap();
     let said = place.flowt(&["run", "farm.flowt"]);
     assert_eq!(said.output, "2\n", "{}", said.errors);
+}
+
+/// A library that starts other programs could do anything with them.
+#[test]
+fn starting_programs_is_said() {
+    let place = Place::new("starting");
+    let page = "use programs\n\npublic to listing returns Text\n    done = run_program \"ls\" with [] otherwise return problem\n    return copy of done.output\n";
+    place.publish(
+        "example.org/tools/listed",
+        "1.0.0",
+        &[("listed.flowt", page)],
+    );
+    let said = place.add(&["example.org/tools/listed"]);
+    assert!(
+        said.contains(
+            "  It uses other programs. It doesn't use files, the network or databases.
+  Other programs can do anything, also with files and the network.
+"
+        ),
+        "{said}"
+    );
 }
 
 #[test]

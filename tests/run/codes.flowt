@@ -1,0 +1,56 @@
+# Codes, with the answers that Python gives, and those of RFC 4231 and 4648.
+use codes
+use text
+
+for word in ["", "f", "fo", "foo", "foob", "fooba", "foobar", "Zoë's 🐔"]
+    data = text_bytes of word
+    print "{base64 of data} {hex of data} {fingerprint of data}"
+    if (from_base64 (base64 of data) otherwise []) is not data
+        print "base64 lost something."
+    if (from_hex (hex of data) otherwise []) is not data
+        print "hex lost something."
+
+every: List of UInt8 = []
+for i in 0 to 255
+    add (UInt8 of i) to changing every
+print base64 of every
+print fingerprint of every
+if (from_base64 (base64 of every) otherwise []) is not every
+    print "base64 lost something."
+if (from_hex (uppercase of (hex of every)) otherwise []) is not every
+    print "hex lost something."
+
+print from_base64 "-_-_" otherwise []
+print from_base64 "Zg" otherwise []
+for word in ["Zg=", "Z", "Zh==", "Zm9=", "Zm9v=", "Z===", "Zm 9v", "Zm9v\n", "é", "====", "=", repeated "?" by 100]
+    data = from_base64 word otherwise
+        print problem
+        continue
+    print "It took {data}."
+for word in ["0", "0g", "é", " 0"]
+    data = from_hex word otherwise
+        print problem
+        continue
+    print "It took {data}."
+
+print signature of (text_bytes of "Hi There") with (repeated "\t" by 20)
+print signature of (text_bytes of "what do ya want for nothing?") with "Jefe"
+print signature of (text_bytes of "") with ""
+print signature of every with (repeated "k" by 64)
+print signature of every with (repeated "k" by 65)
+
+print is_same_secret "hen" with "hen"
+print is_same_secret "hen" with "hem"
+print is_same_secret "hen" with "hens"
+print is_same_secret "" with ""
+
+one = secret_key otherwise fail
+two = secret_key otherwise fail
+print "{length of one} {one is two}"
+seen: Set of UInt8 = []
+data = secret_bytes of 5000 otherwise fail
+for byte in data
+    add byte to changing seen
+print "{count of data} {count of seen}"
+none = secret_bytes of 0 otherwise fail
+print none

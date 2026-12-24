@@ -1,0 +1,25 @@
+# Section 31.
+use logins
+use network
+
+thing Site
+    key: SiteKey
+    # What password_hash gave for the password.
+    password: Text
+
+to respond to request: Request with site: Site returns Response
+    if request.path is "/login" and request.method is "POST"
+        fields = form of request
+        if not (password_fits (fields["password"] otherwise "") to site.password)
+            return plain_page of "That isn't right." with 403
+        response = redirect to "/"
+        sign_in "Alex" in changing response with site.key
+        return response
+    name = signed_in_name of request with site.key
+    if name is nothing
+        return web_page of "<form method='post' action='/login'><input name='password' type='password'></form>"
+    return web_page of "<h1>Hello {escaped of name}</h1>"
+
+key = site_key at "site.key" otherwise fail
+password = password_hash of "corn and oats" otherwise fail
+serve_sharing Site(key: give key, password: give password) at "localhost:8080" by respond otherwise fail

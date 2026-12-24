@@ -1140,3 +1140,232 @@ fn the_connection_in_the_spec_works() {
     assert_eq!(lines_of(&program, &[]), ["+PONG"]);
     assert_eq!(other.join().unwrap(), "PING\n");
 }
+
+/// A form with files, the way browsers send it.
+fn form_with(parts: &[(&str, &[u8])], mark: &str) -> Vec<u8> {
+    let mut body = Vec::new();
+    for (head, data) in parts {
+        body.extend(format!("--{mark}\r\n{head}\r\n\r\n").as_bytes());
+        body.extend(*data);
+        body.extend(b"\r\n");
+    }
+    body.extend(format!("--{mark}--\r\n").as_bytes());
+    body
+}
+
+fn post(site: &Site, path: &str, headers: &str, body: &[u8]) -> String {
+    let head = format!(
+        "POST {path} HTTP/1.1\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    site.send(&[head.as_bytes(), body].concat())
+}
+
+fn take_forms(test: &str, sanitizer: Option<&str>) {
+    let program = build(test, "tests/network/upload_site.flowt", sanitizer);
+    let folder = program.parent().unwrap().to_path_buf();
+    let _ = std::fs::remove_file(folder.join("site.key"));
+    let site = Site::start(&program);
+
+    // Browsers write these names as they are.
+    let png = b"\x89PNG\r\n\x1a\n\x00\x00\r\n--mark\x00\r\n-\xff\r\n\r\n";
+    let sent = form_with(
+        &[
+            (
+                "Content-Disposition: form-data; name=\"title\"",
+                "Zo\u{eb}'s \"hen\"\r\nand more".as_bytes(),
+            ),
+            (
+                "Content-Disposition: form-data; name=\"photo\"; filename=\"my %22best%22 hen.png\"\r\nContent-Type: image/png",
+                png,
+            ),
+            (
+                "content-disposition: form-data; name=\"photo\"; filename=\"..\\..\\/etc/.secret.PNG\"\r\ncontent-type: image/png",
+                png,
+            ),
+            (
+                "Content-Disposition: form-data; name=\"page\"; filename=\"evil.png\"\r\nContent-Type: image/png",
+                b"<script>alert(1)</script>",
+            ),
+            (
+                "Content-Disposition: form-data; name=\"wrong\"; filename=\"hen.html\"\r\nContent-Type: image/png",
+                png,
+            ),
+            (
+                "Content-Disposition: form-data; name=\"none\"; filename=\"\"\r\nContent-Type: application/octet-stream",
+                b"",
+            ),
+            (
+                "Content-Disposition: form-data; name=\"empty\"; filename=\"empty.txt\"\r\nContent-Type: text/plain",
+                b"",
+            ),
+            ("Content-Disposition: form-data; name=\"last\"", b""),
+        ],
+        "mark2",
+    );
+    let kind = "Content-Type: multipart/form-data; boundary=mark2\r\n";
+    let answer = post(&site, "/form", kind, &sent);
+    let size = sent.len();
+    assert_eq!(
+        body(&answer),
+        format!(
+            "bytes {size}
+title = [\"Zo\u{eb}'s \\\"hen\\\"\\r\\nand more\"]
+last = [\"\"]
+photo: [\"my \\\"best\\\" hen.png\"] image/png 27 73c2861c true
+photo: [\"secret.PNG\"] image/png 27 73c2861c true
+page: [\"evil.png\"] image/png 25 5c140d35 false
+wrong: [\"hen.html\"] image/png 27 73c2861c false
+empty: [\"empty.txt\"] text/plain 0 e3b0c442 false
+"
+        )
+    );
+
+    // Every part of it, and with a byte gone, is only a form with less in it.
+    for end in (0..size).step_by(7) {
+        let answer = post(&site, "/form", kind, &sent[..end]);
+        assert!(answer.starts_with("HTTP/1.1 200 "), "{end}: {answer}");
+        let mut less = sent.clone();
+        less.remove(end);
+        let answer = post(&site, "/form", kind, &less);
+        assert!(answer.starts_with("HTTP/1.1 200 "), "{end}: {answer}");
+    }
+    for kind in [
+        "multipart/form-data",
+        "multipart/form-data; boundary=",
+        "multipart/form-data; boundary=\"\"",
+    ] {
+        let answer = post(&site, "/form", &format!("Content-Type: {kind}\r\n"), &sent);
+        assert_eq!(
+            body(&answer).lines().next(),
+            Some(format!("bytes {size}").as_str()),
+            "{kind}"
+        );
+    }
+    // An ordinary form, and bytes that aren't a form.
+    let answer = post(&site, "/form", "", b"a=1+2&b=%C3%A9");
+    assert_eq!(body(&answer), "body 14\na = [\"1 2\"]\nb = [\"\u{e9}\"]\n");
+    let answer = post(&site, "/form", "", b"\xff\x00\xfe");
+    assert_eq!(body(&answer), "bytes 3\n");
+
+    // curl does it like a browser. The picture is larger than what comes at once.
+    let large: Vec<u8> = (0..3_000_000_u32)
+        .map(|at| ((at * at) >> 7) as u8)
+        .collect();
+    std::fs::write(folder.join("large.bin"), &large).unwrap();
+    let output = Command::new("curl")
+        .args(["-sS", "-F", "name=Henry", "-F", "file=@large.bin;type=x/y"])
+        .arg(format!("http://127.0.0.1:{}/form", site.port))
+        .current_dir(&folder)
+        .output()
+        .unwrap();
+    let shown = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        shown.contains("\nname = [\"Henry\"]\nfile: [\"large.bin\"] x/y 3000000 "),
+        "{shown}"
+    );
+
+    // Cookies.
+    let kept = site.send(b"GET /keep HTTP/1.1\r\nConnection: close\r\n\r\n");
+    assert!(kept.contains("\r\nSet-Cookie: colour=dark%20red%3B%20and%20%22more%22%0D%0AX%3A%20y; Path=/; SameSite=Lax; Max-Age=34560000; HttpOnly\r\n"), "{kept}");
+    assert!(
+        kept.contains("\r\nSet-Cookie: tab=1%2B1; Path=/; SameSite=Lax\r\n"),
+        "{kept}"
+    );
+    let kept =
+        site.send(b"GET /keep HTTP/1.1\r\nX-Forwarded-Proto: https\r\nConnection: close\r\n\r\n");
+    assert!(
+        kept.contains("; HttpOnly; Secure\r\n") && kept.contains("SameSite=Lax; Secure\r\n"),
+        "{kept}"
+    );
+    let shown = site.send(b"GET /cookies HTTP/1.1\r\nCookie: colour=dark%20red%3B; tab=1%2B1;x=a+b; ; =; y; colour=second\r\nConnection: close\r\n\r\n");
+    assert_eq!(
+        body(&shown),
+        "colour = [\"dark red;\"]\ntab = [\"1+1\"]\nx = [\"a+b\"]\n = [\"\"]\n"
+    );
+
+    // Signing in.
+    let me = |cookie: &str| {
+        let request = format!("GET /me HTTP/1.1\r\nCookie: {cookie}\r\nConnection: close\r\n\r\n");
+        site.send(request.as_bytes())
+    };
+    assert!(me("a=b").starts_with("HTTP/1.1 401 "));
+    for wrong in [
+        "name=Alex&password=Hen",
+        "name=Zoe&password=hen",
+        "name=Alex",
+        "",
+    ] {
+        let answer = post(&site, "/login", "", wrong.as_bytes());
+        assert!(answer.starts_with("HTTP/1.1 403 "), "{wrong}: {answer}");
+        assert!(!answer.contains("Set-Cookie"), "{answer}");
+    }
+    let answer = post(&site, "/login", "", b"name=Alex&password=hen");
+    assert!(answer.starts_with("HTTP/1.1 303 "), "{answer}");
+    let cookie = answer
+        .split("Set-Cookie: ")
+        .nth(1)
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_string();
+    assert!(me(&cookie).ends_with("Hello Alex"));
+    assert!(me(&cookie.replace("416c6578", "5a6f65")).starts_with("HTTP/1.1 401 "));
+    let answer = site.send(b"GET /logout HTTP/1.1\r\nConnection: close\r\n\r\n");
+    assert!(
+        answer.contains("Set-Cookie: signed_in=; Path=/; SameSite=Lax; Max-Age=0; HttpOnly\r\n"),
+        "{answer}"
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let rights = std::fs::metadata(folder.join("site.key"))
+            .unwrap()
+            .permissions();
+        assert_eq!(rights.mode() & 0o777, 0o600);
+    }
+    drop(site);
+    // The key stays, so whoever was signed in still is.
+    let site = Site::start(&program);
+    let request = format!("GET /me HTTP/1.1\r\nCookie: {cookie}\r\nConnection: close\r\n\r\n");
+    assert!(site.send(request.as_bytes()).ends_with("Hello Alex"));
+}
+
+#[test]
+fn a_site_takes_files_and_knows_who_is_signed_in() {
+    take_forms("forms", None);
+}
+
+#[test]
+fn a_site_takes_files_with_checked_memory() {
+    take_forms("forms_memory", Some("1"));
+}
+
+#[test]
+fn the_login_in_the_spec_works() {
+    let source = std::fs::read_to_string(root().join("tests/network/login_site.flowt")).unwrap();
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("network-login");
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    let port = free_port();
+    let source = source
+        .replace("localhost:8080", &format!("localhost:{port}"))
+        .replace(
+            "\"site.key\"",
+            &format!("\"{}/site.key\"", folder.display()),
+        );
+    let path = folder.join("login.flowt");
+    std::fs::write(&path, source).unwrap();
+    let site = Site::start_at(&build("login", path.to_str().unwrap(), None), port);
+    assert!(site.get("/").contains("<form method='post'"));
+    let wrong = post(&site, "/login", "", b"password=corn");
+    assert!(wrong.starts_with("HTTP/1.1 403 "), "{wrong}");
+    let right = post(&site, "/login", "", b"password=corn+and+oats");
+    assert!(right.starts_with("HTTP/1.1 303 "), "{right}");
+    let cookie = right.split("Set-Cookie: ").nth(1).unwrap();
+    let cookie = cookie.split(';').next().unwrap();
+    let request = format!("GET / HTTP/1.1\r\nCookie: {cookie}\r\nConnection: close\r\n\r\n");
+    let page = site.send(request.as_bytes());
+    assert_eq!(body(&page), "<h1>Hello Alex</h1>");
+}

@@ -151,6 +151,61 @@ The text that most programs on the web answer with.
 | `items_at path in page` | List of Text or fails | The items of the list at a path, each as JSON of its own. |
 | `names_at path in page` | List of Text or fails | The names of all fields at a path. |
 
+## tables
+
+Tables as spreadsheets save them (CSV). [Tables](/learn/tables) shows how.
+
+| Call | Gives | |
+|---|---|---|
+| `rows_in page` | List of List of Text or fails | Every row with its fields. Between those can also be ";" or a tab, as some spreadsheets write it: it is the sign that the first line has most of. Empty lines are left out. |
+| `records_in page` | List of Map of Text to Text or fails | The same with the names from the first line: each row knows its fields by them. A row can leave out the last ones. |
+| `table_page of rows` | Text | The text of a table, with commas. Fields get quotes where they need them. |
+
+## programs
+
+Starting other programs. [Other programs](/learn/programs) shows how.
+
+| Call | Gives | |
+|---|---|---|
+| `run_program name with words` | Finished or fails | Starts a program and waits for its end. It fails if there is no such program. If that has a problem of its own, its status says so. |
+| `finished of program` | Finished or fails | The same with everything that can be said about it. |
+
+A **`Program`** has `name: Text`, `words: List of Text = []`, `input: Text = ""`, `folder: Text = ""`, `seconds: Float or nothing = nothing`. A program to start. No shell looks at the words, so signs such as "*" and ";" mean nothing in them, also if a stranger wrote them.
+
+A **`Finished`** has `status: Int`, `output: Text`, `errors: Text`. What came of it.
+
+## logins
+
+Passwords, and who is signed in on a site. [Logins](/learn/logins) shows how.
+
+| Call | Gives | |
+|---|---|---|
+| `password_hash of word` | Text or fails | What to store in place of a password. Nobody can get the password back from it, and the same password gives something else each time. It fails with more than 4096 bytes. |
+| `password_fits word to stored` | Bool | Whether a password is the one that this was made from. It takes about as long if there is nothing stored, so that nobody can find out in that way who has a login. |
+| `site_key at path` | SiteKey or fails | The key of a site from a file, which is made if it isn't there. Only the program should be able to read it, and it doesn't belong into git. Without it, everybody has to sign in again. |
+| `site_key_from word` | SiteKey or fails | The key from somewhere else, such as a setting. |
+| `sign_in name in changing response with key` |  | Remembers who somebody is, for 30 days. The browser gets a cookie that says so, and only this key can make one. |
+| `sign_out changing response` |  |  |
+| `signed_in_name of request with key` | Text or nothing | Who sent this request, or nothing if nobody is signed in. |
+
+A **`SiteKey`** has `secret: Text`. What makes the cookies of a site its own. Whoever has it can sign in as anybody.
+
+## codes
+
+Fingerprints, base64, secret keys, and signatures.
+
+| Call | Gives | |
+|---|---|---|
+| `fingerprint of data` | Text | 64 digits that belong to these bytes alone: with SHA-256, nobody can make other bytes that have the same ones. It isn't for passwords, which `logins` looks after. |
+| `hex of data` | Text | Two digits for each byte, from 0 to 9 and a to f. |
+| `from_hex word` | List of UInt8 or fails |  |
+| `base64 of data` | Text | Four letters for three bytes, as in emails and web pages. |
+| `from_base64 word` | List of UInt8 or fails | With or without "=" at the end, and also with "-" and "_", as web addresses have it. |
+| `secret_bytes of size` | List of UInt8 or fails | Bytes that nobody can guess, from the system. The random numbers in `random` are for games. |
+| `secret_key` | Text or fails | A key of 64 digits that nobody can guess. |
+| `signature of data with key` | Text | 64 digits that only somebody with this key can make for these bytes, with HMAC-SHA256. So they show who a message is from, and that nobody changed it. |
+| `is_same_secret one with other` | Bool | Whether two secrets are the same. `is` stops at the first letter that differs, and how long that takes tells somebody who guesses how far they are. This always takes as long. |
+
 ## random
 
 Random numbers. They are for games and tests, not for keeping secrets.
@@ -215,7 +270,10 @@ Web pages: asking for them, and answering those who ask.
 | `file_page of path in folder` | Response | A file from a folder of the site, such as a picture or a style sheet. The path comes from the visitor, so it can't lead out of the folder or to a hidden file. |
 | `escaped of words` | Text | Text for a web page. What people typed can have marks that mean something in HTML, so everything from outside has to go through this. |
 | `encoded of words` | Text | Text for a part of an address, such as a name after a "?". Signs that mean something there become "%3F" and the like. |
-| `form of request` | Map of Text to Text | The fields of a form that was sent, by their names. |
+| `form of request` | Map of Text to Text | The fields of a form that was sent, by their names. The files in it are in the uploads. |
+| `uploads of request` | List of Upload | The files that came with a form. Its page needs `&lt;form method="post" enctype="multipart/form-data">`. |
+| `is_picture upload` | Bool | Whether an upload really is a picture that browsers show: PNG, JPEG, GIF or WebP, with the right end of its name. Anything can be in a file that is only called so. |
+| `cookies of request` | Map of Text to Text | What the browser kept for this site, by name. |
 | `serve at address by answer` | or fails | Answers everyone who asks, several at the same time. It only ends if it can't start, for example because another program has the address. "localhost:8080" is for this computer alone, and "0.0.0.0:8080" for everyone who can reach it.  If an answer stops with an error, that visitor gets an error page, and the others don't notice. |
 | `serve_sharing shared at address by answer` | or fails | The same with something that all answers look at and none of them changes, such as tables that take a while to make. It isn't copied for each answer. |
 | `serve_with changing state at address by answer` | or fails | The same with something that the answers can change. They come one after the other, so that each sees what the one before it did. One that stops with an error changes nothing: each works on a copy, which is only kept if all went well. |
@@ -231,9 +289,13 @@ Web pages: asking for them, and answering those who ask.
 | `is_open connection` | Bool | Whether something can still come. |
 | `close connection` |  | Ends the connection. It is fine if that has already happened. |
 
-A **`Request`** has `method: Text`, `path: Text`, `query: Map of Text to Text`, `headers: Map of Text to Text`, `body: Text`. 
+A **`Request`** has `method: Text`, `path: Text`, `query: Map of Text to Text`, `headers: Map of Text to Text`, `body: Text`, `bytes: List of UInt8 or nothing = nothing`. 
 
-A **`Response`** has `status: Int = 200`, `headers: Map of Text to Text = []`, `body: Text = ""`, `bytes: List of UInt8 or nothing = nothing`. 
+A **`Upload`** has `field: Text`, `name: Text`, `kind: Text`, `bytes: List of UInt8`. A file that a visitor sent with a form.
+
+A **`Cookie`** has `name: Text`, `value: Text`, `days: Int or nothing = nothing`, `scripts_can_read: Bool = false`. Something small that a browser keeps for a site, and sends along with each request.
+
+A **`Response`** has `status: Int = 200`, `headers: Map of Text to Text = []`, `body: Text = ""`, `bytes: List of UInt8 or nothing = nothing`, `cookies: List of Cookie = []`. 
 
 A **`Connection`** has `number: Int`. To another program. Copies of it are still the same connection.
 

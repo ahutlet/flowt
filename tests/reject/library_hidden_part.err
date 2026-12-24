@@ -2,9 +2,9 @@ E0133 tests/reject/library_hidden_part.flowt line 5
     use web_rules
         ^^^^^^^^^
 There is no library called web_rules, and no file tests/reject/libraries/web_rules.flowt.
-Fix: use "bits", "database", "files", "input", "json", "lists", "memory", "network", "random", "text" or "time".
+Fix: use "bits", "codes", "database", "files", "input", "json", "lists", "logins", "memory", "network", "programs", "random", "tables", "text" or "time".
 E0133 tests/reject/library_hidden_part.flowt line 6
     use json_reading
         ^^^^^^^^^^^^
 There is no library called json_reading, and no file tests/reject/libraries/json_reading.flowt.
-Fix: use "bits", "database", "files", "input", "json", "lists", "memory", "network", "random", "text" or "time".
+Fix: use "bits", "codes", "database", "files", "input", "json", "lists", "logins", "memory", "network", "programs", "random", "tables", "text" or "time".

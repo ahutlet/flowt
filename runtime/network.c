@@ -117,6 +117,8 @@ static bool send_all(int socket, const char *letters, size_t length) {
 }
 
 static void prepare(int socket) {
+    /* Programs that this one starts have nothing to do with it. */
+    fcntl(socket, F_SETFD, FD_CLOEXEC);
     struct timeval limit = {.tv_sec = SECONDS_TO_WAIT};
     setsockopt(socket, SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof limit);
     setsockopt(socket, SOL_SOCKET, SO_SNDTIMEO, &limit, sizeof limit);
@@ -232,7 +234,8 @@ static bool read_request(Connection *connection) {
             return false;
         }
     }
-    if (!is_text(input->letters, (int64_t)end)) {
+    /* What comes after it can be a picture. */
+    if (!is_text(input->letters, (int64_t)head)) {
         refuse_request(socket, "400 Bad Request");
         return false;
     }
@@ -415,6 +418,7 @@ bool flowt_net_listen(int64_t *result, Text *reason, const Text *address) {
             error = errno;
             continue;
         }
+        fcntl(new, F_SETFD, FD_CLOEXEC);
         int yes = 1;
         setsockopt(new, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof yes);
         if (at->ai_family == AF_INET6) {
@@ -459,7 +463,7 @@ bool flowt_net_listen(int64_t *result, Text *reason, const Text *address) {
 typedef struct {
     int64_t connection;
     Text head;
-    Text body;
+    List body;
 } Incoming;
 
 /* Waits for the next request. */
@@ -478,8 +482,8 @@ void flowt_net_next(Incoming *result, int64_t server_number) {
     }
     pthread_mutex_unlock(&server->lock);
     copy_letters(&result->head, connection->input.letters, (int64_t)connection->head);
-    copy_letters(&result->body, connection->input.letters + connection->head,
-                 (int64_t)connection->body);
+    list_of_bytes(&result->body, connection->input.letters + connection->head,
+                  (int64_t)connection->body);
     Visit *visit = (Visit *)resize(NULL, sizeof *visit);
     *visit = (Visit){server, connection};
     result->connection = (int64_t)(intptr_t)visit;
