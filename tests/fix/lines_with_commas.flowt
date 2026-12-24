@@ -1,0 +1,25 @@
+struct Hen {
+  name: string,
+  eggs: i32,
+}
+
+enum Event {
+  Laid,
+  Quiet,
+}
+
+fn is_good(hen: Hen) -> bool {
+  return hen.eggs > 3;
+}
+
+let event = Laid;
+let hen = Hen("Bella", 4);
+if (event == Laid && is_good(hen)) {
+  println(hen.name);
+}
+
+function twice(n: number): number {
+  return n * 2;
+}
+
+println(twice(4));

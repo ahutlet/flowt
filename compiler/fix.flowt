@@ -69,7 +69,10 @@ to follows new: Trial from before: Trial by error: Report with edit: Edit return
     # These can uncover other mistakes, but not make new ones.
     if edit is UseEdit or edit is RenameEdit, return true
     line = 0
-    if edit is WriteEdit, line = line_of edit.span in before.sources
+    if edit is WriteEdit
+        line = line_of edit.span in before.sources
+        # The whole program with other spaces is about no line of its own.
+        if "\n" is in edit.words and edit.span.start is 0, line = 0
     for other in new.left
         is_new = count_like other in new > count_like other in before
         if is_new and count of other.edits is 0 and stage_of other.code <= stage_of error.code

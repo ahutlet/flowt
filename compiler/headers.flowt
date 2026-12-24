@@ -869,6 +869,9 @@ to check_header_end about function: Text in changing reader: Reader returns noth
         edit = header_words at here in reader
         if edit is not nothing, add give edit to changing edits
         note Report(code: "E0122", span: span_here reader, message: "Flowt doesn't put parameters between ( and ).", fix: "write a word before each one: \"to {function} of width by height\".", edits: give edits) in changing reader
+    else if symbol is ":" and (other_type at (here + 1) in reader) is not nothing
+        colon = span_here reader
+        note Report(code: "E0122", span: colon, message: "What a function returns comes after a word, not after a colon.", fix: "write \"returns\" in its place.", edits: [WriteEdit(span: colon, words: " returns")]) in changing reader
     else if symbol is ":"
         colon = span_here reader
         note Report(code: "E0122", span: colon, message: "This colon doesn't belong here.", fix: "leave it out. Indentation alone marks a block.", edits: [WriteEdit(span: colon, words: "")]) in changing reader
@@ -1037,6 +1040,9 @@ to read_shape_name in changing reader: Reader returns Named or fails
         fail "reported"
     reader.place = here + 1
     if is_line_end_here reader, return Named(text: give text, span: span)
+    if end_mark reader
+        note Report(code: "E0135", span: span_here reader, message: "Nothing goes between the lines of a choice.", fix: "leave it out.", edits: [WriteEdit(span: span_here reader, words: "")]) in changing reader
+        return Named(text: give text, span: span)
     note Report(code: "E0135", span: span_here reader, message: "Only the name of one shape goes on this line.", fix: "write the fields of {text} on their own lines under it, like \"amount: Float\", and other shapes on lines of their own.") in changing reader
     return Named(text: give text, span: span)
 
@@ -1149,6 +1155,10 @@ to check_twice name: Named in fields: List of FieldLine with changing reader: Re
             add Report(code: "E0232", span: name.span, message: "There is already a field called {name.text} on line {line}.", fix: "give each field its own name.") to changing reader.reports
             return
 
+# Whether there is only a comma left on this line.
+to end_mark reader: Reader returns Bool
+    return is_symbol "," in reader and is_line_end_at (reader.place + 1) in reader
+
 constant field_form = "write it like \"temp: Float\"."
 
 # "temp: Float", or "temp: Float = 20"
@@ -1185,6 +1195,9 @@ to read_field in changing reader: Reader returns FieldLine or fails
     written_type = read_type about "the colon" by "E0127" in changing reader otherwise fail
     has_usual = is_symbol "=" in reader
     if not has_usual and not (is_line_end_here reader)
+        if end_mark reader
+            note Report(code: "E0127", span: span_here reader, message: "Nothing goes between the lines of a thing.", fix: "leave it out.", edits: [WriteEdit(span: span_here reader, words: "")]) in changing reader
+            fail "reported"
         thing_error with "Each field goes on its own line." by field_form in changing reader
         fail "reported"
     return FieldLine(name: Named(text: give text, span: span), written_type: give written_type, has_usual: has_usual)

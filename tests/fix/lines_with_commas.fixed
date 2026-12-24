@@ -1,0 +1,19 @@
+thing Hen
+    name: Text
+    eggs: Int
+
+choice Event
+    Laid
+    Quiet
+
+to is_good of hen: Hen returns Bool
+    return hen.eggs > 3
+
+event = Laid
+hen = Hen(name: "Bella", eggs: 4)
+if (event is Laid and is_good of hen), print (hen.name)
+
+to twice of n: Int returns Int
+    return n * 2
+
+print (twice of 4)
