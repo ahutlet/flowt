@@ -4,6 +4,9 @@
 
 - **The compiler is written in Flowt now**, and builds itself. To build Flowt from its
   source you need only clang. Installing works as before.
+
+New in the language:
+
 - A thing or a choice can contain itself, which is how trees and lists of any kind are
   written: `next: Chain or nothing`.
 - Files can use each other.
@@ -11,38 +14,43 @@
   farm.corn`.
 - A function that changes something can stand alone on its line, also if it returns
   something that nobody needs.
+- `is` with a shape works for a choice that may be missing.
+- In a `check`, a call that can fail needs no `otherwise` anywhere, and `check a and b` says
+  which of the two is wrong.
+- `\r` in a text is a carriage return.
+
+Better help:
+
 - Habits from other languages, such as `x == 1 && y`, `{"a": 1}`, `list.append(3)`, `f"{x}"`,
   `null` or `enum`, get an error that says what to write in Flowt. `flowt fix` writes it
   where there is only one way to mean it.
-- `flowt fix` puts parentheses where they were meant in more cases, and several errors say
-  something that works at once.
-- Web sites answer strange and slow requests more strictly.
-- Adding to a text in a field or a list is quick, also when it is long. So is building a
-  program with thousands of lines or long tables, and `items of list from a to b` far into a
-  list.
+- `flowt fix` puts parentheses where they were meant in more cases, mends braces in texts of
+  one line, and never renames a type or a shape. `flowt fmt` leaves a `use` line in the wrong
+  place for its error to explain.
+
+Faster:
+
+- **Queues:** `remove at 0` takes no longer for a long list than for a short one. A queue of
+  300,000 numbers took 3.7 seconds, and now a few thousandths of one.
+- A loop over a picture or a board looks once before it starts whether every position is in
+  the list, and maps with number keys find a key faster. The benchmark that blurs a picture
+  takes a third less time, and the one with a map a quarter less.
+- Adding to a text in a field or a list, dates in a parallel loop, `items of list from a to b`
+  far into a list, and building a program with thousands of lines or long tables.
+
+Fixed:
+
 - A list without gaps was accepted as a `List of (any Item or nothing)`, which read the wrong
   memory. It is an error now, like it is for a `List of (Int or nothing)`.
+- A function with `any` that stores nothing in a value, such as `to empty changing place: any
+  Value or nothing`, stored it in the wrong place after a check with `is not nothing`.
 - `read_json` and `read_rows` can store `nothing` in a value that may be missing, also after
   the program knew that something was in it.
 - If rounds of a parallel loop stop with an error, it is always the first of them that is
   shown, after everything that the rounds before it printed.
-- `flowt fix` never renames a type or a shape, and `flowt fmt` leaves a `use` line in the
-  wrong place for its error to explain.
-- Dates in a parallel loop don't wait for each other any more.
 - In JSON a shape is its name as the key of a map too: `{"Sunday": 2}`.
-- `is` with a shape works for a choice that may be missing. In a `check`, a call that can fail
-  needs no `otherwise` anywhere, and `check a and b` says which of the two is wrong.
-- **Queues:** `remove at 0` takes no longer for a long list than for a short one. A queue of
-  300,000 numbers took 3.7 seconds, and now a few thousandths of one.
-- **Speed:** a loop over a picture or a board looks once before it starts whether every
-  position is in the list, and maps with number keys find a key faster. The benchmark that
-  blurs a picture takes a third less time, and the one with a map a quarter less.
-- A part of a tree that is `nothing` takes no memory of its own. A program that makes and
-  counts trees takes about 40% less time.
-- A function with `any` that may store nothing in a value, such as `to empty changing place:
-  any Value or nothing`, stored it in the wrong place after a check with `is not nothing`.
 - `remove -13 from changing seen` works. The minus was read as "remove minus 13".
-- `\r` in a text is a carriage return.
+- Web sites answer strange and slow requests more strictly.
 
 ## 0.4.0
 

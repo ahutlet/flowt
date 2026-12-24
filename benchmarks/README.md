@@ -6,19 +6,19 @@ them in turns seven times, and shows the fastest time of each.
 
 | Program | What it does | Flowt | C | Flowt takes |
 |---|---|---|---|---|
-| `n_body` | moves planets | 0.30 s | 0.30 s | the same time |
 | `spectral_norm` | math with a large table | 0.36 s | 0.35 s | the same time |
-| `matrix` | multiplies tables | 0.27 s | 0.29 s | 9% less time |
-| `sort` | sorts numbers | 0.86 s | 0.80 s | 8% longer |
-| `words` | counts words in a map | 0.28 s | 0.24 s | 15% longer |
-| `trees` | makes and counts trees | 0.35 s | 0.26 s | 34% longer |
-| `number_map` | counts numbers in a map | 0.29 s | 0.21 s | 36% longer |
-| `blur` | blurs a picture | 0.19 s | 0.14 s | 36% longer |
+| `n_body` | moves planets | 0.31 s | 0.31 s | 3% longer |
+| `matrix` | multiplies tables | 0.30 s | 0.28 s | 7% longer |
+| `sort` | sorts numbers | 0.88 s | 0.80 s | 10% longer |
+| `trees` | makes and counts trees | 0.29 s | 0.26 s | 10% longer |
+| `words` | counts words in a map | 0.28 s | 0.25 s | 12% longer |
+| `blur` | blurs a picture | 0.19 s | 0.14 s | 38% longer |
+| `number_map` | counts numbers in a map | 0.30 s | 0.21 s | 39% longer |
 | `fib` | a function that calls itself | 0.99 s | 0.61 s | 63% longer |
-| `collatz` | halves and triples numbers | 0.70 s | 0.42 s | 68% longer |
+| `collatz` | halves and triples numbers | 0.70 s | 0.41 s | 68% longer |
 
 Measured on 2026-12-24 on an Intel i5-1135G7 with Linux and clang 23.1.5. A few
-percent change from one time to the next, so `matrix` isn't really faster.
+percent change from one time to the next.
 
 ## Where the time goes
 
