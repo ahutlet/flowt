@@ -10,3 +10,4 @@ E0121 tests/reject/call_missing_part.flowt line 10
     print area(3, 4)
           ^^^^
 area is written "area of _ by _", so "of" and a value should follow here.
+Fix: write "area of 3 by 4".

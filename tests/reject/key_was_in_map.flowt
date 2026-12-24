@@ -1,0 +1,25 @@
+# error: E0246 line 12
+# error: E0246 line 15
+# error: E0246 line 18
+# error: E0246 line 20
+# error: E0246 line 23
+# error: E0246 line 25
+# What "is in" makes sure of ends when the map or the key changes.
+ages = ["Ann": 41, "Bo": 7]
+name = "Ann"
+if name is in ages
+    ages[name] = nothing
+    print ages[name] + 1
+if name is in ages
+    name = "Cy"
+    print ages[name] + 1
+if name is in ages
+    ages = []
+    print ages[name] + 1
+other = ["Ann": 1]
+if name is in other, print ages[name] + 1
+for key in ["Ann", "Bo"]
+    if key is in ages, continue
+    print ages[key] + 1
+seen: Set of Text = ["Ann"]
+if name is in seen, print ages[name] + 1

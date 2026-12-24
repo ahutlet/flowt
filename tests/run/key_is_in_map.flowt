@@ -1,0 +1,29 @@
+# After a check with "is in", the value for that key is there.
+to counts_of words: List of Text returns Map of Text to Int
+    counts: Map of Text to Int = []
+    for word in words
+        if word is in counts
+            counts[word] = counts[word] + 1
+        else
+            counts[word] = 1
+    return counts
+
+to age_of name: Text in ages: Map of Text to Int returns Int
+    if name is not in ages, return -1
+    return ages[name]
+
+thing Farm
+    cows: Map of Text to List of Int = []
+
+print counts_of ["a", "b", "a"]
+ages = ["Ann": 41, "Bo": 7]
+print "{age_of "Ann" in ages} {age_of "Cy" in ages}"
+if "Bo" is in ages and ages["Bo"] < 10, print "Bo is young"
+farm = Farm()
+farm.cows["old"] = [1]
+if "old" is in farm.cows
+    add 2 to changing farm.cows["old"]
+    print farm.cows["old"]
+# An "otherwise" is still fine there.
+for name in ["Ann", "Di"]
+    if name is in ages, print ages[name] otherwise 0

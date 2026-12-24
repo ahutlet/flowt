@@ -577,7 +577,7 @@ else
 ```
 
 - A value that may be missing can be stored, passed on and compared with `is`. Everything else needs a check first, such as math, `{}` or `<`.
-- After a check with `is nothing` or `is not nothing`, the compiler knows which one it is. That holds for a name, or a field of one, until something is stored in it. It also works after `if found is nothing, return` and on the right of `and` and `or`.
+- After a check with `is nothing` or `is not nothing`, the compiler knows which one it is. That holds for a name, or a field of one, until something is stored in it. It also works after `if found is nothing, return` and on the right of `and` and `or`. `if name is in ages` makes sure of `ages[name]` in the same way.
 - Storing a value that is there counts as a check: after `found = 3`, `found + 1` works.
 - It holds for an item of a list too, if its position is a number or a name: `rooms[0]`, or `rooms[i].guest`. It ends when that item, the list or the position gets a new value. An item at a position that takes some math, such as `rooms[i + 1]`, needs a name of its own first.
 - A value is worked out before it is stored. If that can empty the place it goes into, the line is an error.

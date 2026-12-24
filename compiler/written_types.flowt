@@ -2,6 +2,7 @@
 
 use text
 use "errors.flowt"
+use "habits.flowt"
 use "lexer.flowt"
 use "reader.flowt"
 use "similar.flowt"
@@ -139,7 +140,15 @@ to read_lists about before: Text by code: Text at depth: Int in changing reader:
             reader.place = here + 1
             has_of = eat_word "of" in changing reader
             if not has_of
-                note Report(code: copy of code, span: span, message: "This list doesn't say what it holds.", fix: "write what is in it, like \"List of Int\".") in changing reader
+                edits: List of Edit = []
+                fix = "write what is in it, like \"List of Int\"."
+                other = other_type at here in reader
+                if other is not nothing
+                    if other.next > here + 1
+                        whole = join of span to (span_at (other.next - 1) in reader)
+                        fix = "write \"{other.words}\"."
+                        add WriteEdit(span: whole, words: copy of other.words) to changing edits
+                note Report(code: copy of code, span: span, message: "This list doesn't say what it holds.", fix: give fix, edits: give edits) in changing reader
                 fail "reported"
             add span to changing lists
             continue
@@ -157,6 +166,12 @@ to is_function_type at place: Int in reader: Reader returns Bool
 to read_single about before: Text by code: Text at depth: Int in changing reader: Reader with in_list: Bool returns WrittenType or fails
     span = span_here reader
     here = reader.place
+    if (symbol_at (here + 1) in reader) is "[" or (symbol_at (here + 1) in reader) is "<"
+        other = other_type at here in reader
+        if other is not nothing
+            whole = join of span to (span_at (other.next - 1) in reader)
+            note Report(code: copy of code, span: whole, message: "Flowt has words for what is in a type.", fix: "write \"{other.words}\".", edits: [WriteEdit(span: whole, words: copy of other.words)]) in changing reader
+            fail "reported"
     name = type_at here in reader
     if name is not ""
         reader.place = here + 1

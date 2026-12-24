@@ -122,9 +122,45 @@ public to part_with name: Text in sources: Sources returns Text or nothing
         if name is in part.names, return copy of part.name
     return nothing
 
+# Whether the library has a part with this name.
+public to has_part name: Text in sources: Sources returns Bool
+    for part in sources.parts
+        if part.name is name, return true
+    return false
+
 # How to fix a program that uses a name without its part.
 public to missing_use of part: Text about name: Text returns Text
     return "write \"use {part}\" at the top of the file. That part of the library has {name}."
+
+# What stands before and after a place on its line, without the spaces between.
+public thing Nearby
+    # A letter, or nothing in it at the start and the end of the file.
+    before: Text
+    # The word that ends there, if one does.
+    word: Text
+    after: Text
+
+public to letters_near span: Span in sources: Sources returns Nearby
+    after = span.end
+    size = count of sources.files[span.file].letters
+    while after < size
+        if sources.files[span.file].letters[after] is not " ", break
+        after = after + 1
+    next = ""
+    if after < size, next = copy of sources.files[span.file].letters[after]
+    before = span.start - 1
+    while before >= 0
+        if sources.files[span.file].letters[before] is not " ", break
+        before = before - 1
+    last = ""
+    if before >= 0, last = copy of sources.files[span.file].letters[before]
+    word = ""
+    while before >= 0
+        letter = copy of sources.files[span.file].letters[before]
+        if not (is_letter letter or letter is "_"), break
+        word = "{letter}{word}"
+        before = before - 1
+    return Nearby(before: give last, word: give word, after: give next)
 
 # The spaces that the line of this place starts with.
 public to indentation_at place: Span in sources: Sources returns Text

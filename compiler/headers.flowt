@@ -3,6 +3,7 @@
 
 use text
 use "errors.flowt"
+use "habits.flowt"
 use "lexer.flowt"
 use "load.flowt"
 use "names.flowt"
@@ -323,8 +324,7 @@ public to unknown_name name: Text at span: Span in headers: Headers with sources
         return Report(code: "E0218", span: span, message: give message, fix: give habit, edits: give edits)
     if name is in ["f", "r", "b", "fr", "rf"]
         # The letter before a text in other languages.
-        quote = Span(file: span.file, start: span.start, end: span.end + 1)
-        if ends (source_of quote in sources) with "\""
+        if (letters_near span in sources).after is "\""
             return Report(code: "E0218", span: span, message: "A text needs no {name} before it.", fix: "leave it out. Every text can have values between {{ and }}.", edits: [WriteEdit(span: span, words: "")])
     own = own_name_for name
     if own is not nothing
@@ -836,7 +836,8 @@ to read_parameter about connector: Text or nothing in changing reader: Reader re
     if is_symbol ":" in reader
         next = reader.place + 1
         if reader.tokens[next].kind is NewLine
-            header_error with "This colon doesn't belong here." by "leave it out. Indentation alone marks a block." in changing reader
+            colon = span_here reader
+            note Report(code: "E0122", span: colon, message: "This colon doesn't belong here.", fix: "leave it out. Indentation alone marks a block.", edits: [WriteEdit(span: colon, words: "")]) in changing reader
             fail "reported"
         reader.place = next
         misplaced = word_at next in reader
@@ -864,9 +865,13 @@ to check_header_end about function: Text in changing reader: Reader returns noth
     symbol = symbol_at here in reader
     word = word_at here in reader
     if symbol is "("
-        header_error with "Flowt doesn't put parameters between ( and )." by "write a word before each one: \"to {function} of width by height\"." in changing reader
+        edits: List of Edit = []
+        edit = header_words at here in reader
+        if edit is not nothing, add give edit to changing edits
+        note Report(code: "E0122", span: span_here reader, message: "Flowt doesn't put parameters between ( and ).", fix: "write a word before each one: \"to {function} of width by height\".", edits: give edits) in changing reader
     else if symbol is ":"
-        header_error with "This colon doesn't belong here." by "leave it out. Indentation alone marks a block." in changing reader
+        colon = span_here reader
+        note Report(code: "E0122", span: colon, message: "This colon doesn't belong here.", fix: "leave it out. Indentation alone marks a block.", edits: [WriteEdit(span: colon, words: "")]) in changing reader
     else if word is "give"
         give_in_header in changing reader
     else if symbol is "," or word is in ["and", "changing", "take"] or reader.tokens[here].kind is Name
@@ -875,6 +880,10 @@ to check_header_end about function: Text in changing reader: Reader returns noth
         first = span_here reader
         last = span_at (here + 1) in reader
         arrow = Span(file: first.file, start: first.start, end: last.end)
+        if (type_at (here + 2) in reader) is "None" or (name_at (here + 2) in reader) is "void"
+            whole = Span(file: first.file, start: first.start, end: (span_at (here + 2) in reader).end)
+            note Report(code: "E0122", span: whole, message: "A function that returns nothing doesn't say so.", fix: "leave this out.", edits: [WriteEdit(span: whole, words: "")]) in changing reader
+            fail "reported"
         note Report(code: "E0122", span: arrow, message: "Flowt has a word for ->.", fix: "write \"returns\" before the type of the answer.", edits: [WriteEdit(span: arrow, words: "returns")]) in changing reader
     else if symbol is "="
         header_error with "A parameter can't have a usual value." by "leave it out, and give the value in each call." in changing reader

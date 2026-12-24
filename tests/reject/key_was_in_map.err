@@ -1,0 +1,28 @@
+E0246 tests/reject/key_was_in_map.flowt line 12
+        print ages[name] + 1
+              ^^^^^^^^^^
+ages[name] is nothing here. Line 11 makes sure of that.
+E0246 tests/reject/key_was_in_map.flowt line 15
+        print ages[name] + 1
+              ^^^^^^^^^^
+ages[name] may be nothing here. Line 13 makes sure that it isn't, but line 14 can change it after that.
+Fix: put this under "if ages[name] is not nothing", or write what to use instead: "(ages[name] otherwise 0)".
+E0246 tests/reject/key_was_in_map.flowt line 18
+        print ages[name] + 1
+              ^^^^^^^^^^
+ages[name] may be nothing here. Line 16 makes sure that it isn't, but line 17 can change it after that.
+Fix: put this under "if ages[name] is not nothing", or write what to use instead: "(ages[name] otherwise 0)".
+E0246 tests/reject/key_was_in_map.flowt line 20
+    if name is in other, print ages[name] + 1
+                               ^^^^^^^^^^
+ages[name] may be nothing here. Line 16 makes sure that it isn't, but line 17 can change it after that.
+Fix: put this under "if ages[name] is not nothing", or write what to use instead: "(ages[name] otherwise 0)".
+E0246 tests/reject/key_was_in_map.flowt line 23
+        print ages[key] + 1
+              ^^^^^^^^^
+ages[key] is nothing here. Line 22 makes sure of that.
+E0246 tests/reject/key_was_in_map.flowt line 25
+    if name is in seen, print ages[name] + 1
+                              ^^^^^^^^^^
+ages[name] may be nothing here. Line 16 makes sure that it isn't, but line 17 can change it after that.
+Fix: put this under "if ages[name] is not nothing", or write what to use instead: "(ages[name] otherwise 0)".

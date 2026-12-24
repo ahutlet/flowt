@@ -146,27 +146,12 @@ to may_be_missing value: Typed with world: World in changing checker: Checker
 # Whether this is only a part of a longer value, as in "counts[word] + 1". An "otherwise"
 # after it would be about more than this, or have more after it.
 to is_part_of_more span: Span in sources: Sources returns Bool
-    letters = copy of sources.files[span.file].letters
-    after = span.end
-    while after < count of letters
-        if letters[after] is not " ", break
-        after = after + 1
-    if after < count of letters
-        if not (letters[after] is in ["\n", "\r", ")", "]", ",", "}}", "#"])
-            return true
-    before = span.start - 1
-    while before >= 0
-        if letters[before] is not " ", break
-        before = before - 1
-    if before < 0, return false
-    if letters[before] is in ["\n", "=", "(", "[", ",", ":", "{{"], return false
+    near = letters_near span in sources
+    if not (near.after is in ["", "\n", "\r", ")", "]", ",", "}}", "#"])
+        return true
+    if near.before is in ["", "\n", "=", "(", "[", ",", ":", "{{"], return false
     # "print x" and "return x" are whole values too.
-    word = ""
-    while before >= 0
-        if not (is_letter letters[before]), break
-        word = "{letters[before]}{word}"
-        before = before - 1
-    return not (word is in ["print", "return", "in"])
+    return not (near.word is in ["print", "return", "in"])
 
 # Whether "changing" stands right before this. A function can't change what is written after
 # an "otherwise".
@@ -378,6 +363,9 @@ to not_needed value: Typed at word: Span with world: World in changing checker: 
     if value.kind is TypedItem or value.kind is TypedRemove
         add_error Report(code: "E0250", span: word, message: "An item that isn't in the list stops the program, so \"otherwise\" never does anything here.", fix: "compare the position with \"count of\" the list before this, and leave out \"otherwise\".") in changing checker
         return
+    # After "if name is in ages" it says nothing wrong, only more than is needed.
+    if value.kind is TypedInside
+        if value.kind.inner.kind is TypedEntryOf, return
     what = "What comes before this"
     if has_name value, what = source_of value.span in world.sources
     add_error Report(code: "E0250", span: word, message: "{what} can't be missing and can't fail, so \"otherwise\" never does anything.", fix: "leave out \"otherwise\" and what follows it.") in changing checker

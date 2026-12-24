@@ -15,6 +15,7 @@ New in the language:
 - A function that changes something can stand alone on its line, also if it returns
   something that nobody needs.
 - `is` with a shape works for a choice that may be missing.
+- After `if name is in ages` the compiler knows that `ages[name]` is there.
 - In a `check`, a call that can fail needs no `otherwise` anywhere, and `check a and b` says
   which of the two is wrong.
 - `\r` in a text is a carriage return.
@@ -23,7 +24,8 @@ Better help:
 
 - Habits from other languages, such as `x == 1 && y`, `{"a": 1}`, `list.append(3)`, `f"{x}"`,
   `null` or `enum`, get an error that says what to write in Flowt. `flowt fix` writes it
-  where there is only one way to mean it.
+  where there is only one way to mean it. It can often turn a small program with `def`,
+  `class`, `range(2, n)` and `len(names)`, or one with blocks in `{ }`, into Flowt.
 - `flowt fix` puts parentheses where they were meant in more cases, mends braces in texts of
   one line, and never renames a type or a shape. `flowt fmt` leaves a `use` line in the wrong
   place for its error to explain.

@@ -1,0 +1,24 @@
+# The way someone writes who knows languages with braces.
+thing Point
+    x: Float
+    y: Float
+
+to length of p: Point returns Float
+    return p.x * p.x + p.y * p.y
+
+to biggest of numbers: List of Int returns Int
+    best = 0
+    for n in numbers
+        if (n > best)
+            best = n
+        else
+            best = best + 0
+    return best
+
+point = Point(x: 1.5, y: 2.0)
+print (length of point)
+print (biggest of [3, 9, 4])
+i = 0
+while (i < 3)
+    i = i + 1
+print (i)

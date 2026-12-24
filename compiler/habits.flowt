@@ -1,0 +1,304 @@
+# What other languages call things, and how to write that in Flowt. The errors about it say so,
+# and "flowt fix" writes it if it can only be meant in one way.
+
+use text
+use "errors.flowt"
+use "headers.flowt"
+use "lexer.flowt"
+use "reader.flowt"
+use "similar.flowt"
+use "source.flowt"
+use "tree.flowt"
+
+# What a call is given between ( and ), as it is written, and where that ends.
+public thing Given
+    parts: List of Text
+    end: Int
+
+# Nothing if there is no ( here, or if it isn't closed on this line. The types of other
+# languages can have < and > around a comma.
+public to given_at open: Int in reader: Reader with angles: Bool returns Given or nothing
+    if (symbol_at open in reader) is not "(", return nothing
+    parts: List of Text = []
+    first = span_at open in reader
+    start = first.end
+    depth = 0
+    place = open
+    while place + 1 < count of reader.tokens and reader.tokens[place].kind is not NewLine
+        symbol = symbol_at place in reader
+        span = span_at place in reader
+        if symbol is in ["(", "["] or (angles and symbol is "<")
+            depth = depth + 1
+        if symbol is in [")", "]"] or (angles and symbol is ">" and not (is_arrow place in reader))
+            depth = depth - 1
+        ends_part = depth is 0 or (depth is 1 and symbol is ",")
+        if ends_part
+            words = trimmed of (source_of Span(file: span.file, start: start, end: span.start) in reader.sources)
+            if words is not "", add give words to changing parts
+            start = span.end
+        if depth is 0, return Given(parts: give parts, end: span.end)
+        place = place + 1
+    return nothing
+
+# Whether this > belongs to "->".
+to is_arrow place: Int in reader: Reader returns Bool
+    return place > 0 and (symbol_at (place - 1) in reader) is "-"
+
+# With ( ) around it, unless it is only one name, text, number or place in a list.
+to single words: Text returns Text
+    depth = 0
+    in_text = false
+    for i, letter in words
+        if letter is "\"", in_text = not in_text
+        if in_text, continue
+        if letter is "(" or letter is "[", depth = depth + 1
+        if letter is ")" or letter is "]", depth = depth - 1
+        if depth is 0 and (letter is " " or (letter is "-" and i is 0))
+            return "({words})"
+    return copy of words
+
+# A value as a text, if it can stand between braces.
+to as_text words: Text returns Text or nothing
+    if "\"" is in words or "{{" is in words, return nothing
+    return "\"{{{words}}}\""
+
+# "names.sort()" and the like, for a method without anything between its brackets.
+to bare_method word: Text from source: Text returns Text or nothing
+    own = single source
+    if word is in ["len", "length", "size", "count"], return "count of {own}"
+    if word is in ["strip", "trim"], return "trimmed of {own}"
+    if word is in ["upper", "touppercase", "to_uppercase", "toupper"]
+        return "uppercase of {own}"
+    if word is in ["lower", "tolowercase", "to_lowercase", "tolower"]
+        return "lowercase of {own}"
+    if word is in ["split", "split_whitespace"], return "words of {own}"
+    if word is in ["clone", "copy", "to_owned"], return "copy of {own}"
+    if word is "keys", return "keys of {own}"
+    if word is "values", return "values of {own}"
+    if word is in ["items", "entries", "iter"], return copy of source
+    if word is "sort", return "sort changing {source}"
+    if word is "pop"
+        return "remove at (count of {own} - 1) from changing {source}"
+    if word is in ["is_empty", "isempty", "empty"], return "count of {own} is 0"
+    if word is in ["tostring", "to_string", "str"], return as_text source
+    return nothing
+
+# The same with one value between the brackets.
+to method_with given: Text by word: Text from source: Text returns Text or nothing
+    own = single source
+    one = single given
+    if word is in ["append", "push", "add", "push_back"]
+        return "add {given} to changing {source}"
+    if word is "split", return "parts of {own} by {one}"
+    if word is "join"
+        # In Python the text is before the dot, and elsewhere the list.
+        if starts source with "\"", return "joined from {one} with {own}"
+        if starts given with "\"", return "joined from {own} with {one}"
+        return nothing
+    if word is in ["startswith", "starts_with", "hasprefix"]
+        return "starts {own} with {one}"
+    if word is in ["endswith", "ends_with", "hassuffix"]
+        return "ends {own} with {one}"
+    if word is in ["contains", "includes", "has"], return "{one} is in {own}"
+    if word is "pop", return "remove at {one} from changing {source}"
+    return nothing
+
+to method_words name: Text from source: Text with parts: List of Text returns Text or nothing
+    word = lowercase of name
+    if count of parts is 0, return bare_method word from source
+    if count of parts is 1, return method_with parts[0] by word from source
+    if count of parts is 2 and word is in ["replace", "replaceall"]
+        return "replace {single parts[0]} with {single parts[1]} in {single source}"
+    return nothing
+
+# "len(x)" and the like.
+to call_words name: Text with parts: List of Text returns Text or nothing
+    word = lowercase of name
+    if count of parts is 1
+        one = single parts[0]
+        if word is in ["len", "length", "size"], return "count of {one}"
+        if word is in ["str", "string", "tostring", "to_string", "repr"]
+            return as_text parts[0]
+        if word is "sqrt", return "root of {one}"
+        if word is in ["min", "minimum"], return "smallest of {one}"
+        if word is in ["max", "maximum"], return "largest of {one}"
+        if word is in ["avg", "mean"], return "average of {one}"
+        if word is "print", return "print {parts[0]}"
+        return nothing
+    if count of parts is 2
+        if word is in ["min", "minimum"]
+            return "smallest of [{parts[0]}, {parts[1]}]"
+        if word is in ["max", "maximum"]
+            return "largest of [{parts[0]}, {parts[1]}]"
+    return nothing
+
+# "in range(2, n)" in a loop. The last number of another language's range isn't in it.
+to range_words parts: List of Text returns Text or nothing
+    first = "0"
+    last = ""
+    if count of parts is 1
+        last = copy of parts[0]
+    else if count of parts is 2
+        first = single parts[0]
+        last = copy of parts[1]
+    else
+        return nothing
+    number = Int from last otherwise nothing
+    if number is not nothing, return "{first} to {number - 1}"
+    return "{first} to {single last} - 1"
+
+# Whether this is a whole value, and not a part of a longer one, where it needs ( ).
+to is_alone span: Span in sources: Sources returns Bool
+    letters = letters_near span in sources
+    if not (letters.after is in ["", "\n", "\r", ")", "]", ",", "}}", "#", ":", "{{", ";"])
+        return false
+    if letters.before is in ["", "\n", "=", "(", "[", ",", ":", "{{", "!"]
+        return true
+    return letters.word is in ["print", "return", "in", "if", "while", "and", "or", "not"]
+
+# The error for a method, such as "names.sort()". What comes before the dot is at `value`.
+public to explain_method name: Named about value: Span in reader: Reader returns Report
+    source = source_of value in reader.sources
+    message = "Functions aren't called with a dot. A dot only reads a field."
+    given = given_at reader.place in reader with false
+    if given is not nothing
+        words = method_words name.text from source with given.parts
+        if words is not nothing
+            whole = Span(file: value.file, start: value.start, end: given.end)
+            return Report(code: "E0121", span: name.span, message: give message, fix: "write \"{words}\".", edits: [replacing whole with words in reader.sources])
+    fix = "start with the function's name, like \"count of temps\"."
+    number = header_number of name.text in reader.headers from reader.file
+    if name.text is in ["append", "push", "add", "insert"]
+        fix = "write \"add _ to changing {source}\"."
+    else if name.text is in ["pop", "remove", "delete"]
+        fix = "write \"remove at _ from changing {source}\"."
+    else if name.text is in ["count", "len", "length", "size"]
+        fix = "write \"count of {source}\"."
+    else if number is not nothing
+        fix = "write \"{pattern_of reader.headers.list[number]}\", with {source} in the place that fits."
+        edits: List of Edit = []
+        if given is not nothing
+            if count of given.parts is 0 and count of reader.headers.list[number].parameters is 1
+                words = called reader.headers.list[number] with [copy of source]
+                whole = Span(file: value.file, start: value.start, end: given.end)
+                add (replacing whole with words in reader.sources) to changing edits
+        return Report(code: "E0121", span: name.span, message: give message, fix: give fix, edits: give edits)
+    return Report(code: "E0121", span: name.span, message: give message, fix: give fix)
+
+# A change that puts these words in the place of others, with ( ) if they need it.
+to replacing whole: Span with words: Text in sources: Sources returns Edit
+    new = copy of words
+    if (single words) is not words and not (is_alone whole in sources) and not (starts words with "(")
+        new = "({words})"
+    return WriteEdit(span: whole, words: give new)
+
+# A call as Flowt has it, with these values in the order that they are written in.
+to called header: Header with parts: List of Text returns Text
+    words = copy of header.name
+    for i, parameter in header.parameters
+        if parameter.connector is not nothing
+            words = "{words} {parameter.connector}"
+        if parameter.mode is Change
+            words = "{words} changing {parts[i]}"
+        else
+            words = "{words} {single parts[i]}"
+    return words
+
+# "area(2, 3)", for a function that is there and written with words.
+public to explain_known_call header: Header at start: Span in reader: Reader returns Report
+    report = unfinished header at start about 0
+    given = given_at (reader.place + 1) in reader with false
+    if given is nothing, return report
+    if count of given.parts is not count of header.parameters, return report
+    words = called header with given.parts
+    whole = Span(file: start.file, start: start.start, end: given.end)
+    report.fix = "write \"{words}\"."
+    report.edits = [replacing whole with words in reader.sources]
+    return report
+
+# "len(names)", for a function that isn't there. Nothing if this is no habit.
+public to explain_foreign_call name: Text at start: Span in reader: Reader returns Report or nothing
+    given = given_at (reader.place + 1) in reader with false
+    if given is nothing, return nothing
+    words: Text or nothing = nothing
+    in_loop = reader.place > 0 and (word_at (reader.place - 1) in reader) is "in"
+    if name is "range" and in_loop
+        words = range_words given.parts
+    else if name is "enumerate" and in_loop and count of given.parts is 1
+        words = copy of given.parts[0]
+    else
+        words = call_words name with given.parts
+    if words is nothing, return nothing
+    whole = Span(file: start.file, start: start.start, end: given.end)
+    return Report(code: "E0218", span: start, message: "There is no function called {name}.", fix: "write \"{words}\".", edits: [replacing whole with words in reader.sources])
+
+constant usual_words = ["of", "with", "by"]
+
+# "(width, height)" in the first line of a function, with words in place of the brackets.
+public to header_words at open: Int in reader: Reader returns Edit or nothing
+    given = given_at open in reader with true
+    if given is nothing, return nothing
+    if count of given.parts > count of usual_words, return nothing
+    words = ""
+    for i, part in given.parts
+        if part is "self" or "=" is in part, return nothing
+        words = "{words} {usual_words[i]} {part}"
+    first = span_at open in reader
+    return WriteEdit(span: Span(file: first.file, start: first.start, end: given.end), words: give words)
+
+# "Hen("Bella", 3)", with the names of the fields. Only if every field has a value.
+public to named_values of thing_line: Definition at open: Int in reader: Reader returns Edit or nothing
+    given = given_at open in reader with false
+    if given is nothing, return nothing
+    if count of given.parts is not count of thing_line.fields, return nothing
+    named: List of Text = []
+    for i, part in given.parts
+        if starts part with "{thing_line.fields[i].name.text}:", return nothing
+        add "{thing_line.fields[i].name.text}: {part}" to changing named
+    first = span_at open in reader
+    return WriteEdit(span: Span(file: first.file, start: first.start, end: given.end), words: "({joined from named with ", "})")
+
+# A type of another language, as Flowt writes it, and the token after it.
+public thing OtherType
+    words: Text
+    next: Int
+
+# "List[int]", "Dict<str, int>" or "float".
+public to other_type at place: Int in reader: Reader returns OtherType or nothing
+    name = "{type_at place in reader}{name_at place in reader}"
+    if name is "" or place + 1 >= count of reader.tokens, return nothing
+    meant = type_meant_by name
+    symbol = symbol_at (place + 1) in reader
+    if symbol is not "[" and symbol is not "<"
+        if meant is not nothing
+            if not (starts meant with "a ")
+                return OtherType(words: copy of meant, next: place + 1)
+        if (type_at place in reader) is "", return nothing
+        return OtherType(words: give name, next: place + 1)
+    close = "]"
+    if symbol is "<", close = ">"
+    parts: List of Text = []
+    next = place + 2
+    while true
+        part = other_type at next in reader
+        if part is nothing, return nothing
+        next = part.next
+        add copy of part.words to changing parts
+        if next >= count of reader.tokens, return nothing
+        if (symbol_at next in reader) is not ",", break
+        next = next + 1
+    if (symbol_at next in reader) is not close, return nothing
+    next = next + 1
+    word = lowercase of name
+    first = copy of parts[0]
+    if ends first with " or nothing", first = "({first})"
+    if count of parts is 1
+        if word is in ["list", "vec", "array", "vector", "sequence", "iterable"]
+            return OtherType(words: "List of {first}", next: next)
+        if word is in ["set", "hashset"]
+            return OtherType(words: "Set of {first}", next: next)
+        if word is in ["optional", "option"]
+            return OtherType(words: "{parts[0]} or nothing", next: next)
+    if count of parts is 2 and word is in ["dict", "map", "hashmap", "record"]
+        return OtherType(words: "Map of {first} to {parts[1]}", next: next)
+    return nothing

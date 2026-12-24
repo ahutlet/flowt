@@ -2,6 +2,7 @@
 
 use text
 use "errors.flowt"
+use "habits.flowt"
 use "headers.flowt"
 use "lexer.flowt"
 use "names.flowt"
@@ -561,6 +562,12 @@ to unknown_function name: Text at span: Span in reader: Reader returns Report
         return Report(code: "E0218", span: span, message: "{name} is a value, and nothing here says how to call it.", fix: "if it has a function, write its type where it gets its value: \"{name}: (function of Int returns Int)\".")
     return unknown_name name at span in reader.headers with reader.sources
 
+# Only some of these words can't mean anything else.
+to thing_edits name: Text at start: Span returns List of Edit
+    if name is in ["class", "struct", "record"]
+        return [WriteEdit(span: start, words: "thing")]
+    return []
+
 # A line that starts with a name but doesn't store into it.
 to read_other_name name: Text in changing reader: Reader returns StatementKind or fails
     start = span_here reader
@@ -583,6 +590,9 @@ to read_other_name name: Text in changing reader: Reader returns StatementKind o
         note Report(code: "E0111", span: start, message: "Storing a value doesn't need \"{name}\".", fix: "leave it out: \"x = 5\".", edits: [leave_out reader.place in reader]) in changing reader
         fail "reported"
     next_ends = (word_at next in reader) is not "" or next_is_symbol or reader.tokens[next].kind is NewLine
+    if name is "import" and next_name is not "" and has_part next_name in reader.sources
+        note Report(code: "E0218", span: start, message: "There is no function called import.", fix: "write \"use {next_name}\". These lines come first.", edits: [WriteEdit(span: start, words: "use")]) in changing reader
+        fail "reported"
     if name is in ["import", "include", "using", "require"] and not next_is_symbol
         note Report(code: "E0218", span: start, message: "There is no function called {name}.", fix: "write \"use\" and a part of the library, such as \"use json\", or \"use\" and the name of a file, such as \"use \"prices.flowt\"\". These lines come first.") in changing reader
         fail "reported"
@@ -613,11 +623,11 @@ to read_other_name name: Text in changing reader: Reader returns StatementKind o
         note Report(code: "E0111", span: start, message: "Flowt has no \"{name}\".", fix: "write \"fail\" and then the reason, as text.") in changing reader
         fail "reported"
     if name is in ["def", "function", "func", "fn", "fun", "sub"] and next_name is not ""
-        note Report(code: "E0122", span: start, message: "Functions start with \"to\", not \"{name}\".", fix: "write it like \"to area of width by height\".") in changing reader
+        note Report(code: "E0122", span: start, message: "Functions start with \"to\", not \"{name}\".", fix: "write it like \"to area of width by height\".", edits: [WriteEdit(span: start, words: "to")]) in changing reader
         skip_definition in changing reader
         fail "reported"
     if name is in ["class", "struct", "record", "type", "interface"] and (next_name is not "" or next_type is not "")
-        note Report(code: "E0127", span: start, message: "Flowt has no \"{name}\". A group of values is a \"thing\".", fix: "write \"thing {next_name}{next_type}\", with fields such as \"temp: Float\" under it.") in changing reader
+        note Report(code: "E0127", span: start, message: "Flowt has no \"{name}\". A group of values is a \"thing\".", fix: "write \"thing {next_name}{next_type}\", with fields such as \"temp: Float\" under it.", edits: thing_edits name at start) in changing reader
         skip_definition in changing reader
         fail "reported"
     kind = read_unused_value in changing reader otherwise fail
@@ -1105,7 +1115,7 @@ to stray_connector word: Text in reader: Reader returns Report
     if word is "to"
         return Report(code: "E0111", span: span, message: "A range such as \"1 to 10\" only works in \"for\".")
     if word is "in"
-        return Report(code: "E0111", span: span, message: "\"in\" needs an \"is\" before it to look for a value.", fix: "write \"is in\", or \"is not in\".")
+        return Report(code: "E0111", span: span, message: "\"in\" needs an \"is\" before it to look for a value.", fix: "write \"is in\", or \"is not in\".", edits: [WriteEdit(span: span, words: "is in")])
     # In "double of x by 3", x belongs to the call before it.
     is_argument = false
     if here >= 2, is_argument = is_connector (word_at (here - 2) in reader)
@@ -1734,15 +1744,12 @@ to explain_brackets about name: Text in changing reader: Reader
     number = header_number of name in reader.headers from reader.file
     if number is not nothing
         if count of reader.headers.list[number].parameters > 0
-            report = unfinished reader.headers.list[number] at start about 0
-            # "double(2)", as other languages have it.
-            first = copy of reader.headers.list[number].parameters[0]
-            if count of reader.headers.list[number].parameters is 1 and first.mode is Look and first.connector is not nothing
-                report.fix = "write \"{first.connector}\" before the (."
-                end = Span(file: start.file, start: start.end, end: start.end)
-                report.edits = [WriteEdit(span: end, words: " {first.connector} ")]
-            note give report in changing reader
+            note (explain_known_call reader.headers.list[number] at start in reader) in changing reader
             return
+    habit = explain_foreign_call name at start in reader
+    if habit is not nothing
+        note give habit in changing reader
+        return
     note (unknown_name name at start in reader.headers with reader.sources) in changing reader
 
 # "(1 + 2)"
@@ -1839,10 +1846,17 @@ to read_field_name about made: Named in changing reader: Reader returns Named or
             written = "{made.text}({needed_fields of reader.headers.things[known] from 0 to size})"
     message = "Each value needs the name of its field when making {made.text}."
     place = span
+    edits: List of Edit = []
     if text is not "" and is_next_symbol "=" in reader
         message = "A field and its value have a colon between them, not =."
         place = span_at (here + 1) in reader
-    note Report(code: "E0128", span: place, message: give message, fix: "write it like \"{written}\".") in changing reader
+        after = span_at (here + 2) in reader
+        add WriteEdit(span: Span(file: span.file, start: span.end, end: after.start), words: ": ") to changing edits
+    else if known is not nothing and here > 0
+        # All of them, in the order of the fields.
+        edit = named_values of reader.headers.things[known] at (here - 1) in reader
+        if edit is not nothing, add give edit to changing edits
+    note Report(code: "E0128", span: place, message: give message, fix: "write it like \"{written}\".", edits: give edits) in changing reader
     fail "reported"
 
 # After a value between brackets: whether another one follows.
@@ -1894,27 +1908,6 @@ to read_after_value take value: Expression in changing reader: Reader returns Ex
     note Report(code: "E0118", span: value.span, message: "This goes too deep to follow.", fix: "store the first part in a name.") in changing reader
     fail "reported"
 
-# What a call after a dot is given, as it is written, and where it ends.
-thing Given
-    words: Text
-    end: Int
-
-to given_after_dot reader: Reader returns Given or nothing
-    if not (is_symbol "(" in reader), return nothing
-    open = span_here reader
-    depth = 0
-    place = reader.place
-    while reader.tokens[place].kind is not NewLine and place + 1 < count of reader.tokens
-        symbol = symbol_at place in reader
-        if symbol is "(", depth = depth + 1
-        if symbol is ")", depth = depth - 1
-        if depth is 0
-            close = span_at place in reader
-            words = source_of Span(file: open.file, start: open.end, end: close.start) in reader.sources
-            return Given(words: trimmed of words, end: close.end)
-        place = place + 1
-    return nothing
-
 to read_field_after_dot about value: Span in changing reader: Reader returns Named or fails
     span = span_here reader
     here = reader.place
@@ -1931,31 +1924,7 @@ to read_field_after_dot about value: Span in changing reader: Reader returns Nam
         fail "reported"
     go_on in changing reader
     if is_symbol "(" in reader
-        source = source_of value in reader.sources
-        fix = "start with the function's name, like \"count of temps\"."
-        given = given_after_dot reader
-        edits: List of Edit = []
-        number = header_number of text in reader.headers from reader.file
-        if text is in ["append", "push", "add"]
-            fix = "write \"add _ to changing {source}\"."
-            if given is not nothing
-                if given.words is not "" and (place of "," in given.words) is nothing
-                    fix = "write \"add {given.words} to changing {source}\"."
-                    whole = Span(file: value.file, start: value.start, end: given.end)
-                    add WriteEdit(span: whole, words: "add {given.words} to changing {source}") to changing edits
-        else if text is "insert"
-            fix = "write \"add _ to changing {source}\"."
-        else if text is in ["pop", "remove", "delete"]
-            fix = "write \"remove at _ from changing {source}\"."
-        else if text is in ["count", "len", "length", "size"]
-            fix = "write \"count of {source}\"."
-            if given is not nothing
-                if given.words is ""
-                    whole = Span(file: value.file, start: value.start, end: given.end)
-                    add WriteEdit(span: whole, words: "count of {source}") to changing edits
-        else if number is not nothing
-            fix = "write \"{pattern_of reader.headers.list[number]}\", with {source} in the place that fits."
-        note Report(code: "E0121", span: span, message: "Functions aren't called with a dot. A dot only reads a field.", fix: give fix, edits: give edits) in changing reader
+        note (explain_method Named(text: give text, span: span) about value in reader) in changing reader
         fail "reported"
     return Named(text: give text, span: span)
 

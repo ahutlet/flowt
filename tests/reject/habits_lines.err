@@ -2,7 +2,7 @@ E0218 tests/reject/habits_lines.flowt line 10
     import json
     ^^^^^^
 There is no function called import.
-Fix: write "use" and a part of the library, such as "use json", or "use" and the name of a file, such as "use "prices.flowt"". These lines come first.
+Fix: write "use json". These lines come first.
 E0218 tests/reject/habits_lines.flowt line 12
         pass
         ^^^^

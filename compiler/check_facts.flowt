@@ -555,6 +555,16 @@ public to outcomes_of value: Typed in changing checker: Checker returns Outcomes
                 key = fact_key value.kind.inner
                 learn IsThere about key at span into changing yes in changing checker
                 learn IsMissing about key at span into changing no in changing checker
+        TypedIsIn
+            # "if name is in ages" makes sure of "ages[name]" too.
+            within = copy of value.kind.within
+            kind = kind_of within.type in checker.types
+            if kind is MapKind
+                type = maybe_of kind.value in changing checker.types
+                entry = Typed(kind: TypedEntryOf(inner: give within, key: copy of value.kind.wanted), type: type, span: span)
+                key = fact_key entry
+                learn IsThere about key at span into changing yes in changing checker
+                learn IsMissing about key at span into changing no in changing checker
         TypedIsShape
             halves = divided_shapes of value.kind.inner by value.kind.shapes in checker
             key = shape_key value.kind.inner

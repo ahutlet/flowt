@@ -44,13 +44,24 @@ to count_like error: Report in trial: Trial returns Int
             size = size + 1
     return size
 
+# Whether all errors like this one are after its place now.
+to comes_later error: Report in trial: Trial returns Bool
+    for other in trial.left
+        if other.code is error.code and other.message is error.message and other.span.start <= error.span.start
+            return false
+    return true
+
 # Whether this is what comes of a good change for one of the errors.
 to follows new: Trial from before: Trial by error: Report with edit: Edit returns Bool
     size = count_like error in new
     old_size = count_like error in before
     # Of several calls inside each other the innermost gets its parentheses first, and then
-    # the same error is about the one around it. A text can have more braces further on.
-    is_inner = error.code is in ["E0124", "E0107"] and size is old_size
+    # the same error is about the one around it.
+    is_inner = error.code is "E0124" and size is old_size
+    # The same mistake can come again further on, where it wasn't seen before.
+    if size is old_size and edit is WriteEdit
+        if edit.span.file is error.span.file and comes_later error in new
+            is_inner = true
     if size >= old_size and not is_inner, return false
     # These can uncover other mistakes, but not make new ones.
     if edit is UseEdit or edit is RenameEdit, return true

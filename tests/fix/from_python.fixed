@@ -1,0 +1,45 @@
+# The way someone writes who only knows Python.
+use lists
+use text
+
+thing Task
+    title: Text
+    done: Bool = false
+
+tasks: List of Task = []
+
+to shown of task
+    if task.done, return "done: {task.title}"
+    return copy of task.title
+
+to is_prime of n: Int returns Bool
+    if n < 2, return false
+    for i in 2 to n - 1
+        if n % i is 0, return false
+    return true
+
+to count_words of text: Text returns Map of Text to Int
+    counts: Map of Text to Int = []
+    for word in parts of text by " "
+        if word is in counts
+            counts[word] = counts[word] + 1
+        else
+            counts[word] = 1
+    return counts
+
+add Task(title: "milk") to changing tasks
+add Task(title: "eggs", done: true) to changing tasks
+for task in tasks
+    print (shown of task)
+print ("{count of tasks} tasks")
+primes: List of Int = []
+for n in 0 to 19
+    if is_prime of n, add n to changing primes
+print (primes)
+counts = count_words of "b a b"
+for word, times in counts
+    print "{(uppercase of word)}: {times}"
+names = ["Cy", "Ada"]
+sort changing names
+print (joined from names with ", ")
+if (starts "ada" with "a") and not "Bo" is in names, print (trimmed of "  x ")

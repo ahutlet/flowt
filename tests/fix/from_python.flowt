@@ -1,0 +1,49 @@
+# The way someone writes who only knows Python.
+import json
+
+class Task:
+    title: string
+    done: bool = False
+
+tasks: List[Task] = []
+
+def shown(task):
+    if task.done:
+        return "done: " + task.title
+    return task.title
+
+def is_prime(n: int) -> bool:
+    if n < 2:
+        return False
+    for i in range(2, n):
+        if n % i == 0:
+            return False
+    return True
+
+def count_words(text: str) -> Dict[str, int]:
+    counts: Map of Text to Int = {}
+    for word in text.split(" "):
+        if word in counts:
+            counts[word] = counts[word] + 1
+        else:
+            counts[word] = 1
+    return counts
+
+tasks.append(Task(title="milk"))
+tasks.append(Task(title="eggs", done=True))
+for task in tasks:
+    print(shown(task))
+print(f"{len(tasks)} tasks")
+primes: List of Int = []
+for n in range(20):
+    if is_prime(n):
+        primes.append(n)
+print(primes)
+counts = count_words("b a b")
+for word, times in counts.items():
+    print(word.upper() + ": " + str(times))
+names = ["Cy", "Ada"]
+names.sort()
+print(", ".join(names))
+if "ada".startswith("a") and not "Bo" in names:
+    print("  x ".strip())

@@ -46,9 +46,9 @@ to edits_from first: Text to second: Text returns Int
 # The type of Flowt that someone probably means with a type of another language.
 public to type_meant_by name: Text returns Text or nothing
     word = lowercase of name
-    if word is in ["int", "integer", "long", "number", "int64", "i64"]
+    if word is in ["int", "integer", "long", "number", "int64", "i64", "i32", "u32", "u64", "isize", "usize"]
         return "Int"
-    if word is in ["float", "double", "real", "decimal", "float64", "f64"]
+    if word is in ["float", "double", "real", "decimal", "float64", "f64", "f32"]
         return "Float"
     if word is in ["bool", "boolean"], return "Bool"
     if word is in ["text", "string", "str", "char"], return "Text"

@@ -463,12 +463,42 @@ to explain_symbol i: Int in changing lexer: Lexer returns nothing or fails
         if value is not nothing
             end = start + (length of value)
             words = give value
-    lexer.position = end
+    from_here = start
+    if (symbol is "{{" or symbol is "}}") and words is nothing
+        place = block_brace symbol at start in lexer
+        if place is not nothing
+            from_here = place.start
+            end = place.end
+            words = ""
+    lexer.position = largest of [end, start + (length of symbol)]
     explain "E0101" from start to (start + (length of symbol)) with "Flowt doesn't use {symbol} here." by fix in changing lexer otherwise
         if words is not nothing
-            span = Span(file: lexer.file, start: start, end: end)
+            span = Span(file: lexer.file, start: from_here, end: end)
             add_edit WriteEdit(span: span, words: copy of words) to changing lexer
         fail "reported"
+
+# What goes with a brace around a block: the spaces before one that ends a line, and the whole
+# line of one that is alone on it.
+to block_brace symbol: Text at place: Int in lexer: Lexer returns Span or nothing
+    start = place
+    while start > 0
+        if lexer.letters[start - 1] is not " ", break
+        start = start - 1
+    end = place + 1
+    while end < count of lexer.letters
+        if not (is_space lexer.letters[end]), break
+        end = end + 1
+    ends_line = is_line_end at end in lexer
+    if symbol is "{{"
+        if not ends_line, return nothing
+        return Span(file: lexer.file, start: start, end: end)
+    is_first = start is 0
+    if start > 0, is_first = lexer.letters[start - 1] is "\n"
+    if not is_first, return nothing
+    # "}} else {{"
+    if not ends_line, return Span(file: lexer.file, start: place, end: end)
+    if start > 0, start = start - 1
+    return Span(file: lexer.file, start: start, end: end)
 
 # What is between two single quotes, if it can go between double ones.
 to quoted_from start: Int in lexer: Lexer returns Text or nothing

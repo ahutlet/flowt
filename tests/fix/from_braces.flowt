@@ -1,0 +1,30 @@
+// The way someone writes who knows languages with braces.
+struct Point {
+    x: f64;
+    y: f64;
+}
+
+fn length(p: Point) -> f64 {
+    return p.x * p.x + p.y * p.y;
+}
+
+function biggest(numbers: List<int>) -> int {
+    let best = 0;
+    for n in numbers {
+        if (n > best) {
+            best = n;
+        } else {
+            best += 0;
+        }
+    }
+    return best;
+}
+
+const point = Point(x: 1.5, y: 2.0);
+println(length(point));
+println(biggest([3, 9, 4]));
+let i = 0;
+while (i < 3) {
+    i++;
+}
+println(i);

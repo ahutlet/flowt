@@ -319,6 +319,8 @@ to has_space place: Int from first: Int in cut: Cut with is_apart: Bool returns 
     if opens next in cut and ends_value place in cut, return is_apart
     if is_symbol "-" at place in cut
         if place is first, return false
+        # "->" is a mistake, which has an error of its own.
+        if is_symbol ">" at next in cut, return is_apart
         # After a number it can only be math.
         if is_number (place - 1) in cut or closes (place - 1) in cut
             return true
@@ -422,8 +424,9 @@ to can_join start: Line at place: Int in found: List of Line by cut: Cut returns
         return false
     if found[place].level is not start.level + 1 or not (is_action found[place] in cut)
         return false
-    # A line with a mistake can start with a comma of its own.
+    # A line with a mistake can start with a comma of its own, or end with a colon.
     if is_symbol "," at found[place].first in cut, return false
+    if is_symbol ":" at start.last in cut, return false
     if start.comment is not nothing or found[place].comment is not nothing
         return false
     if "\n" is in start.page or "\n" is in found[place].page, return false
