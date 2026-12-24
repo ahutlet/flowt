@@ -16,6 +16,9 @@ use "source.flowt"
 # A program with more to fix than this needs more than fixes.
 constant most_changes = 500
 
+# From this many on they are tried at once.
+constant few_changes = 4
+
 public thing Fixed
     page: Text
     # The lines that are new or different, by their numbers in the new text.
@@ -84,6 +87,10 @@ to stage_of code: Text returns Int
 public to fixed page: Text at path: Text with library: Text returns Fixed or fails
     state = try_page page at path with library otherwise fail
     for i in 1 to most_changes
+        many = next_trials state at path with library
+        if many is not nothing
+            state = give many
+            continue
         next = next_trial state at path with library
         if next is nothing, break
         state = give next
@@ -91,6 +98,72 @@ public to fixed page: Text at path: Text with library: Text returns Fixed or fai
     if count of shaped.mistakes is 0 and not shaped.has_changed
         state = try_page shaped.page at path with library otherwise fail
     return Fixed(lines: different_lines from page to state.page, page: copy of state.page, left: give state.left, sources: give state.sources)
+
+# How far into its line something is.
+to column_of span: Span in sources: Sources returns Int
+    start = span.start
+    while start > 0
+        if sources.files[span.file].letters[start - 1] is "\n", break
+        start = start - 1
+    return span.start - start
+
+# A change for one of many mistakes, and where that is.
+thing Planned
+    line: Int
+    column: Int
+    error: Report
+    span: Span
+    words: Text
+
+# The program after all changes at once that only mend how something is written. Nothing if
+# there are few, or if one of them doesn't help. Then they are tried one after the other.
+to next_trials state: Trial at path: Text with library: Text returns Trial or nothing
+    plans: List of Planned = []
+    end = 0
+    for error in state.left
+        if stage_of error.code is not 1 or count of error.edits is not 1
+            continue
+        edit = copy of error.edits[0]
+        if edit is not WriteEdit, continue
+        # Each of them has a place of its own.
+        if edit.span.file is not state.file or edit.span.start < end, continue
+        if "\n" is in edit.words, continue
+        end = edit.span.end
+        add Planned(line: line_of error.span in state.sources, column: column_of error.span in state.sources, error: copy of error, span: edit.span, words: copy of edit.words) to changing plans
+    if count of plans < few_changes, return nothing
+    letters = letters of state.page
+    out: List of Text = []
+    done = 0
+    gone = false
+    for plan in plans
+        for i in done to plan.span.start - 1
+            add copy of letters[i] to changing out
+        for i in plan.span.start to plan.span.end - 1
+            if letters[i] is "\n", gone = true
+        add copy of plan.words to changing out
+        done = plan.span.end
+    # The lines would have other numbers then.
+    if gone, return nothing
+    for i in done to count of letters - 1
+        add copy of letters[i] to changing out
+    new = try_page (joined from out with "") at path with library otherwise return nothing
+    lines: Map of Int to Int = []
+    for plan in plans
+        lines[plan.line] = plan.column
+    for other in new.left
+        if other.span.file is not new.file, continue
+        line = line_of other.span in new.sources
+        if line is not in lines, continue
+        is_new = count_like other in new > count_like other in state
+        if is_new and count of other.edits is 0 and stage_of other.code is 1
+            return nothing
+        # Its own mistake has to be gone, or come again further on.
+        column = column_of other.span in new.sources
+        for plan in plans
+            if plan.line is not line, continue
+            if plan.error.code is other.code and plan.error.message is other.message and column <= plan.column
+                return nothing
+    return new
 
 # The program after the first change that helps.
 to next_trial state: Trial at path: Text with library: Text returns Trial or nothing
