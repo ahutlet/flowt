@@ -1,6 +1,9 @@
 //! Counts the checks that are left in programs whose numbers can be worked
 //! out. The programs in `stop/` make sure that every needed check stays.
 
+use std::fs;
+use std::path::Path;
+
 use flowt::diagnostic::Format;
 use flowt::driver::Compiler;
 use flowt::ir::{Instruction, Program};
@@ -161,4 +164,46 @@ fn numbers_are_followed_through_many_calls() {
     let thread = std::thread::Builder::new().stack_size(256 << 20);
     let left = thread.spawn(work).expect("a thread can start").join();
     assert_eq!(left.expect("it compiles"), 0);
+}
+
+/// LLVM takes ever longer for a function with thousands of steps. The top level
+/// runs only once, so without a loop there is nothing to win.
+#[test]
+fn a_long_top_level_is_not_optimized() {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("long");
+    fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("long.flowt");
+    let top_level = |source: &str| {
+        fs::write(&path, source).unwrap();
+        let mut compiler = Compiler::new(Format::Person);
+        let Ok(text) = compiler.llvm(path.to_str().unwrap()) else {
+            panic!("it has a mistake");
+        };
+        let line = text.lines().find(|line| line.contains("@flowt_main()"));
+        line.unwrap().to_string()
+    };
+    let lines: String = (0..500)
+        .map(|at| format!("name{at} = \"a{at}\"\nprint \"{{name{at}}}!\"\n"))
+        .collect();
+    assert!(top_level(&lines).contains("noinline optnone"));
+    let loops = format!("{lines}for i in 1 to 9\n    print i\n");
+    assert!(!top_level(&loops).contains("optnone"));
+    assert!(!top_level("print 1\n").contains("optnone"));
+}
+
+/// Each value of a long table would be a step of its own.
+#[test]
+fn a_table_is_one_step() {
+    let steps = |source: &str| -> usize {
+        let program = compile(source);
+        program.functions[0]
+            .blocks
+            .iter()
+            .map(|block| block.instructions.len())
+            .sum()
+    };
+    let numbers = vec!["1"; 1000].join(", ");
+    let words = vec!["\"hen\""; 1000].join(", ");
+    assert!(steps(&format!("list = [{numbers}]\nprint list\n")) < 10);
+    assert!(steps(&format!("list = [{words}]\nprint list\n")) < 10);
 }

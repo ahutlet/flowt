@@ -764,6 +764,7 @@ fn stores(instruction: &Instruction) -> Vec<Slot> {
         | Instruction::Field { .. }
         | Instruction::Item { .. }
         | Instruction::ListMake { .. }
+        | Instruction::ListKnown { .. }
         | Instruction::ListCount { .. }
         | Instruction::ListAdd { .. }
         | Instruction::ListClose { .. }
@@ -833,6 +834,7 @@ pub fn made(
         | Instruction::Field { .. }
         | Instruction::Item { .. }
         | Instruction::ListMake { .. }
+        | Instruction::ListKnown { .. }
         | Instruction::ListAdd { .. }
         | Instruction::ListClose { .. }
         | Instruction::Copy { .. }
@@ -907,6 +909,7 @@ fn uses(instruction: &Instruction, used: &mut Vec<Operand>) {
         | Instruction::TextLetters { .. }
         | Instruction::Field { .. }
         | Instruction::ListMake { .. }
+        | Instruction::ListKnown { .. }
         | Instruction::ListCount { .. }
         | Instruction::ListAdd { .. }
         | Instruction::ListClose { .. }
@@ -1247,6 +1250,7 @@ impl<'a> Walk<'a> {
             | Instruction::TextBuild { .. }
             | Instruction::Field { .. }
             | Instruction::ListMake { .. }
+            | Instruction::ListKnown { .. }
             | Instruction::ListAdd { .. }
             | Instruction::ListClose { .. }
             | Instruction::Free { .. }

@@ -12,6 +12,7 @@ use crate::ast::{BuiltIn, Compare, Math, Mode};
 use crate::diagnostic::{Code, Diagnostic, Format};
 use crate::driver::Sanitizer;
 use crate::ir::*;
+use crate::small_loops;
 use crate::source::Sources;
 use crate::types::{Field, Type, TypeId, Types};
 
@@ -1218,6 +1219,14 @@ fn show_parts(
     let _ = writeln!(out, "  ret void\n}}\n{}", letters.join("\n"));
 }
 
+/// Whether a function has very many steps, and does each of them once at most.
+/// LLVM would take ever longer to optimize it, for nothing.
+fn is_long(function: &Function) -> bool {
+    const LONG: usize = 1000;
+    let steps = function.blocks.iter().map(|block| block.instructions.len());
+    steps.sum::<usize>() > LONG && small_loops::loops(function).is_empty()
+}
+
 fn sanitize(options: &Options) -> &'static str {
     match options.sanitize {
         Some(Sanitizer::Memory) => " sanitize_address",
@@ -1333,9 +1342,14 @@ impl Writer<'_> {
                 (true, Mode::Change | Mode::Take) => format!("ptr noalias %s{number}"),
             });
         }
+        let quickly = if self.at == 0 && is_long(function) {
+            " noinline optnone"
+        } else {
+            ""
+        };
         line!(
             self,
-            "\ndefine {scope}{} {name}({}) nounwind{sanitize} {{\nentry:",
+            "\ndefine {scope}{} {name}({}) nounwind{sanitize}{quickly} {{\nentry:",
             self.result(function),
             parameters.join(", ")
         );
@@ -1979,19 +1993,37 @@ impl Writer<'_> {
                         "  {items} = call ptr @flowt_list_memory(i64 {count}, {size})"
                     );
                 }
-                // Written out here, so that LLVM knows how many items there
-                // are.
-                // The leak checker has to find it, even if the program stops
-                // before anything reads it.
-                let keep = if self.options.sanitize.is_some() {
-                    "volatile "
-                } else {
-                    ""
-                };
-                line!(self, "  store {keep}ptr {items}, ptr %s{}{HEADER}", to.0);
-                for place in [self.count_place(*to), self.room_place(*to)] {
-                    line!(self, "  store i64 {count}, ptr {place}{HEADER}");
-                }
+                self.list_header(*to, &items, *count);
+            }
+            Instruction::ListKnown { to, items } => {
+                let ty = self.item_type(*to);
+                let (name, size, count) = (self.ty(ty), self.item_size(*to), items.len());
+                let new = self.extra();
+                let table = format!("@table{}.{}", self.at, self.extra);
+                let values = items.iter().map(|item| match item {
+                    Known::Value(value) => format!("{name} {}", self.operand(value, ty)),
+                    Known::Letters(letters) => {
+                        let length = self.program.letters[letters.0 as usize].len();
+                        format!(
+                            "{name} {{ ptr @letters{}, i64 {length}, i64 0 }}",
+                            letters.0
+                        )
+                    }
+                });
+                let values = values.collect::<Vec<_>>().join(", ");
+                let _ = writeln!(
+                    self.globals,
+                    "{table} = private unnamed_addr constant [{count} x {name}] [{values}]"
+                );
+                line!(
+                    self,
+                    "  {new} = call ptr @flowt_list_memory(i64 {count}, {size})"
+                );
+                self.list_header(*to, &new, count);
+                line!(
+                    self,
+                    "  call void @llvm.memcpy.p0.p0.i64(ptr {new}, ptr {table}, i64 ptrtoint (ptr getelementptr ({name}, ptr null, i64 {count}) to i64), i1 false)"
+                );
             }
             Instruction::ListCount { to, list } => {
                 let place = self.count_place(*list);
@@ -2045,6 +2077,22 @@ impl Writer<'_> {
 
     fn item_size(&self, list: Slot) -> String {
         size(self.types, self.item_type(list))
+    }
+
+    /// Fills in a new list. That is written out here, so that LLVM knows how many
+    /// items there are.
+    fn list_header(&mut self, to: Slot, items: &str, count: usize) {
+        // The leak checker has to find it, even if the program stops before
+        // anything reads it.
+        let keep = if self.options.sanitize.is_some() {
+            "volatile "
+        } else {
+            ""
+        };
+        line!(self, "  store {keep}ptr {items}, ptr %s{}{HEADER}", to.0);
+        for place in [self.count_place(to), self.room_place(to)] {
+            line!(self, "  store i64 {count}, ptr {place}{HEADER}");
+        }
     }
 
     /// Where a list keeps how many items it has.

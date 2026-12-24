@@ -2243,6 +2243,10 @@ impl<'a> Lowering<'a> {
                 self.done(temporaries);
             }
             ExpressionKind::List(items) => {
+                if let Some(items) = self.known_items(items) {
+                    self.push(Instruction::ListKnown { to, items });
+                    return;
+                }
                 let count = items.len();
                 self.push(Instruction::ListMake { to, count });
                 for (position, item) in (0..).zip(items) {
@@ -2298,15 +2302,28 @@ impl<'a> Lowering<'a> {
         }
     }
 
+    /// The items of a long list, if all of them are written out. Storing each one
+    /// would be a step of its own.
+    fn known_items(&mut self, items: &[typed::Expression]) -> Option<Vec<Known>> {
+        let is_known = |item: &typed::Expression| match &item.kind {
+            ExpressionKind::Whole(_) | ExpressionKind::Decimal(_) | ExpressionKind::Bool(_) => true,
+            ExpressionKind::Text(pieces) => only_letters(pieces).is_some(),
+            _ => false,
+        };
+        if items.len() <= FEW_ITEMS || !items.iter().all(is_known) {
+            return None;
+        }
+        let known = items.iter().map(|item| match &item.kind {
+            ExpressionKind::Text(pieces) => {
+                Known::Letters(self.letters(&only_letters(pieces).expect("just checked")))
+            }
+            _ => Known::Value(self.expression(item)),
+        });
+        Some(known.collect())
+    }
+
     fn text(&mut self, to: Slot, pieces: &[typed::Piece]) {
-        let letters: Option<String> = pieces
-            .iter()
-            .map(|piece| match piece {
-                typed::Piece::Letters(letters) => Some(letters.as_str()),
-                typed::Piece::Value(_) | typed::Piece::Rounded(..) => None,
-            })
-            .collect();
-        if let Some(letters) = letters {
+        if let Some(letters) = only_letters(pieces) {
             let letters = self.letters(&letters);
             self.push(Instruction::TextLetters { to, letters });
             return;
@@ -2380,10 +2397,21 @@ fn root(value: &typed::Expression) -> Option<Local> {
     }
 }
 
+/// A list that is written out with no more items than this is a short one.
+const FEW_ITEMS: usize = 8;
+
 /// Whether this is a list of numbers that are all written out, and not many.
 fn is_written_out(list: &typed::Expression) -> bool {
-    const MOST: usize = 8;
-    matches!(&list.kind, ExpressionKind::List(items) if (1..=MOST).contains(&items.len()))
+    matches!(&list.kind, ExpressionKind::List(items) if (1..=FEW_ITEMS).contains(&items.len()))
+}
+
+/// The whole text, if it has no values in it.
+fn only_letters(pieces: &[typed::Piece]) -> Option<String> {
+    let letters = pieces.iter().map(|piece| match piece {
+        typed::Piece::Letters(letters) => Some(letters.as_str()),
+        typed::Piece::Value(_) | typed::Piece::Rounded(..) => None,
+    });
+    letters.collect()
 }
 
 /// Whether this is a function that looks at a value of any type. The others only

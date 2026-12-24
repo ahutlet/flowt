@@ -350,6 +350,10 @@ public choice Step
     MakeList
         place: Int
         size: Int
+    # Makes a list of values that are all known already.
+    MakeKnownList
+        place: Int
+        items: List of KnownItem
     CountItems
         made: Int
         list: Int
@@ -391,6 +395,13 @@ public choice LowArgument
     PassType
         type: Int
         compares: Bool
+
+# An item of a list that is written out.
+public choice KnownItem
+    KnownValue
+        value: Operand
+    KnownLetters
+        letters: Int
 
 public choice LowPiece
     ShowLetters

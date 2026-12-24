@@ -70,6 +70,7 @@ public to names_in step: Step returns StepNames
         MakeMap, return StepNames(places: [step.place])
         PointAtLetters, return StepNames(places: [step.place])
         MakeList, return StepNames(places: [step.place])
+        MakeKnownList, return StepNames(places: [step.place])
         FreeValue, return StepNames(places: [step.slot])
         FreeApart, return StepNames(places: [step.slot])
         FindInside, return StepNames(found: [step.place], places: [step.maybe])
@@ -316,6 +317,8 @@ public to rename_step changing step: Step in names: NewNames
             step.position = renamed step.position in names
             step.outside = new_stop_name step.outside in names
         MakeList
+            step.place = new_slot_name step.place in names
+        MakeKnownList
             step.place = new_slot_name step.place in names
         CountItems
             step.made = new_value_name step.made in names

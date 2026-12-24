@@ -439,6 +439,11 @@ pub enum Instruction {
         to: Slot,
         count: usize,
     },
+    /// Makes a list of values that are all known already.
+    ListKnown {
+        to: Slot,
+        items: Vec<Known>,
+    },
     ListCount {
         to: Value,
         list: Slot,
@@ -585,6 +590,7 @@ impl Instruction {
             | Instruction::MapMake { to: slot }
             | Instruction::TextLetters { to: slot, .. }
             | Instruction::ListMake { to: slot, .. }
+            | Instruction::ListKnown { to: slot, .. }
             | Instruction::Free { slot }
             | Instruction::FreeApart { slot } => act(Name::Place(slot)),
             Instruction::Inside { to, maybe: from }
@@ -759,6 +765,13 @@ pub enum Argument {
         ty: TypeId,
         compares: bool,
     },
+}
+
+/// An item of a list that is written out.
+#[derive(Clone, Copy, Debug)]
+pub enum Known {
+    Value(Operand),
+    Letters(Letters),
 }
 
 #[derive(Clone, Copy, Debug)]

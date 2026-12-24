@@ -7,6 +7,7 @@ use "errors.flowt"
 use "llvm_parts.flowt"
 use "llvm_runtime.flowt"
 use "llvm_types.flowt"
+use "small_loops.flowt"
 use "source.flowt"
 use "steps.flowt"
 use "tree.flowt"
@@ -225,6 +226,17 @@ to result_words type: Int in machine: Machine returns Text
     if extended is "", return copy of machine.names[type]
     return "{trimmed of extended} {machine.names[type]}"
 
+# A function with more steps than this is long.
+constant long_steps = 1000
+
+# Whether a function has very many steps, and does each of them once at most. LLVM would
+# take ever longer to optimize it, for nothing.
+to is_long function: LowFunction returns Bool
+    size = 0
+    for block in function.blocks
+        size = size + count of block.steps
+    return size > long_steps and count of (loops_of function) is 0
+
 to write_function function: LowFunction in machine: Machine with changing writer: Writer
     # The ownership checker made sure of what these promise. A caller always gives each
     # result a new place, nothing else in a call can use what is changed or taken, and
@@ -239,12 +251,14 @@ to write_function function: LowFunction in machine: Machine with changing writer
             add "ptr noalias readonly %s{parameter.slot}" to changing parameters
         else
             add "ptr noalias %s{parameter.slot}" to changing parameters
+    quickly = ""
+    if writer.function is 0 and is_long function, quickly = " noinline optnone"
     # Nothing outside the program calls the others.
     scope = "internal "
     if writer.function is 0
         scope = ""
         if machine.options.library is not nothing, scope = "hidden "
-    put "\ndefine {scope}{result_words function.result in machine} {function_name writer.function in machine}({joined from parameters with ", "}) nounwind{sanitize_words machine.options} {{\nentry:" to changing writer
+    put "\ndefine {scope}{result_words function.result in machine} {function_name writer.function in machine}({joined from parameters with ", "}) nounwind{sanitize_words machine.options}{quickly} {{\nentry:" to changing writer
     for i, slot in function.slots
         if not slot.is_view
             put "  %s{i} = alloca {machine.names[slot.type]}" to changing writer
@@ -488,15 +502,8 @@ to write_step step: Step from function: LowFunction in machine: Machine with cha
                 name = extra_name in changing writer
                 items = give name
                 put "  {items} = call ptr @flowt_list_memory(i64 {step.size}, {size})" to changing writer
-            # Written out here, so that LLVM knows how many items there are. The leak
-            # checker has to find it, even if the program stops before anything reads it.
-            keep = ""
-            if machine.options.sanitizer is not Unwatched, keep = "volatile "
-            put "  store {keep}ptr {items}, ptr %s{step.place}{header_mark}" to changing writer
-            count_place = header_place step.place at 1 with changing writer
-            room_place = header_place step.place at 2 with changing writer
-            put "  store i64 {step.size}, ptr {count_place}{header_mark}" to changing writer
-            put "  store i64 {step.size}, ptr {room_place}{header_mark}" to changing writer
+            write_list_header step.place about items by step.size in machine with changing writer
+        MakeKnownList, write_known_list step about function in machine with changing writer
         CountItems
             place = header_place step.list at 1 with changing writer
             put "  %v{step.made} = load i64, ptr {place}{header_mark}" to changing writer
@@ -536,6 +543,35 @@ to write_ask_in step: Step about function: LowFunction in machine: Machine with 
     put "  %v{step.made} = call i1 @flowt_list_has({values}, {size_words item in machine}, ptr {equal})" to changing writer
 
 # Lists
+
+# Fills in a new list. That is written out here, so that LLVM knows how many items there are.
+to write_list_header place: Int about items: Text by size: Int in machine: Machine with changing writer: Writer
+    # The leak checker has to find it, even if the program stops before anything reads it.
+    keep = ""
+    if machine.options.sanitizer is not Unwatched, keep = "volatile "
+    put "  store {keep}ptr {items}, ptr %s{place}{header_mark}" to changing writer
+    count_place = header_place place at 1 with changing writer
+    room_place = header_place place at 2 with changing writer
+    put "  store i64 {size}, ptr {count_place}{header_mark}" to changing writer
+    put "  store i64 {size}, ptr {room_place}{header_mark}" to changing writer
+
+# A list whose items are all known is one constant, and a copy of that.
+to write_known_list step: Step about function: LowFunction in machine: Machine with changing writer: Writer
+    if step is not MakeKnownList, return
+    type = item_type function.slots[step.place].type in machine
+    name = copy of machine.names[type]
+    size = count of step.items
+    new = extra_name in changing writer
+    table = "@table{writer.function}.{writer.extra}"
+    values: List of Text = []
+    for item in step.items
+        match item
+            KnownValue, add "{name} {operand_words item.value about type in machine}" to changing values
+            KnownLetters, add "{name} {{ ptr @letters{item.letters}, i64 {size_of_text machine.program.letters[item.letters]}, i64 0 }}" to changing values
+    put_global "{table} = private unnamed_addr constant [{size} x {name}] [{joined from values with ", "}]" to changing writer
+    put "  {new} = call ptr @flowt_list_memory(i64 {size}, {size_words type in machine})" to changing writer
+    write_list_header step.place about new by size in machine with changing writer
+    put "  call void @llvm.memcpy.p0.p0.i64(ptr {new}, ptr {table}, i64 ptrtoint (ptr getelementptr ({name}, ptr null, i64 {size}) to i64), i1 false)" to changing writer
 
 to item_type list_type: Int in machine: Machine returns Int
     return item_of list_type in machine.types otherwise unknown_type

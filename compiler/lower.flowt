@@ -1256,7 +1256,7 @@ to single_value value: Typed with unit: Unit in changing lowering: Lowering retu
                 return ValueOf(value: made)
             if value.kind.inner.kind is TypedList
                 size = count of value.kind.inner.kind.items
-                if size >= 1 and size <= 8
+                if size >= 1 and size <= few_items
                     result = over_items value.kind.which about value.kind.inner.kind.items by type at value.span with unit in changing lowering
                     return result
             temporaries: List of Temporary = []
@@ -1659,6 +1659,10 @@ to build_value value: Typed into place: Int with unit: Unit in changing lowering
             push CloseGap(list: found.list, item: found.item) to changing lowering
             free_all temporaries with unit in changing lowering
         TypedList
+            if is_known_list value.kind.items
+                items = known_items value.kind.items in changing lowering
+                push MakeKnownList(place: place, items: give items) to changing lowering
+                return
             push MakeList(place: place, size: count of value.kind.items) to changing lowering
             for i, item in value.kind.items
                 slot = find_item place at WholeOf(number: wide_of i) about int_type by nothing with unit in changing lowering
@@ -1688,20 +1692,50 @@ to build_value value: Typed into place: Int with unit: Unit in changing lowering
         # Everything else is a single value.
         else, return
 
+# A list that is written out with no more items than this is a short one.
+constant few_items = 8
+
+# Whether this is a long list, and all of its items are written out. Storing each one would
+# be a step of its own.
+to is_known_list items: List of Typed returns Bool
+    if count of items <= few_items, return false
+    for item in items
+        match item.kind
+            TypedWhole or TypedDecimal or TypedBool, continue
+            TypedText
+                if (only_letters item.kind.pieces) is nothing, return false
+            else, return false
+    return true
+
+to known_items items: List of Typed in changing lowering: Lowering returns List of KnownItem
+    known: List of KnownItem = []
+    for item in items
+        match item.kind
+            TypedWhole, add KnownValue(value: WholeOf(number: item.kind.number)) to changing known
+            TypedDecimal, add KnownValue(value: DecimalOf(number: item.kind.number)) to changing known
+            TypedBool, add KnownValue(value: BoolOf(value: item.kind.value)) to changing known
+            TypedText
+                number = letters_number (only_letters item.kind.pieces otherwise "") in changing lowering
+                add KnownLetters(letters: number) to changing known
+            else, continue
+    return known
+
+# The whole text, if it has no values in it.
+to only_letters pieces: List of TypedPiece returns Text or nothing
+    letters = ""
+    for piece in pieces
+        if piece is not TypedLetters, return nothing
+        letters = "{letters}{piece.letters}"
+    return letters
+
 to build_fields fields: List of TypedField into place: Int with unit: Unit in changing lowering: Lowering
     for field in fields
         slot = find_field place at field.field by true with unit in changing lowering
         build_value field.value into slot with unit in changing lowering
 
 to build_text pieces: List of TypedPiece into place: Int with unit: Unit in changing lowering: Lowering
-    letters = ""
-    is_known = true
-    for piece in pieces
-        if piece is TypedLetters
-            letters = "{letters}{piece.letters}"
-        else
-            is_known = false
-    if is_known
+    letters = only_letters pieces
+    if letters is not nothing
         number = letters_number letters in changing lowering
         push PointAtLetters(place: place, letters: number) to changing lowering
         return
