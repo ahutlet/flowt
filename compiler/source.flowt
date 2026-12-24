@@ -1,0 +1,126 @@
+# Source files, and places in them.
+
+use text
+
+# A piece of source code. Places count letters from the start of the file.
+public thing Span
+    file: Int
+    start: Int
+    end: Int
+
+public thing SourceFile
+    # The path as the person typed it, or the name of a part of the library.
+    path: Text
+    letters: List of Text
+    # Where each line starts.
+    starts: List of Int
+    # Only the library can have functions that are written in C.
+    is_library: Bool = false
+
+# A part of the library that a program can use.
+public thing Part
+    name: Text
+    page: Text
+    # Its public functions and things.
+    names: Set of Text
+
+public thing Sources
+    files: List of SourceFile = []
+    # The parts of the library, without the one that every program has.
+    parts: List of Part = []
+    # What every program has, without a "use".
+    always: Text = ""
+
+# A place as a person sees it. Lines and columns start at 1.
+public thing Place
+    path: Text
+    line: Int
+    column: Int
+    length: Int
+    line_text: Text
+
+public to new_file from path: Text with page: Text returns SourceFile
+    line_starts = [0]
+    letters = letters of page
+    for i, letter in letters
+        if letter is "\n", add i + 1 to changing line_starts
+    return SourceFile(path: copy of path, letters: give letters, starts: give line_starts)
+
+# Adds a file, and returns its number.
+public to add_file take file: SourceFile to changing sources: Sources returns Int
+    add give file to changing sources.files
+    return count of sources.files - 1
+
+# From the start of one piece to the end of another.
+public to join of first: Span to last: Span returns Span
+    return Span(file: first.file, start: first.start, end: last.end)
+
+public to letters_from start: Int to end: Int in file: SourceFile returns Text
+    page = ""
+    for i in start to end - 1
+        page = "{page}{file.letters[i]}"
+    return page
+
+public to source_of span: Span in sources: Sources returns Text
+    return letters_from span.start to span.end in sources.files[span.file]
+
+# The line that a place is in, starting at 1.
+to line_in file: SourceFile at place: Int returns Int
+    low = 0
+    high = count of file.starts
+    while low < high
+        middle = (low + high) // 2
+        if file.starts[middle] <= place
+            low = middle + 1
+        else
+            high = middle
+    return low
+
+public to line_of span: Span in sources: Sources returns Int
+    return line_in sources.files[span.file] at span.start
+
+public to path_of file: Int in sources: Sources returns Text
+    return copy of sources.files[file].path
+
+public to place_of span: Span in sources: Sources returns Place
+    line = line_of span in sources
+    file_number = span.file
+    start = sources.files[file_number].starts[line - 1]
+    end = start
+    size = count of sources.files[file_number].letters
+    while end < size and sources.files[file_number].letters[end] is not "\n"
+        end = end + 1
+    if end > start and unicode of sources.files[file_number].letters[end - 1] is 13, end = end - 1
+    last = span.end
+    if last > end, last = end
+    length = last - span.start
+    if length < 1, length = 1
+    return Place(path: path_of file_number in sources, line: line, column: span.start - start + 1, length: length, line_text: letters_from start to end in sources.files[file_number])
+
+# The library
+
+to public_names of page: Text returns Set of Text
+    names: Set of Text = []
+    for line in lines of page
+        words = words of line
+        if count of words > 2 and words[0] is "public" and (words[1] is "to" or words[1] is "thing")
+            add copy of words[2] to changing names
+    return names
+
+public to new_part of name: Text with page: Text returns Part
+    return Part(name: copy of name, page: copy of page, names: public_names of page)
+
+public to part_number of name: Text in sources: Sources returns Int or nothing
+    for i, part in sources.parts
+        if part.name is name, return i
+    return nothing
+
+# The name of the part that has a function or a thing with this name.
+public to part_with name: Text in sources: Sources returns Text or nothing
+    for part in sources.parts
+        if name is in part.names, return copy of part.name
+    return nothing
+
+# How to fix a program that uses a name without its part.
+public to missing_use of part: Text about name: Text returns Text
+    return "write \"use {part}\" at the top of the file. That part of the library has {name}."

@@ -1,0 +1,351 @@
+# The syntax tree: what was written, before names and types mean anything.
+
+use "source.flowt"
+
+# A name with its place.
+public thing Named
+    text: Text
+    span: Span
+
+# What a function does with a value it is called with.
+public choice Mode
+    # It only looks at the value. This is the usual one, and has no word.
+    Look
+    # "changing": it can change the caller's value.
+    Change
+    # "take": the value is its own from now on.
+    Take
+
+# Built-in functions that give a number.
+public choice BuiltIn
+    Count
+    Sum
+    Average
+    Smallest
+    Largest
+    Root
+
+public choice Math
+    Plus
+    Minus
+    Times
+    # Always a Float.
+    Divided
+    # Whole numbers only, like the next one.
+    WholeDivided
+    Remainder
+
+public choice Compare
+    Is
+    IsNot
+    Less
+    LessEqual
+    Greater
+    GreaterEqual
+
+public choice Operator
+    MathOperator
+        math: Math
+    CompareOperator
+        compare: Compare
+    IsInOperator
+    IsNotInOperator
+    AndOperator
+    OrOperator
+
+# What a call calls.
+public choice Called
+    # "copy of _"
+    CallsCopy
+    # "count of _" and the like
+    CallsBuiltIn
+        which: BuiltIn
+    # "add _ to changing _"
+    CallsAdd
+    # "remove at _ from changing _"
+    CallsRemove
+    # "remove _ from changing _", for sets
+    CallsRemoveValue
+    # A function of the program or the library, by its number.
+    CallsDefined
+        number: Int
+    # The function in a name, whose type says how it is called.
+    CallsValue
+    # A function whose first line has a mistake in it, which is reported.
+    CallsBroken
+
+# Types as they are written
+
+public thing WrittenType
+    kind: WrittenKind
+    span: Span
+
+public choice WrittenKind
+    NamedType
+        name: Text
+    # "any Item", which gives a type a name.
+    AnyType
+        name: Text
+    # "List of _"
+    ListType
+        item: WrittenType
+    # "Stack of _", or "Pair of _ with _"
+    MadeType
+        name: Text
+        parts: List of TypePart
+    # "_ or nothing"
+    MaybeType
+        inner: WrittenType
+    # "function of _ returns _"
+    FunctionType
+        parameters: List of TypeParameter
+        result: WrittenType or nothing
+        can_fail: Bool
+
+# A type with the word before it.
+public thing TypePart
+    word: Text
+    part: WrittenType
+
+public thing TypeParameter
+    word: Text
+    mode: Mode
+    part: WrittenType
+
+# Values
+
+public thing Expression
+    kind: ExpressionKind
+    # Includes any parentheses around it.
+    span: Span
+
+public choice ExpressionKind
+    # A minus sign right before the digits is part of the number.
+    WrittenWhole
+        digits: Text
+        is_negative: Bool
+    WrittenDecimal
+        number: Float
+    WrittenBool
+        value: Bool
+    WrittenText
+        pieces: List of TextPiece
+    WrittenNothing
+    WrittenName
+        name: Text
+    # The reason of a failure.
+    WrittenProblem
+    WrittenNegative
+        inner: Expression
+    WrittenNot
+        inner: Expression
+    WrittenPair
+        operator: Operator
+        left: Expression
+        right: Expression
+    WrittenCall
+        function: Called
+        arguments: List of Expression
+    # A call to the function in a name.
+    WrittenValueCall
+        name: Named
+        modes: List of Mode
+        arguments: List of Expression
+    # "give temps"
+    WrittenGive
+        inner: Expression
+    # "Float of n"
+    WrittenConversion
+        name: Named
+        inner: Expression
+    # "[1, 2, 3]"
+    WrittenList
+        items: List of Expression
+    # "[1: 5, 2: 6]"
+    WrittenMap
+        keys: List of Expression
+        values: List of Expression
+    # "Reading(temp: 21.5, time: 0)"
+    WrittenThing
+        name: Named
+        fields: List of GivenField
+    # "Unpaid", a shape of a choice by its name alone.
+    WrittenShape
+        name: Named
+    # "reading.temp"
+    WrittenField
+        inner: Expression
+        name: Named
+    # "temps[0]"
+    WrittenItem
+        inner: Expression
+        position: Expression
+    # "place of "hen" in animals otherwise 0"
+    WrittenOtherwise
+        value: Expression
+        # The word itself.
+        word: Span
+        instead: Instead
+
+public thing GivenField
+    name: Named
+    value: Expression
+
+# What happens when the value before "otherwise" isn't there.
+public choice Instead
+    InsteadValue
+        value: Expression
+    # Lines that run then. One action on the same line is a block too.
+    InsteadBlock
+        block: Block
+
+public choice TextPiece
+    PieceLetters
+        letters: Text
+    PieceValue
+        value: Expression
+    # "{value with 2 decimals}"
+    PieceRounded
+        value: Expression
+        decimals: Int
+
+# Lines
+
+public thing Block
+    statements: List of Statement
+
+public thing Statement
+    kind: StatementKind
+    span: Span
+
+public choice StatementKind
+    StoreLine
+        name: Named
+        written_type: WrittenType or nothing
+        value: Expression
+    # "reading.temp = 22.0" or "temps[0] = 22.0"
+    StoreIntoLine
+        place: Expression
+        value: Expression
+    PrintLine
+        value: Expression
+    IfLine
+        branches: List of Branch
+        last_else: LastElse or nothing
+    MatchLine
+        value: Expression
+        arms: List of Arm
+        last_else: LastElse or nothing
+    ForLine
+        name: Named
+        first: Expression
+        last: Expression
+        body: Block
+        # Whether it says "parallel" before it.
+        is_parallel: Bool
+    # "for temp in temps", or "for i, temp in temps"
+    EachLine
+        # The position or the key, if there are two names.
+        position: Named or nothing
+        name: Named
+        list: Expression
+        body: Block
+        is_parallel: Bool
+    WhileLine
+        condition: Expression
+        body: Block
+    BreakLine
+    ContinueLine
+    ReturnLine
+        value: Expression or nothing
+    # "fail "reason"", or "fail" alone for the reason there already is.
+    FailLine
+        reason: Expression or nothing
+    # A call on its own line, with any "otherwise" after it.
+    CallLine
+        call: Expression
+    # "test "name"", with a number among all tests of the program.
+    TestLine
+        number: Int
+        name: Text
+        body: Block
+    # "check value", in a test.
+    CheckLine
+        value: Expression
+    # "check call fails", or "check call fails with "reason"".
+    CheckFailsLine
+        call: Expression
+        reason: Expression or nothing
+    # The whole body of a function that is written in C.
+    ForeignLine
+        name: Text
+
+public thing Branch
+    # The "if" or "else", to point at the branch.
+    start: Span
+    condition: Expression
+    body: Block
+
+# "Cash or Card" in a "match", and what to do for them.
+public thing Arm
+    # From the first to the last of the shapes.
+    start: Span
+    shapes: List of Named
+    body: Block
+
+public thing LastElse
+    start: Span
+    body: Block
+
+# "constant tax = 0.13"
+public thing ConstantLine
+    is_public: Bool
+    name: Named
+    written_type: WrittenType or nothing
+    value: Expression
+
+# The body of a function, by the function's number.
+public thing FunctionBody
+    number: Int
+    block: Block
+
+# A usual value, with the name of its field.
+public thing UsualValue
+    field: Span
+    value: Expression
+
+public thing Program
+    functions: List of FunctionBody = []
+    constants: List of ConstantLine = []
+    usual: List of UsualValue = []
+    # The statements at the top level.
+    block: Block
+    # Each one is a test.
+    tests: List of Statement = []
+
+public to built_in_name of which: BuiltIn returns Text
+    match which
+        Count, return "count"
+        Sum, return "sum"
+        Average, return "average"
+        Smallest, return "smallest"
+        Largest, return "largest"
+        Root, return "root"
+
+public to math_symbol of math: Math returns Text
+    match math
+        Plus, return "+"
+        Minus, return "-"
+        Times, return "*"
+        Divided, return "/"
+        WholeDivided, return "//"
+        Remainder, return "%"
+
+public to compare_words of compare: Compare returns Text
+    match compare
+        Is, return "is"
+        IsNot, return "is not"
+        Less, return "<"
+        LessEqual, return "<="
+        Greater, return ">"
+        GreaterEqual, return ">="

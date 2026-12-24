@@ -4,12 +4,14 @@
 use files
 use input
 use text
+use "errors.flowt"
 use "lexer.flowt"
+use "source.flowt"
 
 to show tokens: List of Token in depth: Int
     space = repeated "  " by depth
     for token in tokens
-        line = "{space}{token.start} {token.end}"
+        line = "{space}{token.span.start} {token.span.end}"
         match token.kind
             Word, print "{line} word {token.kind.word}"
             Symbol, print "{line} symbol {token.kind.symbol}"
@@ -36,8 +38,8 @@ for path in arguments
     page = contents of path otherwise
         print problem
         continue
-    lexed = tokens_of page
+    lexed = tokens_of (letters of page) in 0
     show lexed.tokens in 0
     for mistake in lexed.mistakes
-        print "{mistake.code} {mistake.start} {mistake.end}"
+        print "{mistake.code} {mistake.span.start} {mistake.span.end}"
     if lexed.is_broken, print "broken"

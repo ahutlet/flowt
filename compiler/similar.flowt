@@ -1,0 +1,43 @@
+# Finds the name someone probably meant.
+
+use text
+
+# The most similar of these names, if one is close enough to be a typo.
+public to similar_to name: Text in names: List of Text returns Text or nothing
+    size = length of name
+    allowed = 2
+    if size <= 2
+        allowed = 0
+    else if size <= 5
+        allowed = 1
+    best: Text or nothing = nothing
+    best_distance = 0
+    for other in names
+        distance = edits_from name to other
+        if distance > allowed and (lowercase of other) is not (lowercase of name), continue
+        is_better = best is nothing or distance < best_distance or (distance is best_distance and other < (best otherwise ""))
+        if is_better
+            best = copy of other
+            best_distance = distance
+    return best
+
+# How many letters to add, remove, change or swap with their neighbour to turn
+# one name into the other.
+to edits_from first: Text to second: Text returns Int
+    a = letters of first
+    b = letters of second
+    rows: List of List of Int = []
+    for i in 0 to count of a
+        row: List of Int = []
+        for j in 0 to count of b
+            if i is 0 or j is 0
+                add i + j to changing row
+                continue
+            change = 1
+            if a[i - 1] is b[j - 1], change = 0
+            best = smallest of [rows[i - 1][j - 1] + change, rows[i - 1][j] + 1, row[j - 1] + 1]
+            if i > 1 and j > 1 and a[i - 1] is b[j - 2] and a[i - 2] is b[j - 1]
+                best = smallest of [best, rows[i - 2][j - 2] + 1]
+            add best to changing row
+        add give row to changing rows
+    return rows[count of a][count of b]

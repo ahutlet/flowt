@@ -1,0 +1,93 @@
+# Errors, written for a person or as JSON.
+
+use text
+use "source.flowt"
+
+public thing Report
+    code: Text
+    span: Span
+    message: Text
+    fix: Text or nothing = nothing
+    # What "flowt fix" can write to do what the fix says. If there are several
+    # ways the best one comes first, and the last one always works.
+    edits: List of Edit = []
+
+# A change to the source of a program.
+public choice Edit
+    # Writes this in place of what is there now.
+    WriteEdit
+        span: Span
+        words: Text
+    # Gives what has this name another one, everywhere in the file.
+    RenameEdit
+        span: Span
+        name: Text
+    # Adds a "use" line for this part of the library.
+    UseEdit
+        part: Text
+
+# How to write something before a place.
+public to insert_edit of words: Text at before: Span returns Edit
+    return WriteEdit(span: Span(file: before.file, start: before.start, end: before.start), words: copy of words)
+
+# The same report with a capital letter at its start.
+public to capitalized take report: Report returns Report
+    report.message = capital of report.message
+    return report
+
+public to capital of words: Text returns Text
+    if words is "", return ""
+    return "{uppercase of (part of words from 0 to 0)}{rest of words from 1}"
+
+public to small of words: Text returns Text
+    if words is "", return ""
+    return "{lowercase of (part of words from 0 to 0)}{rest of words from 1}"
+
+constant hex_digits = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f"]
+
+# A text between quotes, the way JSON has it.
+public to json_letters of words: Text returns Text
+    out = "\""
+    for c in words
+        number = unicode of c
+        if c is "\""
+            out = "{out}\\\""
+        else if c is "\\"
+            out = "{out}\\\\"
+        else if c is "\n"
+            out = "{out}\\n"
+        else if number < 32
+            out = "{out}\\u00{hex_digits[number // 16]}{hex_digits[number % 16]}"
+        else
+            out = "{out}{c}"
+    return "{out}\""
+
+to without_end of line: Text returns Text
+    letters = letters of line
+    end = count of letters
+    while end > 0 and (letters[end - 1] is " " or letters[end - 1] is "\t" or unicode of letters[end - 1] is 13)
+        end = end - 1
+    kept = ""
+    for i in 0 to end - 1
+        kept = "{kept}{letters[i]}"
+    return kept
+
+public to rendered report: Report in sources: Sources with is_json: Bool returns Text
+    place = place_of report.span in sources
+    if is_json
+        fix_json = "null"
+        if report.fix is not nothing, fix_json = json_letters of report.fix
+        return "{{\"code\":\"{report.code}\",\"file\":{json_letters of place.path},\"line\":{place.line},\"column\":{place.column},\"length\":{place.length},\"message\":{json_letters of report.message},\"fix\":{fix_json}}}\n"
+    # Tabs would put the marker in the wrong place.
+    line = without_end of (replace "\t" with " " in place.line_text)
+    space = repeated " " by (place.column - 1)
+    marker = repeated "^" by place.length
+    out = "{report.code} {place.path} line {place.line}\n    {line}\n    {space}{marker}\n{report.message}\n"
+    if report.fix is not nothing, out = "{out}Fix: {report.fix}\n"
+    return out
+
+# An error that belongs to a whole program and not to one line of it.
+public to rendered_without_line code: Text about path: Text with message: Text by is_json: Bool returns Text
+    if is_json
+        return "{{\"code\":\"{code}\",\"file\":{json_letters of path},\"line\":null,\"column\":null,\"length\":null,\"message\":{json_letters of message},\"fix\":null}}\n"
+    return "{code} {path}\n{message}\n"
