@@ -1,0 +1,15 @@
+# error: E0906 line 13
+# One point is missing. The program stops where it is needed, and not before.
+thing Table
+    width: Int
+    height: Int
+    points: List of Int
+
+to show_all table: Table
+    for row in 0 to table.height - 1
+        for column in 0 to table.width - 1
+            if column < table.width and row < table.height
+                doubled = row * table.width + column
+                print table.points[doubled] * 2
+
+show_all Table(width: 2, height: 2, points: [1, 2, 3])

@@ -1,0 +1,683 @@
+# Looks at positions in lists once before a loop, in place of in every round.
+#
+# In a loop over a picture, "points[row * width + column]" is inside of the list each time if
+# the row is always below the height, the column is below the width, and
+# "(height - 1) * width + width - 1" is less than the count of the points. All of that is
+# known before the loop. So this works out how high each position can get, as a formula with
+# numbers that the loop doesn't change, and compares that with the count of the list. If one
+# of the lists is too short, the loop as it was runs, and stops at the right place.
+#
+# This only looks at the copies that small_loops.flowt makes. In those the numbers are small,
+# so a formula can't get too large either.
+
+use lists
+use "ranges.flowt"
+use "small_loops.flowt"
+use "step_names.flowt"
+use "steps.flowt"
+use "tree.flowt"
+use "types.flowt"
+use "wide.flowt"
+
+# How many tests one loop gets from this.
+constant most_tests = 6
+# How many limits are remembered for a number, and how many parts a formula has.
+constant most_limits = 4
+constant most_terms = 6
+# The state of a loop settles after a few passes. If it doesn't, nothing is known.
+constant most_passes = 40
+
+# A number, or that number times one or two values that the loop doesn't change. A missing
+# value is -1, and the lower number of two comes first.
+thing Term
+    factor: Int
+    first: Int
+    second: Int
+
+# The terms are added up. No two of them have the same values, and they are in order.
+thing Formula
+    terms: List of Term
+
+to number_formula number: Int returns Formula
+    if number is 0, return Formula(terms: [])
+    return Formula(terms: [Term(factor: number, first: -1, second: -1)])
+
+to value_formula value: Int returns Formula
+    return Formula(terms: [Term(factor: 1, first: -1, second: value)])
+
+to comes_before one: Term by other: Term returns Bool
+    if one.first is not other.first, return one.first < other.first
+    return one.second < other.second
+
+# Adds one term, times a number.
+to add_term term: Term by factor: Int to changing formula: Formula
+    new = Term(factor: term.factor * factor, first: term.first, second: term.second)
+    terms: List of Term = []
+    is_added = false
+    for other in formula.terms
+        if other.first is new.first and other.second is new.second
+            is_added = true
+            sum = other.factor + new.factor
+            if sum is not 0
+                add Term(factor: sum, first: other.first, second: other.second) to changing terms
+            continue
+        if not is_added and comes_before new by other
+            is_added = true
+            add new to changing terms
+        add other to changing terms
+    if not is_added, add new to changing terms
+    formula.terms = give terms
+
+to formula_sum of one: Formula with other: Formula by factor: Int returns Formula
+    sum = copy of one
+    for term in other.terms
+        add_term term by factor to changing sum
+    return sum
+
+# Nothing if more than two values would be multiplied.
+to formula_product of one: Formula with other: Formula returns Formula or nothing
+    product = Formula(terms: [])
+    for a in one.terms
+        for b in other.terms
+            values: List of Int = []
+            for value in [a.first, a.second, b.first, b.second]
+                if value >= 0, add value to changing values
+            if count of values > 2, return nothing
+            sort changing values
+            term = Term(factor: a.factor * b.factor, first: -1, second: -1)
+            if count of values > 0, term.second = values[count of values - 1]
+            if count of values > 1, term.first = values[0]
+            add_term term by 1 to changing product
+    return product
+
+# Whether a formula stays far from too large, when each of its values is small.
+to is_modest formula: Formula returns Bool
+    if count of formula.terms > most_terms, return false
+    size = 0
+    for term in formula.terms
+        if term.second < 0
+            if term.factor > small_most or term.factor < -small_most
+                return false
+        else if term.factor < 0
+            size = size - term.factor
+        else
+            size = size + term.factor
+        if size > 4, return false
+    return true
+
+# What is known at one point: each number is no larger than any of these formulas.
+thing KnownLimits
+    is_known: Bool = false
+    slots: Map of Int to List of Formula = []
+    values: Map of Int to List of Formula = []
+
+# What a comparison compares.
+thing Asked
+    compare: Compare
+    left: Operand
+    right: Operand
+
+# What doesn't change while the loop is looked at.
+thing LoopView
+    place: Int
+    blocks: List of Int
+    # The type of each value that is made outside of the loop.
+    outer: Map of Int to Int
+    # Slots with numbers that the loop never writes to, each with a new value that will have
+    # its number before the loop.
+    kept_slots: Map of Int to Int = []
+    # The same for values in the loop that are always the same field or count of a list.
+    kept_values: Map of Int to Int = []
+    # How each of those new values is made.
+    sources: Map of Int to List of Step = []
+    slots: List of SlotInfo
+
+thing LimitWalk
+    now: KnownLimits
+    # Slots that still hold the same number as a value.
+    same: Map of Int to Int = []
+    asked: Map of Int to Asked = []
+
+# What a number is for sure, if it doesn't change in the loop.
+to exactly operand: Operand in view: LoopView returns Formula or nothing
+    if operand is WholeOf
+        number = narrow operand.number
+        if number is nothing, return nothing
+        if number > small_most or number < -small_most, return nothing
+        return number_formula number
+    if operand is ValueOf
+        kept = view.kept_values[operand.value]
+        if kept is not nothing, return value_formula kept
+        if view.outer[operand.value] is int_type
+            return value_formula operand.value
+    return nothing
+
+# Everything that a number is no larger than.
+to limits_now operand: Operand in walk: LimitWalk with view: LoopView returns List of Formula
+    exact = exactly operand in view
+    if exact is not nothing, return [give exact]
+    if operand is not ValueOf, return []
+    return copy of walk.now.values[operand.value] otherwise []
+
+to add_limit formula: Formula to changing limits: List of Formula
+    if count of limits >= most_limits or not (is_modest formula), return
+    if formula is in limits, return
+    add copy of formula to changing limits
+
+to set_limits value: Int to limits: List of Formula in changing walk: LimitWalk
+    if count of limits is 0
+        walk.now.values[value] = nothing
+    else
+        walk.now.values[value] = copy of limits
+
+# The left number is no larger than the right one, or smaller by at least this much.
+to learn_order left: Operand by less: Int to right: Operand in changing walk: LimitWalk with view: LoopView
+    if left is not ValueOf, return
+    if view.outer[left.value] is not nothing, return
+    limits = copy of walk.now.values[left.value] otherwise []
+    for formula in limits_now right in walk with view
+        add_limit (formula_sum of formula with (number_formula less) by -1) to changing limits
+    set_limits left.value to limits in changing walk
+    slots: List of Int = []
+    for slot, value in walk.same
+        if value is left.value, add slot to changing slots
+    for slot in slots
+        walk.now.slots[slot] = copy of limits
+
+# What the answer to a condition says.
+to learn_from condition: Operand by answer: Bool in changing walk: LimitWalk with view: LoopView
+    if condition is not ValueOf, return
+    asked = walk.asked[condition.value]
+    if asked is nothing, return
+    left = asked.left
+    right = asked.right
+    match asked.compare
+        Less
+            if answer
+                learn_order left by 1 to right in changing walk with view
+            else
+                learn_order right by 0 to left in changing walk with view
+        LessEqual
+            if answer
+                learn_order left by 0 to right in changing walk with view
+            else
+                learn_order right by 1 to left in changing walk with view
+        Greater
+            if answer
+                learn_order right by 1 to left in changing walk with view
+            else
+                learn_order left by 0 to right in changing walk with view
+        GreaterEqual
+            if answer
+                learn_order right by 0 to left in changing walk with view
+            else
+                learn_order left by 1 to right in changing walk with view
+        Is
+            if not answer, return
+            learn_order left by 0 to right in changing walk with view
+            learn_order right by 0 to left in changing walk with view
+        IsNot
+            if answer, return
+            learn_order left by 0 to right in changing walk with view
+            learn_order right by 0 to left in changing walk with view
+
+to limits_of_math step: Step in walk: LimitWalk with view: LoopView returns List of Formula
+    limits: List of Formula = []
+    if step is not WholeMath, return limits
+    if step.type is not int_type, return limits
+    left = limits_now step.left in walk with view
+    right = limits_now step.right in walk with view
+    match step.math
+        Plus
+            for a in left
+                for b in right
+                    add_limit (formula_sum of a with b by 1) to changing limits
+        Minus
+            exact = exactly step.right in view
+            for a in left
+                if exact is not nothing
+                    add_limit (formula_sum of a with exact by -1) to changing limits
+                if step.never_negative, add_limit a to changing limits
+        Times
+            # With numbers below zero a larger one can make the product smaller.
+            if not step.never_negative, return limits
+            for a in left
+                for b in right
+                    product = formula_product of a with b
+                    if product is not nothing
+                        add_limit product to changing limits
+        WholeDivided
+            if not step.never_negative, return limits
+            for a in left
+                add_limit a to changing limits
+        Remainder
+            if not step.never_negative, return limits
+            for b in right
+                add_limit (formula_sum of b with (number_formula 1) by -1) to changing limits
+            for a in left
+                add_limit a to changing limits
+        Divided, return limits
+    return limits
+
+to follow_limits step: Step in changing walk: LimitWalk with view: LoopView
+    for slot in stored_by step
+        walk.now.slots[slot] = nothing
+        walk.same[slot] = nothing
+    match step
+        LoadValue
+            limits: List of Formula = []
+            if view.slots[step.source].type is int_type and not view.slots[step.source].is_view
+                kept = view.kept_slots[step.source]
+                if kept is nothing
+                    limits = copy of walk.now.slots[step.source] otherwise []
+                    walk.same[step.source] = step.made
+                else
+                    limits = [value_formula kept]
+            set_limits step.made to limits in changing walk
+        StoreValue
+            if view.slots[step.place].type is not int_type or view.slots[step.place].is_view
+                return
+            limits = limits_now step.value in walk with view
+            if count of limits > 0, walk.now.slots[step.place] = give limits
+            if step.value is ValueOf, walk.same[step.place] = step.value.value
+        WholeMath
+            limits = limits_of_math step in walk with view
+            set_limits step.made to limits in changing walk
+        CountUp
+            limits: List of Formula = []
+            if step.type is int_type
+                for formula in limits_now step.source in walk with view
+                    add_limit (formula_sum of formula with (number_formula 1) by 1) to changing limits
+            set_limits step.made to limits in changing walk
+        CompareValues
+            if step.type is int_type
+                walk.asked[step.made] = Asked(compare: step.compare, left: step.left, right: step.right)
+        else
+            names = names_in step
+            if names.made is not nothing, walk.now.values[names.made] = nothing
+
+# What both know. Returns whether the first one knew more before.
+to keep_common changing known: Map of Int to List of Formula with other: Map of Int to List of Formula returns Bool
+    changed = false
+    numbers: List of Int = []
+    for number, limits in known
+        add number to changing numbers
+    for number in numbers
+        mine = copy of known[number] otherwise []
+        theirs = copy of other[number] otherwise []
+        both: List of Formula = []
+        for formula in mine
+            if formula is in theirs, add copy of formula to changing both
+        if count of both is count of mine, continue
+        changed = true
+        if count of both is 0
+            known[number] = nothing
+        else
+            known[number] = give both
+    return changed
+
+# Brings what is known on one way to a block together with what is known there already.
+to arrive changing known: KnownLimits with new: KnownLimits returns Bool
+    if not known.is_known
+        known = copy of new
+        known.is_known = true
+        return true
+    less = keep_common changing known.slots with new.slots
+    fewer = keep_common changing known.values with new.values
+    return less or fewer
+
+# What is known at the end of a block, on the way to another one.
+to limits_on_way from walk: LimitWalk to next: Int by end: End with view: LoopView returns KnownLimits
+    way = copy of walk
+    if end is GoesEither
+        if end.yes is not end.no
+            learn_from end.condition by (end.yes is next) in changing way with view
+    return way.now
+
+# A position in the loop that stays below what this formula says.
+thing Found
+    block: Int
+    step_number: Int
+    formula: Formula
+    # The name that its list is in, and the steps from there to it.
+    name: Int
+    path: List of Int
+    way: List of Step
+
+# Works that out for the copy of a loop. Returns how many positions need no look any more.
+public to look_once split: Split in changing program: LowProgram with types: Types returns Int
+    place = split.function
+    has_position = false
+    for block in split.copies
+        for step in program.functions[place].blocks[block].steps
+            if step is FindItem
+                if step.outside is not nothing and step.never_negative
+                    has_position = true
+    if not has_position, return 0
+
+    view = loop_view split in program with types
+    starts = limits_at_start split in program with view
+    states = settled_limits split.copies from starts in program with view
+    if count of states is 0, return 0
+    found = positions_in split about states in program with view by types
+    if count of found is 0, return 0
+    size = add_tests found to split about view in changing program
+    return size
+
+to loop_view split: Split in program: LowProgram with types: Types returns LoopView
+    place = split.function
+    outer: Map of Int to Int = []
+    for i, block in program.functions[place].blocks
+        if i is in split.copies, continue
+        for step in block.steps
+            made = made_by step in program.functions[place] with program
+            if made is not nothing, outer[made.value] = made.type
+    written: Set of Int = []
+    read: Set of Int = []
+    for block in split.copies
+        for step in program.functions[place].blocks[block].steps
+            for slot in stored_by step
+                add slot to changing written
+            if step is LoadValue, add step.source to changing read
+    view = LoopView(place: place, blocks: copy of split.copies, outer: give outer, slots: copy of program.functions[place].slots)
+    new = program.functions[place].values
+    for slot in read
+        info = program.functions[place].slots[slot]
+        if info.is_view or info.type is not int_type or slot is in written
+            continue
+        if not (has_value slot from split.blocks in program.functions[place] with false)
+            continue
+        view.kept_slots[slot] = new
+        view.outer[new] = int_type
+        view.sources[new] = [LoadValue(made: new, source: slot)]
+        new = new + 1
+
+    # Fields of things, and counts of lists, that nothing in the loop changes.
+    places = found_places program.functions[place]
+    changed = changed_names split.copies about places in program at place
+    known: List of ListBefore = []
+    known_values: List of Int = []
+    for block in split.copies
+        for step in program.functions[place].blocks[block].steps
+            made = -1
+            slot = -1
+            is_count = false
+            if step is LoadValue
+                made = step.made
+                slot = step.source
+                if not view.slots[slot].is_view or view.slots[slot].type is not int_type
+                    continue
+            if step is CountItems
+                made = step.made
+                slot = step.list
+                is_count = true
+            if made < 0, continue
+            found = list_before slot about places by changed in program with view to types
+            if found is nothing, continue
+            if not (has_value found.name from split.blocks in program.functions[place] with true)
+                continue
+            found.is_count = is_count
+            same = -1
+            for i, other in known
+                if other.name is found.name and other.path is found.path and other.is_count is is_count
+                    same = i
+            if same >= 0
+                view.kept_values[made] = known_values[same]
+                continue
+            steps = copy of found.way
+            if is_count
+                add CountItems(made: new, list: slot) to changing steps
+            else
+                add LoadValue(made: new, source: slot) to changing steps
+            view.kept_values[made] = new
+            view.outer[new] = int_type
+            view.sources[new] = give steps
+            add give found to changing known
+            add new to changing known_values
+            new = new + 1
+    return view
+
+# What is known on each way into the loop: a loop that counts has just looked at its first
+# number.
+to limits_at_start split: Split in program: LowProgram with view: LoopView returns KnownLimits
+    known = KnownLimits()
+    ways = ways_through program.functions[view.place]
+    for i, next in ways
+        if split.tests[0] is not in next or i is in split.copies, continue
+        walk = LimitWalk(now: KnownLimits(is_known: true))
+        for step in program.functions[view.place].blocks[i].steps
+            follow_limits step in changing walk with view
+        end = program.functions[view.place].blocks[i].end
+        if end is nothing, continue
+        # A counter that starts with a number is no larger than what that was compared with.
+        new = start_limits from walk by end to split.tests[0] in program.functions[view.place].blocks[i].steps with view
+        ignored = arrive changing known with new
+    if not known.is_known, known.is_known = true
+    return known
+
+to start_limits from walk: LimitWalk by end: End to next: Int in steps: List of Step with view: LoopView returns KnownLimits
+    limits = KnownLimits(is_known: true)
+    if end is not GoesEither, return limits
+    if end.condition is not ValueOf or end.yes is end.no or end.yes is not next
+        return limits
+    asked = walk.asked[end.condition.value]
+    if asked is nothing, return limits
+    if asked.compare is not LessEqual and asked.compare is not Less
+        return limits
+    top = exactly asked.right in view
+    if top is nothing, return limits
+    for step in steps
+        for slot in stored_by step
+            limits.slots[slot] = nothing
+        if step is StoreValue
+            if step.value is asked.left and view.slots[step.place].type is int_type
+                limits.slots[step.place] = [copy of top]
+    return limits
+
+# Goes round until nothing changes any more: what is known at the start of each block.
+to settled_limits blocks: List of Int from start: KnownLimits in program: LowProgram with view: LoopView returns Map of Int to KnownLimits
+    states: Map of Int to KnownLimits = []
+    states[blocks[0]] = copy of start
+    waiting: Set of Int = [blocks[0]]
+    order = loop_order blocks in program.functions[view.place]
+    for pass_number in 1 to most_passes
+        if count of waiting is 0, return states
+        for block in order
+            if block is not in waiting, continue
+            remove block from changing waiting
+            walk = LimitWalk(now: copy of states[block] otherwise KnownLimits())
+            for step in program.functions[view.place].blocks[block].steps
+                follow_limits step in changing walk with view
+            end = program.functions[view.place].blocks[block].end
+            if end is nothing, continue
+            for next in next_blocks of program.functions[view.place].blocks[block]
+                if next is not in blocks, continue
+                new = limits_on_way from walk to next by end with view
+                known = copy of states[next] otherwise KnownLimits()
+                changed = arrive changing known with new
+                if not changed, continue
+                states[next] = give known
+                add next to changing waiting
+    return []
+
+# The blocks of the loop, each one after those that lead to it.
+to loop_order blocks: List of Int in function: LowFunction returns List of Int
+    order: List of Int = []
+    for block in in_walk_order (ways_through function)
+        if block is in blocks, add block to changing order
+    # The tests aren't connected to the copy yet when nothing leads to it.
+    for block in blocks
+        if block is not in order, add block to changing order
+    return order
+
+to positions_in split: Split about states: Map of Int to KnownLimits in program: LowProgram with view: LoopView by types: Types returns List of Found
+    places = found_places program.functions[view.place]
+    changed = changed_names split.copies about places in program at view.place
+    all: List of Found = []
+    for block in split.copies
+        if states[block] is nothing, continue
+        walk = LimitWalk(now: copy of states[block] otherwise KnownLimits())
+        for i, step in program.functions[view.place].blocks[block].steps
+            if step is FindItem
+                if step.outside is not nothing and step.never_negative
+                    limits = limits_now step.position in walk with view
+                    if step.position is WholeOf
+                        exact = exactly step.position in view
+                        if exact is not nothing, limits = [give exact]
+                    if count of limits > 0
+                        found = list_before step.list about places by changed in program with view to types
+                        if found is not nothing
+                            if has_value found.name from split.blocks in program.functions[view.place] with true
+                                add Found(block: block, step_number: i, formula: best_of limits, name: found.name, path: give found.path, way: give found.way) to changing all
+            follow_limits step in changing walk with view
+    return all
+
+# The shortest one.
+to best_of limits: List of Formula returns Formula
+    best = 0
+    for i, formula in limits
+        if count of formula.terms < count of limits[best].terms, best = i
+    return copy of limits[best]
+
+# Where a list or a number is that the loop doesn't change.
+thing ListBefore
+    name: Int
+    path: List of Int
+    way: List of Step
+    # Whether this is about how many items it has.
+    is_count: Bool = false
+
+to list_before list: Int about places: Map of Int to FoundPlace by changed: Set of Int in program: LowProgram with view: LoopView to types: Types returns ListBefore or nothing
+    path: List of Int = []
+    way: List of Step = []
+    name = list
+    while true
+        if places[name] is nothing, break
+        # An item of a list may not be there, or a value that can be missing.
+        if places[name].step is not FindField, return nothing
+        kind = kind_of view.slots[places[name].whole].type in types
+        if kind is not ThingKind, return nothing
+        add places[name].step.field to changing path
+        add copy of places[name].step to changing way
+        name = places[name].whole
+    if name is in changed, return nothing
+    return ListBefore(name: name, path: give path, way: reversed of way)
+
+# Adds the tests before the copy, and takes the checks out of it.
+to add_tests found: List of Found to split: Split about view: LoopView in changing program: LowProgram returns Int
+    place = split.function
+    small: Set of Int = []
+    for value in split.looked_at
+        add value to changing small
+    tests: List of LowBlock = []
+    first = LowBlock()
+    done: List of Found = []
+    removed = 0
+    program.functions[place].values = program.functions[place].values + count of view.sources
+    loaded: Set of Int = []
+    next_block = count of program.functions[place].blocks
+    for one in found
+        is_known = false
+        for other in done
+            if other.name is one.name and other.path is one.path and other.formula is one.formula
+                is_known = true
+        if not is_known
+            if count of tests >= most_tests, continue
+            test_block = LowBlock()
+            for term in one.formula.terms
+                for value in [term.first, term.second]
+                    if value < 0 or value is in loaded, continue
+                    if view.sources[value] is nothing, continue
+                    add value to changing loaded
+                    ignored = add_way view.sources[value] into changing test_block.steps in changing program.functions[place]
+            asks_small: List of Int = []
+            for term in one.formula.terms
+                for value in [term.first, term.second]
+                    if value >= 0 and value is not in small
+                        add value to changing small
+                        add value to changing asks_small
+            for value in asks_small
+                made = program.functions[place].values
+                program.functions[place].values = made + 1
+                add IsSmallNumber(made: made, type: int_type, number: ValueOf(value: value)) to changing test_block.steps
+                test_block.end = GoesEither(condition: ValueOf(value: made), yes: next_block + count of tests + 1, no: split.blocks[0])
+                add give test_block to changing tests
+                test_block = LowBlock()
+            # The highest position, and then how many items there are.
+            highest = write_formula one.formula into changing test_block.steps in changing program.functions[place]
+            end_of_way = add_way one.way into changing test_block.steps in changing program.functions[place]
+            list = end_of_way otherwise one.name
+            size = program.functions[place].values
+            is_inside = size + 1
+            program.functions[place].values = size + 2
+            add CountItems(made: size, list: list) to changing test_block.steps
+            add CompareValues(made: is_inside, compare: Less, type: int_type, left: highest, right: ValueOf(value: size)) to changing test_block.steps
+            test_block.end = GoesEither(condition: ValueOf(value: is_inside), yes: next_block + count of tests + 1, no: split.blocks[0])
+            add give test_block to changing tests
+            add copy of one to changing done
+        step = copy of program.functions[place].blocks[one.block].steps[one.step_number]
+        if step is FindItem
+            step.outside = nothing
+            program.functions[place].blocks[one.block].steps[one.step_number] = give step
+            removed = removed + 1
+    if removed is 0, return 0
+    # The last test leads to the copy, and the old ones to the first of these.
+    last = count of tests - 1
+    tests[last].end = with_yes tests[last].end to split.copies[0]
+    before = split.tests[count of split.tests - 1]
+    program.functions[place].blocks[before].end = with_yes program.functions[place].blocks[before].end to next_block
+    while count of tests > 0
+        one = remove at 0 from changing tests
+        add give one to changing program.functions[place].blocks
+    return removed
+
+# Adds the steps that lead to a place, with new slots on the way. Returns the last of those,
+# if there are any.
+to add_way way: List of Step into changing steps: List of Step in changing function: LowFunction returns Int or nothing
+    names = NewNames()
+    last: Int or nothing = nothing
+    for step in way
+        for slot in (names_in step).found
+            last = count of function.slots
+            names.slots[slot] = count of function.slots
+            info = function.slots[slot]
+            add info to changing function.slots
+        new = copy of step
+        rename_step changing new in names
+        add give new to changing steps
+    return last
+
+# The same end, but a yes leads to another block.
+to with_yes end: End or nothing to block: Int returns End or nothing
+    if end is nothing, return nothing
+    if end is not GoesEither, return end
+    return GoesEither(condition: end.condition, yes: block, no: end.no)
+
+# Writes the steps that work out a formula.
+to write_formula formula: Formula into changing steps: List of Step in changing function: LowFunction returns Operand
+    sum = WholeOf(number: wide_zero)
+    is_first = true
+    for term in formula.terms
+        value = WholeOf(number: wide_of term.factor)
+        if term.second >= 0
+            value = ValueOf(value: term.second)
+            if term.first >= 0
+                product = small_math Times from value to ValueOf(value: term.first) into changing steps in changing function
+                value = product
+            if term.factor is not 1
+                product = small_math Times from value to WholeOf(number: wide_of term.factor) into changing steps in changing function
+                value = product
+        if is_first
+            sum = value
+        else
+            total = small_math Plus from sum to value into changing steps in changing function
+            sum = total
+        is_first = false
+    return sum
+
+# Math with small numbers, which can't get too large.
+to small_math math: Math from left: Operand to right: Operand into changing steps: List of Step in changing function: LowFunction returns Operand
+    made = function.values
+    function.values = made + 1
+    add WholeMath(made: made, math: math, type: int_type, left: left, right: right, overflow: nothing, zero: nothing, never_negative: false) to changing steps
+    return ValueOf(value: made)

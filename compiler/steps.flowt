@@ -346,6 +346,8 @@ public choice Step
         position_type: Int
         # Missing when the position is known to be in the list.
         outside: Int or nothing
+        # The position can't be below zero.
+        never_negative: Bool
     # Makes a list with this many items, which are then built in their places.
     MakeList
         place: Int

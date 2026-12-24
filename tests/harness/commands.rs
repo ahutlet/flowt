@@ -952,7 +952,14 @@ fn a_program_that_another_one_starts_knows_its_own_folder() {
 #[test]
 fn a_compiler_without_its_library_says_so() {
     let folder = folder("alone");
-    fs::copy(flowt_tests::flowt(), folder.join("flowt")).unwrap();
+    // Another test may start a program at the same moment. With "cp" that one can't
+    // keep the new file open, which would keep it from starting.
+    let copied = Command::new("cp")
+        .arg(flowt_tests::flowt())
+        .arg(folder.join("flowt"))
+        .status()
+        .unwrap();
+    assert!(copied.success());
     fs::write(folder.join("a.flowt"), "print 1\n").unwrap();
     let output = Command::new(folder.join("flowt"))
         .args(["check", "a.flowt"])

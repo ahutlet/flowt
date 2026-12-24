@@ -358,7 +358,7 @@ to argument_places arguments: List of LowArgument with results: List of Int retu
 
 # The slots of a function that a step can write to. The others only write to slots with
 # text, lists and things.
-to stored_by step: Step returns List of Int
+public to stored_by step: Step returns List of Int
     match step
         StoreValue, return [step.place]
         CopyValue, return [step.place]
@@ -916,6 +916,9 @@ to remove_check changing step: Step in walk: BlockWalk with shape: Shape by type
             step.zero = nothing
         if is_below_zero right.high, step.zero = nothing
         step.never_negative = not (is_below_zero left.low) and not (is_below_zero right.low)
+    if step is FindItem
+        position = range_now step.position in walk with shape
+        step.never_negative = not (is_below_zero position.low)
     if step is ConvertValue
         if is_whole step.type in types and is_whole step.source_type in types
             if is_inside (range_now step.source in walk with shape) by (range_of_type step.type in types)

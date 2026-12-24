@@ -517,6 +517,9 @@ to lower_line line: TypedLine with unit: Unit in changing lowering: Lowering
         DoReturn
             result: Operand or nothing = nothing
             if line.kind.value is not nothing
+                if is_answer line.kind.value and count of lowering.result_slots is 0
+                    return_answer line.kind.value about line.kind.id with unit in changing lowering
+                    return
                 if count of lowering.result_slots > 0
                     put_value line.kind.value into lowering.result_slots[0] by AsMove with unit in changing lowering
                 else
@@ -532,6 +535,24 @@ to lower_line line: TypedLine with unit: Unit in changing lowering: Lowering
         DoFinish, lower_failure line.kind.reason about Finished at line.span by line.kind.id with unit in changing lowering
         DoUntrue, lower_failure line.kind.reason about Untrue at line.span by line.kind.id with unit in changing lowering
         DoCall, lower_whole_call line.kind.call with unit in changing lowering
+
+# Whether this is a condition with several parts.
+to is_answer value: Typed returns Bool
+    return value.kind is TypedAnd or value.kind is TypedOr or value.kind is TypedNot
+
+# "return row >= 0 and row < height" returns either true or false, so that a loop that calls
+# this function can go on from there without asking again.
+to return_answer value: Typed about id: Int with unit: Unit in changing lowering: Lowering
+    yes = new_block in changing lowering
+    no = new_block in changing lowering
+    goes_either value to yes by no with unit in changing lowering
+    for answer in [true, false]
+        lowering.current = no
+        if answer, lowering.current = yes
+        free_known unit.frees.on_leave about id with unit in changing lowering
+        end_block GivesBack(value: BoolOf(value: answer)) in changing lowering
+    next = new_block in changing lowering
+    lowering.current = next
 
 to lower_failure reason: Typed about why: StopReason at span: Span by id: Int with unit: Unit in changing lowering: Lowering
     # Only the top level has nobody to tell.
@@ -1012,7 +1033,7 @@ to place_of_field whole: Int at field: Int with unit: Unit in changing lowering:
 to find_item list: Int at position: Operand about position_type: Int by outside: Int or nothing with unit: Unit in changing lowering: Lowering returns Int
     type = item_of (type_of list in lowering) in unit.types otherwise unknown_type
     place = new_view of type in changing lowering
-    push FindItem(place: place, list: list, position: position, position_type: position_type, outside: outside) to changing lowering
+    push FindItem(place: place, list: list, position: position, position_type: position_type, outside: outside, never_negative: false) to changing lowering
     return place
 
 to count_items list: Int in changing lowering: Lowering returns Operand
@@ -1133,7 +1154,27 @@ to find_entry key: Int in map: Int with unit: Unit by changing lowering: Lowerin
 
 # Single values
 
+# Each part of a condition leads to the next one or away, so that what follows knows what
+# every part of it says.
 to goes_either condition: Typed to yes: Int by no: Int with unit: Unit in changing lowering: Lowering
+    match condition.kind
+        TypedNot
+            goes_either condition.kind.inner to no by yes with unit in changing lowering
+            return
+        TypedAnd
+            more = new_block in changing lowering
+            goes_either condition.kind.left to more by no with unit in changing lowering
+            lowering.current = more
+            goes_either condition.kind.right to yes by no with unit in changing lowering
+            return
+        TypedOr
+            more = new_block in changing lowering
+            goes_either condition.kind.left to yes by more with unit in changing lowering
+            lowering.current = more
+            goes_either condition.kind.right to yes by no with unit in changing lowering
+            return
+        else
+            is_plain = true
     value = single_value condition with unit in changing lowering
     end_block GoesEither(condition: value, yes: yes, no: no) in changing lowering
 

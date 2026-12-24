@@ -9,6 +9,7 @@
 # Both versions do the same, so nobody has to know about this.
 
 use lists
+use "positions.flowt"
 use "ranges.flowt"
 use "step_names.flowt"
 use "steps.flowt"
@@ -25,10 +26,12 @@ constant most_numbers = 8
 # First come the outermost loops, and then the ones inside those that didn't get any better.
 constant most_rounds = 3
 
-thing Split
+public thing Split
     function: Int
     # Where the program looks at the numbers.
     tests: List of Int
+    # The values that these tests look at. All of them are small in the copy.
+    looked_at: List of Int
     # The loop, and its copy in the same order. The first block is where it starts.
     blocks: List of Int
     copies: List of Int
@@ -70,7 +73,8 @@ public to split_loops in changing program: LowProgram with types: Types
         if count of splits is 0, continue
         remove_checks in changing program with types
         for split in splits
-            is_better = checks_in split.copies in program.functions[split.function] with types < checks_in split.blocks in program.functions[split.function] with types
+            hoisted = look_once split in changing program with types
+            is_better = hoisted > 0 or checks_in split.copies in program.functions[split.function] with types < checks_in split.blocks in program.functions[split.function] with types
             if not is_better, undo_split split in changing program
             for block in split.copies
                 add BlockPlace(function: split.function, block: block) to changing settled
@@ -121,7 +125,7 @@ public to size_of_blocks blocks: List of Int in function: LowFunction returns In
     return size
 
 # The blocks that lead to each block, which can really be reached.
-to ways_back order: List of Int from ways: List of List of Int returns List of List of Int
+public to ways_back order: List of Int from ways: List of List of Int returns List of List of Int
     before: List of List of Int = []
     for block in ways
         add [] to changing before
@@ -277,7 +281,7 @@ to split_loop blocks: List of Int about place: Int in changing program: LowProgr
                 if end.no is blocks[0], end.no = first_test
             GivesBack or NeverEnds, continue
         program.functions[place].blocks[i].end = end
-    return Split(function: place, tests: numbers_from first_test to (first_test + size - 1), blocks: copy of blocks, copies: numbers_from first_copy to (first_test - 1))
+    return Split(function: place, looked_at: give looked_at, tests: numbers_from first_test to (first_test + size - 1), blocks: copy of blocks, copies: numbers_from first_copy to (first_test - 1))
 
 to numbers_from first: Int to last: Int returns List of Int
     numbers: List of Int = []
@@ -461,7 +465,7 @@ to effect_of step: Step about slot: Int returns Effect
 
 # Whether a slot has a value on every way to the start of a loop. Any step that names it
 # may be enough for that.
-to has_value slot: Int from blocks: List of Int in function: LowFunction with any_step: Bool returns Bool
+public to has_value slot: Int from blocks: List of Int in function: LowFunction with any_step: Bool returns Bool
     is_given = function.slots[slot].is_view
     for parameter in function.parameters
         if parameter.slot is slot, is_given = true
@@ -515,7 +519,7 @@ to is_read_after start: Int about slot: Int in function: LowFunction returns Boo
     return false
 
 # How a place is found.
-thing FoundPlace
+public thing FoundPlace
     step: Step
     # The place that has this one in it.
     whole: Int
@@ -531,7 +535,7 @@ thing Kept
     type: Int
 
 # The name that a place is a part of.
-to name_of_place slot: Int in found: Map of Int to FoundPlace returns Int
+public to name_of_place slot: Int in found: Map of Int to FoundPlace returns Int
     place = slot
     while true
         if found[place] is nothing, return place
@@ -539,11 +543,10 @@ to name_of_place slot: Int in found: Map of Int to FoundPlace returns Int
         if whole is place, return place
         place = whole
 
-# The fields and the counts of lists that are needed in a loop and that it doesn't change.
-to kept_numbers blocks: List of Int about needed: Needed in program: LowProgram at place: Int with types: Types returns List of Kept
-    # What is found in each place, and how.
+# What is found in each place of a function, and how.
+public to found_places function: LowFunction returns Map of Int to FoundPlace
     found: Map of Int to FoundPlace = []
-    for block in program.functions[place].blocks
+    for block in function.blocks
         for step in block.steps
             names = names_in step
             for view in names.found
@@ -551,11 +554,21 @@ to kept_numbers blocks: List of Int about needed: Needed in program: LowProgram 
                 whole = view
                 if count of names.places > 0, whole = names.places[0]
                 found[view] = FoundPlace(step: copy of step, whole: whole)
+    return found
+
+# The names that these blocks change something in.
+public to changed_names blocks: List of Int about found: Map of Int to FoundPlace in program: LowProgram at place: Int returns Set of Int
     changed: Set of Int = []
     for block in blocks
         for step in program.functions[place].blocks[block].steps
             for slot in changed_by step in program
                 add (name_of_place slot in found) to changing changed
+    return changed
+
+# The fields and the counts of lists that are needed in a loop and that it doesn't change.
+to kept_numbers blocks: List of Int about needed: Needed in program: LowProgram at place: Int with types: Types returns List of Kept
+    found = found_places program.functions[place]
+    changed = changed_names blocks about found in program at place
     kept: List of Kept = []
     for block in blocks
         for step in program.functions[place].blocks[block].steps
@@ -602,7 +615,7 @@ to kept_numbers blocks: List of Int about needed: Needed in program: LowProgram 
     return kept
 
 # The places that a step can change, or move something out of.
-to changed_by step: Step in program: LowProgram returns List of Int
+public to changed_by step: Step in program: LowProgram returns List of Int
     match step
         LoadValue or FindField or FindInside or AskThere or AskShape or FindItem or CountItems or AreEqual or OrderTexts or AskIn or FindEntry or PrintOut, return []
         StoreValue, return [step.place]

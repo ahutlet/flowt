@@ -10,6 +10,8 @@ use "types.flowt"
 
 # Functions with more steps than this stay functions.
 constant most_in_function = 60
+# Functions with no more steps than this go into a loop also without a check.
+constant most_in_tiny = 16
 # How many steps a program can get from this.
 constant most_in_program = 20000
 # A function that is now in a loop can call another one, and so on.
@@ -24,7 +26,10 @@ public to put_functions_in_loops in changing program: LowProgram with types: Typ
         # Each small function as it was before this round.
         small: Map of Int to LowFunction = []
         for i, function in program.functions
-            if has_check[i] and is_small function, small[i] = copy of function
+            # A tiny one may say something about the numbers, such as "is_inside".
+            is_tiny = size_of_function function <= most_in_tiny
+            if (has_check[i] or is_tiny) and is_small function
+                small[i] = copy of function
         is_done = true
         for place in 0 to count of program.functions - 1
             open_blocks: Set of Int = []
@@ -48,13 +53,19 @@ public to put_functions_in_loops in changing program: LowProgram with types: Typ
                     break
                 if call is nothing or small[called] is nothing, continue
                 size = size_of_function small[called]
-                if size > room, return changed
+                if size > room
+                    # Nothing more goes in after this.
+                    room = 0
+                    continue
                 room = room - size
                 after = put_function small[called] at call into block about place in changing program
                 add after to changing open
                 changed = true
                 is_done = false
-        if is_done, return changed
+        if is_done, break
+    if changed
+        for i in 0 to count of program.functions - 1
+            go_straight in changing program.functions[i]
     return changed
 
 to size_of_function function: LowFunction returns Int
@@ -134,6 +145,52 @@ to put_function called: LowFunction at step_number: Int into block: Int about pl
                 NeverEnds, new.end = NeverEnds
         add give new to changing program.functions[place].blocks
     return after
+
+# The value that the end of a block uses, if there is one.
+to value_at_end block: LowBlock returns Int or nothing
+    end = block.end
+    if end is nothing, return nothing
+    if end is GoesEither
+        if end.condition is ValueOf, return end.condition.value
+    if end is GivesBack
+        if end.value is not nothing
+            if end.value is ValueOf, return end.value.value
+    return nothing
+
+# A function that was put here may have stored true or false, only for the next block to ask
+# for that. Where the answer is known, this goes on to the right place at once.
+to go_straight in changing function: LowFunction
+    used = filled with 0 by function.values
+    for block in function.blocks
+        for step in block.steps
+            names = names_in step
+            for operand in names.used
+                if operand is ValueOf
+                    used[operand.value] = used[operand.value] + 1
+        value = value_at_end block
+        if value is not nothing, used[value] = used[value] + 1
+    for i in 0 to count of function.blocks - 1
+        size = count of function.blocks[i].steps
+        end = function.blocks[i].end
+        if size is 0 or end is nothing, continue
+        if end is not GoesTo, continue
+        stored = copy of function.blocks[i].steps[size - 1]
+        if stored is not StoreValue, continue
+        asks = copy of function.blocks[end.block]
+        if count of asks.steps is not 1 or asks.end is nothing, continue
+        if asks.end is not GoesEither or asks.steps[0] is not LoadValue
+            continue
+        if asks.steps[0].source is not stored.place or asks.end.condition is not ValueOf
+            continue
+        if asks.end.condition.value is not asks.steps[0].made or used[asks.steps[0].made] is not 1
+            continue
+        if stored.value is BoolOf
+            if stored.value.value
+                function.blocks[i].end = GoesTo(block: asks.end.yes)
+            else
+                function.blocks[i].end = GoesTo(block: asks.end.no)
+        else
+            function.blocks[i].end = GoesEither(condition: stored.value, yes: asks.end.yes, no: asks.end.no)
 
 to give_steps block: Int from changing program: LowProgram at place: Int returns List of Step
     return copy of program.functions[place].blocks[block].steps

@@ -1,0 +1,141 @@
+# Uses a number again that is still the same, in place of loading it from its slot once more.
+#
+# LLVM does this too, but only after the stages here that look at numbers. With this, what a
+# condition says about "row" also holds for the "row" some lines below it.
+
+use "ranges.flowt"
+use "small_loops.flowt"
+use "step_names.flowt"
+use "steps.flowt"
+use "types.flowt"
+
+# In a function with more slots times blocks than this, nothing is looked at.
+constant most_places = 4000000
+constant most_passes = 60
+
+# Which value each slot holds at one point, where that is known.
+thing Holds
+    is_known: Bool = false
+    values: Map of Int to Int = []
+
+public to reuse_numbers in changing program: LowProgram with types: Types
+    for i in 0 to count of program.functions - 1
+        if count of program.functions[i].blocks * count of program.functions[i].slots > most_places
+            continue
+        reuse_in changing program.functions[i] with types
+
+to reuse_in changing function: LowFunction with types: Types
+    ways = ways_through function
+    order = in_walk_order ways
+    before = ways_back order from ways
+    # What is known at the start of each block, and at its end.
+    states: List of Holds = []
+    ends: List of Holds = []
+    for block in function.blocks
+        add Holds() to changing states
+        add Holds() to changing ends
+    states[0].is_known = true
+    is_settled = false
+    for pass_number in 1 to most_passes
+        if is_settled, break
+        is_settled = true
+        for block in order
+            # The value that a slot holds can become another one while this goes round, so it
+            # is worked out from all ways each time.
+            state = Holds(is_known: block is 0)
+            for other in before[block]
+                if ends[other].is_known
+                    bring_together changing state with ends[other].values
+            if block is 0, state.values = []
+            if ends[block].is_known and state is states[block], continue
+            is_settled = false
+            now = copy of state.values
+            for step in function.blocks[block].steps
+                follow_slots step in changing now about function.slots with types
+            ends[block] = Holds(is_known: true, values: give now)
+            states[block] = give state
+    if not is_settled, return
+
+    # A value that a loop makes shouldn't be used after the loop, because then the loop can't
+    # get a second version.
+    loops = loops_of function
+    home: Map of Int to Int = []
+    for i, block in function.blocks
+        for step in block.steps
+            names = names_in step
+            if names.made is not nothing, home[names.made] = i
+    names = NewNames()
+    for block in order
+        if not states[block].is_known, continue
+        now = copy of states[block].values
+        kept: List of Step = []
+        for step in function.blocks[block].steps
+            if step is LoadValue
+                known = now[step.source]
+                if known is not nothing
+                    if stays_inside (home[known] otherwise 0) to block in loops
+                        names.values[step.made] = names.values[known] otherwise known
+                        continue
+                    now[step.source] = nothing
+            follow_slots step in changing now about function.slots with types
+            add copy of step to changing kept
+        function.blocks[block].steps = give kept
+    if count of names.values is 0, return
+    # One of these may stand for another one that went away too.
+    old: List of Int = []
+    for value, new in names.values
+        add value to changing old
+    for value in old
+        new = names.values[value] otherwise value
+        while names.values[new] is not nothing
+            new = names.values[new] otherwise new
+        names.values[value] = new
+    for i in 0 to count of function.blocks - 1
+        for n in 0 to count of function.blocks[i].steps - 1
+            rename_step changing function.blocks[i].steps[n] in names
+        end = function.blocks[i].end
+        if end is nothing, continue
+        match end
+            GoesEither, function.blocks[i].end = GoesEither(condition: renamed end.condition in names, yes: end.yes, no: end.no)
+            GivesBack
+                if end.value is not nothing
+                    function.blocks[i].end = GivesBack(value: renamed end.value in names)
+            else, continue
+
+# Whether every loop with the first block has the second one too.
+to stays_inside home: Int to block: Int in loops: List of List of Int returns Bool
+    if home is block, return true
+    for found in loops
+        if home is in found and block is not in found, return false
+    return true
+
+# Whether a slot has a single value of its own, which only steps that name it can change.
+to is_number_slot slot: Int in slots: List of SlotInfo with types: Types returns Bool
+    return not slots[slot].is_view and is_single slots[slot].type in types
+
+to follow_slots step: Step in changing now: Map of Int to Int about slots: List of SlotInfo with types: Types
+    if step is LoadValue
+        if is_number_slot step.source in slots with types and now[step.source] is nothing
+            now[step.source] = step.made
+        return
+    if step is StoreValue
+        if not (is_number_slot step.place in slots with types), return
+        if step.value is ValueOf
+            now[step.place] = step.value.value
+        else
+            now[step.place] = nothing
+        return
+    for slot in (names_in step).places
+        now[slot] = nothing
+
+# What is known on every way to a block.
+to bring_together changing known: Holds with new: Map of Int to Int
+    if not known.is_known
+        known.is_known = true
+        known.values = copy of new
+        return
+    gone: List of Int = []
+    for slot, value in known.values
+        if new[slot] is not value, add slot to changing gone
+    for slot in gone
+        known.values[slot] = nothing

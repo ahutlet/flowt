@@ -1,0 +1,69 @@
+# The compiler looks at the positions of a table once before a loop, if it can see how high
+# they get. That may never change what a program does.
+
+thing Table
+    width: Int
+    height: Int
+    points: List of Int
+
+to is_inside row: Int by column: Int in table: Table returns Bool
+    return row >= 0 and row < table.height and column >= 0 and column < table.width
+
+to around table: Table returns List of Int
+    sums: List of Int = []
+    for row in 0 to table.height - 1
+        for column in 0 to table.width - 1
+            sum = 0
+            for near_row in row - 1 to row + 1
+                for near in column - 1 to column + 1
+                    if is_inside near_row by near in table
+                        sum = sum + table.points[near_row * table.width + near]
+            add sum to changing sums
+    return sums
+
+print around Table(width: 3, height: 2, points: [1, 2, 3, 4, 5, 6])
+# More points than the table needs.
+print around Table(width: 2, height: 2, points: [1, 2, 3, 4, 100])
+print around Table(width: 0, height: 5, points: [])
+
+# The loop never gets to the position that would be too high, so nothing stops.
+to first_row table: Table returns Int
+    sum = 0
+    for row in 0 to table.height - 1
+        for column in 0 to table.width - 1
+            if row < 1 and column < table.width
+                sum = sum + table.points[row * table.width + column]
+    return sum
+
+print first_row Table(width: 3, height: 9, points: [1, 2, 3])
+# These numbers are too large for a formula with small ones.
+print first_row Table(width: 1, height: 1, points: [7])
+print first_row Table(width: 4000000000, height: 0, points: [7])
+
+# The list changes in the loop, so its count from before the loop says nothing.
+to shrinking changing list: List of Int by size: Int returns Int
+    sum = 0
+    for i in 0 to size - 1
+        if i < size and i < count of list
+            sum = sum + list[i] * i
+            remove at 0 from changing list
+    return sum
+
+numbers = [1, 2, 3, 4, 5, 6, 7]
+result = shrinking changing numbers by 7
+print "{result} {numbers}"
+
+# Going backwards, and in steps.
+to steps list: List of Int by size: Int returns Int
+    sum = 0
+    i = size - 1
+    while i >= 0
+        sum = sum * 3 + list[i]
+        i = i - 2
+    k = 0
+    while k < size
+        sum = sum * 3 + list[k] + list[size - 1 - k]
+        k = k + 3
+    return sum
+
+print steps [1, 2, 3, 4, 5, 6, 7] by 7
