@@ -1,0 +1,321 @@
+# The typed tree: names are resolved, every value has a type, and mixed math has its
+# conversions written out.
+
+use "source.flowt"
+use "tree.flowt"
+use "wide.flowt"
+
+# Something that holds a value while the program runs. No name can hide another, so two
+# names that are never alive together may share one.
+public thing LocalInfo
+    name: Text
+    type: Int
+
+public thing TypedProgram
+    # The statements at the top level.
+    main: Body
+    # The first ones are used by the program, and the rest were only checked.
+    functions: List of Body
+    called: Int
+    # The types of the constants that are kept in a place of their own.
+    constants: List of Int
+    # In a library for C programs, the functions that they can call.
+    exports: List of Int
+
+public thing Body
+    # Where the function's name is written. Nothing for the top level.
+    name: Span or nothing
+    name_text: Text
+    parameters: List of BodyParameter = []
+    # Whether every parameter has a written type, so that the function is only ever
+    # checked for these types.
+    types_written: Bool = true
+    result: Int
+    # Whether it can end with a reason in place of its result.
+    can_fail: Bool = false
+    locals: List of LocalInfo
+    block: TypedBlock
+    # The C function that is behind it. The block is empty.
+    behind: Behind or nothing = nothing
+    # What the names after "any" stand for, and whether it compares them. A C function
+    # has to be told.
+    any: List of AnyPart = []
+    # The names of constants that it uses, and which ones they are.
+    constants: List of UsedConstant = []
+
+public choice Behind
+    # In the runtime of the library, which knows how Flowt keeps its values.
+    BehindLibrary
+        name: Text
+    # Any other one. It gets values the way C has them.
+    BehindAny
+        name: Text
+
+public thing AnyPart
+    type: Int
+    compares: Bool
+
+public thing UsedConstant
+    local: Int
+    constant_number: Int
+
+public thing BodyParameter
+    local: Int
+    mode: Mode
+
+# Blocks, stores, and lines that leave have numbers, so that later stages can attach
+# facts to them. Each body counts its own.
+public thing TypedBlock
+    id: Int
+    statements: List of TypedLine
+
+public thing TypedLine
+    kind: TypedLineKind
+    span: Span
+
+public choice TypedLineKind
+    DoStore
+        id: Int
+        local: Int
+        # Whether this store creates the name.
+        creates: Bool
+        value: Typed
+    # Stores into a field, or an item of a list.
+    DoStoreInto
+        id: Int
+        place: Typed
+        value: Typed
+    # Gives a key of a map this value, or takes the key out if there is none.
+    DoStoreEntry
+        map: Typed
+        key: Typed
+        value: Typed
+    # Takes a value out of a set.
+    DoRemoveValue
+        set: Typed
+        value: Typed
+    # Gives a constant its value, before anything else runs.
+    DoSetConstant
+        constant_number: Int
+        value: Typed
+    # Puts a value at the end of a list, or in a set.
+    DoAdd
+        list: Typed
+        value: Typed
+    DoPrint
+        pieces: List of TypedPiece
+    DoIf
+        branches: List of TypedBranch
+        last_else: TypedBlock or nothing
+        # Names created in every branch, which live on in the block around it.
+        keeps: List of Int
+    # A block that always runs, because it is the only one of a "match".
+    DoBlock
+        # The question that has only one answer.
+        condition: Typed
+        body: TypedBlock
+        keeps: List of Int
+    DoFor
+        local: Int
+        first: Typed
+        last: Typed
+        body: TypedBlock
+        # Whether the rounds run at the same time.
+        is_parallel: Bool
+    DoEach
+        # The position of the item, or the key of the value.
+        position: Int or nothing
+        # Each item in turn. It borrows from the list. A loop over the keys of a map has
+        # none.
+        item: Int or nothing
+        # A place for a new value that only the loop uses, such as the result of a call.
+        holder: Holder or nothing
+        # A name, or part of one. It is a list or a text.
+        list: Typed
+        body: TypedBlock
+        is_parallel: Bool
+    DoWhile
+        condition: Typed
+        body: TypedBlock
+    DoBreak
+        id: Int
+    DoContinue
+        id: Int
+    DoReturn
+        id: Int
+        value: Typed or nothing
+    # Ends the function with this text as the reason.
+    DoFail
+        id: Int
+        reason: Typed
+    # "fail" with a sentence of its own, where no function can pass it on. That sentence
+    # is for the person who runs the program.
+    DoFinish
+        id: Int
+        reason: Typed
+    # Ends a test with this text, because something in it isn't true.
+    DoUntrue
+        id: Int
+        reason: Typed
+    # A call to a function whose result isn't needed, with any "otherwise".
+    DoCall
+        call: Typed
+
+public thing TypedBranch
+    condition: Typed
+    body: TypedBlock
+
+public thing Holder
+    local: Int
+    value: Typed
+
+public thing Typed
+    kind: TypedKind
+    type: Int
+    span: Span
+
+public choice TypedKind
+    TypedWhole
+        number: Wide
+    TypedDecimal
+        number: Float
+    TypedBool
+        value: Bool
+    TypedText
+        pieces: List of TypedPiece
+    TypedLocal
+        local: Int
+    # Any number as another type of number.
+    TypedConvert
+        inner: Typed
+    TypedNegate
+        inner: Typed
+    TypedNot
+        inner: Typed
+    # Both sides have the type of the result.
+    TypedMath
+        math: Math
+        left: Typed
+        right: Typed
+    # Both sides have the same type.
+    TypedCompare
+        compare: Compare
+        left: Typed
+        right: Typed
+    # Whether the first one is an item of a list, or part of a text.
+    TypedIsIn
+        wanted: Typed
+        within: Typed
+    TypedAnd
+        left: Typed
+        right: Typed
+    TypedOr
+        left: Typed
+        right: Typed
+    TypedCopy
+        inner: Typed
+    # "give temps"
+    TypedGive
+        inner: Typed
+    TypedBuiltIn
+        which: BuiltIn
+        inner: Typed
+    # Takes this item out of its list.
+    TypedRemove
+        inner: Typed
+    TypedCall
+        function: Int
+        arguments: List of Argument
+    # A function, as a value.
+    TypedFunction
+        function: Int
+    # Calls the function in a name.
+    TypedValueCall
+        called: Typed
+        arguments: List of Argument
+    TypedList
+        items: List of Typed
+    # Keys with their values. A key that comes again gets the last value.
+    TypedMap
+        entries: List of TypedEntry
+    TypedSet
+        items: List of Typed
+    # The number of each field with its value, in the order they are written.
+    TypedThing
+        fields: List of TypedField
+    # The same for a choice, with its shape.
+    TypedShape
+        shape: Int
+        fields: List of TypedField
+    # Whether a choice has one of these shapes.
+    TypedIsShape
+        inner: Typed
+        shapes: List of Int
+    TypedFieldOf
+        inner: Typed
+        field: Int
+    # A list, and a position in it.
+    TypedItem
+        inner: Typed
+        position: Typed
+    # A map, and a key. The value may be missing.
+    TypedEntryOf
+        inner: Typed
+        key: Typed
+    # "nothing", where a value may be missing.
+    TypedNothing
+    # A value that is there, where one may be missing.
+    TypedThere
+        inner: Typed
+    # What is in a place that may have nothing, where it is known to be there.
+    TypedInside
+        inner: Typed
+    # Whether a value that may be missing is there.
+    TypedIsThere
+        inner: Typed
+    TypedOtherwise
+        # A value that may be missing, or a call that can fail.
+        value: Typed
+        # Where the reason goes, for a call that can fail.
+        problem_local: Int or nothing
+        instead: TypedInstead
+    # The reason of a failure, on its way out of the "otherwise" it ends with.
+    TypedHandOver
+        local: Int
+    # Whether it is the turn of the test with this number.
+    TypedIsTest
+        number: Int
+    # A value with a mistake in it. Later stages never see one.
+    TypedUnknown
+
+public choice TypedInstead
+    # The number of the block is only a place for facts about when this value is used.
+    TypedInsteadValue
+        id: Int
+        value: Typed
+    TypedInsteadBlock
+        block: TypedBlock
+
+public thing TypedEntry
+    key: Typed
+    value: Typed
+
+public thing TypedField
+    field: Int
+    value: Typed
+
+# A value in a call. To be changed, it has to be a name or part of one.
+public thing Argument
+    mode: Mode
+    value: Typed
+
+# A part of a text: letters, or a value to insert.
+public choice TypedPiece
+    TypedLetters
+        letters: Text
+    TypedValue
+        value: Typed
+    # A number shown with this many decimals.
+    TypedRounded
+        value: Typed
+        decimals: Int

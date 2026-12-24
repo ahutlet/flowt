@@ -31,6 +31,11 @@ public thing Reader
     in_function: Bool = false
     # Whether this is the action after the comma of an "if".
     after_comma: Bool = false
+    # The depth of a value that comes before another connector of its call. Math there
+    # belongs to the last value.
+    middle: Int or nothing = nothing
+    # The function whose lines these are.
+    function: Int or nothing = nothing
     # The last "otherwise" that a block ended for.
     block_word: Span or nothing = nothing
     # The headers of the functions in names, for those whose type is written.

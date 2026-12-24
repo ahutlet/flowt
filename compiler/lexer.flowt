@@ -795,10 +795,11 @@ to read_escape from start: Int in changing lexer: Lexer returns Text or fails
         lexer.position = lexer.position + 1
         if c is "n", return "\n"
         if c is "t", return "\t"
+        if c is "r", return "\r"
         if c is "\"" or c is "\\", return c
         if c is "{{"
             explain "E0106" from start to lexer.position with "\\{{ has no meaning in text." by "write {{{{ to show a brace." in changing lexer otherwise fail
-    explain "E0106" from start to lexer.position with "This \\ is followed by something that has no meaning. Text can use \\n for a new line, \\t for a tab, \\\" for a quote and \\\\ for a backslash." by "write \\\\ to show a backslash." in changing lexer otherwise fail
+    explain "E0106" from start to lexer.position with "This \\ is followed by something that has no meaning. Text can use \\n for a new line, \\t for a tab, \\r for a carriage return, \\\" for a quote and \\\\ for a backslash." by "write \\\\ to show a backslash." in changing lexer otherwise fail
     return ""
 
 # The tokens of a value between braces, starting after the first brace.

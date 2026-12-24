@@ -1,0 +1,200 @@
+# Whole numbers of 128 bits. The compiler needs them because it works with numbers of
+# every type, and one of 64 bits can be too small for a result.
+
+use text
+
+# The number is high * 18446744073709551616 + low.
+public thing Wide
+    high: Int
+    low: UInt64
+
+constant low_most: UInt64 = 18446744073709551615
+
+public constant wide_most = Wide(high: 9223372036854775807, low: 18446744073709551615)
+public constant wide_zero = Wide(high: 0, low: 0)
+
+public to wide_of number: Int returns Wide
+    if number >= 0, return Wide(high: 0, low: UInt64 of number)
+    return Wide(high: -1, low: low_most - UInt64 of (-(number + 1)))
+
+public to is_below_zero number: Wide returns Bool
+    return number.high < 0
+
+public to is_wide_zero number: Wide returns Bool
+    return number.high is 0 and number.low is 0
+
+public to is_wide_less left: Wide by right: Wide returns Bool
+    if left.high is not right.high, return left.high < right.high
+    return left.low < right.low
+
+public to wide_smaller of left: Wide with right: Wide returns Wide
+    if is_wide_less right by left, return right
+    return left
+
+public to wide_larger of left: Wide with right: Wide returns Wide
+    if is_wide_less left by right, return right
+    return left
+
+public to wide_negative of number: Wide returns Wide
+    if number.low is 0, return Wide(high: -number.high, low: 0)
+    return Wide(high: -number.high - 1, low: low_most - number.low + 1)
+
+public to wide_sum of left: Wide with right: Wide returns Wide
+    if left.low > low_most - right.low
+        return Wide(high: left.high + right.high + 1, low: left.low - (low_most - right.low) - 1)
+    return Wide(high: left.high + right.high, low: left.low + right.low)
+
+public to wide_difference of left: Wide with right: Wide returns Wide
+    if left.low < right.low
+        return Wide(high: left.high - right.high - 1, low: low_most - right.low + left.low + 1)
+    return Wide(high: left.high - right.high, low: left.low - right.low)
+
+# Two raised to this, from 0 to 126.
+public to wide_power of exponent: Int returns Wide
+    one = Wide(high: 0, low: 1)
+    for i in 1 to exponent
+        one = wide_sum of one with one
+    return one
+
+# Four digits of a number without a sign, each below 4294967296, the lowest first.
+constant half: UInt64 = 4294967296
+
+to halves_of number: Wide returns List of UInt64
+    high = UInt64 of number.high
+    return [number.low % half, number.low // half, high % half, high // half]
+
+to from_halves parts: List of UInt64 returns Wide
+    return Wide(high: Int of (parts[3] * half + parts[2]), low: parts[1] * half + parts[0])
+
+# The product, or nothing if it needs more than 128 bits.
+public to wide_product of left: Wide with right: Wide returns Wide or nothing
+    is_negative = left.high < 0
+    if right.high < 0, is_negative = not is_negative
+    a = halves_of (wide_size of left)
+    b = halves_of (wide_size of right)
+    parts: List of UInt64 = [0, 0, 0, 0, 0, 0, 0, 0]
+    for i in 0 to 3
+        carry: UInt64 = 0
+        for j in 0 to 3
+            so_far = parts[i + j] + carry
+            product = a[i] * b[j]
+            low = product % half + so_far % half
+            carry = product // half + so_far // half + low // half
+            parts[i + j] = low % half
+        parts[i + 4] = parts[i + 4] + carry
+    if parts[4] is not 0 or parts[5] is not 0 or parts[6] is not 0 or parts[7] is not 0
+        return nothing
+    if parts[3] >= 2147483648, return nothing
+    product = from_halves parts
+    if is_negative, return wide_negative of product
+    return product
+
+# How far it is from zero. The lowest number of all counts as the highest.
+public to wide_size of number: Wide returns Wide
+    if number.high >= 0, return number
+    if number.high < -9223372036854775807 and number.low is 0, return wide_most
+    return wide_negative of number
+
+# What is left after dividing a number without a sign by a small one, and the answer.
+thing Divided
+    answer: Wide
+    rest: UInt64
+
+to divided number: Wide by small: UInt64 returns Divided
+    parts = halves_of number
+    rest: UInt64 = 0
+    for i in 0 to 3
+        value = rest * half + parts[3 - i]
+        parts[3 - i] = value // small
+        rest = value % small
+    return Divided(answer: from_halves parts, rest: rest)
+
+# The answer of a division, without what is left over.
+public to wide_quotient of left: Wide with right: Wide returns Wide
+    is_negative = left.high < 0
+    if right.high < 0, is_negative = not is_negative
+    size = wide_size of left
+    divisor = wide_size of right
+    answer = wide_zero
+    rest = wide_zero
+    for i in 0 to 126
+        rest = wide_sum of rest with rest
+        if has_bit (126 - i) in size, rest = wide_sum of rest with (wide_of 1)
+        answer = wide_sum of answer with answer
+        if not (is_wide_less rest by divisor)
+            rest = wide_difference of rest with divisor
+            answer = wide_sum of answer with (wide_of 1)
+    if is_negative, return wide_negative of answer
+    return answer
+
+to has_bit place: Int in number: Wide returns Bool
+    part = number.low
+    left = place
+    if place > 63
+        part = UInt64 of number.high
+        left = place - 64
+    for i in 1 to left
+        part = part // 2
+    return part % 2 is 1
+
+# The number that these digits stand for. One that is too large is the largest.
+public to wide_from digits: Text returns Wide
+    number = wide_zero
+    limit = divided wide_most by 10
+    for digit in digits
+        if is_wide_less limit.answer by number, return wide_most
+        double = wide_sum of number with number
+        eight = wide_sum of (wide_sum of double with double) with (wide_sum of double with double)
+        value = unicode of digit - 48
+        # This is the only way to go past the last one now.
+        if number is limit.answer and value > Int of limit.rest
+            return wide_most
+        number = wide_sum of (wide_sum of eight with double) with (wide_of value)
+    return number
+
+public to wide_text of number: Wide returns Text
+    if number.high is 0, return "{number.low}"
+    left = wide_size of number
+    parts: List of Text = []
+    while left.high > 0
+        next = divided left by 1000000000
+        add "{next.rest}" to changing parts
+        left = next.answer
+    page = "{left.low}"
+    for i in 1 to count of parts
+        part = copy of parts[count of parts - i]
+        page = "{page}{repeated "0" by (9 - length of part)}{part}"
+    if number.high < 0, return "-{page}"
+    return page
+
+# The number as 64 bits, if it fits.
+public to narrow number: Wide returns Int or nothing
+    if number.high is 0 and number.low <= 9223372036854775807
+        return Int of number.low
+    if number.high is -1 and number.low >= 9223372036854775808
+        return -(Int of (low_most - number.low)) - 1
+    return nothing
+
+test "wide numbers"
+    check wide_text of (wide_from "170141183460469231731687303715884105727") is "170141183460469231731687303715884105727"
+    check wide_from "170141183460469231731687303715884105728" is wide_most
+    check wide_from "99999999999999999999999999999999999999999999999" is wide_most
+    check wide_text of (wide_negative of (wide_from "18446744073709551616")) is "-18446744073709551616"
+    check wide_text of (wide_of -5) is "-5"
+    check wide_of -1 is Wide(high: -1, low: 18446744073709551615)
+    check narrow (wide_of -9223372036854775807) is -9223372036854775807
+    check narrow (wide_from "9223372036854775808") is nothing
+    check narrow (wide_negative of (wide_from "9223372036854775808")) is -9223372036854775808
+
+test "wide math"
+    a = wide_from "123456789012345678901234567890"
+    b = wide_from "987654321"
+    product = wide_product of a with b otherwise fail "It fits."
+    check wide_text of product is "121932631124828532112482853211126352690"
+    check wide_quotient of product with b is a
+    check wide_product of a with a is nothing
+    check wide_text of (wide_difference of b with a) is "-123456789012345678900246913569"
+    check wide_quotient of (wide_of -7) with (wide_of 2) is wide_of -3
+    check wide_text of (wide_power of 64) is "18446744073709551616"
+    check is_wide_less (wide_of -5) by (wide_of -4)
+    check wide_product of (wide_of -3) with (wide_of 4) is wide_of -12

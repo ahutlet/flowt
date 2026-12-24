@@ -116,6 +116,13 @@ public to first_connector of header: Header returns Text or nothing
 public to owns_name header: Header returns Bool
     return (first_connector of header) is nothing
 
+# The same for a name that nothing else can have. What the library brings makes way for
+# the names of a program.
+public to keeps_name header: Header in sources: Sources returns Bool
+    if not (owns_name header), return false
+    if header.span is nothing, return true
+    return not sources.files[header.span.file].is_library
+
 # The name as errors show it. "Int" alone would look like the type.
 public to shown_name of header: Header returns Text
     first = part of header.name from 0 to 0
@@ -1184,5 +1191,5 @@ to check_parameters of file: Int in changing reader: Reader
             has_function = false
             if parameter.written_type is not nothing
                 has_function = parameter.written_type.kind is FunctionType
-            if owns_name reader.headers.list[number] or has_function
+            if keeps_name reader.headers.list[number] in reader.sources or has_function
                 add (name_taken parameter.name at parameter.span) to changing reader.reports

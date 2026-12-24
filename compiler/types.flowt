@@ -1,0 +1,554 @@
+# Every type a program uses. Other stages ask questions about a type by its number, and
+# never list the built-in types themselves.
+
+use text
+use "names.flowt"
+use "tree.flowt"
+use "wide.flowt"
+
+public choice TypeKind
+    WholeKind
+        bits: Int
+        is_signed: Bool
+    DecimalKind
+        bits: Int
+    BoolKind
+    TextKind
+    # A list of this type.
+    ListKind
+        item: Int
+    # Values of the second type, each with a key of the first.
+    MapKind
+        key: Int
+        value: Int
+    SetKind
+        item: Int
+    # Defined by the program.
+    ThingKind
+    # One of several shapes. The fields of all of them are numbered through.
+    ChoiceKind
+    # This type "or nothing".
+    MaybeKind
+        inner: Int
+    # A value of this type in memory of its own. Only a field is kept like this, where a
+    # thing would be inside itself. Programs never see it.
+    ApartKind
+        inner: Int
+    # A type that can be anything, while a function for any type is checked by itself.
+    # Programs that run have none.
+    AnyKind
+        # Whether the function needs to compare it with "<".
+        compares: Bool
+    # Something that belongs to C. A program can only keep it and hand it back.
+    HandleKind
+    # A function, as a value.
+    FunctionKind
+    # What a function without a result returns, and the type of "nothing" before it is
+    # known what is missing.
+    NothingKind
+    # The type of something that already has a mistake in it. It fits everywhere, so one
+    # mistake is reported once.
+    UnknownKind
+
+public thing TypeField
+    name: Text
+    type: Int
+    # The type of the place that leads to its value, if that is apart.
+    apart: Int or nothing = nothing
+
+# How a function is called, and what it gives back.
+public thing Signature
+    parameters: List of SignatureValue
+    result: Int
+    can_fail: Bool
+
+public thing SignatureValue
+    mode: Mode
+    type: Int
+
+# A shape of a choice, with its first field and the one after its last.
+public thing TypeShape
+    name: Text
+    first: Int
+    end: Int
+
+# Which thing of the program a type is made from, and for which types.
+public thing MadeFrom
+    definition: Int
+    types: List of Int
+
+public thing TypeEntry
+    kind: TypeKind
+    name: Text
+    # The name without what it is for: "Stack", and not "Stack of Int".
+    base: Text or nothing = nothing
+    made: MadeFrom or nothing = nothing
+    fields: List of TypeField = []
+    shapes: List of TypeShape = []
+    function: Signature or nothing = nothing
+    # Whether it holds memory that has to be freed.
+    owns: Bool = false
+    # How many lists are inside each other.
+    depth: Int = 0
+
+public thing KeyAndValue
+    key: Int
+    value: Int
+
+public thing Types
+    entries: List of TypeEntry = []
+    # By the type of what is in them.
+    lists: Map of Int to Int = []
+    maybes: Map of Int to Int = []
+    aparts: Map of Int to Int = []
+    sets: Map of Int to Int = []
+    maps: Map of KeyAndValue to Int = []
+    # Things for any type.
+    made: Map of MadeFrom to Int = []
+    functions: Map of Signature to Int = []
+
+# The smallest and the largest value of a type of whole numbers.
+public thing Limits
+    low: Wide
+    high: Wide
+
+# In the order of the names in names.flowt.
+public constant int_type = 0
+public constant float_type = 1
+public constant bool_type = 2
+public constant text_type = 3
+public constant unknown_type = 4
+public constant nothing_type = 5
+public constant handle_type = 14
+
+constant built_in_kinds = [
+    WholeKind(bits: 64, is_signed: true),
+    DecimalKind(bits: 64),
+    BoolKind,
+    TextKind,
+    UnknownKind,
+    NothingKind,
+    WholeKind(bits: 8, is_signed: true),
+    WholeKind(bits: 16, is_signed: true),
+    WholeKind(bits: 32, is_signed: true),
+    WholeKind(bits: 8, is_signed: false),
+    WholeKind(bits: 16, is_signed: false),
+    WholeKind(bits: 32, is_signed: false),
+    WholeKind(bits: 64, is_signed: false),
+    DecimalKind(bits: 32),
+    HandleKind,
+]
+
+public to built_in_types_only returns Types
+    types = Types()
+    for i, name in built_in_types
+        kind = built_in_kinds[i]
+        add TypeEntry(kind: kind, name: copy of name, owns: kind is TextKind) to changing types.entries
+    return types
+
+to add_entry take entry: TypeEntry to changing types: Types returns Int
+    add give entry to changing types.entries
+    return count of types.entries - 1
+
+# Adds a thing whose fields aren't known yet.
+public to add_thing_type name: Text to changing types: Types returns Int
+    return add_entry TypeEntry(kind: ThingKind, name: copy of name) to changing types
+
+# Adds a choice whose fields aren't known yet.
+public to add_choice_type name: Text with take shapes: List of TypeShape to changing types: Types returns Int
+    return add_entry TypeEntry(kind: ChoiceKind, name: copy of name, shapes: give shapes) to changing types
+
+# A type, and whether it is new. Then it has no fields yet.
+public thing NewType
+    type: Int
+    is_new: Bool
+
+# The type of a thing or a choice for these types. What comes after its name is how they
+# are written there.
+public to make_type take key: MadeFrom about base: Text with parts: Text by take shapes: List of TypeShape in changing types: Types returns NewType
+    known = types.made[key]
+    if known is not nothing, return NewType(type: known, is_new: false)
+    kind = ChoiceKind
+    if count of shapes is 0, kind = ThingKind
+    entry = TypeEntry(kind: kind, name: "{base} {parts}", base: copy of base, made: copy of key, shapes: give shapes)
+    type = add_entry give entry to changing types
+    types.made[key] = type
+    return NewType(type: type, is_new: true)
+
+# Adds a type that can be anything, with the name it has in one function.
+public to add_any_type name: Text with compares: Bool to changing types: Types returns Int
+    # It has to be right for types that own memory.
+    return add_entry TypeEntry(kind: AnyKind(compares: compares), name: copy of name, owns: true) to changing types
+
+# The things inside this one must have their fields already, unless they are apart.
+public to set_fields of type: Int to take fields: List of TypeField in changing types: Types
+    owns = false
+    for field in fields
+        if not (copies_freely (kept_type of field) in types), owns = true
+    types.entries[type].owns = owns
+    types.entries[type].fields = give fields
+
+# The type of what is in the thing itself for a field.
+public to kept_type of field: TypeField returns Int
+    return field.apart otherwise field.type
+
+# The type of a list of these items.
+public to list_of item: Int in changing types: Types returns Int
+    known = types.lists[item]
+    if known is not nothing, return known
+    entry = TypeEntry(kind: ListKind(item: item), name: "List of {name_inside item in types}", owns: true, depth: types.entries[item].depth + 1)
+    type = add_entry give entry to changing types
+    types.lists[item] = type
+    return type
+
+# The type of a map from these keys to these values.
+public to map_of key: Int to value: Int in changing types: Types returns Int
+    both = KeyAndValue(key: key, value: value)
+    known = types.maps[both]
+    if known is not nothing, return known
+    # What is found in it may be missing.
+    ignored = maybe_of value in changing types
+    depth = largest of [types.entries[key].depth, types.entries[value].depth]
+    entry = TypeEntry(kind: MapKind(key: key, value: value), name: "Map of {name_inside key in types} to {name_inside value in types}", owns: true, depth: depth + 1)
+    type = add_entry give entry to changing types
+    types.maps[both] = type
+    return type
+
+# The type of a set of these values.
+public to set_of item: Int in changing types: Types returns Int
+    known = types.sets[item]
+    if known is not nothing, return known
+    entry = TypeEntry(kind: SetKind(item: item), name: "Set of {name_inside item in types}", owns: true, depth: types.entries[item].depth + 1)
+    type = add_entry give entry to changing types
+    types.sets[item] = type
+    return type
+
+# The type of a function that is called like this.
+public to function_of take signature: Signature in changing types: Types returns Int
+    known = types.functions[signature]
+    if known is not nothing, return known
+    name = "function"
+    for i, value in signature.parameters
+        word = "with"
+        if i is 0, word = "of"
+        mode = ""
+        if value.mode is Change, mode = "changing "
+        if value.mode is Take, mode = "take "
+        name = "{name} {word} {mode}{name_inside value.type in types}"
+    if signature.result is not nothing_type or signature.can_fail
+        name = "{name} returns {name_of_type signature.result in types}"
+    if signature.can_fail, name = "{name} or fails"
+    type = add_entry TypeEntry(kind: FunctionKind, name: give name, function: copy of signature) to changing types
+    types.functions[signature] = type
+    return type
+
+# This type "or nothing".
+public to maybe_of inner: Int in changing types: Types returns Int
+    kind = types.entries[inner].kind
+    if kind is MaybeKind or kind is UnknownKind, return inner
+    known = types.maybes[inner]
+    if known is not nothing, return known
+    # What it owns follows the type inside, which may not have its fields yet.
+    entry = TypeEntry(kind: MaybeKind(inner: inner), name: "{types.entries[inner].name} or nothing", depth: types.entries[inner].depth)
+    type = add_entry give entry to changing types
+    types.maybes[inner] = type
+    return type
+
+# This type in memory of its own.
+public to apart_of inner: Int in changing types: Types returns Int
+    known = types.aparts[inner]
+    if known is not nothing, return known
+    type = add_entry TypeEntry(kind: ApartKind(inner: inner), name: copy of types.entries[inner].name, owns: true) to changing types
+    types.aparts[inner] = type
+    return type
+
+# Questions about types
+
+public to kind_of type: Int in types: Types returns TypeKind
+    return types.entries[type].kind
+
+public to name_of_type type: Int in types: Types returns Text
+    return copy of types.entries[type].name
+
+# How a function in a value of this type is called.
+public to signature_of type: Int in types: Types returns Signature or nothing
+    return copy of types.entries[type].function
+
+public to made_from type: Int in types: Types returns MadeFrom or nothing
+    return copy of types.entries[type].made
+
+# What finds something in a map or a set: a key, or the value itself.
+public to key_of type: Int in types: Types returns Int or nothing
+    kind = types.entries[type].kind
+    if kind is MapKind, return kind.key
+    if kind is SetKind, return kind.item
+    return nothing
+
+# What a list holds.
+public to item_of type: Int in types: Types returns Int or nothing
+    kind = types.entries[type].kind
+    if kind is ListKind, return kind.item
+    return nothing
+
+# The type of what may be missing, if this is such a type.
+public to inside_of type: Int in types: Types returns Int or nothing
+    kind = types.entries[type].kind
+    if kind is MaybeKind, return kind.inner
+    return nothing
+
+# The type of a value once it is known to be there.
+public to present_type type: Int in types: Types returns Int
+    kind = types.entries[type].kind
+    if kind is MaybeKind, return kind.inner
+    return type
+
+public to is_maybe type: Int in types: Types returns Bool
+    return types.entries[type].kind is MaybeKind
+
+# This type "or nothing", once every type is known.
+public to known_maybe inner: Int in types: Types returns Int
+    if is_maybe inner in types, return inner
+    return types.maybes[inner] otherwise inner
+
+# Whether a value of this type can be a key: anything without maps and sets inside.
+public to can_be_key type: Int in types: Types returns Bool
+    # A thing can have a list of itself, so each is looked at once.
+    waiting = [type]
+    seen: Set of Int = []
+    while count of waiting > 0
+        next = remove at (count of waiting - 1) from changing waiting
+        if next is in seen, continue
+        add next to changing seen
+        kind = types.entries[next].kind
+        if kind is MapKind or kind is SetKind, return false
+        if kind is ListKind
+            add kind.item to changing waiting
+        else if kind is MaybeKind
+            add kind.inner to changing waiting
+        else
+            for field in types.entries[next].fields
+                add field.type to changing waiting
+    return true
+
+# Whether this is only "nothing", or lists of it, which says nothing about what is
+# missing.
+public to is_only_nothing type: Int in types: Types returns Bool
+    kind = types.entries[type].kind
+    if kind is ListKind, return is_only_nothing kind.item in types
+    return kind is NothingKind
+
+# The name of a thing as a program writes it to make one.
+public to base_name type: Int in types: Types returns Text
+    return copy of types.entries[type].base otherwise copy of types.entries[type].name
+
+# The name inside another type, in parentheses if it needs them.
+public to name_inside type: Int in types: Types returns Text
+    kind = types.entries[type].kind
+    if kind is MaybeKind or kind is FunctionKind
+        return "({types.entries[type].name})"
+    return copy of types.entries[type].name
+
+# Whether two values of this type can be compared with "<".
+public to has_order type: Int in types: Types returns Bool
+    if is_number type in types, return true
+    kind = types.entries[type].kind
+    if kind is AnyKind, return kind.compares
+    return kind is TextKind
+
+# The name with "a" or "an" before it.
+public to with_article type: Int in types: Types returns Text
+    kind = types.entries[type].kind
+    if kind is MaybeKind, return "{with_article kind.inner in types} or nothing"
+    if kind is TextKind or kind is NothingKind
+        return copy of types.entries[type].name
+    if kind is UnknownKind, return "something with an error in it"
+    return with_an types.entries[type].name
+
+# What a value is called in a sentence about all values like it.
+public to kind_words type: Int in types: Types returns Text
+    present = present_type type in types
+    holds_itself = false
+    for field in types.entries[present].fields
+        if field.apart is not nothing, holds_itself = true
+    match types.entries[present].kind
+        ListKind, return "lists"
+        MapKind, return "maps"
+        SetKind, return "sets"
+        ThingKind
+            if holds_itself, return "things that hold others like them"
+            return "things that hold text or lists"
+        ChoiceKind
+            if holds_itself, return "choices that hold others like them"
+            return "choices that hold text or lists"
+        AnyKind, return "values of any type"
+        else, return "text"
+
+# The name with a few words for someone who doesn't know it.
+public to described type: Int in types: Types returns Text
+    name = with_article type in types
+    if type is int_type, return "{name} (a whole number)"
+    if type is float_type, return "{name} (a decimal number)"
+    match types.entries[type].kind
+        WholeKind
+            limits = limits_of type in types otherwise return name
+            return "{name} (a whole number from {wide_text of limits.low} to {wide_text of limits.high})"
+        DecimalKind, return "{name} (a small decimal number)"
+        BoolKind, return "{name} (true or false)"
+        HandleKind, return "{name} (something that belongs to C)"
+        MaybeKind, return "{described types.entries[type].kind.inner in types} or nothing"
+        else, return name
+
+# The built-in type with this name. "List" isn't one, because it needs to say what it
+# holds.
+public to built_in_type name: Text returns Int or nothing
+    for i, known in built_in_types
+        if known is name, return i
+    return nothing
+
+# The names of the built-in types that a program can write. The others have no capital
+# letter.
+public to written_type_names returns List of Text
+    names: List of Text = []
+    for name in built_in_types
+        if name >= "A" and name < "a", add copy of name to changing names
+    return names
+
+public to is_whole type: Int in types: Types returns Bool
+    return types.entries[type].kind is WholeKind
+
+public to is_decimal type: Int in types: Types returns Bool
+    return types.entries[type].kind is DecimalKind
+
+public to is_number type: Int in types: Types returns Bool
+    return types.entries[type].kind is WholeKind or types.entries[type].kind is DecimalKind
+
+public to is_signed type: Int in types: Types returns Bool
+    kind = types.entries[type].kind
+    if kind is WholeKind, return kind.is_signed
+    return false
+
+public to bits_of type: Int in types: Types returns Int
+    kind = types.entries[type].kind
+    if kind is WholeKind, return kind.bits
+    if kind is DecimalKind, return kind.bits
+    return 0
+
+# Whether it is one number, a Bool, a function or a handle. Everything else is made of
+# parts.
+public to is_single type: Int in types: Types returns Bool
+    return is_number type in types or types.entries[type].kind is BoolKind or is_pointer type in types
+
+# Whether it is only a place in memory, which can't be shown.
+public to is_pointer type: Int in types: Types returns Bool
+    return types.entries[type].kind is FunctionKind or types.entries[type].kind is HandleKind
+
+# The shape that a field of a choice belongs to.
+public to shape_with field: Int from type: Int in types: Types returns Int or nothing
+    for i, shape in types.entries[type].shapes
+        if field >= shape.first and field < shape.end, return i
+    return nothing
+
+# Whether part of the type can be anything.
+public to is_open type: Int in types: Types returns Bool
+    match types.entries[type].kind
+        AnyKind or UnknownKind, return true
+        ListKind, return is_open types.entries[type].kind.item in types
+        MaybeKind, return is_open types.entries[type].kind.inner in types
+        SetKind, return is_open types.entries[type].kind.item in types
+        MapKind
+            if is_open types.entries[type].kind.key in types, return true
+            return is_open types.entries[type].kind.value in types
+        else
+            if types.entries[type].function is not nothing
+                if is_open types.entries[type].function.result in types
+                    return true
+                for value in types.entries[type].function.parameters
+                    if is_open value.type in types, return true
+            if types.entries[type].made is not nothing
+                for part in types.entries[type].made.types
+                    if is_open part in types, return true
+            return false
+
+# Whether it is a decimal number, or a list of them.
+public to is_decimals type: Int in types: Types returns Bool
+    kind = types.entries[type].kind
+    if kind is ListKind, return is_decimals kind.item in types
+    return kind is DecimalKind
+
+# Whether storing a value again just copies it. Everything else has one owner that frees
+# it.
+public to copies_freely type: Int in types: Types returns Bool
+    return not types.entries[present_type type in types].owns
+
+# Whether two types are the same. An unknown type can turn out to be anything.
+public to is_same_type first: Int with second: Int in types: Types returns Bool
+    if first is second, return true
+    a = types.entries[first].kind
+    b = types.entries[second].kind
+    if a is UnknownKind or b is UnknownKind, return true
+    if a is ListKind and b is ListKind
+        return is_same_type a.item with b.item in types
+    if a is MaybeKind and b is MaybeKind
+        return is_same_type a.inner with b.inner in types
+    if a is SetKind and b is SetKind
+        return is_same_type a.item with b.item in types
+    if a is MapKind and b is MapKind
+        return is_same_type a.key with b.key in types and is_same_type a.value with b.value in types
+    if types.entries[first].function is not nothing and types.entries[second].function is not nothing
+        size = count of types.entries[first].function.parameters
+        if types.entries[first].function.can_fail is not types.entries[second].function.can_fail
+            return false
+        if size is not count of types.entries[second].function.parameters
+            return false
+        if not (is_same_type types.entries[first].function.result with types.entries[second].function.result in types)
+            return false
+        for i in 0 to size - 1
+            mode = types.entries[first].function.parameters[i].mode
+            if mode is not types.entries[second].function.parameters[i].mode
+                return false
+            type = types.entries[first].function.parameters[i].type
+            if not (is_same_type type with types.entries[second].function.parameters[i].type in types)
+                return false
+        return true
+    return false
+
+# Whether a value of one type can go where the other is expected.
+public to accepts holds: Int from value: Int in types: Types returns Bool
+    if is_same_type holds with value in types, return true
+    inner = inside_of holds in types
+    if inner is nothing, return false
+    return value is nothing_type or is_same_type inner with value in types
+
+# Whether part of the type is unknown.
+public to is_unknown_type type: Int in types: Types returns Bool
+    match types.entries[type].kind
+        ListKind, return is_unknown_type types.entries[type].kind.item in types
+        MaybeKind, return is_unknown_type types.entries[type].kind.inner in types
+        SetKind, return is_unknown_type types.entries[type].kind.item in types
+        MapKind
+            if is_unknown_type types.entries[type].kind.key in types
+                return true
+            return is_unknown_type types.entries[type].kind.value in types
+        FunctionKind
+            if types.entries[type].function is nothing, return false
+            if is_unknown_type types.entries[type].function.result in types
+                return true
+            for value in types.entries[type].function.parameters
+                if is_unknown_type value.type in types, return true
+            return false
+        UnknownKind, return true
+        else, return false
+
+# The smallest and largest value of a whole-number type.
+public to limits_of type: Int in types: Types returns Limits or nothing
+    kind = types.entries[type].kind
+    if kind is not WholeKind, return nothing
+    if kind.is_signed
+        half = wide_power of (kind.bits - 1)
+        return Limits(low: wide_negative of half, high: wide_difference of half with (wide_of 1))
+    return Limits(low: wide_zero, high: wide_difference of (wide_power of kind.bits) with (wide_of 1))
+
+# Whether a written whole number fits in a type.
+public to fits_type number: Wide in type: Int with types: Types returns Bool
+    limits = limits_of type in types otherwise return true
+    return not (is_wide_less number by limits.low) and not (is_wide_less limits.high by number)
