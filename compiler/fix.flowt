@@ -10,6 +10,7 @@ use "errors.flowt"
 use "format.flowt"
 use "lexer.flowt"
 use "load.flowt"
+use "names.flowt"
 use "source.flowt"
 
 # A program with more to fix than this needs more than fixes.
@@ -124,9 +125,39 @@ to renamed_page page: Text at span: Span by new: Text returns Text or nothing
         old = "{old}{letters[i]}"
     lexed = tokens_of (copy of letters) in span.file
     places: List of Span = []
+    if names_a_type lexed.tokens about old, return nothing
     is_free = find_names lexed.tokens about old by new to changing places
     if not is_free, return nothing
     return with_letters letters at places by new
+
+# Whether something with this name is a type or a shape here, or nothing gets a value under
+# it. Then a small letter at its start isn't what was meant.
+to names_a_type tokens: List of Token about name: Text returns Bool
+    if is_built_in name, return true
+    is_stored = false
+    is_first = true
+    for i, token in tokens
+        is_start = is_first
+        is_first = token.kind is NewLine or token.kind is Indent or token.kind is Outdent
+        if token.kind is not TypeName, continue
+        if token.kind.name is not name, continue
+        after = i + 1
+        before = i - 1
+        if i > 0
+            if tokens[before].kind is Symbol
+                if tokens[before].kind.symbol is ":", return true
+            if tokens[before].kind is Word
+                if tokens[before].kind.word is in ["returns", "thing", "choice"], return true
+                if tokens[before].kind.word is "for", is_stored = true
+            if tokens[before].kind is Name
+                if tokens[before].kind.name is "any", return true
+        if after < count of tokens
+            if tokens[after].kind is Symbol
+                if tokens[after].kind.symbol is in ["=", ":"], is_stored = true
+                # A line of a "match".
+                if is_start and tokens[after].kind.symbol is ",", return true
+            if is_start and tokens[after].kind is NewLine, return true
+    return not is_stored
 
 to find_names tokens: List of Token about old: Text by new: Text to changing places: List of Span returns Bool
     for token in tokens

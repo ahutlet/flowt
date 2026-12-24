@@ -48,7 +48,7 @@ public thing Lexed
     # The indentation is wrong, so the blocks can't be trusted.
     is_broken: Bool
 
-constant words_of_flowt = [
+public constant words_of_flowt = [
     "if", "else", "for", "while", "break", "continue", "return", "print",
     "and", "or", "not", "is", "true", "false",
     "thing", "public", "returns", "changing", "take", "give",

@@ -166,4 +166,6 @@ public to reserved word: Text at span: Span about what: Text returns Report
 # A value or function named like a type.
 public to capital_letter name: Text at span: Span returns Report
     fixed = small of name
+    if fixed is in words_of_flowt
+        return Report(code: "E0110", span: span, message: "{name} starts with a capital letter, which is for types.", fix: "pick another name: \"{fixed}\" is a word that Flowt keeps for itself.")
     return Report(code: "E0110", span: span, message: "{name} starts with a capital letter, which is for types.", fix: "write {fixed}.", edits: [RenameEdit(span: span, name: copy of fixed)])

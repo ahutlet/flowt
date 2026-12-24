@@ -1,0 +1,13 @@
+use text
+
+print length of "abc"
+
+use lists
+use files
+
+numbers = [3, 1, 2]
+sort changing numbers
+if count of numbers > 2
+    use time
+    print clock of (time_at 0) is not ""
+print numbers

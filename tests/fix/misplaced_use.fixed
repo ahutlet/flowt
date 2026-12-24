@@ -1,0 +1,10 @@
+use lists
+use text
+use time
+
+print length of "abc"
+
+numbers = [3, 1, 2]
+sort changing numbers
+if count of numbers > 2, print clock of (time_at 0) is not ""
+print numbers

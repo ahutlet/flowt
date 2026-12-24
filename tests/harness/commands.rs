@@ -193,17 +193,52 @@ fn fmt_leaves_mistakes_alone() {
 /// Editors send the text that isn't saved yet.
 #[test]
 fn fmt_works_on_the_input() {
-    let mut child = Command::new(flowt_tests::flowt())
-        .args(["fmt", "-"])
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut input = child.stdin.take().unwrap();
-    std::io::Write::write_all(&mut input, "a=\"é\"\n".as_bytes()).unwrap();
-    drop(input);
-    let output = child.wait_with_output().unwrap();
-    assert_eq!(text(&output.stdout), "a = \"é\"\n");
+    let format = |page: &[u8]| {
+        let mut child = Command::new(flowt_tests::flowt())
+            .args(["fmt", "-"])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut input = child.stdin.take().unwrap();
+        std::io::Write::write_all(&mut input, page).unwrap();
+        drop(input);
+        let output = child.wait_with_output().unwrap();
+        (output.status.code(), text(&output.stdout))
+    };
+    assert_eq!(format("a=\"é\"\n".as_bytes()).1, "a = \"é\"\n");
+    // A mark that nobody sees, and lines from Windows.
+    assert_eq!(format(b"\xef\xbb\xbfa=1\n").1, "a = 1\n");
+    let long = b"a=\"\"\"\r\n    b\r\n\"\"\"\r\n";
+    assert_eq!(format(long).1, "a = \"\"\"\n    b\n\"\"\"\n");
+    // What isn't text would be lost.
+    assert_eq!(format(b"a = \"\xff\"\n"), (Some(1), String::new()));
+}
+
+/// Doing it again changes nothing.
+#[test]
+fn fmt_is_done_after_one_time() {
+    let folder = folder("fmt-once");
+    for (before, after) in [
+        (
+            "x = 1\nif x is 1\n\n    print x\n",
+            "x = 1\nif x is 1, print x\n",
+        ),
+        ("x = 5 -3\nprint x -3\n", "x = 5 - 3\nprint x -3\n"),
+        // A mistake stays, for its error to explain.
+        (
+            "x = 1\nif x is 1\n    use time\n",
+            "x = 1\nif x is 1\n    use time\n",
+        ),
+        ("use text\n\nx = 1\n\nuse lists\n", "x = 1\n\nuse lists\n"),
+    ] {
+        fs::write(folder.join("a.flowt"), before).unwrap();
+        flowt(&["fmt", "a.flowt"], &folder);
+        assert_eq!(fs::read_to_string(folder.join("a.flowt")).unwrap(), after);
+        let again = flowt(&["fmt", "--check", "a.flowt"], &folder);
+        assert_eq!(again.status.code(), Some(0), "{after}");
+    }
 }
 
 #[test]
@@ -593,6 +628,39 @@ fn fix_leaves_decisions_to_you() {
         (
             "E0121",
             "thing Farm\n    hay: Int\n    cows: Int\n\nto days_left of changing farm: Farm returns Int\n    farm.hay = farm.hay - farm.cows\n    return farm.hay // farm.cows\n\nfarm = Farm(hay: 30, cows: 5)\ndays = days_left of farm\nprint days\n",
+        ),
+        // A type or a shape keeps its name everywhere, whatever is wrong with one line.
+        (
+            "E0135",
+            "choice Payment\n    Cash(amount: Float)\n    Unpaid\n\nto worth of payment: Payment returns Float\n    match payment\n        Cash, return payment.amount\n        Unpaid, return 0.0\n\npay = Cash(amount: 2.0)\nprint worth of pay\n",
+        ),
+        (
+            "E0135",
+            "choice Payment\n    Cash amount: Float\n    Unpaid\n\nto worth of payment: Payment returns Float\n    match payment\n        Cash, return payment.amount\n        Unpaid, return 0.0\n\npay = Cash(amount: 2.0)\nprint worth of pay\n",
+        ),
+        (
+            "E0135",
+            "choice Payment = Cash or Unpaid\n\nto worth of payment: Payment returns Float\n    match payment\n        Cash, return payment.amount\n        Unpaid, return 0.0\n\npay = Cash(amount: 2.0)\nprint worth of pay\n",
+        ),
+        (
+            "E0127",
+            "thing Payment\n    Cash\n        amount: Float\n    Unpaid\n\nto worth of payment: Payment returns Float\n    match payment\n        Cash, return payment.amount\n        Unpaid, return 0.0\n\npay = Cash(amount: 2.0)\nprint worth of pay\n",
+        ),
+        (
+            "E0110",
+            "choice Tile\n    Wall\n    Floor\n\ntile = Wall\nWall = 3\nprint tile\n",
+        ),
+        (
+            "E0110",
+            "to total of list: List of Int returns Int\n    sum = 0\n    for n in list\n        sum = sum + n\n    return sum\n\nprice = 7.5\nprint total of [Int price, 3]\n",
+        ),
+        (
+            "E0110",
+            "thing Trip\n    From: Text\n\ntrip = Trip(From: \"a\")\nprint trip.From\n",
+        ),
+        (
+            "E0110",
+            "choice Payment\n    Cash\n    Unpaid\n\npay = Cash\nif pay is Gold, print pay\n",
         ),
         // What should happen without the file?
         (

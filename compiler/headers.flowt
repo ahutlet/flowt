@@ -104,6 +104,9 @@ public thing Headers
     foreign_starts: Set of TokenPlace = []
     # The libraries and files with functions in C, and which file says so.
     libraries: List of Named = []
+    # What looks like shapes, in a choice that is written wrongly. Its error says so, and
+    # there is nothing more to say where they are used.
+    broken: Set of Text = []
 
 # Questions about headers
 
@@ -906,6 +909,7 @@ constant choice_form = "write each shape on its own line under it, like \"Cash\"
 to read_choice from start: Int in changing reader: Reader
     add TokenPlace(file: reader.file, token: start) to changing reader.headers.thing_starts
     is_public = reader.place > start
+    errors = count of reader.reports
     found = read_thing_name about "choice" in changing reader otherwise nothing
     has_name = found is not nothing
     line = give found otherwise ThingLine(name: Named(text: "", span: reader.tokens[start].span))
@@ -914,7 +918,7 @@ to read_choice from start: Int in changing reader: Reader
     if reader.tokens[here].kind is NewLine, here = here + 1
     reader.place = here
     if reader.tokens[here].kind is not Indent
-        if has_name
+        if has_name and count of reader.reports is errors
             add Report(code: "E0135", span: line.name.span, message: "{line.name.text} has no shapes: nothing is indented under it.", fix: copy of choice_form) to changing reader.reports
         return
     reader.place = here + 1
@@ -973,7 +977,9 @@ to read_shape_name in changing reader: Reader returns Named or fails
         if name is not "" and next_is_store reader
             note Report(code: "E0135", span: span, message: "{name} is a field, and it isn't under a shape here.", fix: "indent it under the shape that it belongs to.") in changing reader
         else if name is not ""
-            note Report(code: "E0135", span: span, message: "Shapes start with a capital letter, and {name} doesn't.", fix: "write {capital of name}.") in changing reader
+            fixed = capital of name
+            note Report(code: "E0135", span: span, message: "Shapes start with a capital letter, and {name} doesn't.", fix: "write {fixed}.", edits: [WriteEdit(span: span, words: copy of fixed)]) in changing reader
+            return Named(text: give fixed, span: span)
         else if word is not ""
             note (reserved word at span about "a shape") in changing reader
         else
@@ -982,7 +988,7 @@ to read_shape_name in changing reader: Reader returns Named or fails
     reader.place = here + 1
     if is_line_end_here reader, return Named(text: give text, span: span)
     note Report(code: "E0135", span: span_here reader, message: "Only the name of one shape goes on this line.", fix: "write the fields of {text} on their own lines under it, like \"amount: Float\", and other shapes on lines of their own.") in changing reader
-    fail "reported"
+    return Named(text: give text, span: span)
 
 # "of any Item", after the name of a thing.
 to read_any_types about name: Text in changing reader: Reader returns List of AnyName or fails
@@ -1029,7 +1035,10 @@ to read_thing_name about word: Text in changing reader: Reader returns ThingLine
         name = name_at here in reader
         other = word_at here in reader
         if name is not ""
-            note Report(code: "E0110", span: span, message: "{kinds} start with a capital letter, and {name} doesn't.", fix: "write {capital of name}.") in changing reader
+            fixed = capital of name
+            note Report(code: "E0110", span: span, message: "{kinds} start with a capital letter, and {name} doesn't.", fix: "write {fixed}.", edits: [WriteEdit(span: span, words: copy of fixed)]) in changing reader
+            # What comes after it is about this name.
+            return ThingLine(name: Named(text: give fixed, span: span))
         else if other is not ""
             note (reserved other at span about "a {word}") in changing reader
         else
@@ -1041,10 +1050,15 @@ to read_thing_name about word: Text in changing reader: Reader returns ThingLine
         return ThingLine(name: Named(text: give text, span: span), any: give any)
     after = span_here reader
     if is_symbol ":" in reader
-        note Report(code: give code, span: after, message: "This colon doesn't belong here.", fix: "leave it out. Indentation alone marks a block.") in changing reader
+        note Report(code: give code, span: after, message: "This colon doesn't belong here.", fix: "leave it out. Indentation alone marks a block.", edits: [WriteEdit(span: after, words: "")]) in changing reader
     else
         note Report(code: give code, span: after, message: "Only the {word}'s name goes on this line.", fix: "write each {own} on its own line under it, like \"{example}\".") in changing reader
-    fail "reported"
+        # "choice Payment = Cash or Unpaid"
+        while not (is_line_end_here reader)
+            name = type_at reader.place in reader
+            if name is not "", add give name to changing reader.headers.broken
+            reader.place = reader.place + 1
+    return ThingLine(name: Named(text: give text, span: span), any: give any)
 
 to thing_error with message: Text by fix: Text in changing reader: Reader
     note Report(code: "E0127", span: here_or_before reader, message: copy of message, fix: copy of fix) in changing reader
@@ -1098,6 +1112,9 @@ to read_field in changing reader: Reader returns FieldLine or fails
         name = name_at (here + 1) in reader
         if type_name is not "" and name is not ""
             thing_error with "A field's name comes before its type." by "write \"{name}: {type_name}\"." in changing reader
+        else if type_name is not "" and not (is_next_symbol ":" in reader) and not (is_next_symbol "=" in reader)
+            add copy of type_name to changing reader.headers.broken
+            thing_error with "{type_name} looks like a shape, and a thing only has fields." by "write \"choice\" in place of \"thing\" if it is one of several kinds." in changing reader
         else if type_name is not ""
             note (capital_letter type_name at span) in changing reader
         else if (word is "to" or word is "public") and not (is_next_symbol ":" in reader)

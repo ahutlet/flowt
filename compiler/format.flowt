@@ -115,6 +115,10 @@ to ends_value place: Int in cut: Cut returns Bool
 to letters_between start: Int to end: Int in cut: Cut returns Text
     page = ""
     for i in start to end - 1
+        # Windows ends its lines with two letters, and the format with one. In a text of
+        # several lines the first of them doesn't count either.
+        if unicode of cut.letters[i] is 13 and i + 1 < count of cut.letters
+            if cut.letters[i + 1] is "\n", continue
         page = "{page}{cut.letters[i]}"
     return page
 
@@ -312,6 +316,8 @@ to has_space place: Int from first: Int in cut: Cut with is_apart: Bool returns 
     if opens next in cut and ends_value place in cut, return is_apart
     if is_symbol "-" at place in cut
         if place is first, return false
+        # After a number it can only be math.
+        if is_number (place - 1) in cut or closes (place - 1) in cut, return true
         # "keep -3" hands over a number, and "a - 3" is math.
         is_apart_before = (space_after (place - 1) in cut) is not ""
         return ends_value (place - 1) in cut and (is_apart or not is_apart_before)
@@ -321,13 +327,15 @@ to has_space place: Int from first: Int in cut: Cut with is_apart: Bool returns 
 # were made of.
 to remove_unneeded_uses in cut: Cut with sources: Sources from changing found: List of Line returns List of TokenRange
     removed: List of TokenRange = []
+    # One further down is a mistake, and only its error can say what to do with it.
     start = 0
     for line in found
         if line.kind is CodeLine
-            if is_word "use" at line.first in cut, start = line.last + 1
+            if not (is_word "use" at line.first in cut), break
+            start = line.last + 1
     kept: List of Line = []
     for line in found
-        if line.kind is CodeLine and line.last is line.first + 1 and line.comment is nothing
+        if line.kind is CodeLine and line.last < start and line.last is line.first + 1 and line.comment is nothing
             if is_word "use" at line.first in cut
                 number = part_number of (written line.last in cut) in sources
                 if number is not nothing
@@ -389,11 +397,16 @@ to join_ifs in cut: Cut to changing found: List of Line
     while place < count of found
         line = copy of found[place]
         place = place + 1
-        if place < count of found
-            if can_join line at place in found by cut
-                line.page = "{line.page}, {found[place].page}"
-                line.last = found[place].last
-                place = place + 1
+        # An empty line at the start of a block goes.
+        next = place
+        while next < count of found
+            if found[next].kind is not BlankLine, break
+            next = next + 1
+        if next < count of found
+            if can_join line at next in found by cut
+                line.page = "{line.page}, {found[next].page}"
+                line.last = found[next].last
+                place = next + 1
         add give line to changing joined
     found = give joined
 

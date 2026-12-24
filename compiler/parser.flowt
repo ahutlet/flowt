@@ -315,7 +315,13 @@ to read_statement with after_comma_if: Bool in changing reader: Reader returns L
             skip_definition in changing reader
             fail "reported"
         if word is "use"
-            note Report(code: "E0132", span: start, message: "The \"use\" lines come first, so that the top of a program shows what it uses.", fix: "move this line to the top of the file.") in changing reader
+            edits: List of Edit = []
+            part = here + 1
+            # A part of the library comes back at the top when the names in it are missing.
+            if (name_at part in reader) is not "" and is_line_end_at (part + 1) in reader
+                line = Span(file: start.file, start: start.start, end: (span_at part in reader).end)
+                add WriteEdit(span: line, words: "") to changing edits
+            note Report(code: "E0132", span: start, message: "The \"use\" lines come first, so that the top of a program shows what it uses.", fix: "move this line to the top of the file.", edits: give edits) in changing reader
             fail "reported"
         if word is "otherwise"
             note Report(code: "E0130", span: start, message: "This \"otherwise\" has no value before it on the same line.", fix: "put it after a value, or write \"else\" for the rest of an \"if\".") in changing reader
@@ -1971,6 +1977,29 @@ to explain_minus in changing reader: Reader
     reader.place = here
     note give report in changing reader
 
+# The error for a type such as Int where a value should be.
+to built_in_value name: Text in reader: Reader returns Report
+    here = reader.place
+    span = span_here reader
+    next = here + 1
+    message = "{name} is a type, and not a value by itself."
+    if (name_at next in reader) is not "" and (symbol_at (next + 1) in reader) is "="
+        value = name_at next in reader
+        # "Int x = 5"
+        return Report(code: "E0110", span: span, message: give message, fix: "write the name first: \"{value}: {name} = ...\", or only \"{value} = ...\".", edits: [leave_out here in reader])
+    if starts name with "Int" or starts name with "UInt" or starts name with "Float"
+        fix = "write \"{name} of\" before a number, or \"{name} from\" before a text."
+        edits: List of Edit = []
+        if reader.tokens[next].kind is Whole or reader.tokens[next].kind is Decimal
+            end = Span(file: span.file, start: span.end, end: span.end)
+            add WriteEdit(span: end, words: " of") to changing edits
+        return Report(code: "E0110", span: span, message: give message, fix: give fix, edits: give edits)
+    if name is "Text"
+        return Report(code: "E0110", span: span, message: give message, fix: "put the value in a text: \"{{size}}\".")
+    if name is "Bool"
+        return Report(code: "E0110", span: span, message: give message, fix: "write true or false, or a question such as \"x > 5\".")
+    return Report(code: "E0110", span: span, message: give message)
+
 # What to write for a symbol where a value should be.
 to habit_of symbol: Text in reader: Reader returns Text or nothing
     if symbol is "*" and reader.place > 0 and (symbol_at (reader.place - 1) in reader) is "*"
@@ -1996,6 +2025,14 @@ to explain_missing_value in changing reader: Reader
         note Report(code: "E0110", span: span, message: "{name} is written with a small letter in Flowt.", fix: "write {small of name}.", edits: [WriteEdit(span: span, words: small of name)]) in changing reader
     else if name is not "" and is_next_word "from" in reader
         note Report(code: "E0111", span: span, message: "Only a number can be read from a text, and {name} isn't a type of number.", fix: "write it like \"Int from line\".") in changing reader
+    else if name is in reader.headers.broken
+        # The error about its choice says it.
+        return
+    else if name is not "" and is_built_in name
+        note (built_in_value name in reader) in changing reader
+    else if name is not "" and here > 0 and (word_at (here - 1) in reader) is in ["is", "not"] and not (name is in reader.stored)
+        report = type_as_value name at span in reader.headers
+        note (give report otherwise Report(code: "E0110", span: span, message: "There is no shape called {name}.", fix: "write one that the choice has, or a small letter at the start for a value.")) in changing reader
     else if name is not ""
         report = type_as_value name at span in reader.headers
         note (give report otherwise capital_letter name at span) in changing reader

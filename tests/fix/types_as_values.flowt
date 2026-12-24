@@ -1,0 +1,16 @@
+# Types where a value should be, and a choice with small mistakes.
+choice payment:
+    cash
+    Unpaid
+
+to total of list: List of Int returns Int
+    sum = Int 0
+    for n in list
+        sum = sum + n
+    return sum
+
+Float price = 7.5
+Answer = total of [3, Int 4.6]
+print "{Answer} {price}"
+pay = Cash
+if pay is Unpaid, print "not yet"

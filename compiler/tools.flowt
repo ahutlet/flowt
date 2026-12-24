@@ -62,6 +62,13 @@ public to format_files paths: List of Text with library: Text by only_checks: Bo
             while line is not nothing
                 page = "{page}{line}\n"
                 line = next_line
+            # Some editors put a mark there that nobody sees.
+            for letter in part of page from 0 to 0
+                if unicode of letter is 65279, page = rest of page from 1
+            # That is what comes in place of something that isn't text.
+            if "�" is in page
+                complain "The input has something in it that isn't UTF-8 text.\n"
+                return 1
             sources = sources_with page at "input" by library otherwise fail
             result = formatted 0 in sources
             if not (is_fine result at "input" in sources by is_json), return 1
