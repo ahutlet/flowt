@@ -2,6 +2,9 @@
 
 ## Not released yet
 
+- **Programs start much sooner.** What is under every program is built once and kept, so
+  `flowt run` takes about 0.05 seconds for a small program, and took 0.3.
+- `changed_at path` says when somebody last wrote into a file.
 - `use bits` has functions for single bits and for math that goes around, such as
   `shared_bits of a with b`.
 - `use memory` gives a program memory that it looks after itself, only under `unsafe`. A

@@ -77,6 +77,7 @@ Files and folders. A path is a text, such as `"photos/2026/hen.jpg"`.
 | `is_file at path` | Bool | Whether there is a file here. A pipe with a name is none, because reading it would wait for somebody who writes. |
 | `is_folder at path` | Bool | Whether there is a folder here. |
 | `file_size of path` | Int or fails | In bytes. |
+| `changed_at path` | Time or fails | When somebody last wrote into the file. |
 | `copy_file from old to new` | or fails | These two never replace anything. |
 | `move_file from old to new` | or fails |  |
 | `delete_file at path` | or fails | Deletes a file for good. |

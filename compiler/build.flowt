@@ -67,18 +67,11 @@ to build_in folder: Text about page: Text from program: LowProgram at output: Te
     save page to code_path otherwise fail
     runtime_text = runtime_for program about is_library from runtime otherwise fail
     save runtime_text to runtime_path otherwise fail
-    # The tests build hundreds of programs, and keep each runtime for the next one.
-    kept = setting "FLOWT_BUILT_RUNTIMES" otherwise ""
-    if kept is not "" and not is_library
-        settings_words = "-O{speed_number tools.is_quick}{sanitizer_words options.sanitizer}"
-        object = "{kept}/flowt-{number_of "{settings_words}{runtime_text}"}.o"
-        if not (is_file at object)
-            # Another build may be doing the same, so it appears all at once.
-            beside = "{object}-{last_name of folder}"
-            status = run "clang {settings_words} -pthread -c {quoted runtime_path} -o {quoted beside} && mv {quoted beside} {quoted object}"
-            if status is not 0, fail "Flowt couldn't keep its runtime."
-        runtime_path = give object
-    inputs = "{quoted code_path} {quoted runtime_path}"
+    # The runtime is the same for many programs, so it is built once and kept.
+    built_path = copy of runtime_path
+    if not is_library
+        built_path = kept_runtime runtime_text at runtime_path about folder with tools by options otherwise copy of runtime_path
+    inputs = quoted code_path
     if calls_runtime program with "flowt_database_"
         object = sqlite_object from runtime about folder otherwise fail
         inputs = "{inputs} {quoted object}"
@@ -99,14 +92,11 @@ to build_in folder: Text about page: Text from program: LowProgram at output: Te
         words = "{words} {quoted name}"
     words = "{words}{sanitizer_words options.sanitizer}"
     messages = "{folder}/messages"
-    if tools.is_quick
-        status = run "clang -O1 {words} 2> {quoted messages}"
-    else
-        # A clang without the first setting makes a program that is as good, and only a
-        # little slower.
-        status = run "clang {most_speed} -O3 {words} 2> {quoted messages}"
-        if status is not 0
-            status = run "clang -O3 {words} 2> {quoted messages}"
+    status = run_clang "{quoted built_path} {words}" about messages with tools
+    if status is not 0 and built_path is not runtime_path
+        # What was kept may come from another computer that shares its folder with this one.
+        status = run_clang "{quoted runtime_path} {words}" about messages with tools
+        if status is 0, ignored = run "rm -f {quoted built_path}"
     if status is 0, return
     if status is 127
         fail "Flowt needs clang to build programs, and it isn't installed. On Ubuntu and Debian, \"sudo apt install clang\" gets it, and on a Mac \"xcode-select --install\"."
@@ -114,6 +104,45 @@ to build_in folder: Text about page: Text from program: LowProgram at output: Te
     if count of tools.c_files > 0
         fail "clang couldn't build this program together with the C code that it uses.\n{said}"
     fail "clang couldn't build this program. That is a bug in Flowt, not in your code.\n{said}"
+
+to run_clang words: Text about messages: Text with tools: Tools returns Int
+    if tools.is_quick, return run "clang -O1 {words} 2> {quoted messages}"
+    # A clang without the first setting makes a program that is as good, and only a little
+    # slower.
+    status = run "clang {most_speed} -O3 {words} 2> {quoted messages}"
+    if status is 0, return status
+    return run "clang -O3 {words} 2> {quoted messages}"
+
+# Where the runtime is, already built. It fails if there is no place to keep it.
+to kept_runtime page: Text at path: Text about folder: Text with tools: Tools by options: Options returns Text or fails
+    # The tests keep all of them in a place of their own.
+    kept = setting "FLOWT_BUILT_RUNTIMES" otherwise ""
+    clang = ""
+    if kept is ""
+        if options.sanitizer is not Unwatched
+            fail "Only the usual ones are kept."
+        kept = cache_folder
+        clang = clang_mark
+    if kept is "", fail "There is no place for it."
+    settings_words = "-O{speed_number tools.is_quick}{sanitizer_words options.sanitizer}"
+    object = "{kept}/runtime-{number_of "{clang} {settings_words} {page}"}.o"
+    if is_file at object, return object
+    # Another build may be doing the same, so it appears all at once.
+    beside = "{object}-{last_name of folder}"
+    status = run "mkdir -p {quoted kept} 2> /dev/null && clang {settings_words} -pthread -c {quoted path} -o {quoted beside} 2> /dev/null && mv {quoted beside} {quoted object}"
+    if status is not 0
+        ignored = run "rm -f {quoted beside} 2> /dev/null"
+        fail "It couldn't be built or kept."
+    return object
+
+# Something that changes with an update of clang. Asking clang itself would take longer
+# than building a small program.
+to clang_mark returns Text
+    for place in parts of (setting "PATH" otherwise "") by ":"
+        path = "{place}/clang"
+        changed = changed_at path otherwise continue
+        return "{whole_path of path otherwise copy of path} {seconds_at changed}"
+    return ""
 
 to speed_number is_quick: Bool returns Int
     if is_quick, return 1

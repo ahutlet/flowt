@@ -2,6 +2,7 @@
 
 use lists
 use text
+use time
 
 # Where the program itself is, for files that belong to it. With "flowt run" that
 # is the folder of its ".flowt" file, wherever it was started from.
@@ -78,6 +79,11 @@ public to is_folder at path: Text returns Bool
 public to file_size of path: Text returns Int or fails
     found = look_for_file at path with "read" otherwise fail
     return found.size
+
+# When somebody last wrote into the file.
+public to changed_at path: Text returns Time or fails
+    found = look_for_file at path with "read" otherwise fail
+    return time_at found.changed
 
 # These two never replace anything.
 public to copy_file from old: Text to new: Text returns nothing or fails
@@ -291,6 +297,8 @@ thing Found
     size: Int
     rights: Int
     group: Int
+    # In seconds since 1970.
+    changed: Int
     # Whether this program may change it, and nobody else calls it theirs.
     is_ours: Bool
 

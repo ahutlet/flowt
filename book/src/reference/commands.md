@@ -30,7 +30,7 @@ if the program stopped with an error while it ran.
 | Variable | Does |
 |---|---|
 | `FLOWT_THREADS=4` | how many threads a parallel loop uses |
-| `FLOWT_CACHE=folder` | where Flowt keeps SQLite once it is built. Without this it is `~/.cache/flowt` |
+| `FLOWT_CACHE=folder` | where Flowt keeps what it only has to build once, such as SQLite. Without this it is `~/.cache/flowt`, and it can be deleted at any time |
 | `FLOWT_TEST_SECONDS=5` | how long a test can take. Without this it is 60 seconds |
 
 [Editors](/start/editor) has the extensions for Zed, VS Code and others.

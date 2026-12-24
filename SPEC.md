@@ -711,6 +711,7 @@ age = Int from "42" otherwise 0
 | `files in folder`, `folders in folder` | gives the names in a folder, in order, or fails |
 | `is_file at path`, `is_folder at path` | says whether there is one |
 | `file_size of path` | gives its size in bytes, or fails |
+| `changed_at path` | when somebody last wrote into it, as a `Time`, or fails |
 | `copy_file from path to path`, `move_file from path to path` | does that, or fails |
 | `delete_file at path` | deletes a file, or fails |
 | `make_folder at path` | makes a folder and the ones it is in, or fails |

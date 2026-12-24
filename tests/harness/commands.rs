@@ -1066,6 +1066,56 @@ to_folder is a folder, not a file.
     assert_eq!(copy.mode() & 0o777, 0o755);
 }
 
+/// What is under every program is built once and kept. Nothing goes wrong if
+/// that is damaged, or if there is no place for it.
+#[test]
+fn the_runtime_is_built_once() {
+    let folder = folder("runtime_once");
+    let kept = folder.join("kept");
+    fs::write(folder.join("hello.flowt"), "print \"Hello\"\n").unwrap();
+    let start = |cache: &Path| {
+        Command::new(flowt_tests::flowt())
+            .args(["run", "hello.flowt"])
+            .env("FLOWT_CACHE", cache)
+            .env_remove("FLOWT_BUILT_RUNTIMES")
+            .current_dir(&folder)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap()
+    };
+    let finish = |child: std::process::Child| {
+        let output = child.wait_with_output().unwrap();
+        assert_eq!(text(&output.stderr), "");
+        assert_eq!(text(&output.stdout), "Hello\n");
+    };
+    let files = || {
+        let entries = fs::read_dir(&kept).unwrap();
+        let mut paths: Vec<PathBuf> = entries.map(|entry| entry.unwrap().path()).collect();
+        paths.sort();
+        paths
+    };
+    // Three at the same moment, and nothing half done stays.
+    for child in [start(&kept), start(&kept), start(&kept)] {
+        finish(child);
+    }
+    let first = files();
+    assert_eq!(first.len(), 1, "{first:?}");
+    let written = fs::metadata(&first[0]).unwrap().modified().unwrap();
+    finish(start(&kept));
+    assert_eq!(files(), first);
+    let after = fs::metadata(&first[0]).unwrap().modified().unwrap();
+    assert_eq!(after, written, "it was built again");
+    // One that clang can't use goes, and the next program makes a new one.
+    fs::write(&first[0], "not a runtime").unwrap();
+    finish(start(&kept));
+    assert_eq!(files().len(), 0);
+    finish(start(&kept));
+    assert_eq!(files(), first);
+    // A file can't be a folder.
+    finish(start(&folder.join("hello.flowt")));
+}
+
 /// Whoever ends `flowt run` ends the program, and nothing stays behind.
 #[cfg(unix)]
 #[test]

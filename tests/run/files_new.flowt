@@ -1,6 +1,7 @@
 # folder: new
 use files
 use text
+use time
 
 save "one\ntwo\n" to "notes.txt" otherwise fail
 append "three" to "notes.txt" otherwise fail
@@ -12,6 +13,15 @@ print file_size of "notes.txt" otherwise -1
 append "first\n" to "log.txt" otherwise fail
 print contents of "log.txt" otherwise "?"
 save "" to "empty.txt" otherwise fail
+changed = changed_at "empty.txt" otherwise fail
+print (seconds_from changed to now) < 100
+print year_of_missing
+
+to year_of_missing returns Text
+    changed = changed_at "missing.txt" otherwise
+        return copy of problem
+    return "{changed.year}"
+
 print "<{contents of "empty.txt" otherwise "?"}>"
 
 print is_file at "notes.txt"

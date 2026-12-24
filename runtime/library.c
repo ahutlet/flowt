@@ -279,6 +279,7 @@ typedef struct {
     int64_t size;
     int64_t rights;
     int64_t group;
+    int64_t changed;
     bool is_ours;
 } Found;
 
@@ -297,6 +298,7 @@ void flowt_system_look(Found *result, const Text *path, bool follow) {
         result->size = (int64_t)about.st_size;
         result->rights = about.st_mode & 07777;
         result->group = (int64_t)about.st_gid;
+        result->changed = (int64_t)about.st_mtime;
         /* Nobody else owns it, it has no second name, and this program may change it. */
         result->is_ours =
             about.st_uid == geteuid() && about.st_nlink == 1 && access(name, W_OK) == 0;

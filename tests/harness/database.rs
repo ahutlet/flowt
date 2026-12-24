@@ -228,5 +228,7 @@ fn sqlite_is_built_once() {
     assert_eq!(built, 1);
     assert_eq!(finish(start("three")), 0);
     let kept = fs::read_dir(folder.join("kept")).unwrap();
-    assert_eq!(kept.count(), 1);
+    let names = kept.map(|entry| entry.unwrap().file_name().into_string().unwrap());
+    let ours: Vec<String> = names.filter(|name| name.starts_with("sqlite")).collect();
+    assert_eq!(ours.len(), 1, "{ours:?}");
 }
