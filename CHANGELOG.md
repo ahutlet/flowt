@@ -6,6 +6,7 @@
   Flowt, and is the first part of the runtime that is.
 - Sorting is about twice as fast, and shuffling is in Flowt too. Looking for an
   item in a list, and comparing lists, takes up to six times less.
+- `json_of` is a little faster, because the compiler writes it for each type.
 - Tables that are constants are a part of the program itself, so nothing has to make them
   when it starts.
 - **Programs start much sooner.** What is under every program is built once and kept, so

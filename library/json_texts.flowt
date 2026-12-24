@@ -1,0 +1,38 @@
+# A text the way JSON writes it. The runtime and the compiler use this by themselves.
+
+to add_json_text changing line: Text by word: Text
+    line = "{line}\""
+    # What comes before the next letter that can't stay as it is goes in as one piece.
+    start = 0
+    bytes = bytes_of word
+    for i, byte in bytes
+        if byte >= 32 and byte is not 34 and byte is not 92, continue
+        add_piece changing line from word at start to i
+        start = i + 1
+        add_special changing line by byte
+    add_piece changing line from word at start to (count of bytes)
+    line = "{line}\""
+
+# The letters that JSON writes with a backslash. All of them have one byte.
+to add_special changing line: Text by byte: UInt8
+    if byte is 34
+        line = "{line}\\\""
+    else if byte is 92
+        line = "{line}\\\\"
+    else if byte is 10
+        line = "{line}\\n"
+    else if byte is 13
+        line = "{line}\\r"
+    else if byte is 9
+        line = "{line}\\t"
+    else
+        line = "{line}\\u00{hex_digits[byte // 16]}{hex_digits[byte % 16]}"
+
+constant hex_digits = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f"]
+
+to bytes_of word: Text returns List of UInt8
+    foreign flowt_text_bytes
+
+# Adds the bytes from one position up to another one.
+to add_piece changing line: Text from word: Text at start: Int to end: Int
+    foreign flowt_text_add_piece

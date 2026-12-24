@@ -508,6 +508,12 @@ void flowt_text_add_text(Text *text, const Text *added) {
     flowt_text_add_letters(text, added->letters, added->length);
 }
 
+/* The parts of the runtime that are written in Flowt can only use what is in this file,
+ * because every program has it. */
+void flowt_text_add_piece(Text *text, const Text *word, int64_t start, int64_t end) {
+    flowt_text_add_letters(text, word->letters + start, end - start);
+}
+
 void flowt_text_add_whole(Text *text, int64_t value, bool has_sign) {
     char room[WHOLE_ROOM];
     char *start = whole_digits(value, has_sign, room);

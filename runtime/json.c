@@ -52,41 +52,32 @@ struct Description {
     int64_t shape_count;
     const MapKind *kind;
     FreeItem *free;
+    /* Adds a value to a text as JSON. Only for programs that write JSON. */
+    void (*write)(Text *text, const void *value);
 };
 
-/* Writing */
+/* Writing. The compiler writes a function for each type. */
 
-static void write_json(Text *out, const char *value, const Description *is);
-static int64_t shape_of(const char *value, const Description *is);
-static int64_t shape_called(const Text *name, const Description *is);
+/* In library/json_texts.flowt. */
+void flowt_json_text(Text *text, const Text *word);
 
-static void write_letters(Text *out, const char *letters, int64_t length) {
-    flowt_text_add_letters(out, "\"", 1);
-    int64_t start = 0;
-    for (int64_t at = 0; at <= length; at++) {
-        unsigned char letter = at == length ? 0 : (unsigned char)letters[at];
-        if (at < length && letter >= 0x20 && letter != '"' && letter != '\\') {
-            continue;
-        }
-        flowt_text_add_letters(out, letters + start, at - start);
-        start = at + 1;
-        if (at == length) {
-            break;
-        }
-        char written[8];
-        switch (letter) {
-        case '"': add_words(out, "\\\""); break;
-        case '\\': add_words(out, "\\\\"); break;
-        case '\n': add_words(out, "\\n"); break;
-        case '\r': add_words(out, "\\r"); break;
-        case '\t': add_words(out, "\\t"); break;
-        default:
-            snprintf(written, sizeof written, "\\u%04x", letter);
-            add_words(out, written);
-        }
-    }
-    flowt_text_add_letters(out, "\"", 1);
+void flowt_json_write(Text *result, const void *value, int64_t size, const Description *is) {
+    (void)size;
+    flowt_text_start(result);
+    is->write(result, value);
 }
+
+/* The name of an entry in a map is always a text. What isn't one becomes one. */
+void flowt_json_name(Text *text, Text *shown) {
+    if (shown->letters[0] == '"') {
+        flowt_text_add_text(text, shown);
+    } else {
+        flowt_json_text(text, shown);
+    }
+    flowt_text_free(shown);
+}
+
+static int64_t shape_called(const Text *name, const Description *is);
 
 static int64_t whole_in(const char *value, const Description *is) {
     bool has_sign = is->what == IS_WHOLE;
@@ -110,55 +101,6 @@ static int64_t whole_in(const char *value, const Description *is) {
     }
 }
 
-static void write_json_decimal(Text *out, const char *value, const Description *is) {
-    double number;
-    if (is->size == 4) {
-        float small;
-        memcpy(&small, value, sizeof small);
-        number = small;
-    } else {
-        memcpy(&number, value, sizeof number);
-    }
-    if (__builtin_isfinite(number)) {
-        flowt_text_add_decimal(out, number, is->size == 4);
-    } else {
-        /* JSON has no word for these. */
-        add_words(out, "null");
-    }
-}
-
-/* The name of an entry is always a text. */
-static void write_key(Text *out, const char *key, const Description *is) {
-    if (is->what == IS_CHOICE && is->shapes[shape_of(key, is)].fields == 0) {
-        write_json(out, key, is);
-        return;
-    }
-    if (is->what == IS_TEXT) {
-        const Text *text = (const Text *)key;
-        write_letters(out, text->letters, text->length);
-        return;
-    }
-    Text shown;
-    flowt_text_start(&shown);
-    write_json(&shown, key, is);
-    write_letters(out, shown.letters, shown.length);
-    flowt_text_free(&shown);
-}
-
-static void write_fields(Text *out, const char *value, const FieldDescription *fields,
-                         int64_t count) {
-    flowt_text_add_letters(out, "{", 1);
-    for (int64_t at = 0; at < count; at++) {
-        if (at > 0) {
-            add_words(out, ", ");
-        }
-        write_letters(out, fields[at].name, fields[at].length);
-        add_words(out, ": ");
-        write_json(out, value + fields[at].at, fields[at].is);
-    }
-    flowt_text_add_letters(out, "}", 1);
-}
-
 static int64_t shape_of(const char *value, const Description *is) {
     int16_t small;
     int64_t large;
@@ -168,90 +110,6 @@ static int64_t shape_of(const char *value, const Description *is) {
     }
     memcpy(&large, value, sizeof large);
     return large;
-}
-
-static void write_json(Text *out, const char *value, const Description *is) {
-    switch (is->what) {
-    case IS_WHOLE:
-    case IS_POSITIVE:
-        flowt_text_add_whole(out, whole_in(value, is), is->what == IS_WHOLE);
-        break;
-    case IS_DECIMAL: write_json_decimal(out, value, is); break;
-    case IS_BOOL: add_words(out, *(const bool *)value ? "true" : "false"); break;
-    case IS_TEXT: {
-        const Text *text = (const Text *)value;
-        write_letters(out, text->letters, text->length);
-        break;
-    }
-    case IS_LIST: {
-        const List *list = (const List *)value;
-        flowt_check_depth();
-        flowt_text_add_letters(out, "[", 1);
-        for (int64_t at = 0; at < list->count; at++) {
-            if (at > 0) {
-                add_words(out, ", ");
-            }
-            write_json(out, (const char *)list->items + at * is->item->size, is->item);
-        }
-        flowt_text_add_letters(out, "]", 1);
-        break;
-    }
-    case IS_MAP:
-    case IS_SET: {
-        const Map *map = (const Map *)value;
-        bool is_set = is->what == IS_SET;
-        flowt_check_depth();
-        add_words(out, is_set ? "[" : "{");
-        int64_t at = 0;
-        const char *before = "";
-        const char *entry;
-        while ((entry = flowt_map_next(map, &at, is->kind)) != NULL) {
-            add_words(out, before);
-            before = ", ";
-            if (is_set) {
-                write_json(out, entry + is->kind->key_at, is->item);
-            } else {
-                write_key(out, entry + is->kind->key_at, is->item);
-                add_words(out, ": ");
-                write_json(out, entry + is->kind->value_at, is->value);
-            }
-        }
-        add_words(out, is_set ? "]" : "}");
-        break;
-    }
-    case IS_MAYBE:
-        if (*(const bool *)value) {
-            write_json(out, value + is->detail, is->item);
-        } else {
-            add_words(out, "null");
-        }
-        break;
-    case IS_THING: write_fields(out, value, is->fields, is->field_count); break;
-    case IS_CHOICE: {
-        const ShapeDescription *shape = &is->shapes[shape_of(value, is)];
-        if (shape->fields == 0) {
-            write_letters(out, shape->name, shape->length);
-            break;
-        }
-        flowt_text_add_letters(out, "{", 1);
-        write_letters(out, shape->name, shape->length);
-        add_words(out, ": ");
-        write_fields(out, value, is->fields + shape->first_field, shape->fields);
-        flowt_text_add_letters(out, "}", 1);
-        break;
-    }
-    case IS_APART:
-        flowt_check_depth();
-        write_json(out, *(const char *const *)value, is->item);
-        break;
-    default: add_words(out, "null");
-    }
-}
-
-void flowt_json_write(Text *result, const void *value, int64_t size, const Description *is) {
-    (void)size;
-    flowt_text_start(result);
-    write_json(result, (const char *)value, is);
 }
 
 /* Reading */
@@ -922,7 +780,7 @@ static bool no_such_shape(Json *json, const JsonStep *step, Text *name) {
     } else {
         add_words(json->reason, "This can't be ");
     }
-    write_letters(json->reason, name->letters, name->length);
+    flowt_json_text(json->reason, name);
     add_words(json->reason, ".");
     flowt_text_free(name);
     return true;

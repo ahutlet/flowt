@@ -3,6 +3,7 @@
 
 use text
 use "llvm_types.flowt"
+use "steps.flowt"
 use "tree.flowt"
 use "types.flowt"
 
@@ -21,8 +22,10 @@ public choice Action
     Describes
     # Whether a list has an item that is equal to a value.
     Holds
+    # Adds it to a text as JSON.
+    Writes
 
-constant actions = [Copies, Frees, Equals, Shows, Hashes, Orders, Describes, Holds]
+constant actions = [Copies, Frees, Equals, Shows, Hashes, Orders, Describes, Holds, Writes]
 
 # More than there are types in any program.
 constant most_types = 1000000000
@@ -37,6 +40,7 @@ to action_name of what: Action returns Text
         Orders, return "order"
         Describes, return "described"
         Holds, return "has"
+        Writes, return "json"
 
 # Asks for the function that does this to one value of a type.
 public to ask_for what: Action about type: Int in changing writer: Writer
@@ -62,6 +66,10 @@ public to action_call what: Action about type: Int with values: Text in machine:
     match kind
         TextKind
             if what is Equals, return "call i1 @same_text({values})"
+            if what is Writes
+                # The part of the runtime that has this function never gets here.
+                declare "void @flowt_json_text(ptr nocapture, ptr nocapture) nounwind" in changing writer
+                return "call void @flowt_json_text({values})"
             return "call {result} @flowt_text_{name}({values})"
         ListKind
             if what is not Frees and what is not Hashes
@@ -75,8 +83,12 @@ public to action_call what: Action about type: Int with values: Text in machine:
             return "call {result} @flowt_list_{name}({values}, {size_words kind.item in machine}, ptr {for_items})"
         ApartKind
             does = helper what about kind.inner in changing writer
+            if what is Writes, name = "show"
             return "call {result} @flowt_apart_{name}({values}, {size_words kind.inner in machine}, ptr {does})"
         MapKind or SetKind
+            if what is Writes
+                does = helper what about type in changing writer
+                return "call void {does}({values})"
             ask_for Hashes about type in changing writer
             return "call {result} @flowt_map_{name}({values}, ptr {map_words type})"
         else
@@ -271,7 +283,11 @@ to describe type: Int in machine: Machine with changing writer: Writer
         free_words = "ptr {does}"
     field_list = described_list fields about "FieldDescription" at "{me}.fields" in changing writer
     shape_list = described_list shapes about "ShapeDescription" at "{me}.shapes" in changing writer
-    put "{me} = internal constant %Description {{ i64 {what}, {size_words type in machine}, {detail}, {item}, {value}, {field_list}, i64 {count of fields}, {shape_list}, i64 {count of shapes}, {map_kind}, {free_words} }}" to changing writer
+    write_words = "ptr null"
+    if calls_runtime machine.program with "flowt_json_write" or calls_runtime machine.program with "flowt_database_run_with"
+        does = helper Writes about type in changing writer
+        write_words = "ptr {does}"
+    put "{me} = internal constant %Description {{ i64 {what}, {size_words type in machine}, {detail}, {item}, {value}, {field_list}, i64 {count of fields}, {shape_list}, i64 {count of shapes}, {map_kind}, {free_words}, {write_words} }}" to changing writer
 
 to described_list parts: List of Text about what: Text at name: Text in changing writer: Writer returns Text
     if count of parts is 0, return "ptr null"
@@ -311,6 +327,9 @@ to write_helper what: Action about type: Int in machine: Machine with changing w
     kind = kind_of type in machine.types
     name = copy of machine.names[type]
     is_one = is_single type in machine.types
+    if what is Writes and kind is not ListKind and kind is not MaybeKind
+        write_json type in machine with changing writer
+        return
     if kind is ChoiceKind
         write_choice what about type in machine with changing writer
         return
@@ -360,7 +379,7 @@ to write_list_loop what: Action about item: Int in machine: Machine with changin
     is_one = is_single item in machine.types
     is_plain = copies_freely item in machine.types
     list = "%a"
-    if what is Copies or what is Shows, list = "%b"
+    if what is Copies or what is Shows or what is Writes, list = "%b"
     put "  %count.at = getelementptr inbounds %List, ptr {list}, i32 0, i32 1" to changing writer
     put "  %count = load i64, ptr %count.at{header_mark}" to changing writer
     put "  %items = load ptr, ptr {list}{header_mark}" to changing writer
@@ -389,7 +408,7 @@ to write_list_loop what: Action about item: Int in machine: Machine with changin
                 put "  %size = mul i64 %count, {part of (size_words item in machine) from 4 to 1000}" to changing writer
                 put "  call void @llvm.memcpy.p0.p0.i64(ptr %new, ptr %items, i64 %size, i1 false)\n  ret void\n}}" to changing writer
                 return
-        Shows, put "  call void @flowt_text_add_letters(ptr %a, ptr @list_start, i64 1)" to changing writer
+        Shows or Writes, put "  call void @flowt_text_add_letters(ptr %a, ptr @list_start, i64 1)" to changing writer
         Holds
             if is_one, put "  %wanted = load {name}, ptr %b" to changing writer
         else, done = "done"
@@ -398,7 +417,7 @@ to write_list_loop what: Action about item: Int in machine: Machine with changin
         put "  call void @flowt_check_depth()" to changing writer
     start = "begin"
     if what is Copies, start = "fill"
-    if what is Shows or what is Holds
+    if what is Shows or what is Writes or what is Holds
         put "  br label %begin\nbegin:" to changing writer
     put "  br i1 %has_some, label %look, label %done" to changing writer
     put "look:\n  %place = phi i64 [ 0, %{start} ], [ %next, %on ]" to changing writer
@@ -408,10 +427,10 @@ to write_list_loop what: Action about item: Int in machine: Machine with changin
             put "  %y = getelementptr inbounds {name}, ptr %new, i64 %place" to changing writer
             call = action_call Copies about item with "ptr %y, ptr %x" in machine by changing writer
             put "  {call}\n  br label %on\non:" to changing writer
-        Shows
+        Shows or Writes
             put "  %is_first = icmp eq i64 %place, 0\n  br i1 %is_first, label %show, label %between" to changing writer
             put "between:\n  call void @flowt_text_add_letters(ptr %a, ptr @list_comma, i64 2)\n  br label %show\nshow:" to changing writer
-            call = action_call Shows about item with "ptr %a, ptr %x" in machine by changing writer
+            call = action_call what about item with "ptr %a, ptr %x" in machine by changing writer
             put "  {call}\n  br label %on\non:" to changing writer
         else
             other = "%b"
@@ -437,7 +456,7 @@ to write_list_loop what: Action about item: Int in machine: Machine with changin
     match what
         Equals, put "  ret i1 true\ndifferent:\n  ret i1 false\n}}" to changing writer
         Holds, put "  ret i1 false\nfound:\n  ret i1 true\n}}" to changing writer
-        Shows, put "  call void @flowt_text_add_letters(ptr %a, ptr @list_end, i64 1)\n  ret void\n}}" to changing writer
+        Shows or Writes, put "  call void @flowt_text_add_letters(ptr %a, ptr @list_end, i64 1)\n  ret void\n}}" to changing writer
         else, put "  ret void\n}}" to changing writer
 
 # The rest of a helper for a choice. It finds out the shape, and leaves the rest to a helper
@@ -448,7 +467,7 @@ to write_choice what: Action about type: Int in machine: Machine with changing w
     result = result_of what
     # Copying and showing take the value second.
     source = "a"
-    if what is Copies or what is Shows, source = "b"
+    if what is Copies or what is Shows or what is Writes, source = "b"
     put "  %shape = load {tag}, ptr %{source}{number_mark}" to changing writer
     if what is Copies
         put "  store {tag} %shape, ptr %a{number_mark}" to changing writer
@@ -562,9 +581,9 @@ to write_maybe what: Action about type: Int by inner: Int in machine: Machine wi
     # Copying and showing take the value second.
     source = "a"
     values = "ptr %a.inside, ptr %b.inside"
-    if what is Copies or what is Shows, source = "b"
+    if what is Copies or what is Shows or what is Writes, source = "b"
     if what is Frees or what is Hashes, values = "ptr %a.inside"
-    if what is Shows, values = "ptr %a, ptr %b.inside"
+    if what is Shows or what is Writes, values = "ptr %a, ptr %b.inside"
     put "  %there = load i1, ptr %{source}{number_mark}" to changing writer
     if what is Copies
         put "  store i1 %there, ptr %a{number_mark}" to changing writer
@@ -588,9 +607,11 @@ to write_maybe what: Action about type: Int by inner: Int in machine: Machine wi
     match what
         Equals, put "  %equal = {call}\n  ret i1 %equal\nmissing:\n  ret i1 true\n}}" to changing writer
         Hashes, put "  %hash = {call}\n  ret i64 %hash\nmissing:\n  ret i64 1\n}}" to changing writer
-        Shows
-            letters = "@show.{type}.nothing"
-            put "  {call}\n  ret void\nmissing:\n  call void @flowt_text_add_letters(ptr %a, ptr {letters}, i64 7)\n  ret void\n}}\n{letters} = private unnamed_addr constant {letters_constant "nothing"}" to changing writer
+        Shows or Writes
+            word = "nothing"
+            if what is Writes, word = "null"
+            letters = "@{action_name of what}.{type}.nothing"
+            put "  {call}\n  ret void\nmissing:\n  call void @flowt_text_add_letters(ptr %a, ptr {letters}, i64 {length of word})\n  ret void\n}}\n{letters} = private unnamed_addr constant {letters_constant word}" to changing writer
         else, put "  {call}\n  ret void\nmissing:\n  ret void\n}}" to changing writer
 
 # The rest of a helper that adds a number, a Bool or a thing at %b to the text at %a.
@@ -643,3 +664,113 @@ to add_letters shown: Text by number: Text to changing letters: List of Text in 
     name = "@shown.{number}.{count of letters}"
     put "  call void @flowt_text_add_letters(ptr %a, ptr {name}, i64 {size_of_text shown})" to changing writer
     add "{name} = private unnamed_addr constant {letters_constant shown}" to changing letters
+
+# JSON
+
+# The rest of a helper that adds the value at %b to the text at %a as JSON. Lists and values
+# that may be missing are written like the ones that show them.
+to write_json type: Int in machine: Machine with changing writer: Writer
+    kind = kind_of type in machine.types
+    match kind
+        MapKind, write_json_map type about kind.key by kind.value in machine with changing writer
+        SetKind, write_json_map type about kind.item by nothing in machine with changing writer
+        ThingKind
+            letters: List of Text = []
+            write_json_fields "" about type from 0 to (count of machine.types.entries[type].fields) by "}}" with changing letters in machine to changing writer
+            put "  ret void\n}}\n{joined from letters with "\n"}" to changing writer
+        ChoiceKind
+            tag = tag_of type in machine.types
+            cases: List of Text = []
+            for i in 0 to count of machine.types.entries[type].shapes - 1
+                add "{tag} {i}, label %shape{i}" to changing cases
+            put "  %shape = load {tag}, ptr %b{number_mark}" to changing writer
+            put "  switch {tag} %shape, label %done [ {joined from cases with " "} ]" to changing writer
+            letters: List of Text = []
+            for i, shape in machine.types.entries[type].shapes
+                put "shape{i}:" to changing writer
+                if shape.first is shape.end
+                    add_json_letters "\"{shape.name}\"" by "{type}" to changing letters in changing writer
+                else
+                    write_json_fields "{{\"{shape.name}\": " about type from shape.first to shape.end by "}}}}" with changing letters in machine to changing writer
+                put "  br label %done" to changing writer
+            put "done:\n  ret void\n}}\n{joined from letters with "\n"}" to changing writer
+        TextKind or ApartKind
+            call = action_call Writes about type with "ptr %a, ptr %b" in machine by changing writer
+            put "  {call}\n  ret void\n}}" to changing writer
+        WholeKind or BoolKind
+            call = action_call Shows about type with "ptr %a, ptr %b" in machine by changing writer
+            put "  {call}\n  ret void\n}}" to changing writer
+        DecimalKind
+            name = copy of machine.names[type]
+            # JSON has no word for a nan, or for what is infinite.
+            put "  %value = load {name}, ptr %b\n  %rest = fsub {name} %value, %value" to changing writer
+            put "  %has_digits = fcmp oeq {name} %rest, 0.0\n  br i1 %has_digits, label %show, label %missing\nshow:" to changing writer
+            call = action_call Shows about type with "ptr %a, ptr %b" in machine by changing writer
+            put "  {call}\n  ret void\nmissing:" to changing writer
+            write_json_null type in changing writer
+        else, write_json_null type in changing writer
+
+to write_json_null type: Int in changing writer: Writer
+    letters: List of Text = []
+    add_json_letters "null" by "{type}" to changing letters in changing writer
+    put "  ret void\n}}\n{joined from letters with "\n"}" to changing writer
+
+# Fields by their names, between two brackets.
+to write_json_fields start: Text about type: Int from first: Int to end: Int by last: Text with changing letters: List of Text in machine: Machine to changing writer: Writer
+    before = "{start}{{"
+    for i in first to end - 1
+        place = field_place type at i in machine
+        add_json_letters "{before}\"{machine.types.entries[type].fields[i].name}\": " by "{type}" to changing letters in changing writer
+        before = ", "
+        put "  %b{i} = getelementptr inbounds {place.type}, ptr %b, i32 0, i32 {place.place}" to changing writer
+        call = action_call Writes about (kept_type of machine.types.entries[type].fields[i]) with "ptr %a, ptr %b{i}" in machine by changing writer
+        put "  {call}" to changing writer
+    if first is end
+        add_json_letters "{before}{last}" by "{type}" to changing letters in changing writer
+    else
+        add_json_letters last by "{type}" to changing letters in changing writer
+
+to add_json_letters shown: Text by number: Text to changing letters: List of Text in changing writer: Writer
+    name = "@json.{number}.{count of letters}"
+    put "  call void @flowt_text_add_letters(ptr %a, ptr {name}, i64 {size_of_text shown})" to changing writer
+    add "{name} = private unnamed_addr constant {letters_constant shown}" to changing letters
+
+# A map has its values by their keys, and a set is a list.
+to write_json_map type: Int about key: Int by value: Int or nothing in machine: Machine with changing writer: Writer
+    entry = entry_type type in machine
+    start = "["
+    end = "]"
+    if value is not nothing
+        start = "{{"
+        end = "}}"
+    letters: List of Text = []
+    put "start:\n  %position = alloca i64\n  %shown = alloca %Text\n  store i64 0, ptr %position\n  call void @flowt_check_depth()" to changing writer
+    ask_for Hashes about type in changing writer
+    add_json_letters start by "{type}" to changing letters in changing writer
+    put "  %first = call ptr @flowt_map_next(ptr %b, ptr %position, ptr {map_words type})" to changing writer
+    put "  %is_empty = icmp eq ptr %first, null\n  br i1 %is_empty, label %done, label %show" to changing writer
+    put "between:" to changing writer
+    add_json_letters ", " by "{type}" to changing letters in changing writer
+    put "  br label %show\nshow:\n  %entry = phi ptr [ %first, %start ], [ %next, %between ]" to changing writer
+    put "  %key = getelementptr inbounds {entry}, ptr %entry, i32 0, i32 1" to changing writer
+    if value is nothing
+        call = action_call Writes about key with "ptr %a, ptr %key" in machine by changing writer
+        put "  {call}" to changing writer
+    else
+        if key is text_type
+            call = action_call Writes about key with "ptr %a, ptr %key" in machine by changing writer
+            put "  {call}" to changing writer
+        else
+            # The name of an entry is always a text.
+            put "  call void @flowt_text_start(ptr %shown)" to changing writer
+            call = action_call Writes about key with "ptr %shown, ptr %key" in machine by changing writer
+            put "  {call}\n  call void @flowt_json_name(ptr %a, ptr %shown)" to changing writer
+        add_json_letters ": " by "{type}" to changing letters in changing writer
+        kept = known_maybe value in machine.types
+        put "  %value = getelementptr inbounds {entry}, ptr %entry, i32 0, i32 2" to changing writer
+        call = action_call Writes about kept with "ptr %a, ptr %value" in machine by changing writer
+        put "  {call}" to changing writer
+    put "  %next = call ptr @flowt_map_next(ptr %b, ptr %position, ptr {map_words type})" to changing writer
+    put "  %is_last = icmp eq ptr %next, null\n  br i1 %is_last, label %done, label %between\ndone:" to changing writer
+    add_json_letters end by "{type}" to changing letters in changing writer
+    put "  ret void\n}}\n{joined from letters with "\n"}" to changing writer

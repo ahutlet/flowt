@@ -306,7 +306,7 @@ static bool put_value(sqlite3_stmt *query, int place, const char *value, const D
         }
         Text page;
         flowt_text_start(&page);
-        write_json(&page, value, is);
+        is->write(&page, value);
         status = sqlite3_bind_text64(query, place, page.letters, (uint64_t)page.length, SQL_COPY,
                                      SQL_UTF8);
         flowt_text_free(&page);
@@ -520,7 +520,7 @@ static bool read_column(Json *json, sqlite3_stmt *query, int column, char *value
         /* The name of a shape, without quotes. */
         Text name;
         flowt_text_start(&name);
-        write_letters(&name, letters, length);
+        flowt_json_text(&name, &page);
         Json inner = {name.letters, name.letters, name.letters + name.length, 0, json->reason};
         failed = read_value(&inner, value, is, false, step);
         flowt_text_free(&name);

@@ -39,6 +39,10 @@ public thing Loader
     # What an editor has for these files, in place of what is saved.
     unsaved: Map of Text to Text = []
 
+# The parts of the library that the runtime calls. They are built once for every program, so
+# they can only use what is in runtime/flowt.c.
+public constant runtime_parts = ["decimals", "json_texts"]
+
 constant part_names = ["bits", "database", "files", "input", "json", "lists", "memory", "network", "random", "text", "time"]
 
 # The library of Flowt, from the folder that it is in.
@@ -47,7 +51,9 @@ public to new_loader from folder: Text returns Loader or fails
     for name in part_names
         page = contents of "{folder}/{name}.flowt" otherwise fail
         add (new_part of name with page) to changing sources.parts
-    for name in ["numbers", "decimals"]
+    page = contents of "{folder}/numbers.flowt" otherwise fail
+    add (new_part of "numbers" with page) to changing sources.always
+    for name in runtime_parts
         page = contents of "{folder}/{name}.flowt" otherwise fail
         add (new_part of name with page) to changing sources.always
     return Loader(reader: Reader(headers: Headers(), sources: give sources))

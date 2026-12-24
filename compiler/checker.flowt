@@ -238,7 +238,9 @@ public to check_program world: World returns CheckResult
     exports: List of Int = []
     if world.is_library, exports = find_exports with world in changing checker
     make_carers with world in changing checker
-    decimals = library_function "add_decimal" in "decimals" about [text_type, float_type, bool_type, int_type] with world by changing checker
+    for_runtime: Map of Text to Int = []
+    for_runtime["flowt_decimal"] = library_function "add_decimal" in "decimals" about [text_type, float_type, bool_type, int_type] with world by changing checker
+    for_runtime["flowt_json_text"] = library_function "add_json_text" in "json_texts" about [text_type, text_type] with world by changing checker
     called = count of checker.instances
     check_uncalled with world in changing checker
     check_constants_clash with world in changing checker
@@ -246,7 +248,7 @@ public to check_program world: World returns CheckResult
     for instance in checker.instances
         if instance.body is not nothing
             add copy of instance.body to changing functions
-    program = TypedProgram(main: give main, functions: give functions, called: called, constants: give constants, exports: give exports, decimals: decimals)
+    program = TypedProgram(main: give main, functions: give functions, called: called, constants: give constants, exports: give exports, for_runtime: give for_runtime)
     return CheckResult(program: give program, types: give checker.types, errors: give checker.errors)
 
 # A function that the compiler itself needs from the library, for these types.

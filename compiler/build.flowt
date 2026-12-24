@@ -5,6 +5,7 @@ use input
 use text
 use time
 use "llvm_types.flowt"
+use "load.flowt"
 use "runtime_part.flowt"
 use "steps.flowt"
 use "system.flowt"
@@ -137,7 +138,10 @@ to kept_runtime page: Text in kept: Text at path: Text about folder: Text with t
 # Where the part of the runtime is that is written in Flowt, built. Only an update of Flowt
 # or of clang changes it. Without a place to keep it, it is built for this program alone.
 to flowt_part in kept: Text about folder: Text with tools: Tools returns Text or fails
-    source = contents of "{tools.library}/decimals.flowt" otherwise fail
+    source = ""
+    for name in runtime_parts
+        page = contents of "{tools.library}/{name}.flowt" otherwise fail
+        source = "{source}{page}"
     object = "{kept}/flowt-{number_of "{clang_mark} {compiler_mark} {source}"}.o"
     if kept is not "" and is_file at object, return object
     page = runtime_part from tools.library otherwise fail
@@ -280,9 +284,3 @@ public to run_program page: Text from program: LowProgram about source: Text wit
     status = run command
     ignored = run "rm -rf {quoted folder}"
     return status
-
-to folder_of path: Text returns Text
-    pieces = parts of path by "/"
-    remove at (count of pieces - 1) from changing pieces
-    if count of pieces < 2, return "/"
-    return joined from pieces with "/"

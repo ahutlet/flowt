@@ -39,7 +39,9 @@ public thing Purpose
 
 # Checks the program in this file. The loader already has the file.
 public to check_file file: Int from take loader: Loader about purpose: Purpose returns Checked
-    if purpose.is_runtime, ignored = load_part "decimals" in changing loader
+    if purpose.is_runtime
+        for name in runtime_parts
+            ignored = load_part name in changing loader
     program = load_program from file with purpose.is_library in changing loader
     c_files = copy of loader.c_files
     if count of loader.mistakes > 0

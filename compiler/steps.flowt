@@ -20,8 +20,8 @@ public thing LowProgram
     exports: List of Int
     # Whether it gives functions to C, which can call them on any thread.
     gives_functions: Bool = false
-    # The function that shows decimals, which the runtime calls.
-    decimals: Int or nothing = nothing
+    # The functions that the runtime calls, by their names there.
+    for_runtime: Map of Text to Int = []
 
 public thing Stop
     reason: StopReason

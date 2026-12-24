@@ -101,11 +101,8 @@ public to llvm_text machine: Machine returns Text
         declare "void @flowt_c_free(ptr)" in changing writer
         declare "void @flowt_c_text_back(ptr, ptr)" in changing writer
     write_helpers in machine with changing writer
-    if machine.program.decimals is not nothing
-        name = function_name machine.program.decimals in machine
-        small = "i1{extension bool_type in machine.types} %small"
-        put "\ndefine hidden void @flowt_decimal(ptr %text, double %value, i1 zeroext %small, i64 %places) nounwind {{" to changing writer
-        put "  call void {name}(ptr %text, double %value, {small}, i64 %places)\n  ret void\n}}" to changing writer
+    for name, function in machine.program.for_runtime
+        write_for_runtime name about function in machine with changing writer
     declared: List of Text = []
     for function in writer.declared
         add copy of function to changing declared
@@ -122,6 +119,20 @@ to write_message code: Text at name: Text about message: Text by hidden: Text in
     message_text = rendered_without_line code about machine.options.path with message by machine.options.is_json
     put_global "@flowt_{name}_message = {hidden}constant {letters_constant message_text}" to changing writer
     put_global "@flowt_{name}_message_length = {hidden}constant i64 {size_of_text message_text}" to changing writer
+
+# A function of the library under the name that the runtime calls it by.
+to write_for_runtime name: Text about number: Int in machine: Machine with changing writer: Writer
+    function = copy of machine.program.functions[number]
+    values: List of Text = []
+    for i, parameter in function.parameters
+        type = function.slots[parameter.slot].type
+        if is_single type in machine.types and parameter.mode is not Change
+            add "{machine.names[type]}{extension type in machine.types} %a{i}" to changing values
+        else
+            add "ptr %a{i}" to changing values
+    listed = joined from values with ", "
+    put "\ndefine hidden void @{name}({listed}) nounwind {{" to changing writer
+    put "  call void {function_name number in machine}({listed})\n  ret void\n}}" to changing writer
 
 # The function that C calls. It turns text from C into text of Flowt, and back.
 to write_export library: Text about number: Int in machine: Machine with changing writer: Writer
