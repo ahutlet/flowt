@@ -20,6 +20,9 @@
 - **Speed:** a loop over a picture or a board looks once before it starts whether every
   position is in the list, and maps with number keys find a key faster. The benchmark that
   blurs a picture takes a third less time, and the one with a map a quarter less.
+- A part of a tree that is `nothing` takes no memory of its own. A program that makes and
+  counts trees takes about 40% less time.
+- `remove -13 from changing seen` works. The minus was read as "remove minus 13".
 - `\r` in a text is a carriage return.
 
 ## 0.4.0
