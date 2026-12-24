@@ -23,6 +23,10 @@ print "🐔 {uppercase of hen.name}: {price of hen.eggs}"
 
 test "some eggs"
     check price of 2 is 0.9
+
+print """
+    if "long" {price of 3}
+"""
 ]]
 vim.fn.writefile(vim.split(program, "\n"), file)
 vim.cmd.edit(vim.fn.fnameescape(file))
@@ -85,7 +89,8 @@ assert(words:find("What some eggs cost, in dollars.", 1, true), words)
 vim.lsp.buf.format({ async = false, timeout_ms = 5000 })
 assert(text():find("return eggs * 0.45", 1, true), text())
 
--- Colours.
+-- Colours. Without a screen, nothing looks at them again after a change.
+vim.cmd("syntax off | syntax on")
 local function colour(letters)
   at(letters)
   local place = vim.api.nvim_win_get_cursor(0)
@@ -105,6 +110,9 @@ for letters, expected in pairs({
   ["# What"] = "flowtComment",
   ['test "'] = "flowtWord",
   ["check"] = "flowtWord",
+  ['if "long"'] = "flowtText",
+  ["long"] = "flowtText",
+  ["price of 3"] = "flowtFunction",
 }) do
   same(letters .. " " .. colour(letters), letters .. " " .. expected)
 end
@@ -127,6 +135,22 @@ for number = 2, #lines do
   vim.cmd("silent normal! G==")
   same(vim.api.nvim_buf_get_lines(0, 0, -1, false), part)
 end
+
+-- The lines of a long text stay as they are.
+vim.cmd("enew! | setfiletype flowt")
+local long = {
+  "to greet name: Text",
+  '    print """',
+  "        Dear {name},",
+  "          farther in",
+  "",
+  "        if: this isn't code",
+  '    """',
+  "    print 1",
+}
+vim.api.nvim_buf_set_lines(0, 0, -1, false, long)
+vim.cmd("silent normal! gg=G")
+same(vim.api.nvim_buf_get_lines(0, 0, -1, false), long)
 
 vim.fn.delete(folder, "rf")
 print("Everything works in Neovim.")

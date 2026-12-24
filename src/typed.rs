@@ -166,6 +166,9 @@ pub enum StatementKind {
     Return(LeaveId, Option<Expression>),
     /// Ends the function with this text as the reason.
     Fail(LeaveId, Expression),
+    /// `fail` with a sentence of its own, where no function can pass it on. That
+    /// sentence is for the person who runs the program.
+    Finish(LeaveId, Expression),
     /// Ends a test with this text, because something in it isn't true.
     Untrue(LeaveId, Expression),
     /// A call to a function that returns nothing, with any `otherwise`.

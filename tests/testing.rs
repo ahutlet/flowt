@@ -84,7 +84,7 @@ fn tools_get_one_line_for_each() {
     let output = flowt("tests/testing", &["test", "--json", "wrong.flowt"]);
     let shown = shown(&output);
     let lines: Vec<&str> = shown.lines().collect();
-    assert_eq!(lines.len(), 21, "{shown}");
+    assert_eq!(lines.len(), 22, "{shown}");
     assert!(
         lines[0].starts_with("{\"code\":\"E0911\",\"file\":\"wrong.flowt\",\"line\":29,"),
         "{}",
@@ -102,7 +102,9 @@ fn tools_get_one_line_for_each() {
     );
     // This one stops outside of any check.
     assert!(lines[18].contains("\"code\":\"E0910\"") && lines[18].ends_with(",\"test\":\"fail\"}"));
-    assert_eq!(lines[20], "{\"tests\":21,\"failed\":20}");
+    // Its own words are for whoever wrote it, so this one shows its line too.
+    assert!(lines[20].contains("\"line\":97,") && lines[20].ends_with(",\"test\":\"own words\"}"));
+    assert_eq!(lines[21], "{\"tests\":22,\"failed\":21}");
 }
 
 /// A mistake in a test is found before anything runs, also by `flowt run`.

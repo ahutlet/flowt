@@ -35,6 +35,7 @@ pub fn parse(tokens: &[Token], headers: &Headers, sources: &Sources) -> (Program
         parallel: None,
         functions: Vec::new(),
         constants: Vec::new(),
+        usual: Vec::new(),
         in_function: false,
         after_comma: false,
         block_word: None,
@@ -52,6 +53,7 @@ pub fn parse(tokens: &[Token], headers: &Headers, sources: &Sources) -> (Program
     let program = Program {
         functions: parser.functions,
         constants: parser.constants,
+        usual: parser.usual,
         block,
         tests: Block {
             statements: parser.tests,
@@ -80,6 +82,7 @@ struct Parser<'a> {
     parallel: Option<usize>,
     functions: Vec<(FunctionId, Block)>,
     constants: Vec<Constant>,
+    usual: Vec<(Span, Expression)>,
     in_function: bool,
     /// Whether this is the action after the comma of an `if`.
     after_comma: bool,
@@ -327,6 +330,44 @@ impl<'a> Parser<'a> {
         }
     }
 
+    /// Reads the usual values in a thing or a choice, and skips the rest of it.
+    fn usual_values(&mut self) {
+        let start = self.at;
+        self.skip_definition();
+        let end = std::mem::replace(&mut self.at, start);
+        self.skip_line();
+        while self.at < end {
+            if matches!(self.kind(), TokenKind::Indent | TokenKind::Outdent) {
+                self.advance();
+                continue;
+            }
+            let line = self.at;
+            let field = self.span();
+            let is_field = matches!(self.kind(), TokenKind::Name(_))
+                && *self.next_kind() == TokenKind::Symbol(Symbol::Colon);
+            while is_field && !matches!(self.kind(), TokenKind::NewLine | TokenKind::End) {
+                if self.eat_symbol(Symbol::Equal) {
+                    if let Ok(value) = self.usual_value() {
+                        self.usual.push((field, value));
+                    }
+                    break;
+                }
+                self.advance();
+            }
+            // Reading a value to its end goes on to the next line.
+            if self.at == line || self.tokens[self.at - 1].kind != TokenKind::NewLine {
+                self.skip_line();
+            }
+        }
+        self.at = end;
+    }
+
+    fn usual_value(&mut self) -> Result<Expression> {
+        let value = self.expression()?;
+        self.end_of_line()?;
+        Ok(value)
+    }
+
     /// Skips from an `Indent` to just after its `Outdent`.
     fn skip_block(&mut self) {
         let mut depth = 0;
@@ -422,7 +463,10 @@ impl<'a> Parser<'a> {
                 };
                 // The header pass has read it, and explained any mistakes.
                 let result = match self.headers.is_thing_at(self.at) {
-                    true => Ok(None),
+                    true => {
+                        self.usual_values();
+                        return Ok(None);
+                    }
                     false => self.error(
                         Diagnostic::new(
                             Code::E0126,
@@ -2295,12 +2339,7 @@ impl<'a> Parser<'a> {
         };
         let written = match self.headers.thing(&thing.text, self.file) {
             Some(known) if !known.fields.is_empty() => {
-                let fields: Vec<String> = known
-                    .fields
-                    .iter()
-                    .map(|(name, _)| format!("{}: ...", name.text))
-                    .collect();
-                format!("{}({})", thing.text, fields.join(", "))
+                format!("{}({})", thing.text, known.needed(0..known.fields.len()))
             }
             _ => "Reading(temp: 21.5, time: 0)".to_string(),
         };

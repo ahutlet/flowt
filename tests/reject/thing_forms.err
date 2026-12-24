@@ -26,13 +26,8 @@ Fix: write "time: Float".
 E0127 tests/reject/thing_forms.flowt line 21
         size = 5
              ^
-A field only has a type here. It gets its value when the thing is made.
-Fix: write it like "temp: Float".
-E0127 tests/reject/thing_forms.flowt line 22
-        place: Text = "barn"
-                    ^
-A field only has a type here. It gets its value when the thing is made.
-Fix: write it like "temp: Float".
+A field needs its type here too.
+Fix: write it like "size: Int = 5".
 E0127 tests/reject/thing_forms.flowt line 23
         to area
         ^^

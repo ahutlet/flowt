@@ -30,6 +30,8 @@ syntax match flowtWord /\(^\|,\)\s*\zscheck\ze [^=:]/
 syntax match flowtEscape /\\.\|{{\|}}/ contained
 syntax region flowtInsert matchgroup=flowtBrace start=/{{\@!/ end=/}/ contained contains=TOP oneline
 syntax region flowtText start=/"/ end=/"/ contains=flowtEscape,flowtInsert oneline
+syntax region flowtText start=/"""\s*$/ end=/"""/ contains=flowtEscape,flowtInsert
+syntax sync minlines=200
 syntax match flowtComment /#.*/ contains=@Spell
 
 highlight default link flowtWord Keyword

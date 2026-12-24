@@ -70,7 +70,7 @@ fn json_covers_a_reason_with_symbols() {
     );
     assert_eq!(output.status.code(), Some(2));
     let expected = concat!(
-        r#"{"code":"E0910","file":"tests/stop/fail_with_symbols.flowt","line":5,"column":5,"length":11,"#,
+        r#"{"code":"E0910","file":"tests/stop/fail_with_symbols.flowt","line":6,"column":5,"length":11,"#,
         r#""message":"The program stopped: It is 2, {\u0022quoted\u0022}\u000aand on two lines \u005c here.","#,
         r#""fix":null}"#,
         "\n",
@@ -540,6 +540,16 @@ fn fix_writes_what_the_errors_say() {
             "x = 50\nx = x - (2 + 3)  # five\nprint x\n",
         ),
         ("print 5 + \"a\"\n", "print \"{5}a\"\n"),
+        // A constant never changes, so a copy is all that can be meant.
+        (
+            "constant straw = \"straw\"\nconstant days = [\"Mon\"]\n\nthing Hen\n    nest: Text = straw\n    days: List of Text = days\n\nprint Hen()\n",
+            "constant straw = \"straw\"\nconstant days = [\"Mon\"]\n\nthing Hen\n    nest: Text = copy of straw\n    days: List of Text = copy of days\n\nprint Hen()\n",
+        ),
+        // A page that was written for the web, with braces that hold no value.
+        (
+            "title = \"Hens\"\nprint \"\"\"\n    body {\n        margin: 0;\n    }\n    p { color: red; }\n    <h1>{title}</h1>\n    let hens = {\"Bella\": 5};\n\"\"\"\n",
+            "title = \"Hens\"\nprint \"\"\"\n    body {{\n        margin: 0;\n    }}\n    p {{ color: red; }}\n    <h1>{title}</h1>\n    let hens = {{\"Bella\": 5}};\n\"\"\"\n",
+        ),
         (
             "x = 5\nif x > 3:\n    print x\n",
             "x = 5\nif x > 3, print x\n",

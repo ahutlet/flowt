@@ -12,5 +12,5 @@ brackets = [
   { start = "\"", end = "\"", close = true, newline = false, not_in = ["string", "comment"] },
 ]
 # What starts a block has its lines indented under it.
-increase_indent_pattern = '''^\s*((public\s+)?(to|thing|choice)\b.*|(if|else|for|while|match|parallel|unsafe|foreign)\b[^,]*|test\s+".*"|.*\botherwise)\s*(#.*)?$'''
-decrease_indent_pattern = '''^\s*else\b'''
+increase_indent_pattern = '''^\s*((public\s+)?(to|thing|choice)\b.*|(if|else|for|while|match|parallel|unsafe|foreign)\b[^,]*|test\s+".*"|.*\botherwise)\s*(#.*)?$|^\s*[^\s"].*"""\s*$'''
+decrease_indent_pattern = '''^\s*(else\b|""")'''

@@ -1,0 +1,4 @@
+# error: E0104 line 3
+print """
+    Hello"""
+print "x"

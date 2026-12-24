@@ -8,6 +8,7 @@ constant tax = 0.13    # functions see constants, not other outside names
 thing Item
     name: Text
     price: Float
+    count: Int = 1     # a usual value: a new item may leave this out
 
 choice Command         # one of several shapes
     Buy
@@ -26,7 +27,7 @@ print "Total: {total of items with tax with 2 decimals}"
 
 **Form.** 4 spaces, no colon after a line. `if x > 3, print x` holds one action. `else if`, `else`, `while`, `break`, `continue`. `for i in 1 to 10` includes 10. `for x in list`, `for i, x in list`. All names are in small letters, types start with a capital. `return` is only for functions.
 
-**Values.** `x = 5` stores. `is`, `is not`, `<`, `and`, `or`, `not`. Types: `Int Float Bool Text`, `List of Int`, `Map of Text to Int`, `Set of Int`. `/` gives a Float, `//` and `%` whole numbers. `Float of n`, `Int of x`, and `Int from line` for text. Text is joined with `"{a} and {b}"`, never `+`. `{{` and `}}` show braces.
+**Values.** `x = 5` stores. `is`, `is not`, `<`, `and`, `or`, `not`. Types: `Int Float Bool Text`, `List of Int`, `Map of Text to Int`, `Set of Int`. `/` gives a Float, `//` and `%` whole numbers. `Float of n`, `Int of x`, and `Int from line` for text. Text is joined with `"{a} and {b}"`, never `+`. `{{` and `}}` show braces. A text of several lines: `page = """`, then its lines, 4 spaces deeper, then `"""` on a line of its own, as far in as `page`.
 
 **Functions.** After `to`, a name, and a connector before each parameter (the first may go without): `of about to from with in by into at`. A call uses the same words, without commas: `area of 3 by 4`. Math at the end of a call needs ( ): `area of 3 by (n - 1)`. Parameters and `returns` need types. Without parameters, the name alone is the call.
 
@@ -40,7 +41,7 @@ print "Total: {total of items with tax with 2 decimals}"
 
 **Missing.** `found: Text or nothing = nothing`. Check before use: `if x is nothing, return`, or `x otherwise 0`.
 
-**Failing.** A function that `returns Int or fails`, or `returns nothing or fails`, can `fail "why"`. Its caller deals with that right after the call: `n = Int from line otherwise 0`, `otherwise fail`, `otherwise return`, or a block that leaves:
+**Failing.** A function that `returns Int or fails`, or `returns nothing or fails`, can `fail "why"`. At the top level, that ends the program with only this sentence. Its caller deals with that right after the call: `n = Int from line otherwise 0`, `otherwise fail`, `otherwise return`, or a block that leaves:
 
 ```
 n = Int from line otherwise

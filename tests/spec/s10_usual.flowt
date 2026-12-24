@@ -1,0 +1,9 @@
+thing Booking
+    name: Text
+    people: Int = 1
+    wishes: List of Text = []
+    note: Text or nothing = nothing
+
+print Booking(name: "Ola", people: 2)
+
+print Booking(name: "Kim", people: 1, wishes: [], note: nothing) is Booking(name: "Kim")

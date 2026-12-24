@@ -51,7 +51,7 @@ Sorry: 7 can't be halved.
 After `otherwise` comes a value, or a block that ends with `continue`, `break`, `return`
 or `fail`. In the block, `problem` is the reason.
 `otherwise fail` passes it on, and at the top of a program that stops it and shows the
-reason:
+reason. A value of your own goes on instead:
 
 ```flowt
 use files
@@ -66,6 +66,18 @@ print number
 No notes yet.
 -1
 ```
+
+When a program can't go on, it can say so to the person who started it:
+
+```flowt
+use input
+
+if count of arguments is 0
+    fail "Say which file to read, such as: read_eggs eggs.txt"
+```
+
+That sentence is all they see. When something goes wrong that nobody wrote a sentence
+for, Flowt also shows the line in the program.
 
 There are no hidden errors: you see in the code where something can go wrong, and
 what the program does about it.

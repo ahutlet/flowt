@@ -19,9 +19,22 @@
       "match": "#.*$"
     },
     "text": {
-      "name": "string.quoted.double.flowt",
-      "begin": "\"",
-      "end": "\"|$",
+      "patterns": [
+        {
+          "name": "string.quoted.triple.flowt",
+          "begin": "\"\"\"(?=\\s*$)",
+          "end": "\"\"\"",
+          "patterns": [{ "include": "#inside_text" }]
+        },
+        {
+          "name": "string.quoted.double.flowt",
+          "begin": "\"",
+          "end": "\"|$",
+          "patterns": [{ "include": "#inside_text" }]
+        }
+      ]
+    },
+    "inside_text": {
       "patterns": [
         { "name": "constant.character.escape.flowt", "match": "\\\\[nt\"\\\\]|\\{\\{|\\}\\}" },
         {

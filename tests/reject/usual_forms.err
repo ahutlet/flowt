@@ -1,0 +1,23 @@
+E0127 tests/reject/usual_forms.flowt line 8
+        size = 5
+             ^
+A field needs its type here too.
+Fix: write it like "size: Int = 5".
+E0111 tests/reject/usual_forms.flowt line 9
+        empty: Int =
+                   ^
+A value is missing after =.
+E0111 tests/reject/usual_forms.flowt line 10
+        half: Int = 3 +
+                      ^
+A value is missing after +.
+E0111 tests/reject/usual_forms.flowt line 11
+        twice: Int = 3 = 4
+                       ^
+= only stores a value, so it can't be used to compare.
+Fix: write "is" to compare.
+E0111 tests/reject/usual_forms.flowt line 12
+        open: List of Int = [1, 2
+                            ^
+This [ is never closed.
+Fix: add ] where it should end.

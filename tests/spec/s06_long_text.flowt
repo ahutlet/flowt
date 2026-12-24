@@ -1,0 +1,9 @@
+name = "Bella"
+letter = """
+    Dear {name},
+
+    thank you for the "best" eggs:
+      - 5 on Monday
+      - 7 on Tuesday
+"""
+print letter

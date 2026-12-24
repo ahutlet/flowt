@@ -7,7 +7,7 @@ use std::ops::Range;
 pub struct FileId(pub u32);
 
 /// A piece of source code, as byte offsets into one file.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Span {
     pub file: FileId,
     pub start: u32,

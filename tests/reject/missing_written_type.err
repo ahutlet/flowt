@@ -58,11 +58,6 @@ E0131 tests/reject/missing_written_type.flowt line 56
                ^^^^^^^^
 Only a function can fail, so "or fails" goes at the end of its first line.
 Fix: write "returns nothing or fails" there, or the type of what it returns in place of "nothing". A value that may be missing is "or nothing".
-E0127 tests/reject/missing_written_type.flowt line 57
-        z: Int or nothing = 3
-                          ^
-A field only has a type here. It gets its value when the thing is made.
-Fix: write it like "temp: Float".
 E0131 tests/reject/missing_written_type.flowt line 58
         w: (Int or nothing
            ^

@@ -757,7 +757,9 @@ impl<'a> Lowering<'a> {
                 self.end(End::Return(result));
                 self.current = self.new_block();
             }
-            StatementKind::Fail(id, reason) | StatementKind::Untrue(id, reason) => {
+            StatementKind::Fail(id, reason)
+            | StatementKind::Finish(id, reason)
+            | StatementKind::Untrue(id, reason) => {
                 // Only the top level has nobody to tell.
                 let caller = match self.can_fail {
                     true => self.result_slots.last().copied(),
@@ -771,6 +773,7 @@ impl<'a> Lowering<'a> {
                 } else {
                     let why = match statement.kind {
                         StatementKind::Untrue(..) => StopReason::Untrue,
+                        StatementKind::Finish(..) => StopReason::Finished,
                         _ => StopReason::Failed,
                     };
                     let stop = self.stop(why, statement.span);

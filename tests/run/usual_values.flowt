@@ -1,0 +1,79 @@
+use "usual_hens.flowt"
+
+constant tax = 0.13
+constant days = ["Mon", "Tue"]
+constant plain = Hen(name: "from a constant")
+
+thing Point
+    x: Float = 0
+    y: Float = -1.5
+
+thing Everything
+    small: UInt8 = 250
+    part: Float = 1 + tax
+    is_open: Bool = not false
+    title: Text = "{tax with 1 decimal} and {{}}"
+    # Between two of them.
+    numbers: List of Float = [
+        1,
+        2.5,
+    ]
+    days: List of Text = copy of days
+    first_day: Text = copy of days[0]
+    ages: Map of Text to Int = ["Bella": 4]
+    none: Map of Text to Int = []
+    seen: Set of Int = []
+    maybe: Int or nothing = 3
+    gone: Text or nothing = nothing
+    place: Point = Point(y: 2)
+    places: List of Point = [Point(), Point(x: 1)]
+    weather: Weather = Wet()
+    other: Weather = Unknown
+    hen: Hen = Hen(name: "inside")
+
+thing Shelf of any Item
+    items: List of Item = []
+    room: Int = 10
+
+# These names have other values here than where the thing is defined.
+most = 99
+straw = "gold"
+print Hen(name: "Bella")
+print Hen(eggs: most, name: "Rosa")
+print Hen(nest: copy of straw, name: "Ida")
+print plain
+print Everything()
+print Everything() is Everything(small: 250)
+
+# Each one gets values of its own.
+one = Everything()
+two = Everything()
+add 7.0 to changing one.numbers
+one.ages["Bella"] = 5
+one.places[0].x = 8.0
+print "{one.numbers} {two.numbers} {one.ages} {two.ages} {one.places[0]} {two.places[0]}"
+
+shelf: Shelf of Text = Shelf()
+add "a book" to changing shelf.items
+print shelf
+print Shelf(items: [1, 2])
+
+to hens from low: Int to high: Int returns List of Hen
+    made: List of Hen = []
+    for most in low to high
+        add Hen(name: "hen {most}") to changing made
+    return made
+
+print hens from 1 to 3
+print [Sunny(), Sunny(degrees: 3.5), Wet(is_cold: false), Unknown]
+
+to coldest of weather: Weather returns Float
+    match weather
+        Sunny, return weather.degrees
+        else, return 0.0
+
+print coldest of Sunny()
+
+parallel for i in 0 to 3
+    hen = Hen(name: "{i}")
+    if hen.eggs is not 5, print "wrong"

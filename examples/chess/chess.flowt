@@ -61,7 +61,7 @@ to respond to request: Request returns Response
     return plain_page of "There is no page called {path}." with 404
 
 to json_page of answer: Text with status: Int returns Response
-    return Response(status: status, headers: ["Content-Type": "application/json; charset=utf-8"], body: copy of answer, bytes: nothing)
+    return Response(status: status, headers: ["Content-Type": "application/json; charset=utf-8"], body: copy of answer)
 
 # The page itself. Its files are next to this one. A program that was made with
 # "flowt build" can also be started from the folder that has examples/chess in it.

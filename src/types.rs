@@ -495,6 +495,19 @@ impl Types {
         }
     }
 
+    /// What a value is called in a sentence about all values like it.
+    pub fn kind_of(&self, ty: TypeId) -> &'static str {
+        match self.get(self.present(ty)) {
+            Type::List(_) => "lists",
+            Type::Map(..) => "maps",
+            Type::Set(_) => "sets",
+            Type::Thing => "things that hold text or lists",
+            Type::Choice => "choices that hold text or lists",
+            Type::Any { .. } => "values of any type",
+            _ => "text",
+        }
+    }
+
     /// The name with a few words for someone who doesn't know it.
     pub fn described(&self, id: TypeId) -> String {
         let name = self.with_article(id);

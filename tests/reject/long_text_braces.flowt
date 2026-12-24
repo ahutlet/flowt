@@ -1,0 +1,15 @@
+# error: E0107 line 7
+# error: E0107 line 9
+# error: E0107 line 10
+# error: E0106 line 11
+# error: E0107 line 12
+print """
+    p {
+        color: red;
+    }
+    h1 { margin: 0; color: blue }
+    \d+
+    {"name": "Bella"} and {1 + 1}
+    {"Bella"}
+"""
+print 5

@@ -31,16 +31,24 @@ A tab outside text and comments.
 Wrong indentation.
 
 ```text
-E0103 long_line_too_deep.flowt line 3
-            "a", "b"
+E0103 long_text_end_place.flowt line 5
+            """
     ^^^^^^^^
-A line inside brackets is indented 4 spaces deeper than the line that opened the bracket.
+The closing """ lines up with the line that its text starts on.
 Fix: use 4 spaces.
 ```
 
 ### E0104
 
 Text without a closing quote.
+
+```text
+E0104 long_text_not_closed.flowt line 3
+        print """
+              ^^^
+This text has no closing """.
+Fix: write """ on a line of its own below the text, after 4 spaces.
+```
 
 ### E0105
 
@@ -58,16 +66,24 @@ Fix: to show 1 decimal, write "with 1 decimal" instead of ":.1f".
 
 An unknown escape in text.
 
+```text
+E0106 long_text_braces.flowt line 11
+        \d+
+        ^^
+This \ is followed by something that has no meaning. Text can use \n for a new line, \t for a tab, \" for a quote and \\ for a backslash.
+Fix: write \\ to show a backslash.
+```
+
 ### E0107
 
 `{}` used wrongly in text.
 
 ```text
-E0107 misleading_words.flowt line 21
-    print "{1 2}"
-              ^
-Only one value fits between { and }.
-Fix: give each value its own braces: "{a} {b}".
+E0107 long_text_braces.flowt line 9
+        }
+        ^
+This } has no { before it.
+Fix: write }} to show a brace in text.
 ```
 
 ### E0108
@@ -519,10 +535,10 @@ Fix: store a starting value in last before line 2.
 A value of another type than the name holds.
 
 ```text
-E0203 choice_making.flowt line 23
-    d = Cash(amount: "one")
+E0203 usual_wrong.flowt line 46
+    print Late(size: "big")
                      ^^^^^
-amount holds a Float (a decimal number), but this is Text.
+size holds an Int (a whole number), but this is Text.
 ```
 
 ### E0204
@@ -835,11 +851,11 @@ Fix: did you mean time?
 A field left out when making a thing.
 
 ```text
-E0234 choice_making.flowt line 20
-    a = Cash
-        ^^^^
-A Cash needs a value for every field, and this leaves out amount.
-Fix: write "Cash(amount: ...)".
+E0234 usual_wrong.flowt line 44
+    print Cash
+          ^^^^
+Cash has fields, so it is made with parentheses.
+Fix: write "Cash()".
 ```
 
 ### E0235
@@ -1268,6 +1284,30 @@ This can't fail, so there is nothing to check here.
 Fix: leave out "fails", or call a function whose first line says "or fails".
 ```
 
+### E0274
+
+A field whose usual value isn't known before the program runs.
+
+```text
+E0274 usual_wrong.flowt line 21
+        called: Int = double of 2
+                      ^^^^^^^^^^^
+A usual value is known before the program runs, so it can't come from a function.
+Fix: write the value here, or give the field its value where the thing is made.
+```
+
+### E0275
+
+A usual value that needs itself.
+
+```text
+E0275 usual_wrong.flowt line 26
+        parts: List of Wrong = [Wrong()]
+        ^^^^^
+Making this needs the usual value of parts again, so it would never end.
+Fix: give parts another usual value, such as an empty list, or none.
+```
+
 ## Who owns a value
 
 ### E0301
@@ -1514,11 +1554,10 @@ Lists inside each other, too deep to follow.
 The program itself says `fail`.
 
 ```text
-E0910 fail_with_symbols.flowt line 5
-        fail reason
-        ^^^^^^^^^^^
-The program stopped: It is 2, {"quoted"}
-and on two lines \ here.
+E0910 fail_passed_on.flowt line 11
+    print half of 9 by 0 otherwise fail
+                                   ^^^^
+The program stopped: There is nobody to split 9 with.
 ```
 
 ### E0911

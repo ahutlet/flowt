@@ -1,4 +1,4 @@
-# error: E0910 line 4
+# ends: The end.
 # "fail" outside a function stops the program.
 print "before"
 fail "The end."

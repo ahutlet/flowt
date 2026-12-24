@@ -1,0 +1,5 @@
+E0104 tests/reject/long_text_same_line.flowt line 2
+    words = """hello"""
+            ^^^
+After an opening """, the text starts on the next line.
+Fix: move it to a line of its own, 4 spaces deeper than this one, or use one " for a text on one line.

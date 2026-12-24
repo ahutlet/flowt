@@ -1,4 +1,4 @@
-# error: E0910 line 9
+# ends: There is no 1.
 to find of n: Int returns Text or nothing
     if n is 0, return nothing
     return "found {n}"

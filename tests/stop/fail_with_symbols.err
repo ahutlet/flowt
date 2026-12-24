@@ -1,5 +1,0 @@
-E0910 tests/stop/fail_with_symbols.flowt line 5
-        fail reason
-        ^^^^^^^^^^^
-The program stopped: It is 2, {"quoted"}
-and on two lines \ here.

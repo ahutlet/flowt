@@ -192,7 +192,7 @@ Web pages: asking for them, and answering those who ask.
 
 A **`Request`** has `method: Text`, `path: Text`, `query: Map of Text to Text`, `headers: Map of Text to Text`, `body: Text`. 
 
-A **`Response`** has `status: Int`, `headers: Map of Text to Text`, `body: Text`, `bytes: List of UInt8 or nothing`. 
+A **`Response`** has `status: Int = 200`, `headers: Map of Text to Text = []`, `body: Text = ""`, `bytes: List of UInt8 or nothing = nothing`. 
 
 A **`Connection`** has `number: Int`. To another program. Copies of it are still the same connection.
 

@@ -1,0 +1,46 @@
+# error: E0203 line 20
+# error: E0274 line 21
+# error: E0274 line 22
+# error: E0274 line 23
+# error: E0203 line 24
+# error: E0302 line 25
+# error: E0275 line 26
+# error: E0275 line 30
+# error: E0264 line 38
+# error: E0234 line 43
+# error: E0234 line 44
+# error: E0234 line 45
+# error: E0203 line 46
+constant name = "x"
+number = 3
+to double of n: Int returns Int
+    return n * 2
+
+thing Wrong
+    words: Int = "five"
+    called: Int = double of 2
+    stored: Int = number
+    inside: List of Int = [1, double of 3]
+    missing: Int = nothing
+    kept: Text = name
+    parts: List of Wrong = [Wrong()]
+
+thing First
+    needed: Int
+    second: List of Second = [Second()]
+
+thing Second
+    first: List of First = [First(needed: 1)]
+
+thing Late
+    size: Int = late
+
+constant early = Late()
+constant late = 3
+choice Payment
+    Cash
+        amount: Float = 5
+print First()
+print Cash
+print First(second: [])
+print Late(size: "big")

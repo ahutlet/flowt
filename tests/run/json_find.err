@@ -1,4 +1,0 @@
-E0910 tests/run/json_find.flowt line 47
-        fail "the end"
-        ^^^^^^^^^^^^^^
-The program stopped: the end

@@ -1,0 +1,12 @@
+Hen(name: "Bella", eggs: 5, nest: "straw")
+Hen(name: "Rosa", eggs: 99, nest: "straw")
+Hen(name: "Ida", eggs: 5, nest: "gold")
+Hen(name: "from a constant", eggs: 5, nest: "straw")
+Everything(small: 250, part: 1.13, is_open: true, title: "0.1 and {{}}", numbers: [1.0, 2.5], days: ["Mon", "Tue"], first_day: "Mon", ages: ["Bella": 4], none: [], seen: [], maybe: 3, gone: nothing, place: Point(x: 0.0, y: 2.0), places: [Point(x: 0.0, y: -1.5), Point(x: 1.0, y: -1.5)], weather: Wet(inches: 1, is_cold: true), other: Unknown, hen: Hen(name: "inside", eggs: 5, nest: "straw"))
+true
+[1.0, 2.5, 7.0] [1.0, 2.5] ["Bella": 5] ["Bella": 4] Point(x: 8.0, y: -1.5) Point(x: 0.0, y: -1.5)
+Shelf(items: ["a book"], room: 10)
+Shelf(items: [1, 2], room: 10)
+[Hen(name: "hen 1", eggs: 5, nest: "straw"), Hen(name: "hen 2", eggs: 5, nest: "straw"), Hen(name: "hen 3", eggs: 5, nest: "straw")]
+[Sunny(degrees: 21.0), Sunny(degrees: 3.5), Wet(inches: 1, is_cold: false), Unknown]
+21.0

@@ -228,7 +228,8 @@ fn formatting_changes_no_program() {
         let is_plain = !text.contains("# arguments:")
             && !text.contains("# input:")
             && !text.contains("# folder:")
-            && !text.contains("# error:");
+            && !text.contains("# error:")
+            && !text.contains("# ends:");
         if runs && is_plain {
             programs.push((copy, path.with_extension("out")));
         }

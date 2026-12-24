@@ -92,3 +92,7 @@ test "a position"
 
 test "this one is right"
     check half of 8 is 4
+
+test "own words"
+    number = half of 5 otherwise fail "Only even numbers work so far."
+    check number is 2

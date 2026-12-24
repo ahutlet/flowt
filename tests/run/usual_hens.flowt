@@ -1,0 +1,17 @@
+# For usual_values.flowt. These two constants aren't public, but a hen that is
+# made in another file gets them all the same.
+constant most = 5
+constant straw = "straw"
+
+public thing Hen
+    name: Text
+    eggs: Int = most
+    nest: Text = copy of straw
+
+public choice Weather
+    Sunny
+        degrees: Float = 21
+    Wet
+        inches: Int = 1
+        is_cold: Bool = most > 3
+    Unknown

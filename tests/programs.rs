@@ -5,6 +5,7 @@
 //! ```text
 //! # milestone: 3            needs a later milestone, so it must not compile yet
 //! # error: E0201 line 3     must be rejected, or stopped, with exactly these errors
+//! # ends: There is no goat.   must stop with exactly this sentence from the program
 //! # arguments: a b            started with these
 //! # input: Ada                a line of input
 //! # folder: tests/files       runs there, or in an empty one if it says "new"
@@ -37,6 +38,8 @@ struct Program {
     path: PathBuf,
     milestone: u32,
     errors: Vec<String>,
+    /// The lines of the sentence that it ends with.
+    ends: Vec<String>,
     /// What comes after the program's name.
     arguments: Vec<String>,
     input: String,
@@ -77,6 +80,7 @@ fn read_program(path: &Path) -> Program {
         path: path.strip_prefix(root()).unwrap().to_path_buf(),
         milestone: 0,
         errors: Vec::new(),
+        ends: Vec::new(),
         arguments: Vec::new(),
         input: String::new(),
         folder: ".".into(),
@@ -87,6 +91,8 @@ fn read_program(path: &Path) -> Program {
             program.milestone = number.parse().unwrap();
         } else if let Some(error) = line.strip_prefix("# error: ") {
             program.errors.push(error.to_string());
+        } else if let Some(line) = line.strip_prefix("# ends: ") {
+            program.ends.push(line.to_string());
         } else if let Some(arguments) = line.strip_prefix("# arguments: ") {
             program.arguments = arguments.split(' ').map(String::from).collect();
         } else if let Some(line) = line.strip_prefix("# input: ") {
@@ -177,7 +183,7 @@ fn same(what: &str, expected: &str, actual: &str) -> Result<(), String> {
 }
 
 fn check_run(how: &str, program: &Program, output: &Output) -> Result<(), String> {
-    let stops = !program.errors.is_empty();
+    let stops = !program.errors.is_empty() || !program.ends.is_empty();
     let stderr = text(&output.stderr);
     let expected_status = if stops { 2 } else { 0 };
     if output.status.code() != Some(expected_status) {
@@ -191,6 +197,10 @@ fn check_run(how: &str, program: &Program, output: &Output) -> Result<(), String
     same(&format!("{how}: output"), &expected, &text(&output.stdout))?;
     if !stops {
         return same(&format!("{how}: stderr"), "", &stderr);
+    }
+    if !program.ends.is_empty() {
+        let sentence = program.ends.join("\n") + "\n";
+        return same(&format!("{how}: the last sentence"), &sentence, &stderr);
     }
     same(
         &format!("{how}: errors"),

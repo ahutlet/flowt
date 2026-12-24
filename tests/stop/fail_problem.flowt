@@ -1,0 +1,8 @@
+# ends: "4o" isn't a whole number.
+# The reason of another failure, said again.
+words = ["12", "4o"]
+total = 0
+for word in words
+    number = Int from word otherwise fail problem
+    total = total + number
+print total

@@ -73,6 +73,8 @@ pub enum StopReason {
     EmptyList(BuiltIn),
     /// The program itself says `fail`, with a reason.
     Failed,
+    /// The program itself says why, in a sentence for the person who runs it.
+    Finished,
     /// Something in a test isn't true.
     Untrue,
 }

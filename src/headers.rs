@@ -183,9 +183,25 @@ pub struct Thing {
     /// each of them.
     pub any: Vec<(Word, Name)>,
     /// For a choice, the fields of all its shapes, one shape after the other.
-    pub fields: Vec<(Name, TypeName)>,
+    pub fields: Vec<Field>,
     /// Only a choice has these.
     pub shapes: Vec<Shape>,
+}
+
+impl Thing {
+    /// What to write for each of these fields that has no usual value.
+    pub fn needed(&self, fields: Range<usize>) -> String {
+        let needed = self.fields[fields].iter().filter(|field| !field.has_usual);
+        let needed = needed.map(|field| format!("{}: ...", field.name.text));
+        needed.collect::<Vec<_>>().join(", ")
+    }
+}
+
+pub struct Field {
+    pub name: Name,
+    pub written_type: TypeName,
+    /// Whether things can be made without it. The parser reads that value.
+    pub has_usual: bool,
 }
 
 /// A shape of a choice.
@@ -289,11 +305,9 @@ impl Headers {
         };
         if thing.shapes.is_empty() {
             let message = format!("{name} is a kind of thing, and not a value by itself.");
-            let fields: Vec<String> = (thing.fields.iter())
-                .map(|(field, _)| format!("{}: ...", field.text))
-                .collect();
+            let fields = thing.needed(0..thing.fields.len());
             let error = Diagnostic::new(Code::E0110, span, message);
-            return Some(error.fix(format!("make one: \"{name}({})\".", fields.join(", "))));
+            return Some(error.fix(format!("make one: \"{name}({fields})\".")));
         }
         let message = format!("{name} is a choice, and not a value by itself.");
         let shapes: Vec<&str> = thing.shapes.iter().map(|s| &s.name.text[..]).collect();
@@ -1269,8 +1283,8 @@ impl<'a> Reader<'a> {
     }
 
     /// The lines under a thing, up to and including the `Outdent`.
-    fn fields(&mut self) -> Vec<(Name, TypeName)> {
-        let mut fields: Vec<(Name, TypeName)> = Vec::new();
+    fn fields(&mut self) -> Vec<Field> {
+        let mut fields: Vec<Field> = Vec::new();
         let mut depth = 0;
         let mut explained = false;
         loop {
@@ -1300,7 +1314,7 @@ impl<'a> Reader<'a> {
                         let field = self.field();
                         explained = field.is_err();
                         if let Ok(field) = field {
-                            self.check_twice(&fields, &field.0);
+                            self.check_twice(&fields, &field.name);
                             fields.push(field);
                         }
                     }
@@ -1311,9 +1325,9 @@ impl<'a> Reader<'a> {
         }
     }
 
-    fn check_twice(&mut self, fields: &[(Name, TypeName)], name: &Name) {
-        if let Some((first, _)) = fields.iter().find(|(other, _)| other.text == name.text) {
-            let line = self.sources.line(first.span);
+    fn check_twice(&mut self, fields: &[Field], name: &Name) {
+        if let Some(first) = fields.iter().find(|other| other.name.text == name.text) {
+            let line = self.sources.line(first.name.span);
             self.errors.push(
                 Diagnostic::new(
                     Code::E0232,
@@ -1328,8 +1342,8 @@ impl<'a> Reader<'a> {
         }
     }
 
-    /// `temp: Float`
-    fn field(&mut self) -> Result<(Name, TypeName), Reported> {
+    /// `temp: Float`, or `temp: Float = 20`
+    fn field(&mut self) -> Result<Field, Reported> {
         const FORM: &str = "write it like \"temp: Float\".";
         let span = self.span();
         let next = &self.tokens[self.at + 1].kind;
@@ -1354,11 +1368,21 @@ impl<'a> Reader<'a> {
             _ => return self.thing_error("Each line in a thing is one field.", FORM),
         };
         self.at += 1;
-        const NO_VALUE: &str =
-            "A field only has a type here. It gets its value when the thing is made.";
         match self.kind() {
             TokenKind::Symbol(Symbol::Colon) => self.at += 1,
-            TokenKind::Symbol(Symbol::Equal) => return self.thing_error(NO_VALUE, FORM),
+            TokenKind::Symbol(Symbol::Equal) => {
+                let next = self.at + 1;
+                let ty = match &self.tokens[next].kind {
+                    TokenKind::Whole(_) => "Int",
+                    TokenKind::Decimal(_) => "Float",
+                    TokenKind::Text(_) => "Text",
+                    TokenKind::Word(Word::True | Word::False) => "Bool",
+                    _ => return self.thing_error("A field needs its type here too.", FORM),
+                };
+                let value = self.sources.text(self.tokens[next].span);
+                let fix = format!("write it like \"{text}: {ty} = {value}\".");
+                return self.thing_error("A field needs its type here too.", &fix);
+            }
             _ => {
                 let message = format!("{text} needs a colon and then its type.");
                 let fix = format!("write it like \"{text}: Float\".");
@@ -1366,11 +1390,15 @@ impl<'a> Reader<'a> {
             }
         }
         let written_type = self.type_name(Code::E0127, "the colon")?;
-        match self.kind() {
-            TokenKind::NewLine | TokenKind::End => Ok((Name { text, span }, written_type)),
-            TokenKind::Symbol(Symbol::Equal) => self.thing_error(NO_VALUE, FORM),
-            _ => self.thing_error("Each field goes on its own line.", FORM),
+        let has_usual = *self.kind() == TokenKind::Symbol(Symbol::Equal);
+        if !has_usual && !matches!(self.kind(), TokenKind::NewLine | TokenKind::End) {
+            return self.thing_error("Each field goes on its own line.", FORM);
         }
+        Ok(Field {
+            name: Name { text, span },
+            written_type,
+            has_usual,
+        })
     }
 
     fn thing_error<T>(&mut self, message: &str, fix: &str) -> Result<T, Reported> {

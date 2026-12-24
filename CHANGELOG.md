@@ -1,5 +1,15 @@
 # Changes
 
+## 0.4.0
+
+- Texts can go over several lines, between `"""` and `"""`. `flowt fix` mends the braces
+  in a page with styles or scripts that was pasted into one.
+- A field can have a usual value, such as `people: Int = 1`, and a new thing can leave it
+  out. A `Response` has them: `Response(body: "Hello")` is enough.
+- `fail "Say which file to read."` outside a function ends the program with only that
+  sentence. Before, it also showed the code of the error and the line. `otherwise fail`
+  still does, and so does `--json`.
+
 ## 0.3.2
 
 - **Editors:** VS Code and Grok Build (formerly Cursor) now show mistakes while you

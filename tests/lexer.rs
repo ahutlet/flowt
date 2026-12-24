@@ -176,9 +176,41 @@ fn both_lexers_agree() {
 /// have mistakes of every kind.
 #[test]
 fn both_lexers_agree_on_mistakes() {
-    const PIECES: [&str; 28] = [
-        "\"", "{", "}", "{{", "}}", "(", ")", "[", "]", ",", "\n", " ", "    ", "\t", "\\", "#",
-        "//", "+=", "!", "!=", "1e", ".5", "0x", "é", "_", "🐔", "\r\n", "“",
+    const COUNT: usize = 3000;
+    const PIECES: [&str; 33] = [
+        "\"",
+        "{",
+        "}",
+        "{{",
+        "}}",
+        "(",
+        ")",
+        "[",
+        "]",
+        ",",
+        "\n",
+        " ",
+        "    ",
+        "\t",
+        "\\",
+        "#",
+        "//",
+        "+=",
+        "!",
+        "!=",
+        "1e",
+        ".5",
+        "0x",
+        "é",
+        "_",
+        "🐔",
+        "\r\n",
+        "“",
+        "\"\"\"",
+        "\"\"\"\n",
+        "\n\"\"\"\n",
+        "{a: 1;}",
+        ";",
     ];
     let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("damaged");
     fs::create_dir_all(&folder).unwrap();
@@ -190,7 +222,18 @@ fn both_lexers_agree_on_mistakes() {
         (state % below as u64) as usize
     };
     let mut damaged = Vec::new();
-    for (number, (_, text)) in files().iter().cycle().take(3000).enumerate() {
+    let files = files();
+    let long = files.iter().filter(|(_, text)| text.contains("\"\"\"\n"));
+    let mut long = long.cycle();
+    let mut all = files.iter().cycle();
+    for number in 0..COUNT {
+        // Few files have long texts, which have the most rules.
+        let from = if number % 3 == 0 {
+            &mut long as &mut dyn Iterator<Item = _>
+        } else {
+            &mut all
+        };
+        let (_, text) = from.next().expect("there are files");
         let mut letters: Vec<char> = text.chars().collect();
         // Most of the mistakes stop a line, so a short part has as many.
         let start = random(letters.len().max(1));

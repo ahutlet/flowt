@@ -141,6 +141,7 @@ struct Loading {
     headers: Headers,
     functions: Vec<(FunctionId, ast::Block)>,
     constants: Vec<ast::Constant>,
+    usual: Vec<(Span, ast::Expression)>,
     tests: Vec<ast::Statement>,
     mistakes: Vec<Diagnostic>,
     /// The program's own files.
@@ -227,6 +228,7 @@ impl Compiler {
             let program = ast::Program {
                 functions: loading.functions,
                 constants: loading.constants,
+                usual: loading.usual,
                 block,
                 tests: ast::Block {
                     statements: loading.tests,
@@ -343,6 +345,7 @@ impl Compiler {
         loading.mistakes.extend(errors);
         loading.functions.extend(program.functions);
         loading.constants.extend(program.constants);
+        loading.usual.extend(program.usual);
         loading.tests.extend(program.tests.statements);
         program.block
     }
@@ -456,6 +459,7 @@ impl Compiler {
             panic!("the library has a mistake\n{shown}");
         }
         loading.functions.extend(program.functions);
+        loading.usual.extend(program.usual);
         file
     }
 

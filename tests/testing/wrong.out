@@ -20,6 +20,7 @@ wrong.flowt
   FAILED  fail
   FAILED  a position
   passed  this one is right
+  FAILED  own words
 
 wrong.flowt line 27, "decimals"
 E0911 wrong.flowt line 29
@@ -143,4 +144,10 @@ E0906 wrong.flowt line 91
               ^^^^^^^
 This asks for item 1 of a list that holds 1, so the program stopped. The first item is number 0.
 
-20 of 21 tests failed.
+wrong.flowt line 96, "own words"
+E0910 wrong.flowt line 97
+        number = half of 5 otherwise fail "Only even numbers work so far."
+                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+The program stopped: Only even numbers work so far.
+
+21 of 22 tests failed.

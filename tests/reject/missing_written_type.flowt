@@ -10,7 +10,7 @@
 # error: E0131 line 51
 # error: E0131 line 55
 # error: E0131 line 56
-# error: E0127 line 57
+# Line 57 is right.
 # error: E0131 line 58
 # error: E0131 line 59
 # error: E0131 line 60

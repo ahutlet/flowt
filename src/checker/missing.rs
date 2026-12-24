@@ -251,6 +251,8 @@ impl<'a> Checker<'a> {
         span: Span,
         reason: Option<&'a ast::Expression>,
     ) -> StatementKind {
+        // A test shows where it failed instead.
+        let is_for_a_person = reason.is_some() && self.frame.function.is_none() && !self.runs_tests;
         let reason = match reason {
             Some(reason) => self.expression(reason),
             None if self.binding(PROBLEM).is_some() => self.problem(span),
@@ -277,7 +279,10 @@ impl<'a> Checker<'a> {
             self.error(error.fix("write what went wrong in words, between quotes."));
         }
         self.check_can_fail(span);
-        StatementKind::Fail(self.leave(), reason)
+        match is_for_a_person {
+            true => StatementKind::Finish(self.leave(), reason),
+            false => StatementKind::Fail(self.leave(), reason),
+        }
     }
 
     /// A function that fails has to say so in its first line.

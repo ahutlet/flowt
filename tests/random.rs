@@ -2466,10 +2466,12 @@ fn flowt(folder: &Path, arguments: &[&str]) -> Command {
 fn ending(output: &Output) -> (String, String) {
     let out = String::from_utf8_lossy(&output.stdout).into_owned();
     let error = String::from_utf8_lossy(&output.stderr);
-    let mut code = error.split(' ').next().unwrap_or_default().to_string();
-    if let Some((_, reason)) = error.split_once("\nThe program stopped: ") {
-        code += &format!(" {}", reason.strip_suffix('\n').unwrap_or(reason));
-    }
+    let word = error.split(' ').next().unwrap_or_default();
+    let is_code = word.len() == 5 && word.starts_with("E0");
+    let code = match is_code || error.is_empty() {
+        true => word.to_string(),
+        false => format!("ends {}", error.strip_suffix('\n').unwrap_or(&error)),
+    };
     (out, code)
 }
 
@@ -2488,7 +2490,7 @@ fn try_program(seed: u64, folder: &Path, tally: &Mutex<Tally>) -> Result<(), Str
     let expected = match &run {
         Ok(()) => Ok(String::new()),
         Err(Exit::Stop(code)) => Ok(code.to_string()),
-        Err(Exit::Fail(reason)) => Ok(format!("E0910 {reason}")),
+        Err(Exit::Fail(reason)) => Ok(format!("ends {reason}")),
         Err(Exit::Unsound(what)) => Err(what),
         Err(Exit::TooLong) => {
             tally.lock().unwrap().skipped += 1;

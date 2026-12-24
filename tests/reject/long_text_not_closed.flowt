@@ -1,0 +1,6 @@
+# error: E0104 line 3
+to greet name: Text
+    print """
+        Hello {name}
+
+greet "Ola"

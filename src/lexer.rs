@@ -58,6 +58,30 @@ const FOREIGN_SYMBOLS: &[(&str, &str)] = &[
     ),
 ];
 
+/// What a text of several lines starts and ends with.
+const QUOTES: &str = "\"\"\"";
+
+/// The parts of a text that were read so far.
+#[derive(Default)]
+struct Text {
+    pieces: Vec<Piece>,
+    letters: String,
+}
+
+impl Text {
+    fn end_letters(&mut self) {
+        if !self.letters.is_empty() {
+            let letters = std::mem::take(&mut self.letters);
+            self.pieces.push(Piece::Letters(letters));
+        }
+    }
+
+    fn finish(mut self) -> Vec<Piece> {
+        self.end_letters();
+        self.pieces
+    }
+}
+
 /// The error is already reported.
 struct Reported;
 
@@ -550,12 +574,13 @@ impl<'a> Lexer<'a> {
 
     /// A text, starting at its opening quote.
     fn text(&mut self) -> Result<Vec<Piece>> {
+        if self.inserts == 0 && self.rest().starts_with(QUOTES) {
+            return self.long_text();
+        }
         let open = self.at;
         self.at += 1;
-        let mut pieces = Vec::new();
-        let mut letters = String::new();
+        let mut text = Text::default();
         loop {
-            let start = self.at;
             if self.at_line_end() {
                 self.at = open + 1;
                 return self.error(
@@ -567,51 +592,227 @@ impl<'a> Lexer<'a> {
                     .fix("add \" where the text ends. Write \\n for a line break inside it."),
                 );
             }
-            let Some(c) = self.peek() else { continue };
-            self.at += c.len_utf8();
-            match c {
-                '"' => break,
-                '\\' => letters.push(self.escape(start)?),
-                '{' if self.peek() == Some('{') => {
-                    self.at += 1;
-                    letters.push('{');
+            if self.rest().starts_with('"') {
+                self.at += 1;
+                return Ok(text.finish());
+            }
+            if self.inserts > 0 && self.rest().starts_with('}') && !self.rest().starts_with("}}") {
+                self.at = open + 1;
+                return self.error(
+                    Diagnostic::new(
+                        Code::E0104,
+                        self.span(open),
+                        "This text has no closing quote before the }.",
+                    )
+                    .fix("add \" before the }, or write }} to show a brace."),
+                );
+            }
+            self.letter(&mut text)?;
+        }
+    }
+
+    /// The next letter of a text, or the next value in it.
+    fn letter(&mut self, text: &mut Text) -> Result<()> {
+        let start = self.at;
+        let Some(c) = self.peek() else { return Ok(()) };
+        self.at += c.len_utf8();
+        match c {
+            '\\' => text.letters.push(self.escape(start)?),
+            '{' if self.peek() == Some('{') => {
+                self.at += 1;
+                text.letters.push('{');
+            }
+            '}' if self.peek() == Some('}') => {
+                self.at += 1;
+                text.letters.push('}');
+            }
+            '{' => {
+                text.end_letters();
+                text.pieces.push(Piece::Insert(self.insert(start)?));
+            }
+            '}' => {
+                let span = self.span(start);
+                return self.error(
+                    Diagnostic::new(Code::E0107, span, "This } has no { before it.")
+                        .fix("write }} to show a brace in text.")
+                        .insert(span, "}"),
+                );
+            }
+            c => text.letters.push(c),
+        }
+        Ok(())
+    }
+
+    /// A text of several lines, starting at the `"""` that opens it. Its lines
+    /// are 4 spaces deeper than the one it starts on, and the closing `"""` lines
+    /// up with that one.
+    fn long_text(&mut self) -> Result<Vec<Piece>> {
+        let open = self.at;
+        self.at += QUOTES.len();
+        let opening = self.span(open);
+        // Until its end is found, a mistake leaves unclear what belongs to it.
+        self.broken_layout = true;
+        let rest = self.rest().trim_start_matches([' ', '\t']);
+        if !(rest.is_empty() || rest.starts_with('\n') || rest.starts_with("\r\n")) {
+            return self.error(
+                Diagnostic::new(
+                    Code::E0104,
+                    opening,
+                    "After an opening \"\"\", the text starts on the next line.",
+                )
+                .fix("move it to a line of its own, 4 spaces deeper than this one, or use one \" for a text on one line."),
+            );
+        }
+        let width = self.line_width;
+        let mut text = Text::default();
+        let mut is_first = true;
+        let mut works = true;
+        loop {
+            self.skip_line();
+            if self.rest().is_empty() {
+                return self.never_closed(opening, width);
+            }
+            self.at += 1;
+            let start = self.at;
+            while matches!(self.peek(), Some(' ' | '\t')) {
+                self.at += 1;
+            }
+            if self.rest().is_empty() {
+                return self.never_closed(opening, width);
+            }
+            let closes = self.rest().starts_with(QUOTES);
+            let deep = if closes { width } else { width + 4 };
+            let spaces = self.at - start;
+            if !self.at_line_end() {
+                let first = &self.source[start..start + spaces.min(deep)];
+                if first.contains('\t') {
+                    return self.error(tab_indentation(self.span(start)));
                 }
-                '}' if self.peek() == Some('}') => {
-                    self.at += 1;
-                    letters.push('}');
+                if spaces < deep && self.is_never_closed() {
+                    return self.never_closed(opening, width);
                 }
-                '{' => {
-                    if !letters.is_empty() {
-                        pieces.push(Piece::Letters(std::mem::take(&mut letters)));
-                    }
-                    pieces.push(Piece::Insert(self.insert(start)?));
+                if spaces < deep || (closes && spaces > deep) {
+                    let message = match closes {
+                        true => {
+                            "The closing \"\"\" lines up with the line that its text starts on."
+                        }
+                        false => {
+                            "The lines of a long text are 4 spaces deeper than the line it starts on."
+                        }
+                    };
+                    let error = Diagnostic::new(Code::E0103, self.span(start), message);
+                    return self.error(match deep {
+                        0 => error.fix("remove the spaces before it."),
+                        _ => error.fix(format!("use {deep} spaces.")),
+                    });
                 }
-                '}' if self.inserts > 0 => {
-                    self.at = open + 1;
-                    return self.error(
-                        Diagnostic::new(
-                            Code::E0104,
-                            self.span(open),
-                            "This text has no closing quote before the }.",
-                        )
-                        .fix("add \" before the }, or write }} to show a brace."),
-                    );
-                }
-                '}' => {
-                    let span = self.span(start);
-                    return self.error(
-                        Diagnostic::new(Code::E0107, span, "This } has no { before it.")
-                            .fix("write }} to show a brace in text.")
-                            .insert(span, "}"),
-                    );
-                }
-                c => letters.push(c),
+            }
+            if closes {
+                self.at += QUOTES.len();
+                break;
+            }
+            if !std::mem::take(&mut is_first) {
+                text.letters.push('\n');
+            }
+            if !self.at_line_end() {
+                self.at = start + deep;
+                // The lines below can have mistakes of their own to show.
+                works &= self.long_line(&mut text).is_ok();
+            }
+            if self.rest().starts_with(QUOTES) {
+                let start = self.at;
+                self.at += QUOTES.len();
+                return self.error(
+                    Diagnostic::new(
+                        Code::E0104,
+                        self.span(start),
+                        "The closing \"\"\" goes on a line of its own.",
+                    )
+                    .fix("move it to the next line. To show three quotes, write \\\"\"\"."),
+                );
             }
         }
-        if !letters.is_empty() {
-            pieces.push(Piece::Letters(letters));
+        self.broken_layout = false;
+        match works {
+            true => Ok(text.finish()),
+            false => Err(Reported),
         }
-        Ok(pieces)
+    }
+
+    /// One line of a long text, up to its end or to a `"""`.
+    fn long_line(&mut self, text: &mut Text) -> Result<()> {
+        while !self.at_line_end() && !self.rest().starts_with(QUOTES) {
+            // Pages have braces in them that hold no value, such as
+            // `p { color: red; }`.
+            let start = self.at;
+            if let Some(inside) = self.braces_without_value() {
+                let braces = format!("{{{{{inside}}}}}");
+                self.at += inside.len() + 2;
+                let span = self.span(start);
+                return self.error(
+                    Diagnostic::new(Code::E0107, span, "There is no value between these braces.")
+                        .fix("write {{ and }} to show braces in text.")
+                        .edit(Edit::Write(span, braces)),
+                );
+            }
+            self.letter(text)?;
+        }
+        Ok(())
+    }
+
+    /// What is between the braces that start here, if it has something in it
+    /// that no value has outside of its own brackets and texts.
+    fn braces_without_value(&self) -> Option<&'a str> {
+        let inside = self.rest().strip_prefix('{')?;
+        if inside.starts_with('{') {
+            return None;
+        }
+        let mut depth = 0;
+        let mut in_text = false;
+        let mut has_mark = false;
+        let line = inside.lines().next().unwrap_or("");
+        for (at, c) in line.char_indices() {
+            match c {
+                '"' => in_text = !in_text,
+                _ if in_text => {}
+                '(' | '[' => depth += 1,
+                ')' | ']' => depth -= 1,
+                ';' => has_mark = true,
+                // `{price:.2f}` has an error of its own.
+                ':' => has_mark |= depth == 0 && !line[at + 1..].starts_with('.'),
+                '{' => return None,
+                '}' => return has_mark.then(|| &line[..at]),
+                _ => {}
+            }
+        }
+        None
+    }
+
+    /// In a long text, at a line that isn't deep enough: whether the text ends
+    /// nowhere, so that this line isn't meant to be part of it.
+    fn is_never_closed(&self) -> bool {
+        for line in self.rest().lines() {
+            let line = line.trim_matches([' ', '\t', '\r']);
+            if line.starts_with(QUOTES) {
+                return false;
+            }
+            if line.ends_with(QUOTES) {
+                return true;
+            }
+        }
+        true
+    }
+
+    fn never_closed<T>(&mut self, open: Span, width: usize) -> Result<T> {
+        let place = match width {
+            0 => "without spaces before it".to_string(),
+            _ => format!("after {width} spaces"),
+        };
+        self.error(
+            Diagnostic::new(Code::E0104, open, "This text has no closing \"\"\".").fix(format!(
+                "write \"\"\" on a line of its own below the text, {place}."
+            )),
+        )
     }
 
     fn escape(&mut self, start: usize) -> Result<char> {

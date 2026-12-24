@@ -158,6 +158,7 @@ fn each_block(statement: &StatementKind, found: &mut impl FnMut(&Block)) {
         | StatementKind::SetConstant(..)
         | StatementKind::Return(_, None)
         | StatementKind::Fail(..)
+        | StatementKind::Finish(..)
         | StatementKind::Untrue(..)
         | StatementKind::Break(_)
         | StatementKind::Continue(_) => {}
@@ -274,6 +275,7 @@ impl Walk<'_> {
             }
             StatementKind::Return(_, value) => value.iter().for_each(|value| self.value(value)),
             StatementKind::Fail(_, value)
+            | StatementKind::Finish(_, value)
             | StatementKind::Untrue(_, value)
             | StatementKind::Call(value) => self.value(value),
             StatementKind::Break(_) | StatementKind::Continue(_) => {}

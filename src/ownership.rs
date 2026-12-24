@@ -620,7 +620,9 @@ impl<'a> Checker<'a> {
                 }
                 self.leave_function(*id);
             }
-            StatementKind::Fail(id, reason) | StatementKind::Untrue(id, reason) => {
+            StatementKind::Fail(id, reason)
+            | StatementKind::Finish(id, reason)
+            | StatementKind::Untrue(id, reason) => {
                 let outer = std::mem::replace(&mut self.leaving, "fail");
                 self.check_return(reason);
                 self.leaving = outer;
@@ -1115,7 +1117,7 @@ impl<'a> Checker<'a> {
             value.span,
             format!(
                 "Flowt doesn't copy {} unless you ask for it, so {problem}.",
-                self.kind_of(value.ty)
+                self.types.kind_of(value.ty)
             ),
         );
         let (give, copy) = match into {
@@ -1149,19 +1151,6 @@ impl<'a> Checker<'a> {
     /// that has to hear that it isn't. Texts have no parts to change.
     fn is_text(&self, value: &Expression) -> bool {
         self.types.present(value.ty) == Types::TEXT
-    }
-
-    /// What a value is called in a sentence about all values like it.
-    fn kind_of(&self, ty: TypeId) -> &'static str {
-        match self.types.get(self.types.present(ty)) {
-            Type::List(_) => "lists",
-            Type::Map(..) => "maps",
-            Type::Set(_) => "sets",
-            Type::Thing => "things that hold text or lists",
-            Type::Choice => "choices that hold text or lists",
-            Type::Any { .. } => "values of any type",
-            _ => "text",
-        }
     }
 
     /// Whether giving it away is worth suggesting.

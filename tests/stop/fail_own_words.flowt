@@ -1,0 +1,12 @@
+# ends: This program needs a file: There is nothing called "goats.txt".
+# A sentence of the program's own is all that a person sees.
+use files
+
+to first_line of path: Text returns Text or fails
+    page = contents of path otherwise fail "There is nothing called \"{path}\"."
+    return page
+
+print "before"
+page = first_line of "goats.txt" otherwise
+    fail "This program needs a file: {problem}"
+print page

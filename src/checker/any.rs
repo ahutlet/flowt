@@ -151,8 +151,8 @@ impl<'a> Checker<'a> {
                     continue;
                 }
                 let holds = thing.fields[fields.clone()].iter();
-                let Some((_, holds)) = holds.clone().find(|(other, _)| other.text == field.text)
-                else {
+                let mut same = holds.filter(|other| other.name.text == field.text);
+                let Some(holds) = same.next().map(|field| &field.written_type) else {
                     continue;
                 };
                 if self.known_type(holds, &any, &known).is_some() {

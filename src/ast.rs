@@ -7,6 +7,8 @@ use crate::token::Word;
 pub struct Program {
     pub functions: Vec<(FunctionId, Block)>,
     pub constants: Vec<Constant>,
+    /// The usual values of fields, each with the name of its field.
+    pub usual: Vec<(Span, Expression)>,
     /// The statements at the top level.
     pub block: Block,
     /// Each one is a `Test`.

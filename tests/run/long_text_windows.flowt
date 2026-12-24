@@ -1,0 +1,7 @@
+words = """
+    a
+
+    b
+"""
+print words
+print words is "a\n\nb"

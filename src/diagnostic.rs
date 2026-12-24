@@ -269,6 +269,10 @@ codes! {
     E0272,
     /// A check that something fails, when it never can.
     E0273,
+    /// A field whose usual value isn't known before the program runs.
+    E0274,
+    /// A usual value that needs itself.
+    E0275,
 
     // Ownership.
     /// Using a value after giving it away.

@@ -4,7 +4,7 @@
 # error: E0127 line 19
 # error: E0127 line 20
 # error: E0127 line 21
-# error: E0127 line 22
+# This one is right.
 # error: E0127 line 23
 # error: E0127 line 26
 # error: E0110 line 28

@@ -87,12 +87,17 @@ module.exports = grammar({
     brackets: ($) => seq("[", repeat($._token), "]"),
 
     text: ($) =>
-      seq(
-        '"',
-        repeat(choice($.letters, $.escape, $.insert)),
-        token.immediate('"'),
+      choice(
+        seq('"', repeat(choice($.letters, $.escape, $.insert)), token.immediate('"')),
+        // On several lines. One or two quotes are only letters there.
+        seq(
+          '"""',
+          repeat(choice(alias($._long_letters, $.letters), $.escape, $.insert)),
+          token.immediate(prec(2, '"""')),
+        ),
       ),
     letters: (_) => token.immediate(prec(1, /[^"\\{}\n]+/)),
+    _long_letters: (_) => token.immediate(prec(1, choice(/[^"\\{}]+/, '"', '""'))),
     escape: (_) => token.immediate(prec(2, choice(/\\[^\n]/, "{{", "}}"))),
     insert: ($) => seq(token.immediate("{"), repeat($._token), "}"),
 

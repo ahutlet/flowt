@@ -1,0 +1,5 @@
+E0103 tests/reject/long_text_end_place.flowt line 5
+            """
+    ^^^^^^^^
+The closing """ lines up with the line that its text starts on.
+Fix: use 4 spaces.

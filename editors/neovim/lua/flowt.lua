@@ -25,12 +25,37 @@ function M.start(buffer)
   }, { bufnr = buffer })
 end
 
+--- The line that the long text around this one starts on.
+local function text_around(line)
+  local open
+  for number, text in ipairs(vim.api.nvim_buf_get_lines(0, 0, line - 1, false)) do
+    if open and text:match('^%s*"""') then
+      open = nil
+    elseif not open and text:match('"""%s*$') then
+      open = number
+    end
+  end
+  return open
+end
+
 --- How far in a line starts: deeper after one that starts a block.
 function M.indent()
   local line = vim.v.lnum
   local before = vim.fn.prevnonblank(line - 1)
   if before == 0 then
     return 0
+  end
+  local open = text_around(line)
+  if open then
+    local now = vim.fn.getline(line)
+    if now:match('^%s*"""') then
+      return vim.fn.indent(open)
+    end
+    -- What is written there already is part of the text, with its spaces.
+    if now:match("%S") then
+      return -1
+    end
+    return before == open and vim.fn.indent(open) + 4 or vim.fn.indent(before)
   end
   local text = vim.fn.getline(before):gsub("%s*#[^\"]*$", "")
   local indent = vim.fn.indent(before)

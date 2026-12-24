@@ -5,7 +5,7 @@ use network
 
 to respond to request: Request returns Response
     if request.path is "/made"
-        return Response(status: 200, headers: ["Content-Type": "image/x-test"], body: "", bytes: [0, 255, 13, 10, 0])
+        return Response(headers: ["Content-Type": "image/x-test"], bytes: [0, 255, 13, 10, 0])
     return file_page of request.path in "{program_folder}/pages"
 
 serve at arguments[0] by respond otherwise fail

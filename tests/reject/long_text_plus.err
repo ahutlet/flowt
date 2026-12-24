@@ -1,0 +1,10 @@
+E0205 tests/reject/long_text_plus.flowt line 5
+    print n + """
+          ^^^^^^^
+Text can't be joined with +.
+Fix: put the values inside one text, each between { and }.
+E0236 tests/reject/long_text_plus.flowt line 8
+    print """
+          ^^^
+Only lists and maps have items, but this is Text.
+Fix: store it in a name first, and go through its letters with "for".

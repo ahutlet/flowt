@@ -962,7 +962,7 @@ fn talk(test: &str, sanitizer: Option<&str>) {
     assert_eq!(shown.lines().collect::<Vec<_>>(), expected);
     let errors = String::from_utf8_lossy(&output.stderr);
     assert!(
-        errors.contains("fail \"done\"") && !errors.contains("Sanitizer"),
+        errors.lines().last() == Some("done") && !errors.contains("Sanitizer"),
         "{errors}"
     );
     assert_eq!(other.join().unwrap(), b"LIST hens\nab\n\x00\xff\n");

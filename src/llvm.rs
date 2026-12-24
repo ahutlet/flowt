@@ -341,7 +341,7 @@ fn explain(stop: Stop, types: &Types, sources: &Sources) -> Diagnostic {
             ),
         )
         .fix("make sure there is always a point where it stops calling itself, or use a loop."),
-        StopReason::Failed => Diagnostic::new(
+        StopReason::Failed | StopReason::Finished => Diagnostic::new(
             Code::E0910,
             stop.span,
             format!("The program stopped: {REASON}"),
@@ -1711,8 +1711,13 @@ impl Writer<'_> {
             Instruction::StopWith { stop, reason } => {
                 // It comes last, so it needs no block of its own.
                 let id = stop.0;
-                let stop = explain(self.program.stops[id as usize], self.types, self.sources);
-                let mut message = self.options.format.render(&stop, self.sources);
+                let stop = self.program.stops[id as usize];
+                let mut message = match (stop.reason, self.options.format) {
+                    (StopReason::Finished, Format::Person) => format!("{REASON}\n"),
+                    (_, format) => {
+                        format.render(&explain(stop, self.types, self.sources), self.sources)
+                    }
+                };
                 let at = message.rfind(REASON).expect("it is in the message");
                 message.remove(at);
                 line!(

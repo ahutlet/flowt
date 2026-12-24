@@ -1,0 +1,5 @@
+E0104 tests/reject/long_text_not_closed.flowt line 3
+        print """
+              ^^^
+This text has no closing """.
+Fix: write """ on a line of its own below the text, after 4 spaces.

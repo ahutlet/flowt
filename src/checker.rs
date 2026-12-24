@@ -57,6 +57,14 @@ pub fn check<'a>(
         known_instances: HashMap::new(),
         checked: HashSet::new(),
         constants: HashMap::new(),
+        usual: (program.usual.iter())
+            .map(|(field, value)| (*field, value))
+            .collect(),
+        all_constants: &program.constants,
+        reading_constant: None,
+        open_usual: Vec::new(),
+        endless: HashSet::new(),
+        any_things: HashMap::new(),
         in_c: HashMap::new(),
         plain_things: HashMap::new(),
         making: HashMap::new(),
@@ -72,7 +80,8 @@ pub fn check<'a>(
         end: 0,
     };
     let mut constants = Vec::new();
-    let mut statements = checker.read_constants(&program.constants, &mut constants);
+    let mut statements = checker.read_constants(&mut constants);
+    checker.check_usual_values();
     let does = match runs_tests {
         true => &program.tests,
         false => &program.block,
@@ -216,11 +225,23 @@ struct Checker<'a> {
     /// Functions with at least one instance.
     checked: HashSet<FunctionId>,
     constants: HashMap<(FileId, String), choices::Constant<'a>>,
+    all_constants: &'a [ast::Constant],
+    /// The value of the constant that is being read. Those below it aren't
+    /// known yet.
+    reading_constant: Option<Span>,
+    /// The usual values of fields, by the name of the field.
+    usual: HashMap<Span, &'a ast::Expression>,
+    /// The fields whose usual values are being worked out, one for the other.
+    open_usual: Vec<Span>,
+    /// Those that never end, which are reported already.
+    endless: HashSet<Span>,
     /// The functions in C, with where each was described first.
     in_c: HashMap<String, (Span, Vec<foreign::InC>)>,
     /// The type of each thing and choice that isn't for any type, by its place
     /// in the headers.
     plain_things: HashMap<usize, TypeId>,
+    /// The same for one that is for any type.
+    any_things: HashMap<usize, TypeId>,
     /// The things and choices whose fields were worked out.
     making: HashMap<TypeId, things::Making>,
     making_depth: usize,

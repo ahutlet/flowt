@@ -22,6 +22,23 @@ Animal(name: "Bella", age: 4)
 
 Every field gets a value when a thing is made. There are no half-finished ones.
 
+A field can have a usual value. Then a new thing only says what is different:
+
+```flowt
+thing Booking
+    name: Text
+    people: Int = 1
+    wishes: List of Text = []
+
+print Booking(name: "Ola")
+print Booking(name: "Kim", people: 3, wishes: ["a quiet room"])
+```
+
+```text
+Booking(name: "Ola", people: 1, wishes: [])
+Booking(name: "Kim", people: 3, wishes: ["a quiet room"])
+```
+
 ## Choices
 
 A choice is a value that has one of several shapes. Each shape can have fields of its

@@ -491,6 +491,9 @@ impl<'a> Checker<'a> {
             );
             let at = self.sources.text(position.span);
             self.error(match list.ty {
+                Types::TEXT if source.contains('\n') => {
+                    error.fix("store it in a name first, and go through its letters with \"for\".")
+                }
                 Types::TEXT => error.fix(format!(
                     "go through its letters with \"for\", or write \"part of {source} from {at} to {at}\", which needs \"use text\"."
                 )),
@@ -646,6 +649,7 @@ impl<'a> Checker<'a> {
         }
 
         let mut values: Vec<(u32, Expression)> = Vec::new();
+        let mut unknown_field = false;
         for (field, value) in written {
             let fields = self.types.fields(ty);
             let known = (range.clone()).find(|at| fields[*at].name == field.text);
@@ -653,6 +657,7 @@ impl<'a> Checker<'a> {
                 let error = self.no_such_field(ty, range.clone(), &what, field);
                 self.error(error);
                 self.expression(value);
+                unknown_field = true;
                 continue;
             };
             let holds = self.types.fields(ty)[at].ty;
@@ -671,11 +676,16 @@ impl<'a> Checker<'a> {
             values.push((at as u32, self.fitted(value, holds)));
         }
 
-        let missing: Vec<&Field> = range
-            .filter(|at| !values.iter().any(|(given, _)| *given as usize == *at))
-            .map(|at| &self.types.fields(ty)[at])
-            .collect();
-        let unknown_field = values.len() < written.len();
+        let is_given = |at: &usize| values.iter().any(|(given, _)| *given as usize == *at);
+        let left_out: Vec<usize> = range.filter(|at| !is_given(at)).collect();
+        let (usual, missing): (Vec<usize>, Vec<usize>) = match thing {
+            Some((_, thing)) => (left_out.into_iter()).partition(|at| thing.fields[*at].has_usual),
+            None => (Vec::new(), left_out),
+        };
+        if let Some((at, _)) = thing {
+            self.add_usual_values(at, ty, &usual, &mut values);
+        }
+        let missing: Vec<&Field> = (missing.iter().map(|at| &self.types.fields(ty)[*at])).collect();
         if !missing.is_empty() && !unknown_field {
             let error = Diagnostic::new(
                 Code::E0234,
@@ -1038,11 +1048,14 @@ impl<'a> Checker<'a> {
         }
         if let Some(first_text) = checked.iter().position(|value| value.ty == Types::TEXT) {
             let joined = self.joined_text(&checked, first_text);
-            self.error(
-                Diagnostic::new(Code::E0205, value.span, "Text can't be joined with +.")
+            let error = Diagnostic::new(Code::E0205, value.span, "Text can't be joined with +.");
+            // A text of several lines doesn't fit into the line of a fix.
+            self.error(match joined.contains('\n') {
+                true => error.fix("put the values inside one text, each between { and }."),
+                false => error
                     .fix(format!("put the values inside one text: \"{joined}\"."))
                     .edit(Edit::Write(value.span, format!("\"{joined}\""))),
-            );
+            });
             return self.unknown(value.span);
         }
         checked

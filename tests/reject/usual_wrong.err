@@ -1,0 +1,63 @@
+E0203 tests/reject/usual_wrong.flowt line 20
+        words: Int = "five"
+                     ^^^^^^
+words holds an Int (a whole number), but this is Text.
+E0274 tests/reject/usual_wrong.flowt line 21
+        called: Int = double of 2
+                      ^^^^^^^^^^^
+A usual value is known before the program runs, so it can't come from a function.
+Fix: write the value here, or give the field its value where the thing is made.
+E0274 tests/reject/usual_wrong.flowt line 22
+        stored: Int = number
+                      ^^^^^^
+number isn't a constant, and a usual value can only use those.
+Fix: write "constant number = ...", if it never changes. Otherwise give the field its value where the thing is made.
+E0274 tests/reject/usual_wrong.flowt line 23
+        inside: List of Int = [1, double of 3]
+                                  ^^^^^^^^^^^
+A usual value is known before the program runs, so it can't come from a function.
+Fix: write the value here, or give the field its value where the thing is made.
+E0203 tests/reject/usual_wrong.flowt line 24
+        missing: Int = nothing
+                       ^^^^^^^
+missing holds an Int (a whole number), but this is nothing.
+Fix: write "Int or nothing" where missing gets its type, if it may be missing.
+E0302 tests/reject/usual_wrong.flowt line 25
+        kept: Text = name
+                     ^^^^
+Flowt doesn't copy text unless you ask for it, and each Wrong needs one of its own.
+Fix: write "copy of name".
+E0275 tests/reject/usual_wrong.flowt line 26
+        parts: List of Wrong = [Wrong()]
+        ^^^^^
+Making this needs the usual value of parts again, so it would never end.
+Fix: give parts another usual value, such as an empty list, or none.
+E0275 tests/reject/usual_wrong.flowt line 30
+        second: List of Second = [Second()]
+        ^^^^^^
+Making this needs the usual value of second again, so it would never end.
+Fix: give second another usual value, such as an empty list, or none.
+E0264 tests/reject/usual_wrong.flowt line 38
+    constant early = Late()
+                     ^^^^^^
+This needs late, which is only defined on line 39.
+Fix: move the constant late above this one.
+E0234 tests/reject/usual_wrong.flowt line 43
+    print First()
+          ^^^^^^^
+A First needs a value for every field, and this leaves out needed.
+Fix: add "needed: ...".
+E0234 tests/reject/usual_wrong.flowt line 44
+    print Cash
+          ^^^^
+Cash has fields, so it is made with parentheses.
+Fix: write "Cash()".
+E0234 tests/reject/usual_wrong.flowt line 45
+    print First(second: [])
+          ^^^^^^^^^^^^^^^^^
+A First needs a value for every field, and this leaves out needed.
+Fix: add "needed: ...".
+E0203 tests/reject/usual_wrong.flowt line 46
+    print Late(size: "big")
+                     ^^^^^
+size holds an Int (a whole number), but this is Text.

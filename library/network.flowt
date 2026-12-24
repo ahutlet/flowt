@@ -17,11 +17,11 @@ public thing Request
 
 public thing Response
     # 200 if all went well, and 404 for a page that doesn't exist.
-    status: Int
-    headers: Map of Text to Text
-    body: Text
+    status: Int = 200
+    headers: Map of Text to Text = []
+    body: Text = ""
     # What to send in place of the body if it isn't text, such as a picture.
-    bytes: List of UInt8 or nothing
+    bytes: List of UInt8 or nothing = nothing
 
 # To another program. Copies of it are still the same connection.
 public thing Connection
@@ -31,16 +31,16 @@ public thing Connection
 
 # A page in HTML, for the browser.
 public to web_page of html: Text returns Response
-    return Response(status: 200, headers: ["Content-Type": "text/html; charset=utf-8"], body: copy of html, bytes: nothing)
+    return Response(headers: ["Content-Type": "text/html; charset=utf-8"], body: copy of html)
 
 # A page with only text, and a status such as 404.
 public to plain_page of words: Text with status: Int returns Response
     kind = "text/plain; charset=utf-8"
-    return Response(status: status, headers: ["Content-Type": give kind], body: copy of words, bytes: nothing)
+    return Response(status: status, headers: ["Content-Type": give kind], body: copy of words)
 
 # Sends the browser to another page, such as after a form.
 public to redirect to path: Text returns Response
-    return Response(status: 303, headers: ["Location": copy of path], body: "", bytes: nothing)
+    return Response(status: 303, headers: ["Location": copy of path])
 
 # A file from a folder of the site, such as a picture or a style sheet. The path
 # comes from the visitor, so it can't lead out of the folder or to a hidden file.
@@ -49,7 +49,7 @@ public to file_page of path: Text in folder: Text returns Response
     for name in parts of path by "/"
         if starts name with ".", return missing
     data = file_bytes of "{folder}/{path}" otherwise return missing
-    return Response(status: 200, headers: ["Content-Type": kind_of path], body: "", bytes: give data)
+    return Response(headers: ["Content-Type": kind_of path], bytes: give data)
 
 # Text for a web page. What people typed can have marks that mean something in
 # HTML, so everything from outside has to go through this.
@@ -131,7 +131,7 @@ public to serve_with changing state: any State at address: Text by answer: (func
 public to fetch from address: Text returns Response or fails
     answer = arrival from address otherwise fail
     body = text_from answer.body otherwise fail "What {address} sent isn't text. fetch_bytes can get it."
-    return Response(status: answer.status, headers: headers_in answer.lines, body: give body, bytes: nothing)
+    return Response(status: answer.status, headers: headers_in answer.lines, body: give body)
 
 # The same for what isn't text, such as a picture. This also fails if the page
 # doesn't exist.
@@ -146,7 +146,7 @@ public to fetch_bytes from address: Text returns List of UInt8 or fails
 public to send_request method: Text to address: Text with headers: Map of Text to Text with body: Text returns Response or fails
     answer = answer_to method about address with headers with body otherwise fail
     words = text_from answer.body otherwise fail "What {address} sent isn't text."
-    return Response(status: answer.status, headers: headers_in answer.lines, body: give words, bytes: nothing)
+    return Response(status: answer.status, headers: headers_in answer.lines, body: give words)
 
 # Connections
 

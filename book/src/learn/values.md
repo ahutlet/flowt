@@ -66,6 +66,29 @@ One line
 and the next. A brace looks like { this }.
 ```
 
+A text of several lines stands between `"""` and `"""`. Its lines are 4 spaces deeper,
+and those spaces don't count:
+
+```flowt
+name = "Ines"
+letter = """
+    Dear {name},
+
+    the "best" eggs are here:
+      - brown ones
+      - white ones
+"""
+print letter
+```
+
+```text
+Dear Ines,
+
+the "best" eggs are here:
+  - brown ones
+  - white ones
+```
+
 `use text` brings in the part of the library that works with text. You can leave
 such lines out: `flowt fix` adds them.
 

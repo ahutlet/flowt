@@ -1,4 +1,4 @@
-# Flowt language spec, v0.25
+# Flowt language spec, v0.26
 
 Files end in `.flowt`.
 
@@ -164,6 +164,25 @@ A decimal number that becomes a whole one loses the part after its point, the sa
 
 **Text.** `{}` inserts any expression, including one that contains text. `{{` and `}}` print braces. `\n` is a new line, `\t` a tab, `\"` a quote and `\\` a backslash. Other escapes are errors. `+` on text is an error that suggests `{}`.
 
+**Text of several lines** stands between `"""` and `"""`:
+
+```flowt
+name = "Bella"
+letter = """
+    Dear {name},
+
+    thank you for the "best" eggs:
+      - 5 on Monday
+      - 7 on Tuesday
+"""
+print letter
+```
+
+- It starts on the line after the opening `"""`. Its lines are 4 spaces deeper than the line it starts on, and those spaces aren't part of it. More of them are.
+- The closing `"""` stands on a line of its own, and lines up with the line that the text starts on. What needs the text can go on after it, such as `""" to "letter.txt"`.
+- There is no line break after its last line. An empty line at the end adds one.
+- `{}` and `\` work as in any text, and a quote needs no `\`. Braces that hold no value, as in `p { color: red; }`, are an error that `flowt fix` can mend.
+
 **Decimals in text.** `{cost with 2 decimals}` shows a number with exactly that many digits after the point:
 
 ```flowt
@@ -306,7 +325,22 @@ reading.temp = 22.0
 ```
 
 - A field can have any type, including a list or another thing. Its type is always written.
-- All fields are named when creating a thing, in any order. None can be left out.
+- All fields are named when creating a thing, in any order. Only a field with a usual value can be left out:
+
+```flowt
+thing Booking
+    name: Text
+    people: Int = 1
+    wishes: List of Text = []
+    note: Text or nothing = nothing
+
+print Booking(name: "Ola", people: 2)
+```
+
+- A usual value is made of the same things as a constant (section 19), and can be a map too. It can't call the program's own functions. Text and lists in it that belong to a constant need `copy of`.
+- It is worked out again for each thing, so two of them never share a list. Its names mean what they mean in the file of the thing, and not where the thing is made.
+- A thing whose fields all have one is made with `Settings()`. The fields of a shape (section 19) can have usual values too.
+- Reading JSON or a database doesn't use them. There a missing field stays an error, because it may be a mistake in what was read.
 - A thing can't directly contain itself. A list of itself is fine.
 - `list[i] = value` stores into a list the same way `reading.temp = 22.0` stores into a thing. They combine: `farm.barns[2].name = "North"`.
 - A thing can hold up to 16 KB directly. What its lists and texts hold doesn't count.
@@ -397,7 +431,7 @@ Error codes never change meaning:
 | E03.. | ownership |
 | E09.. | errors that stop a running program |
 
-An error in a running program looks the same as one from the compiler. It goes to stderr, and the program exits with status 2. When the compiler finds an error, `flowt` exits with status 1.
+An error in a running program looks the same as one from the compiler. It goes to stderr, and the program exits with status 2. Only a sentence that the program itself ends with stands alone (section 17). When the compiler finds an error, `flowt` exits with status 1.
 
 Passing a fresh value, such as `copy of temps`, to a `take` parameter doesn't need `give`.
 
@@ -558,7 +592,8 @@ for people in 0 to 2
 - `otherwise nothing` after a call that can fail turns the failure into a missing value.
 - `otherwise fail` passes on the same reason. A missing value has none, so there it needs one: `otherwise fail "There is no goat."`
 - It is worked out after everything else in the line, so `find of 3 otherwise 0` needs no parentheses.
-- `fail` at the top level stops the program and shows the reason.
+- `fail` at the top level stops the program. With a reason after it, that sentence is all that is shown, because it was written for the person who runs the program: `fail "Say which file to read."` It goes to stderr, and the status is 2.
+- `otherwise fail` at the top level passes on a reason from somewhere else, so it shows the line too. `flowt run --json` shows the line for both.
 
 A number that is too large or a list position that isn't there still stops the program. Those are mistakes in the program, and not something to plan for.
 

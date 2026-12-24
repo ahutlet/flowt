@@ -15,6 +15,15 @@ pub(super) struct Constant<'a> {
     is_public: bool,
 }
 
+/// Something whose value has to be known before the program runs.
+#[derive(Clone, Copy)]
+pub(super) enum Fixed<'b> {
+    /// The constant with this name.
+    Constant(&'b ast::Name),
+    /// The usual value of a field.
+    Usual,
+}
+
 impl Constant<'_> {
     pub(super) fn span(&self) -> Span {
         self.span
@@ -45,8 +54,14 @@ impl<'a> Checker<'a> {
             return self.unknown(name.span);
         }
         let info = &self.types.shapes(ty)[shape as usize];
-        let fields = &self.types.fields(ty)[info.fields_range()];
-        if !fields.is_empty() {
+        let range = info.fields_range();
+        let fields = &self.types.fields(ty)[range.clone()];
+        let known = &self.headers.things[choice].fields[range];
+        if !fields.is_empty() && known.iter().all(|field| field.has_usual) {
+            let message = format!("{} has fields, so it is made with parentheses.", name.text);
+            let error = Diagnostic::new(Code::E0234, name.span, message);
+            self.error(error.fix(format!("write \"{}()\".", name.text)));
+        } else if !fields.is_empty() {
             let names: Vec<&str> = fields.iter().map(|field| field.name.as_str()).collect();
             let written: Vec<String> = names.iter().map(|name| format!("{name}: ...")).collect();
             let error = Diagnostic::new(
@@ -403,13 +418,9 @@ impl<'a> Checker<'a> {
 
     // Constants
 
-    pub(super) fn read_constants(
-        &mut self,
-        constants: &'a [ast::Constant],
-        typed: &mut Vec<TypeId>,
-    ) -> Vec<Statement> {
+    pub(super) fn read_constants(&mut self, typed: &mut Vec<TypeId>) -> Vec<Statement> {
         let mut statements = Vec::new();
-        for constant in constants {
+        for constant in self.all_constants {
             let ast::Name { text, span } = &constant.name;
             if let Some(first) = self.constant_for(text, *span) {
                 let place = self.place_from(first.span, *span);
@@ -420,11 +431,19 @@ impl<'a> Checker<'a> {
             }
             let written = constant.written_type.as_ref();
             let written = written.map(|written| self.written_type(written));
-            let is_known = self.check_constant(&constant.value, &constant.name, constants);
-            let value = match is_known {
+            self.reading_constant = Some(constant.value.span);
+            let mut unknown = Vec::new();
+            self.not_known(
+                &constant.value,
+                Fixed::Constant(&constant.name),
+                &mut unknown,
+            );
+            let value = match unknown.is_empty() {
                 true => self.expression_for(&constant.value, written),
                 false => self.unknown(constant.value.span),
             };
+            self.reading_constant = None;
+            unknown.into_iter().for_each(|error| self.error(error));
             let value = match written {
                 Some(_) => value,
                 None => self.not_nothing(value),
@@ -471,73 +490,88 @@ impl<'a> Checker<'a> {
         statements
     }
 
-    /// Whether a constant's value is made only of what is known before the
-    /// program runs.
-    fn check_constant(
-        &mut self,
+    /// Finds what isn't known before the program runs in a value that has to be.
+    pub(super) fn not_known(
+        &self,
         value: &ast::Expression,
-        constant: &ast::Name,
-        all: &[ast::Constant],
-    ) -> bool {
+        what: Fixed,
+        errors: &mut Vec<Diagnostic>,
+    ) {
         use ast::ExpressionKind as Ast;
-        let mut all_known = |values: &[&ast::Expression]| {
-            let mut known = true;
-            for value in values {
-                known &= self.check_constant(value, constant, all);
-            }
-            known
+        let is_usual = matches!(what, Fixed::Usual);
+        let mut inside = |values: &mut dyn Iterator<Item = &ast::Expression>| {
+            values.for_each(|value| self.not_known(value, what, errors));
         };
         let (message, fix) = match &value.kind {
-            Ast::Whole(_) | Ast::Decimal(_) | Ast::Bool(_) | Ast::Nothing | Ast::Shape(_) => {
-                return true;
-            }
+            Ast::Whole(_) | Ast::Decimal(_) | Ast::Bool(_) | Ast::Nothing | Ast::Shape(_) => return,
             Ast::Text(pieces) => {
-                let values: Vec<&ast::Expression> = pieces
-                    .iter()
-                    .filter_map(|piece| match piece {
-                        ast::TextPiece::Letters(_) => None,
-                        ast::TextPiece::Insert(value) | ast::TextPiece::Rounded(value, _) => {
-                            Some(value)
-                        }
-                    })
-                    .collect();
-                return all_known(&values);
+                return inside(&mut pieces.iter().filter_map(|piece| match piece {
+                    ast::TextPiece::Letters(_) => None,
+                    ast::TextPiece::Insert(value) | ast::TextPiece::Rounded(value, _) => {
+                        Some(value)
+                    }
+                }));
             }
             Ast::Negate(inner) | Ast::Not(inner) | Ast::Convert { value: inner, .. } => {
-                return all_known(&[&**inner]);
+                return inside(&mut [&**inner].into_iter());
             }
-            Ast::Binary { left, right, .. } => return all_known(&[&**left, &**right]),
-            Ast::List(items) => return all_known(&items.iter().collect::<Vec<_>>()),
+            Ast::Binary { left, right, .. } => {
+                return inside(&mut [&**left, &**right].into_iter());
+            }
+            Ast::List(items) => return inside(&mut items.iter()),
             Ast::Thing { fields, .. } => {
-                return all_known(&fields.iter().map(|(_, value)| value).collect::<Vec<_>>());
+                return inside(&mut fields.iter().map(|(_, value)| value));
             }
-            Ast::Field(inner, _) => return all_known(&[&**inner]),
-            Ast::Item(list, position) => return all_known(&[&**list, &**position]),
+            Ast::Field(inner, _) => return inside(&mut [&**inner].into_iter()),
+            Ast::Item(list, position) => return inside(&mut [&**list, &**position].into_iter()),
             Ast::Call {
                 function: Function::Copy | Function::BuiltIn(_),
                 arguments,
-            } => return all_known(&arguments.iter().collect::<Vec<_>>()),
-            Ast::Name(name) if self.constant_for(name, value.span).is_some() => return true,
+            } => return inside(&mut arguments.iter()),
+            Ast::Map { keys, values } if is_usual => {
+                return inside(&mut keys.iter().chain(values));
+            }
+            Ast::Name(name) if self.constant_for(name, value.span).is_some() => return,
             Ast::Name(name) => {
-                let mut here = all.iter();
+                let mut here = self.all_constants.iter();
                 let later = here.find(|other| {
                     other.name.text == *name && other.name.span.file == value.span.file
                 });
-                match later {
-                    Some(_) if *name == constant.text => (
+                match (later, what) {
+                    (Some(_), Fixed::Constant(constant)) if *name == constant.text => (
                         format!("{name} can't be used to work out its own value."),
                         "write its value here.".to_string(),
                     ),
-                    Some(later) => {
+                    (Some(later), Fixed::Constant(_)) => {
                         let line = self.line(later.name.span);
                         (
                             format!("{name} is only defined on line {line}."),
                             format!("move line {line} above this line."),
                         )
                     }
-                    None => (
+                    (Some(later), Fixed::Usual) => {
+                        // A constant makes a thing with this value too early.
+                        let Some(reading) = self.reading_constant else {
+                            return;
+                        };
+                        let place = self.place_from(later.name.span, reading);
+                        let error = Diagnostic::new(
+                            Code::E0264,
+                            reading,
+                            format!("This needs {name}, which is only defined on {place}."),
+                        );
+                        errors.push(error.fix(format!(
+                            "move the constant {name} above this one."
+                        )));
+                        return;
+                    }
+                    (None, Fixed::Constant(_)) => (
                         format!("{name} isn't a constant, and a constant can only use others."),
                         format!("write \"constant {name} = ...\" above this line, if it never changes."),
+                    ),
+                    (None, Fixed::Usual) => (
+                        format!("{name} isn't a constant, and a usual value can only use those."),
+                        format!("write \"constant {name} = ...\", if it never changes. Otherwise give the field its value where the thing is made."),
                     ),
                 }
             }
@@ -545,13 +579,17 @@ impl<'a> Checker<'a> {
                 "A constant can't be a map.".into(),
                 "store it in a name when the program runs, or write a function that returns it.".into(),
             ),
+            _ if is_usual => (
+                "A usual value is known before the program runs, so it can't come from a function.".into(),
+                "write the value here, or give the field its value where the thing is made.".into(),
+            ),
             _ => (
                 "A constant is known before the program runs, so its value can't come from a function.".into(),
                 "write the value here, or store it in a name when the program runs.".into(),
             ),
         };
-        self.error(Diagnostic::new(Code::E0264, value.span, message).fix(fix));
-        false
+        let code = if is_usual { Code::E0274 } else { Code::E0264 };
+        errors.push(Diagnostic::new(code, value.span, message).fix(fix));
     }
 
     /// The constant with this name, for code in this place: one in the same
@@ -605,8 +643,19 @@ impl<'a> Checker<'a> {
             self.errors.truncate(errors);
             return Some(Expression { span, ..value });
         };
-        let local = self.local(name, ty);
-        self.frame.constants.insert(local, place);
+        // Usual values bring constants from other files, and names that are
+        // written the same can mean something else here.
+        let mut known = self.frame.constants.iter();
+        let local = match known.find(|(_, other)| **other == place) {
+            Some((local, _)) => *local,
+            None => {
+                let local = Local(self.frame.locals.len() as u32);
+                let name = name.to_string();
+                self.frame.locals.push(LocalInfo { name, ty });
+                self.frame.constants.insert(local, place);
+                local
+            }
+        };
         Some(self.narrowed(Expression {
             kind: ExpressionKind::Local(local),
             ty,

@@ -1,5 +1,6 @@
 //! Checks types and the things a program defines.
 
+use super::choices::Fixed;
 use super::*;
 use crate::ast::{TypeName, TypeNameKind};
 use crate::library::Part;
@@ -49,8 +50,8 @@ impl<'a> Checker<'a> {
             self.read_fields(*at, *id);
         }
         for thing in things.iter().filter(|thing| thing.is_public) {
-            for (_, written) in &thing.fields {
-                self.check_public(written, &thing.name.text);
+            for field in &thing.fields {
+                self.check_public(&field.written_type, &thing.name.text);
             }
         }
         // Things for any type are checked by themselves too.
@@ -61,7 +62,8 @@ impl<'a> Checker<'a> {
             });
             let any: Vec<TypeId> = any.collect();
             if !any.is_empty() {
-                self.make(at, any, thing.name.span);
+                let id = self.make(at, any, thing.name.span);
+                self.any_things.insert(at, id);
             }
         }
         let mut ids: Vec<TypeId> = self.making.keys().copied().collect();
@@ -186,15 +188,130 @@ impl<'a> Checker<'a> {
         id
     }
 
+    /// What the names after `any` stand for in this thing.
+    fn names_for_any(&self, at: usize, id: TypeId) -> any::TypeNames {
+        let types = self.types.made_from(id).map(|(_, types)| types.clone());
+        let names = self.headers.things[at].any.iter();
+        let names = names.map(|(_, name)| name.text.clone());
+        names.zip(types.unwrap_or_default()).collect()
+    }
+
+    // Usual values
+
+    /// Checks the usual value of every field, also where nothing uses it.
+    pub(super) fn check_usual_values(&mut self) {
+        let outer = std::mem::take(&mut self.frame);
+        for (at, thing) in self.headers.things.iter().enumerate() {
+            let id = match thing.any.is_empty() {
+                true => self.plain_thing(at),
+                false => (self.any_things.get(&at).copied()).unwrap_or(Types::UNKNOWN),
+            };
+            if id == Types::UNKNOWN {
+                continue;
+            }
+            for (field, headers::Field { name, .. }) in thing.fields.iter().enumerate() {
+                let Some(written) = self.usual.get(&name.span).copied() else {
+                    continue;
+                };
+                let mut unknown = Vec::new();
+                self.not_known(written, Fixed::Usual, &mut unknown);
+                if !unknown.is_empty() {
+                    unknown.into_iter().for_each(|error| self.error(error));
+                    continue;
+                }
+                let value = self.usual_value(at, field, id);
+                let is_kept = matches!(
+                    value.kind,
+                    ExpressionKind::Local(_) | ExpressionKind::Field(..) | ExpressionKind::Item(..)
+                );
+                if is_kept && !self.types.is_single(value.ty) {
+                    let message = format!(
+                        "Flowt doesn't copy {} unless you ask for it, and each {} needs one of its own.",
+                        self.types.kind_of(value.ty),
+                        thing.name.text
+                    );
+                    let error = Diagnostic::new(Code::E0302, value.span, message);
+                    let source = self.sources.text(value.span);
+                    let error = error.fix(format!("write \"copy of {source}\"."));
+                    self.error(error.insert(value.span, "copy of "));
+                }
+            }
+        }
+        self.frame = outer;
+    }
+
+    /// The value of a field that isn't given, as if it were written where the
+    /// thing is made.
+    fn usual_value(&mut self, at: usize, field: usize, id: TypeId) -> Expression {
+        let name = &self.headers.things[at].fields[field].name;
+        let Some(written) = self.usual.get(&name.span).copied() else {
+            // The parser has explained what is wrong with it.
+            return self.unknown(name.span);
+        };
+        let mut errors = Vec::new();
+        self.not_known(written, Fixed::Usual, &mut errors);
+        if !errors.is_empty() {
+            errors.retain(|error| error.code == Code::E0264);
+            self.errors.extend(errors);
+            return self.unknown(written.span);
+        }
+        if self.open_usual.contains(&name.span) {
+            if !self.endless.contains(&name.span) {
+                self.endless.extend(&self.open_usual);
+                let message = format!(
+                    "Making this needs the usual value of {} again, so it would never end.",
+                    name.text
+                );
+                let error = Diagnostic::new(Code::E0275, name.span, message);
+                self.error(error.fix(format!(
+                    "give {} another usual value, such as an empty list, or none.",
+                    name.text
+                )));
+            }
+            return self.unknown(written.span);
+        }
+        self.open_usual.push(name.span);
+        // The names where the thing is made mean something else here.
+        let names = self.names_for_any(at, id);
+        let names = std::mem::replace(&mut self.frame.type_names, names);
+        let scopes = std::mem::replace(&mut self.frame.scopes, vec![Scope::default()]);
+        let holds = self.types.fields(id)[field].ty;
+        let value = self.next_to(written, holds);
+        self.check_field(&name.text, holds, &value);
+        let value = self.fitted(value, holds);
+        self.frame.scopes = scopes;
+        self.frame.type_names = names;
+        self.open_usual.pop();
+        value
+    }
+
+    /// Adds the usual values of these fields, where a thing is made without them.
+    pub(super) fn add_usual_values(
+        &mut self,
+        at: usize,
+        id: TypeId,
+        fields: &[usize],
+        values: &mut Vec<(u32, Expression)>,
+    ) {
+        for field in fields {
+            let errors = self.errors.len();
+            values.push((*field as u32, self.usual_value(at, *field, id)));
+            // What is wrong with the value itself is shown once, where it is.
+            let found = self.errors.split_off(errors);
+            let found = found.into_iter();
+            self.errors
+                .extend(found.filter(|error| matches!(error.code, Code::E0264 | Code::E0275)));
+        }
+    }
+
     /// Finds the types of the fields of a thing. They may not be finished yet.
     fn read_fields(&mut self, at: usize, id: TypeId) {
         let thing = &self.headers.things[at];
-        let types = self.types.made_from(id).map(|(_, types)| types.clone());
-        let names = thing.any.iter().map(|(_, name)| name.text.clone());
-        let names = names.zip(types.unwrap_or_default()).collect();
+        let names = self.names_for_any(at, id);
         let outer = std::mem::replace(&mut self.frame.type_names, names);
         let fields = thing.fields.iter();
-        let fields = fields.map(|(_, ty)| self.written_type(ty)).collect();
+        let fields = fields.map(|field| self.written_type(&field.written_type));
+        let fields = fields.collect();
         self.frame.type_names = outer;
         let making = Making {
             thing: at,
@@ -258,7 +375,7 @@ impl<'a> Checker<'a> {
                 8 + sizes.max().unwrap_or(0)
             }
         };
-        let names = thing.fields.iter().map(|(name, _)| name.text.clone());
+        let names = thing.fields.iter().map(|field| field.name.text.clone());
         let fields = names
             .zip(fields)
             .map(|(name, ty)| Field { name, ty: *ty })
@@ -292,7 +409,11 @@ impl<'a> Checker<'a> {
             .collect();
         let (outer, field) = path.last().expect("it has a field");
         let outer = &self.headers.things[self.making[outer].thing];
-        let (field_name, written) = &outer.fields[*field];
+        let headers::Field {
+            name: field_name,
+            written_type: written,
+            ..
+        } = &outer.fields[*field];
         let name = self.types.name(inner);
         let through = match between.is_empty() {
             true => String::new(),

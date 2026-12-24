@@ -1,0 +1,12 @@
+# error: E0127 line 8
+# error: E0111 line 9
+# error: E0111 line 10
+# error: E0111 line 11
+# error: E0111 line 12
+thing Forms
+    good: Int = 3
+    size = 5
+    empty: Int =
+    half: Int = 3 +
+    twice: Int = 3 = 4
+    open: List of Int = [1, 2

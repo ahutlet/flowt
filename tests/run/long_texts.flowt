@@ -1,0 +1,77 @@
+use text
+
+constant page = """
+    <style>
+        p {{ color: red; }}
+    </style>
+    <p class="big">{1 + 1} hens</p>  # not a comment
+"""
+constant empty = """
+"""
+
+thing Letter
+    title: Text
+    words: Text = """
+        Hello,
+        this is what is there without other words.
+    """
+
+to describe hens: List of Text returns Text
+    if count of hens is 0, return "none"
+    return """
+        There are {count of hens}:
+        {joined from hens with ", "}
+            {hens}
+    """
+
+print page
+print count of (lines of page)
+print "[{empty}]"
+print empty is ""
+print Letter(title: "a")
+print describe ["Bella", "Rosa"]
+
+# Spaces at the end of a line count, and lines with nothing but spaces are empty.
+marks = """
+    one two   
+  
+        
+    \ttab\nnew \\ \"quotes\" "" \""" {{}} é🐔
+
+"""
+print "[{marks}]"
+
+# The line goes on after it, and it can be between brackets.
+to shout words: Text by times: Int
+    for i in 1 to times
+        print uppercase of words
+
+shout """
+    hi
+""" by 2
+print count of (lines of """
+    a
+    b
+""")
+parts = [
+    """
+        first
+          farther in
+    """,
+    "second",
+]
+print joined from parts with "|"
+for part in parts
+    if starts part with "s", print """
+        found
+    """
+print Letter(
+    title: """
+        b
+    """,
+    words: "c",
+)
+nested = """
+    {joined from [describe [], uppercase of "x"] with "+"}{count of parts}
+"""
+print nested

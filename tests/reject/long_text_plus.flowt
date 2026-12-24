@@ -1,0 +1,10 @@
+# error: E0205 line 5
+# error: E0236 line 8
+# A fix can't hold a text of several lines.
+n = 3
+print n + """
+    x
+"""
+print """
+    x
+"""[0]
