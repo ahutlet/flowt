@@ -1,0 +1,511 @@
+# Checks types and the things a program defines.
+
+use text
+use "check_choices.flowt"
+use "check_functions.flowt"
+use "check_missing.flowt"
+use "check_values.flowt"
+use "checker.flowt"
+use "errors.flowt"
+use "headers.flowt"
+use "names.flowt"
+use "similar.flowt"
+use "source.flowt"
+use "tree.flowt"
+use "typed.flowt"
+use "types.flowt"
+
+# The most bytes a thing can hold directly, counting 8 for a number and 24 for a list or
+# text. Values this size sit on the stack.
+constant largest_thing = 16384
+
+# How many things for any type can be made while making one.
+constant most_things_inside = 40
+
+# A thing or a choice whose fields are being worked out.
+public thing Making
+    # Which one it is in the program.
+    definition: Int
+    fields: List of Int
+    is_open: Bool = false
+    # Known when everything inside of it is.
+    size: Int or nothing = nothing
+
+# A thing on the way into another one, and the field that leads on.
+thing PathStep
+    type: Int
+    field: Int
+
+to shapes_of definition: Definition returns List of TypeShape
+    shapes: List of TypeShape = []
+    for shape in definition.shapes
+        add TypeShape(name: copy of shape.name.text, first: shape.first, end: shape.end) to changing shapes
+    return shapes
+
+public to read_things with world: World in changing checker: Checker
+    checker.reading_things = true
+    for i, definition in world.headers.things
+        if count of definition.any > 0, continue
+        if count of definition.shapes is 0
+            type = add_thing_type definition.name.text to changing checker.types
+            checker.plain_things[i] = type
+        else
+            type = add_choice_type definition.name.text with (shapes_of definition) to changing checker.types
+            checker.plain_things[i] = type
+    for i, definition in world.headers.things
+        type = checker.plain_things[i]
+        if type is not nothing
+            read_field_types of i to type with world in changing checker
+    for definition in world.headers.things
+        if not definition.is_public, continue
+        for field in definition.fields
+            check_public field.written_type about definition.name.text with world in changing checker
+    # Things for any type are checked by themselves too.
+    for i, definition in world.headers.things
+        if count of definition.any is 0, continue
+        any: List of Int = []
+        for name in definition.any
+            check_free name.name with world in changing checker
+            type = add_any_type name.name.text with false to changing checker.types
+            add type to changing any
+        type = make_thing i about any at definition.name.span with world in changing checker
+        checker.any_things[i] = type
+    for type in 0 to count of checker.types.entries - 1
+        if checker.making[type] is not nothing
+            path: List of PathStep = []
+            ignored = finish_thing type to changing path with world in changing checker
+    checker.reading_things = false
+
+# The type of a thing or a choice that isn't for any type.
+public to plain_thing number: Int in checker: Checker returns Int
+    return checker.plain_things[number] otherwise unknown_type
+
+# Reports a written type in something public that other files can't see. The words are the
+# name of the public one.
+public to check_public written: WrittenType about what: Text with world: World in changing checker: Checker
+    match written.kind
+        AnyType, return
+        NamedType
+            check_public_name written.kind.name at written.span about what with world in changing checker
+        ListType, check_public written.kind.item about what with world in changing checker
+        MaybeType, check_public written.kind.inner about what with world in changing checker
+        MadeType
+            check_public_name written.kind.name at written.span about what with world in changing checker
+            for part in written.kind.parts
+                check_public part.part about what with world in changing checker
+        FunctionType
+            for parameter in written.kind.parameters
+                check_public parameter.part about what with world in changing checker
+            if written.kind.result is not nothing
+                check_public written.kind.result about what with world in changing checker
+
+to check_public_name name: Text at span: Span about what: Text with world: World in changing checker: Checker
+    number = thing_number of name in world.headers from span.file
+    if number is not nothing
+        check_thing_public number at span about what with world in changing checker
+
+# The same for a type that isn't written.
+public to check_public_type type: Int at span: Span about what: Text with world: World in changing checker: Checker
+    number: Int or nothing = nothing
+    made = made_from type in checker.types
+    if made is not nothing
+        number = made.definition
+    else
+        for definition, known in checker.plain_things
+            if known is type, number = definition
+    if number is not nothing
+        check_thing_public number at span about what with world in changing checker
+        return
+    kind = kind_of type in checker.types
+    if kind is ListKind
+        check_public_type kind.item at span about what with world in changing checker
+    else if kind is MaybeKind
+        check_public_type kind.inner at span about what with world in changing checker
+    else if kind is SetKind
+        check_public_type kind.item at span about what with world in changing checker
+    else if kind is MapKind
+        check_public_type kind.key at span about what with world in changing checker
+        check_public_type kind.value at span about what with world in changing checker
+
+to check_thing_public number: Int at span: Span about what: Text with world: World in changing checker: Checker
+    if world.headers.things[number].is_public or world.headers.things[number].name.span.file is not span.file
+        return
+    name = copy of world.headers.things[number].name.text
+    word = "choice"
+    if count of world.headers.things[number].shapes is 0, word = "thing"
+    line = line_of world.headers.things[number].name.span in world.sources
+    add_error Report(code: "E0269", span: span, message: "{what} is public and {name} isn't, so another file that uses {what} couldn't see what {name} is.", fix: "write \"public {word} {name}\" on line {line}.") in changing checker
+
+# Reports a name for any type that is a thing already.
+public to check_free name: Named with world: World in changing checker: Checker
+    if (thing_number of name.text in world.headers from name.span.file) is nothing
+        return
+    add_error Report(code: "E0138", span: name.span, message: "There is a thing called {name.text}, so it can't stand for any type.", fix: "use another name, such as \"any Item\".") in changing checker
+
+# A thing or a choice of the program for these types.
+public to make_thing number: Int about types: List of Int at span: Span with world: World in changing checker: Checker returns Int
+    base = copy of world.headers.things[number].name.text
+    parts: List of Text = []
+    for i, name in world.headers.things[number].any
+        add "{name.word} {name_inside types[i] in checker.types}" to changing parts
+    shapes = shapes_of world.headers.things[number]
+    key = MadeFrom(definition: number, types: copy of types)
+    new = make_type give key about base with (joined from parts with " ") by give shapes in changing checker.types
+    if not new.is_new, return new.type
+    checker.making_depth = checker.making_depth + 1
+    if checker.making_depth > most_things_inside
+        add_error Report(code: "E0118", span: span, message: "{base} needs {with_an base} of something larger each time, which never ends.", fix: "use the same types for the {base} inside it.") in changing checker
+        checker.making_depth = checker.making_depth - 1
+        return unknown_type
+    read_field_types of number to new.type with world in changing checker
+    checker.making_depth = checker.making_depth - 1
+    if not checker.reading_things
+        path: List of PathStep = []
+        ignored = finish_thing new.type to changing path with world in changing checker
+    return new.type
+
+# What the names after "any" stand for in this thing.
+to names_for_any of number: Int to type: Int with world: World in checker: Checker returns Map of Text to Int
+    names: Map of Text to Int = []
+    made = made_from type in checker.types
+    if made is nothing, return names
+    for i, name in world.headers.things[number].any
+        if i < count of made.types, names[name.name.text] = made.types[i]
+    return names
+
+# Usual values
+
+# Checks the usual value of every field, also where nothing uses it.
+public to check_usual_values with world: World in changing checker: Checker
+    outer = give checker.frame
+    checker.frame = Frame()
+    for i, definition in world.headers.things
+        type = plain_thing i in checker
+        if count of definition.any > 0
+            type = checker.any_things[i] otherwise unknown_type
+        if type is unknown_type, continue
+        for n, field in definition.fields
+            written = world.usual[field.name.span]
+            if written is nothing, continue
+            errors = count of checker.errors
+            not_known world.program.usual[written].value about UsualFixed with world in changing checker
+            if count of checker.errors > errors, continue
+            value = usual_value of n in i to type with world by changing checker
+            is_kept = value.kind is TypedLocal or value.kind is TypedFieldOf or value.kind is TypedItem
+            if is_kept and not (is_single value.type in checker.types)
+                source = source_of value.span in world.sources
+                add_error Report(code: "E0302", span: value.span, message: "Flowt doesn't copy {kind_words value.type in checker.types} unless you ask for it, and each {definition.name.text} needs one of its own.", fix: "write \"copy of {source}\".", edits: [insert_edit of "copy of " at value.span]) in changing checker
+    checker.frame = give outer
+
+# The value of a field that isn't given, as if it were written where the thing is made.
+to usual_value of field: Int in number: Int to type: Int with world: World by changing checker: Checker returns Typed
+    name = copy of world.headers.things[number].fields[field].name
+    place = world.usual[name.span]
+    # The parser has explained what is wrong with it.
+    if place is nothing, return unknown_value at name.span
+    span = world.program.usual[place].value.span
+    errors = count of checker.errors
+    not_known world.program.usual[place].value about UsualFixed with world in changing checker
+    if count of checker.errors > errors
+        keep_errors about ["E0264"] from errors with false in changing checker
+        return unknown_value at span
+    if name.span is in checker.open_usual
+        if name.span is not in checker.endless
+            for one in checker.open_usual
+                add one to changing checker.endless
+            add_error Report(code: "E0275", span: name.span, message: "Making this needs the usual value of {name.text} again, so it would never end.", fix: "give {name.text} another usual value, such as an empty list, or none.") in changing checker
+        return unknown_value at span
+    add name.span to changing checker.open_usual
+    # The names where the thing is made mean something else here.
+    names = names_for_any of number to type with world in checker
+    outer_names = give checker.frame.type_names
+    checker.frame.type_names = give names
+    outer_scopes = give checker.frame.scopes
+    checker.frame.scopes = []
+    open_scope in changing checker
+    holds = checker.types.entries[type].fields[field].type
+    value = typed_next_to world.program.usual[place].value about holds with world in changing checker
+    check_field name.text about holds by value with world in changing checker
+    value = fitted give value about holds in checker
+    checker.frame.scopes = give outer_scopes
+    checker.frame.type_names = give outer_names
+    remove at (count of checker.open_usual - 1) from changing checker.open_usual
+    return value
+
+# Adds the usual values of these fields, where a thing is made without them.
+public to add_usual_values fields: List of Int to changing values: List of TypedField about number: Int by type: Int with world: World in changing checker: Checker
+    for field in fields
+        errors = count of checker.errors
+        value = usual_value of field in number to type with world by changing checker
+        add TypedField(field: field, value: give value) to changing values
+        # What is wrong with the value itself is shown once, where it is.
+        keep_errors about ["E0264", "E0275"] from errors with false in changing checker
+
+# Finds the types of the fields of a thing. They may not be finished yet.
+to read_field_types of number: Int to type: Int with world: World in changing checker: Checker
+    names = names_for_any of number to type with world in checker
+    outer = give checker.frame.type_names
+    checker.frame.type_names = give names
+    fields: List of Int = []
+    for field in world.headers.things[number].fields
+        field_type = type_for field.written_type with world in changing checker
+        add field_type to changing fields
+    checker.frame.type_names = give outer
+    checker.making[type] = Making(definition: number, fields: give fields)
+
+# Finishes the things inside a thing, and then the thing itself. The path is the way here:
+# things that aren't finished, and the field in each.
+to finish_thing type: Int to changing path: List of PathStep with world: World in changing checker: Checker returns Int
+    making = copy of checker.making[type]
+    if making is nothing, return 0
+    if making.size is not nothing, return making.size
+    if checker.making[type] is not nothing, checker.making[type].is_open = true
+    sizes: List of Int = []
+    fields: List of TypeField = []
+    for i, field_type in making.fields
+        own_type = field_type
+        there = present_type field_type in checker.types
+        add PathStep(type: type, field: i) to changing path
+        apart: Int or nothing = nothing
+        size = 8
+        kind = kind_of there in checker.types
+        match kind
+            ListKind or TextKind or AnyKind, size = 24
+            MapKind or SetKind, size = 40
+            ThingKind or ChoiceKind
+                is_open_there = false
+                if checker.making[there] is not nothing
+                    is_open_there = checker.making[there].is_open
+                if not is_open_there
+                    size = finish_thing there to changing path with world in changing checker
+                else if can_be_made there with world in checker
+                    apart_type = apart_of field_type in changing checker.types
+                    apart = apart_type
+                else
+                    contains_itself path to there with world in changing checker
+                    own_type = unknown_type
+                    size = 0
+            else, size = 8
+        remove at (count of path - 1) from changing path
+        if apart is nothing and there is not own_type, size = size + 8
+        add size to changing sizes
+        name = copy of world.headers.things[making.definition].fields[i].name.text
+        add TypeField(name: give name, type: own_type, apart: apart) to changing fields
+    size = finish_fields type about making.definition to give fields by sizes with world in changing checker
+    if checker.making[type] is not nothing
+        checker.making[type].is_open = false
+        checker.making[type].size = size
+    return size
+
+# Gives a thing its fields, and returns its size.
+to finish_fields type: Int about number: Int to take fields: List of TypeField by sizes: List of Int with world: World in changing checker: Checker returns Int
+    size = 0
+    if count of world.headers.things[number].shapes is 0
+        size = sum of sizes
+    else
+        # The shapes of a choice take the same place.
+        for shape in world.headers.things[number].shapes
+            own = 0
+            for i in shape.first to shape.end - 1
+                own = own + sizes[i]
+            size = largest of [size, own]
+        size = size + 8
+    set_fields of type to give fields in changing checker.types
+    if size <= largest_thing, return size
+    add_error Report(code: "E0245", span: world.headers.things[number].name.span, message: "{name_of_type type in checker.types} holds {(size + 1023) // 1024} KB directly, and a thing can hold up to {largest_thing // 1024} KB.", fix: "put some of it in a list, which doesn't count towards this.") in changing checker
+    # Things that contain this one don't need the same error.
+    return 0
+
+# Whether a value of this thing or choice can ever be complete. It can't if it always needs
+# another one of its own type first.
+to can_be_made type: Int with world: World in checker: Checker returns Bool
+    # These need nothing but each other, as far as is known.
+    endless: Set of Int = []
+    waiting = [type]
+    while count of waiting > 0
+        next = remove at (count of waiting - 1) from changing waiting
+        if next is in endless or checker.making[next] is nothing, continue
+        add next to changing endless
+        for field in checker.making[next].fields
+            add field to changing waiting
+    while true
+        left: Set of Int = []
+        for one in endless
+            if checker.making[one] is nothing, continue
+            number = checker.making[one].definition
+            needs_more = false
+            if count of world.headers.things[number].shapes is 0
+                needs_more = needs_one checker.making[one].fields from 0 to (count of checker.making[one].fields) about endless
+            else
+                needs_more = true
+                for shape in world.headers.things[number].shapes
+                    if not (needs_one checker.making[one].fields from shape.first to shape.end about endless)
+                        needs_more = false
+            if needs_more, add one to changing left
+        if count of left is count of endless, return type is not in left
+        endless = give left
+
+to needs_one fields: List of Int from first: Int to end: Int about endless: Set of Int returns Bool
+    for i in first to end - 1
+        if fields[i] is in endless, return true
+    return false
+
+# The path leads to the thing that is inside itself, whose last field is that one again.
+to contains_itself path: List of PathStep to inner: Int with world: World in changing checker: Checker
+    if inner is in checker.never_ends, return
+    add inner to changing checker.never_ends
+    between: List of Text = []
+    is_inside = false
+    for step in path
+        if is_inside
+            add (name_of_type step.type in checker.types) to changing between
+        if step.type is inner, is_inside = true
+    last = path[count of path - 1]
+    outer = last.type
+    if checker.making[outer] is nothing, return
+    number = checker.making[outer].definition
+    field = copy of world.headers.things[number].fields[last.field]
+    name = name_of_type inner in checker.types
+    through = ""
+    if count of between > 0
+        through = " through {joined from between with " and "}"
+    fix = "say that it may be missing: \"{field.name.text}: {name} or nothing\"."
+    if count of world.headers.things[number].shapes > 0
+        fix = "add a shape without one, or say that it may be missing: \"{field.name.text}: {name} or nothing\"."
+    add_error (capitalized Report(code: "E0240", span: field.written_type.span, message: "{with_an name} always needs another {name} inside{through}, so making one would never end.", fix: give fix)) in changing checker
+
+# Written types
+
+public to type_for written: WrittenType with world: World in changing checker: Checker returns Int
+    match written.kind
+        NamedType
+            known = checker.frame.type_names[written.kind.name]
+            if known is not nothing, return known
+            type = find_type written.kind.name at written.span with world in changing checker
+            return type
+        AnyType
+            known = checker.frame.type_names[written.kind.name]
+            if known is not nothing, return known
+            add_error Report(code: "E0138", span: written.span, message: "\"any\" only goes in the first line of a function or a thing.", fix: "write only \"{written.kind.name}\", or the type itself.") in changing checker
+            return unknown_type
+        MadeType
+            type = made_type written.kind.name to written.kind.parts at written.span with world in changing checker
+            return type
+        ListType
+            item = type_for written.kind.item with world in changing checker
+            type = list_of item in changing checker.types
+            return type
+        MaybeType
+            inner = type_for written.kind.inner with world in changing checker
+            type = maybe_of inner in changing checker.types
+            return type
+        FunctionType
+            parameters: List of SignatureValue = []
+            for parameter in written.kind.parameters
+                part = type_for parameter.part with world in changing checker
+                add SignatureValue(mode: parameter.mode, type: part) to changing parameters
+            result = nothing_type
+            if written.kind.result is not nothing
+                result = type_for written.kind.result with world in changing checker
+            type = function_of Signature(parameters: give parameters, result: result, can_fail: written.kind.can_fail) in changing checker.types
+            return type
+
+# "Stack of Int"
+to made_type name: Text to parts: List of TypePart at span: Span with world: World in changing checker: Checker returns Int
+    types: List of Int = []
+    for part in parts
+        type = type_for part.part with world in changing checker
+        add type to changing types
+    if name is "Map"
+        is_right = false
+        if count of parts is 2
+            is_right = parts[0].word is "of" and parts[1].word is "to"
+        if not is_right, types = []
+        type = map_type types at span in changing checker
+        return type
+    if name is "Set"
+        type = set_type types at span in changing checker
+        return type
+    number = thing_number of name in world.headers from span.file
+    if number is nothing
+        type = checker.frame.type_names[name] otherwise unknown_type
+        if type is unknown_type
+            type = find_type name at span with world in changing checker
+        if type is not unknown_type
+            not_for_any name at span in changing checker
+        return unknown_type
+    if count of world.headers.things[number].any is 0
+        not_for_any name at span in changing checker
+        return unknown_type
+    form = ""
+    is_right = count of parts is count of world.headers.things[number].any
+    for i, one in world.headers.things[number].any
+        form = "{form} {one.word} _"
+        if is_right, is_right = one.word is parts[i].word
+    if not is_right
+        add_error Report(code: "E0265", span: span, message: "{name} is written \"{name}{form}\", with a type for each _.") in changing checker
+        return unknown_type
+    type = make_thing number about types at span with world in changing checker
+    return type
+
+to not_for_any name: Text at span: Span in changing checker: Checker
+    add_error Report(code: "E0265", span: span, message: "{name} isn't made for other types, so nothing goes after it.", fix: "write only \"{name}\".") in changing checker
+
+# What other languages call a type.
+to meant_by name: Text returns Text or nothing
+    word = lowercase of name
+    if word is in ["integer", "long", "number", "int64"], return "Int"
+    if word is in ["double", "real", "decimal", "float64"], return "Float"
+    if word is "boolean", return "Bool"
+    if word is in ["string", "str", "char"], return "Text"
+    if word is in ["array", "vector", "vec"]
+        return "a type such as List of Int"
+    return nothing
+
+# The type with this name. Reports an error if there is none.
+public to find_type name: Text at span: Span with world: World in changing checker: Checker returns Int
+    built_in = built_in_type name
+    if built_in is not nothing, return built_in
+    number = thing_number of name in world.headers from span.file
+    if number is not nothing
+        if checker.plain_things[number] is not nothing
+            return checker.plain_things[number]
+    hidden = hidden_thing of name in world.headers from span.file
+    if hidden is not nothing
+        word = "choice"
+        for definition in world.headers.things
+            if definition.name.span is hidden and count of definition.shapes is 0
+                word = "thing"
+        add_error (not_public name at span with word by "E0214" from hidden in world.sources) in changing checker
+        return unknown_type
+    if name is "Map" or name is "Set"
+        form = "Set of Text"
+        if name is "Map", form = "Map of Text to Int"
+        add_error Report(code: "E0265", span: span, message: "{name} has to say what is in it.", fix: "write it like \"{form}\".") in changing checker
+        return unknown_type
+    if number is not nothing
+        form = ""
+        for one in world.headers.things[number].any
+            form = "{form} {one.word} Int"
+        if form is not ""
+            add_error Report(code: "E0265", span: span, message: "{name} can be for any type, so it has to say for which.", fix: "write it like \"{name}{form}\".") in changing checker
+            return unknown_type
+    choice_number = choice_with name in world.headers from span.file
+    if choice_number is not nothing
+        own = copy of world.headers.things[choice_number].name.text
+        add_error Report(code: "E0214", span: span, message: "{name} is a shape of {own}, and not a type by itself.", fix: "write {own}.") in changing checker
+        return unknown_type
+    report = Report(code: "E0214", span: span, message: "There is no type called {name}.", fix: "use a type such as Int, Float, Bool or Text, or define this one with \"thing {name}\".")
+    meant = meant_by name
+    if meant is nothing
+        names = written_type_names
+        for other in thing_names of world.headers from span.file
+            add copy of other to changing names
+        meant = similar_to name in names
+    if meant is not nothing, report.fix = "write {meant}."
+    part = part_with name in world.sources
+    if part is not nothing
+        report.fix = missing_use of part about name
+        report.edits = [UseEdit(part: copy of part)]
+    add_error give report in changing checker
+    return unknown_type

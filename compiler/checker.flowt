@@ -1,0 +1,1093 @@
+# Checks what a program means: which names stand for what, and which type every value
+# has. This is the core: names, blocks and stores.
+
+use text
+use "check_calls.flowt"
+use "check_choices.flowt"
+use "check_facts.flowt"
+use "check_functions.flowt"
+use "check_missing.flowt"
+use "check_tests.flowt"
+use "check_things.flowt"
+use "check_values.flowt"
+use "errors.flowt"
+use "headers.flowt"
+use "similar.flowt"
+use "source.flowt"
+use "tree.flowt"
+use "typed.flowt"
+use "types.flowt"
+
+# What the checker only looks at.
+public thing World
+    program: Program
+    headers: Headers
+    sources: Sources
+    # The program itself. The others are files that it uses.
+    file: Int
+    # Whether this is about the tests, and not about what the program does.
+    runs_tests: Bool = false
+    # Whether this makes a library for C programs.
+    is_library: Bool = false
+    # Where the body of each function is in the program.
+    bodies: Map of Int to Int = []
+    # The usual values of fields, by the name of the field.
+    usual: Map of Span to Int = []
+
+# A name that has a value.
+public thing Binding
+    local: Int
+    type: Int
+    # Where it was first stored.
+    span: Span
+    kind: NameKind = PlainName
+    type_written: Bool = false
+    # Its first value, if that was a plain whole number.
+    first_number: Text or nothing = nothing
+    # The list it goes through, for a loop variable that isn't counting.
+    list: Span or nothing = nothing
+
+public choice NameKind
+    PlainName
+    LoopVariable
+    # A loop variable that goes through the letters of a text.
+    LoopLetter
+    ParameterName
+        mode: Mode
+
+# A name that a loop gives a value each time round.
+public thing LoopName
+    name: Named
+    type: Int
+    # What it goes through. A name that counts has nothing.
+    through: Span or nothing
+    is_letter: Bool = false
+
+# Why a name that existed earlier can't be used any more.
+public choice Gone
+    # It was stored in an "if" that has no "else".
+    GoneNoElse
+        start: Span
+        only_branch: Bool
+    # One branch doesn't store it.
+    GoneMissed
+        branch: Span
+    # Branches store different types.
+    GoneDiffers
+        first: Binding
+        second: Binding
+    # It was stored inside a loop.
+    GoneLoop
+        start: Span
+    # It was the loop's own variable.
+    GoneLoopVariable
+        start: Span
+    # It was stored in the lines under an "otherwise".
+    GoneOtherwise
+        start: Span
+
+# The types written in a function's header.
+public thing WrittenSignature
+    parameters: List of (Int or nothing)
+    result: Int or nothing
+
+# A function checked for one set of argument types.
+public thing Instance
+    # Missing until the first "return" when the type isn't written.
+    result: Int or nothing
+    # The first "return".
+    returned: Span or nothing = nothing
+    # Calls on their own line from before the result was known. They are wrong if it
+    # turns out to return something.
+    unused_results: List of Span = []
+    # Missing while it is being checked.
+    body: Body or nothing = nothing
+
+public thing InstanceKey
+    function: Int
+    types: List of Int
+
+public thing ConstantKey
+    file: Int
+    name: Text
+
+# An error about a name that may get its value further down.
+public thing Waiting
+    error: Int
+    name: Text
+    # How many blocks are around it.
+    depth: Int
+
+public thing Checker
+    types: Types
+    errors: List of Report = []
+    waiting: List of Waiting = []
+    signatures: List of WrittenSignature = []
+    instances: List of Instance = []
+    known_instances: Map of InstanceKey to Int = []
+    # Functions with at least one instance.
+    checked: Set of Int = []
+    constants: Map of ConstantKey to KnownConstant = []
+    # The value of the constant that is being read. Those below it aren't known yet.
+    reading_constant: Span or nothing = nothing
+    # The fields whose usual values are being worked out, one for the other.
+    open_usual: List of Span = []
+    # Those that never end, which are reported already.
+    endless: Set of Span = []
+    # The functions in C, with where each was described first.
+    in_c: Map of Text to SeenInC = []
+    # The type of each thing and choice that isn't for any type, by its place in the
+    # headers.
+    plain_things: Map of Int to Int = []
+    # The same for one that is for any type.
+    any_things: Map of Int to Int = []
+    # The things and choices whose fields were worked out.
+    making: Map of Int to Making = []
+    # Things that always need another one inside, which is reported once.
+    never_ends: Set of Int = []
+    making_depth: Int = 0
+    # Not all things have their fields yet.
+    reading_things: Bool = false
+    frame: Frame = Frame()
+
+# What is known while checking one function, or the top level.
+public thing Frame
+    function: CurrentFunction or nothing = nothing
+    # What the names after "any" stand for here.
+    type_names: Map of Text to Int = []
+    locals: List of LocalInfo = []
+    # Names never hide each other, so one local serves every use of a name with the same
+    # type.
+    shared: Map of LocalInfo to Int = []
+    scopes: List of Map of Text to Binding = []
+    gone: Map of Text to Gone = []
+    # How many blocks are open.
+    depth: Int = 0
+    # Names whose value is used somewhere.
+    used: Set of Text = []
+    # The name being given its first value.
+    storing: Text or nothing = nothing
+    # For each open loop, what is known at every "break" that leaves it.
+    loops: List of (Facts or nothing) = []
+    # What is known here about values that may be missing.
+    facts: Facts = Facts()
+    # The checks that don't count any more.
+    lost: Map of PlaceKey to LostCheck = []
+    # The reasons that end with an "otherwise" in this line.
+    ending: List of Int = []
+    # Inside the value before an "otherwise".
+    before_otherwise: Bool = false
+    # After the "otherwise" of a missing value, which has no reason.
+    after_missing: Bool = false
+    # The constants that it uses, by the name that stands for each.
+    constants: List of UsedConstant = []
+    # How many blocks, stores and leaving statements have been numbered.
+    blocks: Int = 0
+    stores: Int = 0
+    leaves: Int = 0
+
+public thing CurrentFunction
+    # Where its header is in the list of headers.
+    header: Int
+    instance: Int
+    # Which call these argument types come from, for errors that depend on them.
+    origin: Text or nothing
+
+# A checked branch of an "if".
+public thing CheckedBranch
+    start: Span
+    scope: Map of Text to Binding
+    # It ends by leaving, so nothing after the "if" runs.
+    leaves: Bool
+
+public thing CheckedBlock
+    block: TypedBlock
+    branch: CheckedBranch
+
+# A checked line. A line with a mistake in it can be missing.
+public thing CheckedLine
+    kind: TypedLineKind or nothing
+    # Whether nothing after it runs.
+    leaves: Bool = false
+
+public thing CheckResult
+    program: TypedProgram
+    types: Types
+    errors: List of Report
+
+public to check_program world: World returns CheckResult
+    checker = Checker(types: built_in_types_only)
+    read_things with world in changing checker
+    read_signatures with world in changing checker
+    constants: List of Int = []
+    lines = read_constants into changing constants with world in changing checker
+    check_usual_values with world in changing checker
+    checker.waiting = []
+    start = Span(file: world.file, start: 0, end: 0)
+    checked = checked_top from start with world in changing checker
+    lines_left = give checked.block.statements
+    while count of lines_left > 0
+        line = remove at 0 from changing lines_left
+        add give line to changing lines
+    frame = give checker.frame
+    checker.frame = Frame()
+    main = Body(name: nothing, name_text: "main", result: nothing_type, locals: give frame.locals, block: TypedBlock(id: checked.block.id, statements: give lines), constants: give frame.constants)
+    exports: List of Int = []
+    if world.is_library, exports = find_exports with world in changing checker
+    called = count of checker.instances
+    check_uncalled with world in changing checker
+    check_constants_clash with world in changing checker
+    functions: List of Body = []
+    for instance in checker.instances
+        if instance.body is not nothing
+            add copy of instance.body to changing functions
+    program = TypedProgram(main: give main, functions: give functions, called: called, constants: give constants, exports: give exports)
+    return CheckResult(program: give program, types: give checker.types, errors: give checker.errors)
+
+to checked_top from start: Span with world: World in changing checker: Checker returns CheckedBlock
+    if world.runs_tests
+        tests = Block(statements: copy of world.program.tests)
+        checked = check_block tests from start with world in changing checker
+        return checked
+    checked = check_block world.program.block from start with world in changing checker
+    return checked
+
+# Errors
+
+# Errors about types, which can depend on what a function was called with.
+constant codes_about_types = [
+    "E0203", "E0205", "E0206", "E0207", "E0208", "E0209", "E0210", "E0213", "E0216",
+    "E0223", "E0226", "E0230", "E0233", "E0235", "E0236", "E0237", "E0238", "E0241",
+    "E0242", "E0244", "E0246", "E0247", "E0250", "E0253", "E0254",
+]
+
+public to add_error take error: Report in changing checker: Checker
+    if checker.frame.function is not nothing
+        if checker.frame.function.origin is not nothing and error.code is in codes_about_types
+            error.message = "{error.message}{checker.frame.function.origin}"
+    add give error to changing checker.errors
+
+# Takes back the errors after the first ones.
+public to forget_errors from count_before: Int in changing checker: Checker
+    while count of checker.errors > count_before
+        remove at (count of checker.errors - 1) from changing checker.errors
+    forget_waiting about count_before in changing checker
+
+to forget_waiting about first: Int in changing checker: Checker
+    kept: List of Waiting = []
+    for one in checker.waiting
+        if one.error < first, add copy of one to changing kept
+    checker.waiting = give kept
+
+# Keeps only those errors after the first ones that have one of these codes, or all the
+# others.
+public to keep_errors about codes: List of Text from first: Int with others: Bool in changing checker: Checker
+    left: List of Report = []
+    while count of checker.errors > first
+        error = remove at first from changing checker.errors
+        add give error to changing left
+    forget_waiting about first in changing checker
+    while count of left > 0
+        error = remove at 0 from changing left
+        if (error.code is in codes) is not others
+            add give error to changing checker.errors
+
+public to unknown_value at span: Span returns Typed
+    return Typed(kind: TypedUnknown, type: unknown_type, span: span)
+
+# Names
+
+public to binding_of name: Text in checker: Checker returns Binding or nothing
+    last = count of checker.frame.scopes - 1
+    for i in 0 to last
+        if checker.frame.scopes[last - i][name] is not nothing
+            return copy of checker.frame.scopes[last - i][name]
+    return nothing
+
+public to is_bound name: Text in checker: Checker returns Bool
+    for scope in checker.frame.scopes
+        if name is in scope, return true
+    return false
+
+public to new_local name: Text with type: Int in changing checker: Checker returns Int
+    add LocalInfo(name: copy of name, type: type) to changing checker.frame.locals
+    return count of checker.frame.locals - 1
+
+public to local_for name: Text with type: Int in changing checker: Checker returns Int
+    info = LocalInfo(name: copy of name, type: type)
+    known = checker.frame.shared[info]
+    if known is not nothing, return known
+    local = new_local name with type in changing checker
+    checker.frame.shared[info] = local
+    return local
+
+public to bind name: Text to take binding: Binding in changing checker: Checker
+    checker.frame.gone[name] = nothing
+    last = count of checker.frame.scopes - 1
+    checker.frame.scopes[last][name] = give binding
+
+# "line 4", for an error in another place, which can be in another file.
+public to place_from span: Span to from_span: Span in sources: Sources returns Text
+    line = line_of span in sources
+    if span.file is from_span.file, return "line {line}"
+    return "line {line} of {path_of span.file in sources}"
+
+# Reports a name without a value.
+public to note_missing_name name: Text at span: Span with world: World in changing checker: Checker
+    report = missing_name name at span with world in checker
+    waits = report.code is "E0201" and report.fix is nothing
+    if waits, report.fix = lonely_fix about name with world in checker
+    add_error give report in changing checker
+    if waits
+        add Waiting(error: count of checker.errors - 1, name: copy of name, depth: checker.frame.depth) to changing checker.waiting
+
+to missing_name name: Text at span: Span with world: World in checker: Checker returns Report
+    if checker.frame.gone[name] is not nothing
+        return gone_name name at span about checker.frame.gone[name] with world in checker
+    is_outside = is_stored name in world.program.block
+    if checker.frame.function is not nothing and span.file is world.file and is_outside
+        function = copy of world.headers.list[checker.frame.function.header].name
+        return Report(code: "E0219", span: span, message: "{name} is stored outside this function, and a function only sees what it is given.", fix: "add a parameter for it, and pass {name} in when calling {function}.")
+    if world.runs_tests and is_outside
+        return Report(code: "E0219", span: span, message: "{name} is stored outside this test, and a test only sees constants, functions and what it stores itself.", fix: "store what this test needs in {name}, above this line.")
+    for key, known in checker.constants
+        if key.name is name and is_used key.file by span.file in world.headers
+            return not_public name at span with "constant" by "E0201" from known.span in world.sources
+    if checker.frame.storing is not nothing
+        if checker.frame.storing is name
+            return Report(code: "E0201", span: span, message: "{name} has no value yet, so it can't be used to work out its own first value.", fix: "give {name} a starting value above this line, such as \"{name} = 0\".")
+    number = header_number of name in world.headers from span.file
+    if number is not nothing
+        if count of world.headers.list[number].parameters > 0
+            return unfinished world.headers.list[number] at span about 0
+    # It may get a value further down, which the blocks around this find out.
+    return Report(code: "E0201", span: span, message: "There is no value called {name}.")
+
+# What to do about a name that has no value anywhere.
+to lonely_fix about name: Text with world: World in checker: Checker returns Text
+    part = part_with name in world.sources
+    if part is not nothing, return missing_use of part about name
+    # What other languages call it.
+    if name is in ["null", "none", "nil", "undefined"]
+        return "write \"nothing\" for what isn't there."
+    names: List of Text = []
+    for scope in checker.frame.scopes
+        for other, binding in scope
+            add copy of other to changing names
+    similar = similar_to name in names
+    if similar is not nothing, return "did you mean {similar}?"
+    return "store something in {name} before this line."
+
+# Looks in the lines after one for the names that it missed.
+to find_later from line: Int in block: Block about first: Int with world: World in changing checker: Checker
+    left: List of Waiting = []
+    for one in checker.waiting
+        if one.error < first
+            add copy of one to changing left
+            continue
+        found: FoundStore or nothing = nothing
+        for i in line to count of block.statements - 1
+            if found is nothing
+                found = find_store one.name in block.statements[i]
+        if found is nothing
+            add copy of one to changing left
+            continue
+        later = line_of found.span in world.sources
+        checker.errors[one.error].message = "{one.name} has no value yet. It first gets one on line {later}."
+        if one.depth is checker.frame.depth and found.is_direct
+            checker.errors[one.error].fix = "move line {later} above this line."
+        else
+            checker.errors[one.error].fix = "store a starting value in {one.name} before this line."
+        checker.errors[one.error].edits = []
+    checker.waiting = give left
+
+to gone_name name: Text at span: Span about gone: Gone with world: World in checker: Checker returns Report
+    message = ""
+    fix = ""
+    match gone
+        GoneNoElse
+            line = line_of gone.start in world.sources
+            if gone.only_branch
+                message = "{name} only gets a value if the \"if\" on line {line} is true, so it may be missing here."
+                fix = "store a starting value in {name} before line {line}, or add an \"else\" that stores one."
+            else
+                message = "{name} may be missing here, because the \"if\" on line {line} has no \"else\"."
+                fix = "add an \"else\" that stores {name}, and store it in every branch."
+        GoneMissed
+            line = line_of gone.branch in world.sources
+            message = "{name} may be missing here, because the branch on line {line} doesn't store it."
+            fix = "store {name} in that branch too."
+        GoneDiffers
+            first = name_of_type gone.first.type in checker.types
+            second = name_of_type gone.second.type in checker.types
+            line = line_of gone.first.span in world.sources
+            other = line_of gone.second.span in world.sources
+            message = "{name} is {first} on line {line} but {second} on line {other}, so it can't be used after the \"if\"."
+            fix = "store the same kind of value in every branch."
+        GoneLoop
+            line = line_of gone.start in world.sources
+            message = "{name} only exists inside the loop on line {line}."
+            fix = "store a starting value in {name} before line {line}."
+        GoneLoopVariable
+            line = line_of gone.start in world.sources
+            message = "{name} belongs to the loop on line {line} and is gone after it."
+            fix = "store it in another name inside the loop, and give that name a value before the loop."
+        GoneOtherwise
+            line = line_of gone.start in world.sources
+            message = "{name} only exists in the lines under the \"otherwise\" on line {line}."
+            fix = "store a starting value in {name} before line {line}."
+    return Report(code: "E0202", span: span, message: give message, fix: give fix)
+
+# Blocks and statements
+
+public to block_id in changing checker: Checker returns Int
+    checker.frame.blocks = checker.frame.blocks + 1
+    return checker.frame.blocks
+
+public to leave_id in changing checker: Checker returns Int
+    checker.frame.leaves = checker.frame.leaves + 1
+    return checker.frame.leaves
+
+public to store_id in changing checker: Checker returns Int
+    checker.frame.stores = checker.frame.stores + 1
+    return checker.frame.stores
+
+# Opens a scope for the names of a block.
+public to open_scope in changing checker: Checker
+    scope: Map of Text to Binding = []
+    add give scope to changing checker.frame.scopes
+
+public to close_scope in changing checker: Checker returns Map of Text to Binding
+    return remove at (count of checker.frame.scopes - 1) from changing checker.frame.scopes
+
+# Checks a block in a scope of its own. The start is the line it belongs to.
+public to check_block block: Block from start: Span with world: World in changing checker: Checker returns CheckedBlock
+    open_scope in changing checker
+    checked = check_open_block block from start with world in changing checker
+    return checked
+
+# The same for a scope that is open already and has the names that come with the block,
+# such as loop variables.
+public to check_open_block block: Block from start: Span with world: World in changing checker: Checker returns CheckedBlock
+    checker.frame.depth = checker.frame.depth + 1
+    lines: List of TypedLine = []
+    leaves = false
+    for i, statement in block.statements
+        if leaves
+            add_error (never_runs statement about block.statements[i - 1] in world.sources) in changing checker
+            break
+        first = count of checker.errors
+        line = check_statement statement with world in changing checker
+        leaves = line.leaves
+        if count of checker.waiting > 0
+            find_later from (i + 1) in block about first with world in changing checker
+        if line.kind is not nothing
+            add TypedLine(kind: give line.kind, span: statement.span) to changing lines
+    checker.frame.depth = checker.frame.depth - 1
+    scope = close_scope in changing checker
+    id = block_id in changing checker
+    return CheckedBlock(block: TypedBlock(id: id, statements: give lines), branch: CheckedBranch(start: start, scope: give scope, leaves: leaves))
+
+to first_word of words: Text returns Text
+    for word in words of words
+        return copy of word
+    return copy of words
+
+to never_runs statement: Statement about leaving: Statement in sources: Sources returns Report
+    line = line_of leaving.span in sources
+    word = first_word of (source_of leaving.span in sources)
+    why = "always leaves first"
+    if leaving.kind is WhileLine, why = "never ends"
+    return Report(code: "E0119", span: statement.span, message: "This line can never run, because the \"{word}\" on line {line} {why}.", fix: "remove it, or move it above line {line}.")
+
+to line_with take kind: TypedLineKind returns CheckedLine
+    return CheckedLine(kind: give kind)
+
+to leaving_with take kind: TypedLineKind returns CheckedLine
+    return CheckedLine(kind: give kind, leaves: true)
+
+to check_statement statement: Statement with world: World in changing checker: Checker returns CheckedLine
+    span = statement.span
+    match statement.kind
+        StoreLine
+            line = check_store statement.kind.name to statement.kind.written_type by statement.kind.value with world in changing checker
+            return CheckedLine(kind: give line)
+        StoreIntoLine
+            line = check_store_into statement.kind.place by statement.kind.value with world in changing checker
+            return CheckedLine(kind: give line)
+        PrintLine
+            pieces = pieces_of statement.kind.value with world in changing checker
+            return line_with DoPrint(pieces: give pieces)
+        IfLine
+            line = check_if statement.kind.branches with statement.kind.last_else by world in changing checker
+            return line
+        MatchLine
+            line = check_match span about statement.kind.value to statement.kind.arms with statement.kind.last_else by world in changing checker
+            return line
+        ForLine
+            line = check_for statement with world in changing checker
+            return line_with give line
+        EachLine
+            line = check_each statement with world in changing checker
+            return line_with give line
+        WhileLine
+            line = check_while statement with world in changing checker
+            return line
+        BreakLine
+            last = count of checker.frame.loops - 1
+            known = copy of checker.frame.loops[last]
+            checker.frame.loops[last] = meeting of known with (copy of checker.frame.facts)
+            id = leave_id in changing checker
+            return leaving_with DoBreak(id: id)
+        ContinueLine
+            id = leave_id in changing checker
+            return leaving_with DoContinue(id: id)
+        ReturnLine
+            line = check_return statement.kind.value at span with world in changing checker
+            return leaving_with give line
+        FailLine
+            line = check_fail statement.kind.reason at span with world in changing checker
+            return leaving_with give line
+        CallLine
+            line = check_call_line statement.kind.call with world in changing checker
+            return CheckedLine(kind: give line)
+        TestLine
+            line = check_test statement.kind.number at span to statement.kind.body with world in changing checker
+            return line_with give line
+        CheckLine
+            line = check_check statement.kind.value with world in changing checker
+            return line_with give line
+        CheckFailsLine
+            line = check_check_fails statement.kind.call about statement.kind.reason with world in changing checker
+            return line_with give line
+        ForeignLine
+            return CheckedLine(kind: nothing)
+
+to leave_loop from start: Span with scope: Map of Text to Binding in changing checker: Checker
+    for name, binding in scope
+        gone = GoneLoop(start: start)
+        if binding.kind is LoopVariable or binding.kind is LoopLetter
+            gone = GoneLoopVariable(start: start)
+        checker.frame.gone[name] = give gone
+
+to check_while statement: Statement with world: World in changing checker: Checker returns CheckedLine
+    if statement.kind is not WhileLine, return CheckedLine(kind: nothing)
+    before_loop statement.kind.body with world in changing checker
+    condition = check_condition statement.kind.condition about "while" by "E0209" with world in changing checker
+    checker.frame.facts = give condition.yes
+    add nothing to changing checker.frame.loops
+    checked = check_block statement.kind.body from statement.span with world in changing checker
+    breaks = remove at (count of checker.frame.loops - 1) from changing checker.frame.loops
+    leave_loop from statement.span with checked.branch.scope in changing checker
+    is_endless = false
+    if condition.value.kind is TypedBool
+        is_endless = condition.value.kind.value
+    never_ends = breaks is nothing and is_endless
+    done: Facts or nothing = nothing
+    if not is_endless, done = give condition.no
+    checker.frame.facts = (meeting of done with breaks) otherwise Facts()
+    return CheckedLine(kind: DoWhile(condition: give condition.value, body: give checked.block), leaves: never_ends)
+
+to check_if branches: List of Branch with last_else: LastElse or nothing by world: World in changing checker: Checker returns CheckedLine
+    checked: List of CheckedBranch = []
+    typed: List of TypedBranch = []
+    # What is known on every path that goes on after it.
+    after: Facts or nothing = nothing
+    for branch in branches
+        condition = check_condition branch.condition about "if" by "E0209" with world in changing checker
+        checker.frame.facts = give condition.yes
+        inside = check_block branch.body from branch.start with world in changing checker
+        if not inside.branch.leaves
+            after = meeting of after with checker.frame.facts
+        checker.frame.facts = give condition.no
+        add TypedBranch(condition: give condition.value, body: give inside.block) to changing typed
+        add give inside.branch to changing checked
+    typed_else: TypedBlock or nothing = nothing
+    has_else = last_else is not nothing
+    last_leaves = false
+    if last_else is not nothing
+        inside = check_block last_else.body from last_else.start with world in changing checker
+        last_leaves = inside.branch.leaves
+        typed_else = give inside.block
+        add give inside.branch to changing checked
+    if not last_leaves, after = meeting of after with checker.frame.facts
+    checker.frame.facts = give after otherwise Facts()
+    leaves = has_else
+    for branch in checked
+        if not branch.leaves, leaves = false
+    keeps = join_branches checked from branches[0].start with has_else in changing checker
+    return CheckedLine(kind: DoIf(branches: give typed, last_else: give typed_else, keeps: give keeps), leaves: leaves)
+
+# Decides which names outlive an "if": those that every branch which carries on has
+# stored with the same type.
+public to join_branches branches: List of CheckedBranch from start: Span with has_else: Bool in changing checker: Checker returns List of Int
+    names: List of Text = []
+    starts: List of Int = []
+    for branch in branches
+        for name, binding in branch.scope
+            # In the order in which they are written.
+            place = count of names
+            add copy of name to changing names
+            add binding.span.start to changing starts
+            while place > 0 and starts[place - 1] > binding.span.start
+                names[place] = copy of names[place - 1]
+                starts[place] = starts[place - 1]
+                place = place - 1
+            names[place] = copy of name
+            starts[place] = binding.span.start
+    keeps: List of Int = []
+    done: Set of Text = []
+    for name in names
+        if name is in done, continue
+        add copy of name to changing done
+        if not has_else
+            checker.frame.gone[name] = GoneNoElse(start: start, only_branch: count of branches is 1)
+            continue
+        first: Binding or nothing = nothing
+        gone: Gone or nothing = nothing
+        for branch in branches
+            if branch.leaves, continue
+            binding = copy of branch.scope[name]
+            if binding is nothing
+                gone = GoneMissed(branch: branch.start)
+                break
+            if first is nothing
+                first = give binding
+            else if not (is_same_type first.type with binding.type in checker.types)
+                gone = GoneDiffers(first: copy of first, second: give binding)
+                break
+            else if is_unknown_type first.type in checker.types
+                # An unknown type can turn out to be the other one.
+                first = give binding
+        if gone is not nothing
+            checker.frame.gone[name] = give gone
+        else if first is not nothing
+            add first.local to changing keeps
+            bind name to give first in changing checker
+    return keeps
+
+# Loops
+
+to check_for statement: Statement with world: World in changing checker: Checker returns TypedLineKind
+    if statement.kind is not ForLine, return DoBreak(id: 0)
+    natural = natural_type of statement.kind.first in changing checker
+    first = unknown_value at statement.kind.first.span
+    last = unknown_value at statement.kind.last.span
+    # A written end takes the type of the other one, if that is whole.
+    if natural is int_type
+        last = whole_next_to statement.kind.last about int_type with world in changing checker
+        first = whole_next_to statement.kind.first about last.type with world in changing checker
+    else
+        first = typed_value statement.kind.first with world in changing checker
+        first = present give first with world in changing checker
+        last = whole_next_to statement.kind.last about first.type with world in changing checker
+    first_fits = is_range_end first in changing checker
+    last_fits = is_range_end last in changing checker
+    type = unknown_type
+    if first_fits and last_fits
+        both = join of first.span to last.span
+        ignored = check_sizes first with last at both by world in changing checker
+        type = first.type
+    names = [LoopName(name: copy of statement.kind.name, type: type, through: nothing)]
+    checked = check_loop_body statement.kind.body at statement.span with names by world in changing checker
+    return DoFor(local: checked.locals[0], first: give first, last: give last, body: give checked.body, is_parallel: statement.kind.is_parallel)
+
+to whole_next_to value: Expression about other: Int with world: World in changing checker: Checker returns Typed
+    type = int_type
+    if is_whole other in checker.types, type = other
+    typed = typed_next_to value about type with world in changing checker
+    typed = present give typed with world in changing checker
+    return typed
+
+to is_range_end value: Typed in changing checker: Checker returns Bool
+    fits = is_whole value.type in checker.types
+    if not fits and value.type is not unknown_type
+        add_error Report(code: "E0213", span: value.span, message: "A range counts in whole numbers, but this is {described value.type in checker.types}.") in changing checker
+    return fits
+
+# "for temp in temps"
+to check_each statement: Statement with world: World in changing checker: Checker returns TypedLineKind
+    if statement.kind is not EachLine, return DoBreak(id: 0)
+    list = typed_value statement.kind.list with world in changing checker
+    list = present give list with world in changing checker
+    is_text = list.type is text_type
+    is_map = false
+    key_type = 0
+    value_type = 0
+    kind = kind_of list.type in checker.types
+    if kind is MapKind
+        is_map = true
+        key_type = kind.key
+        value_type = kind.value
+    item = item_of list.type in checker.types
+    is_list = item is not nothing
+    if item is nothing, item = key_of list.type in checker.types
+    if item is nothing
+        item = unknown_type
+        # Each letter is a text.
+        if is_text
+            item = text_type
+        else
+            not_a_list statement.kind.name about list with world in changing checker
+    is_parallel = statement.kind.is_parallel
+    if is_parallel and not is_list and list.type is not unknown_type
+        fix = "leave out \"parallel\"."
+        if is_map
+            fix = "go through its keys: \"keys of\" in \"use lists\" gives them as a list."
+        else if is_text
+            fix = "go through a list of its letters: \"letters of\" in \"use text\" gives one."
+        add_error Report(code: "E0270", span: list.span, message: "A \"parallel\" loop goes through a list or a range, but this is {described list.type in checker.types}.", fix: give fix) in changing checker
+    names: List of LoopName = []
+    name = copy of statement.kind.name
+    if statement.kind.position is not nothing
+        position = copy of statement.kind.position
+        if is_map
+            add LoopName(name: give name, type: value_type, through: list.span) to changing names
+            add LoopName(name: give position, type: key_type, through: list.span) to changing names
+        else
+            add LoopName(name: give name, type: item, through: list.span, is_letter: is_text) to changing names
+            add LoopName(name: give position, type: int_type, through: nothing) to changing names
+    else
+        add LoopName(name: give name, type: item, through: list.span, is_letter: is_text) to changing names
+    checked = check_loop_body statement.kind.body at statement.span with names by world in changing checker
+    # One name in a loop over a map is for the keys.
+    item_local: Int or nothing = checked.locals[0]
+    position_local: Int or nothing = nothing
+    if count of checked.locals > 1
+        position_local = checked.locals[1]
+    else if is_map
+        position_local = checked.locals[0]
+        item_local = nothing
+    held = hold_value give list in changing checker
+    return DoEach(position: position_local, item: item_local, holder: give held.holder, list: give held.value, body: give checked.body, is_parallel: is_parallel)
+
+to not_a_list name: Named about value: Typed with world: World in changing checker: Checker
+    if value.type is unknown_type, return
+    report = Report(code: "E0241", span: value.span, message: "\"for\" goes through a list, a map, a set, a text or a range, but this is {described value.type in checker.types}.")
+    if is_whole value.type in checker.types
+        report.fix = "write \"for {name.text} in 1 to {source_of value.span in world.sources}\"."
+    add_error give report in changing checker
+
+thing HeldValue
+    value: Typed
+    holder: Holder or nothing
+
+# Gives a new value that a loop goes through a place to stay, and makes the value refer
+# to that place.
+to hold_value take value: Typed in changing checker: Checker returns HeldValue
+    span = value.span
+    type = value.type
+    match value.kind
+        TypedLocal or TypedUnknown
+            return HeldValue(value: give value, holder: nothing)
+        TypedFieldOf
+            field = value.kind.field
+            held = hold_value give value.kind.inner in changing checker
+            return HeldValue(value: Typed(kind: TypedFieldOf(inner: give held.value, field: field), type: type, span: span), holder: give held.holder)
+        TypedItem
+            position = give value.kind.position
+            held = hold_value give value.kind.inner in changing checker
+            return HeldValue(value: Typed(kind: TypedItem(inner: give held.value, position: give position), type: type, span: span), holder: give held.holder)
+        TypedEntryOf
+            key = give value.kind.key
+            held = hold_value give value.kind.inner in changing checker
+            return HeldValue(value: Typed(kind: TypedEntryOf(inner: give held.value, key: give key), type: type, span: span), holder: give held.holder)
+        TypedInside
+            held = hold_value give value.kind.inner in changing checker
+            return HeldValue(value: Typed(kind: TypedInside(inner: give held.value), type: type, span: span), holder: give held.holder)
+        else
+            local = new_local "" with type in changing checker
+            place = Typed(kind: TypedLocal(local: local), type: type, span: span)
+            return HeldValue(value: give place, holder: Holder(local: local, value: give value))
+
+thing CheckedLoop
+    locals: List of Int
+    body: TypedBlock
+
+# Checks what a "for" does with its names.
+to check_loop_body body: Block at span: Span with names: List of LoopName by world: World in changing checker: Checker returns CheckedLoop
+    bindings: Map of Text to Binding = []
+    locals: List of Int = []
+    for name in names
+        existing: Span or nothing = nothing
+        known = binding_of name.name.text in checker otherwise copy of bindings[name.name.text]
+        if known is not nothing, existing = known.span
+        if existing is not nothing
+            line = line_of existing in world.sources
+            add_error Report(code: "E0212", span: name.name.span, message: "{name.name.text} is already in use since line {line}.", fix: "pick another name for the loop to use.") in changing checker
+        ignored = check_not_constant name.name.text at name.name.span with world in changing checker
+        local = local_for name.name.text with name.type in changing checker
+        kind = LoopVariable
+        if name.is_letter, kind = LoopLetter
+        bindings[name.name.text] = Binding(local: local, type: name.type, span: name.name.span, kind: kind, list: name.through)
+        add local to changing locals
+    before_loop body with world in changing checker
+    before = copy of checker.frame.facts
+    for local in locals
+        starts_now local in changing checker
+    add nothing to changing checker.frame.loops
+    open_scope in changing checker
+    for name, binding in bindings
+        bind name to copy of binding in changing checker
+    checked = check_open_block body from span with world in changing checker
+    breaks = remove at (count of checker.frame.loops - 1) from changing checker.frame.loops
+    checker.frame.facts = (meeting of before with breaks) otherwise Facts()
+    leave_loop from span with checked.branch.scope in changing checker
+    return CheckedLoop(locals: give locals, body: give checked.block)
+
+# Stores
+
+public to suggest_comparison take report: Report about value: Typed with world: World in checker: Checker returns Report
+    if is_number value.type in checker.types
+        report.fix = "compare it with something: \"{source_of value.span in world.sources} is not 0\"."
+    else if value.type is text_type
+        report.fix = "compare it with another text, using \"is\" or \"is not\"."
+    return report
+
+to check_store name: Named to written_type: WrittenType or nothing by value: Expression with world: World in changing checker: Checker returns TypedLineKind or nothing
+    existing = binding_of name.text in checker
+    written: Int or nothing = nothing
+    if written_type is not nothing
+        written = type_for written_type with world in changing checker
+    if existing is not nothing
+        line = check_store_again name to written_type about existing by value with world in changing checker
+        return line
+    is_constant = constant_changes name.text at name.span with world in changing checker
+    if is_constant
+        ignored = typed_value value with world in changing checker
+        return nothing
+    first_number: Text or nothing = nothing
+    if value.kind is WrittenWhole
+        first_number = copy of value.kind.digits
+        if value.kind.is_negative, first_number = "-{value.kind.digits}"
+    outer = give checker.frame.storing
+    checker.frame.storing = copy of name.text
+    typed = unknown_value at value.span
+    if written is not nothing
+        typed = typed_next_to value about written with world in changing checker
+    else
+        typed = typed_value value with world in changing checker
+    checker.frame.storing = give outer
+    if typed.type is nothing_type and written is nothing
+        add_error Report(code: "E0248", span: typed.span, message: "This says that {name.text} is missing, but not what it is when it is there.", fix: "write its type: \"{name.text}: Int or nothing = nothing\", with the right type in place of Int.") in changing checker
+        typed = unknown_value at typed.span
+    type = written otherwise typed.type
+    if not (accepts type from typed.type in checker.types)
+        is_only = only_unchecked type about typed with world in changing checker
+        if not is_only
+            fix = conversion_fix type about typed with world in checker
+            if fix is nothing
+                fix = "write \"{name.text}: {name_of_type typed.type in checker.types}\", or store another kind of value."
+                if typed.type is nothing_type
+                    fix = "write \"{name.text}: {name_of_type type in checker.types} or nothing\" if it may be missing."
+            add_error Report(code: "E0203", span: typed.span, message: "{name.text} is written as {described type in checker.types}, but this value is {described typed.type in checker.types}.", fix: give fix) in changing checker
+    typed = fitted give typed about type in checker
+    local = local_for name.text with type in changing checker
+    starts_now local in changing checker
+    stored_in_name local with type at name.span by typed in changing checker
+    bind name.text to Binding(local: local, type: type, span: name.span, type_written: written is not nothing, first_number: give first_number) in changing checker
+    id = store_id in changing checker
+    return DoStore(id: id, local: local, creates: true, value: give typed)
+
+to stored_in_name local: Int with type: Int at span: Span by value: Typed in changing checker: Checker
+    place = Typed(kind: TypedLocal(local: local), type: type, span: span)
+    was_stored place with value in changing checker
+
+to check_store_again name: Named to written_type: WrittenType or nothing about existing: Binding by value: Expression with world: World in changing checker: Checker returns TypedLineKind or nothing
+    line = line_of existing.span in world.sources
+    if not (can_change existing.kind)
+        is_borrowed name.text at name.span about existing by true with world in changing checker
+        return nothing
+    if written_type is not nothing
+        add_error Report(code: "E0215", span: written_type.span, message: "{name.text} already has a type since line {line}. Only the first store can write one.", fix: "leave the type out here.") in changing checker
+    typed = typed_next_to value about existing.type with world in changing checker
+    if not (accepts existing.type from typed.type in checker.types)
+        is_only = only_unchecked existing.type about typed with world in changing checker
+        if not is_only
+            becomes_decimal = is_whole existing.type in checker.types and is_decimal typed.type in checker.types
+            fix = conversion_fix existing.type about typed with world in checker
+            if existing.first_number is not nothing and becomes_decimal and not existing.type_written
+                fix = "start it as a decimal number on line {line}: \"{name.text} = {existing.first_number}.0\"."
+            else if typed.type is nothing_type
+                fix = "write \"{name.text}: {name_of_type existing.type in checker.types} or nothing\" on line {line} if it may be missing."
+            if fix is nothing, fix = "use a new name for this value."
+            add_error Report(code: "E0203", span: typed.span, message: "{name.text} has held {described existing.type in checker.types} since line {line}, so it can't hold {described typed.type in checker.types}.", fix: give fix) in changing checker
+    typed = fitted give typed about existing.type in checker
+    stored_in_name existing.local with existing.type at name.span by typed in changing checker
+    id = store_id in changing checker
+    return DoStore(id: id, local: existing.local, creates: false, value: give typed)
+
+to can_change kind: NameKind returns Bool
+    match kind
+        PlainName, return true
+        LoopVariable or LoopLetter, return false
+        ParameterName, return kind.mode is not Look
+
+# The error for changing a value that belongs to something else. It is about all of the
+# value, or only a part of it.
+to is_borrowed name: Text at span: Span about binding: Binding by whole: Bool with world: World in changing checker: Checker
+    if binding.kind is ParameterName and checker.frame.function is not nothing
+        function = copy of world.headers.list[checker.frame.function.header].name
+        changing_words = "write \"changing {name}\" where {function} is defined and called"
+        cannot = "change"
+        fix = "{changing_words}, or change a copy: \"new_{name} = copy of {name}\"."
+        if whole
+            cannot = "store into"
+            fix = "store the new value in another name, or {changing_words}."
+        add_error Report(code: "E0222", span: span, message: "{name} belongs to whoever called {function}, so {function} can look at it but not {cannot} it.", fix: give fix) in changing checker
+        return
+    line = line_of binding.span in world.sources
+    list = binding.list
+    if list is nothing
+        add_error Report(code: "E0211", span: span, message: "{name} counts for the loop on line {line}, so it can't be stored into.", fix: "use another name.") in changing checker
+        return
+    if binding.kind is LoopLetter
+        add_error Report(code: "E0211", span: span, message: "{name} is a letter of the text that the loop on line {line} goes through, so it can only be looked at.", fix: "store the new value in another name.") in changing checker
+        return
+    written = source_of list in world.sources
+    first = first_word of written
+    # What a function returns has no place that could change.
+    is_result = first is not written or is_function first in world.headers from list.file
+    shown = as_argument list in world.sources
+    fix = "go through the positions, \"for i in 0 to count of {shown} - 1\", and change {shown}[i]."
+    if starts written with "[" or starts written with "("
+        fix = "store the new value in another name."
+    else if is_result
+        fix = "store the list in a name first, as in \"all = {written}\". Then go through its positions, \"for i in 0 to count of all - 1\", and change all[i]."
+    add_error Report(code: "E0211", span: span, message: "{name} is an item of the list that the loop on line {line} goes through, so it can only be looked at.", fix: give fix) in changing checker
+
+# The name that a written place is in, or where something else is instead.
+thing WrittenRoot
+    name: Text or nothing
+    span: Span
+
+to written_root of place: Expression returns WrittenRoot
+    match place.kind
+        WrittenField, return written_root of place.kind.inner
+        WrittenItem, return written_root of place.kind.inner
+        WrittenName, return WrittenRoot(name: copy of place.kind.name, span: place.span)
+        else, return WrittenRoot(name: nothing, span: place.span)
+
+# A name, or part of one, that is about to change.
+public to changing_place place: Expression with world: World in changing checker: Checker returns Typed or nothing
+    root = written_root of place
+    if root.name is nothing
+        add_error Report(code: "E0129", span: root.span, message: "This is a new value that nothing keeps, so changing it would do nothing.", fix: "store it in a name first, and change that.") in changing checker
+        return nothing
+    name = copy of root.name
+    binding = binding_of name in checker
+    if binding is nothing
+        is_constant = constant_changes name at root.span with world in changing checker
+        if is_constant, return nothing
+    else if not (can_change binding.kind)
+        is_borrowed name at root.span about binding by false with world in changing checker
+        return nothing
+    # Only changing a value isn't using it.
+    was_used = name is in checker.frame.used
+    typed = typed_value place with world in changing checker
+    if not was_used, remove name from changing checker.frame.used
+    return typed
+
+to check_store_into place: Expression by value: Expression with world: World in changing checker: Checker returns TypedLineKind or nothing
+    source = source_of place.span in world.sources
+    found = changing_place place with world in changing checker
+    if found is nothing
+        ignored = typed_value value with world in changing checker
+        return nothing
+    typed_place = whole_place give found
+    if typed_place.kind is TypedEntryOf
+        line = check_store_entry source to give typed_place by value with world in changing checker
+        return line
+    typed = typed_next_to value about typed_place.type with world in changing checker
+    check_field source about typed_place.type by typed with world in changing checker
+    typed = fitted give typed about typed_place.type in checker
+    still_there typed_place with world in changing checker
+    was_stored typed_place with typed in changing checker
+    id = store_id in changing checker
+    return DoStoreInto(id: id, place: give typed_place, value: give typed)
+
+# "add 21.5 to changing temps"
+public to check_add arguments: List of Expression with world: World in changing checker: Checker returns TypedLineKind or nothing
+    found = changing_place arguments[1] with world in changing checker
+    if found is nothing
+        ignored = typed_value arguments[0] with world in changing checker
+        return nothing
+    list = present give found with world in changing checker
+    holds: Int or nothing = nothing
+    kind = kind_of list.type in checker.types
+    if kind is ListKind, holds = kind.item
+    if kind is SetKind, holds = kind.item
+    item = holds otherwise unknown_type
+    value = typed_next_to arguments[0] about item with world in changing checker
+    if holds is nothing
+        if list.type is not unknown_type
+            report = Report(code: "E0223", span: list.span, message: "\"add\" puts a value at the end of a list or in a set, but this is {described list.type in checker.types}.")
+            if kind is MapKind
+                report.fix = "give a key its value: \"{source_of list.span in world.sources}[key] = {source_of value.span in world.sources}\"."
+            add_error give report in changing checker
+        return nothing
+    if not (accepts item from value.type in checker.types)
+        is_only = only_unchecked item about value with world in changing checker
+        if not is_only
+            report = Report(code: "E0223", span: value.span, message: "{source_of list.span in world.sources} holds {described item in checker.types}, but this is {described value.type in checker.types}.")
+            error_with_conversion give report about item by value with world in changing checker
+    value = fitted give value about item in checker
+    return DoAdd(list: give list, value: give value)
+
+# Looking for stores in what is written
+
+public thing FoundStore
+    span: Span
+    # Whether it is in the block itself and not in one inside it.
+    is_direct: Bool
+
+public to is_stored name: Text in block: Block returns Bool
+    return (find_store_in name to block) is not nothing
+
+# The first store into a name in these lines.
+public to find_store_in name: Text to block: Block returns FoundStore or nothing
+    for statement in block.statements
+        found = find_store name in statement
+        if found is not nothing, return found
+    return nothing
+
+to find_nested name: Text in block: Block returns FoundStore or nothing
+    found = find_store_in name to block
+    if found is nothing, return nothing
+    return FoundStore(span: found.span, is_direct: false)
+
+to find_store name: Text in statement: Statement returns FoundStore or nothing
+    match statement.kind
+        StoreLine
+            if statement.kind.name.text is name
+                return FoundStore(span: statement.kind.name.span, is_direct: true)
+            return find_under name in statement.kind.value
+        StoreIntoLine, return find_under name in statement.kind.value
+        PrintLine, return find_under name in statement.kind.value
+        CallLine, return find_under name in statement.kind.call
+        ReturnLine
+            if statement.kind.value is nothing, return nothing
+            return find_under name in statement.kind.value
+        IfLine
+            for branch in statement.kind.branches
+                found = find_nested name in branch.body
+                if found is not nothing, return found
+            if statement.kind.last_else is nothing, return nothing
+            return find_nested name in statement.kind.last_else.body
+        MatchLine
+            for arm in statement.kind.arms
+                found = find_nested name in arm.body
+                if found is not nothing, return found
+            if statement.kind.last_else is nothing, return nothing
+            return find_nested name in statement.kind.last_else.body
+        ForLine, return find_nested name in statement.kind.body
+        EachLine, return find_nested name in statement.kind.body
+        WhileLine, return find_nested name in statement.kind.body
+        else, return nothing
+
+# The same in the lines under an "otherwise" at the end of a line.
+to find_under name: Text in value: Expression returns FoundStore or nothing
+    if value.kind is not WrittenOtherwise, return nothing
+    match value.kind.instead
+        InsteadValue, return find_under name in value.kind.instead.value
+        InsteadBlock, return find_nested name in value.kind.instead.block

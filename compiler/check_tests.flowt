@@ -1,0 +1,324 @@
+# Checks the lines under a "test", and the values in them that have to be right.
+
+use "check_calls.flowt"
+use "check_choices.flowt"
+use "check_facts.flowt"
+use "check_missing.flowt"
+use "check_values.flowt"
+use "checker.flowt"
+use "errors.flowt"
+use "source.flowt"
+use "tree.flowt"
+use "typed.flowt"
+use "types.flowt"
+
+# "test "name"" and the lines under it, which only run when it is the turn of this test.
+public to check_test number: Int at span: Span to body: Block with world: World in changing checker: Checker returns TypedLineKind
+    checker.frame.facts = Facts()
+    checked = check_block body from span with world in changing checker
+    checker.frame.facts = Facts()
+    condition = Typed(kind: TypedIsTest(number: number), type: bool_type, span: span)
+    return DoIf(branches: [TypedBranch(condition: give condition, body: give checked.block)], last_else: nothing, keeps: [])
+
+# "check value". If it isn't true, the test ends and shows what is there instead. So the
+# values are kept, and worked out only once.
+public to check_check value: Expression with world: World in changing checker: Checker returns TypedLineKind
+    errors = count of checker.errors
+    condition = checked_value value with world in changing checker
+    condition = true_or_false give condition about "check" by "E0209" with world in changing checker
+    if count of checker.errors > errors, return DoPrint(pieces: [])
+    outcomes = outcomes_of condition in changing checker
+    lines: List of TypedLine = []
+    apart = taken_apart give condition into changing lines in changing checker
+    line = unless give apart.condition about give apart.reason at apart.place in changing checker
+    add give line to changing lines
+    checker.frame.facts = give outcomes.yes
+    together_line = together give lines at value.span in changing checker
+    return together_line
+
+# The value after "check". A call in it that can fail needs no "otherwise": if it does, the
+# check isn't true either.
+to checked_value value: Expression with world: World in changing checker: Checker returns Typed
+    if can_fail value with world in checker
+        typed = has_to_work value with world in changing checker
+        return typed
+    is_compare = false
+    compare = Is
+    if value.kind is WrittenPair
+        if value.kind.operator is CompareOperator
+            is_compare = true
+            compare = value.kind.operator.compare
+    if not is_compare or value.kind is not WrittenPair
+        typed = typed_value value with world in changing checker
+        return typed
+    left_fails = can_fail value.kind.left with world in checker
+    right_fails = can_fail value.kind.right with world in checker
+    if left_fails and (compare is Is or compare is IsNot) and value.kind.right.kind is WrittenShape
+        left = has_to_work value.kind.left with world in changing checker
+        asked = has_shape_value give left to [copy of value.kind.right.kind.name] at value.span with world in changing checker
+        if compare is Is, return asked
+        return Typed(kind: TypedNot(inner: give asked), type: bool_type, span: value.span)
+    if left_fails and right_fails
+        left = has_to_work value.kind.left with world in changing checker
+        right = has_to_work value.kind.right with world in changing checker
+        typed = check_compare give left with give right by compare at value.span about world in changing checker
+        return typed
+    if left_fails and not (is_special value.kind.right)
+        left = has_to_work value.kind.left with world in changing checker
+        right = typed_next_to value.kind.right about left.type with world in changing checker
+        typed = check_compare give left with give right by compare at value.span about world in changing checker
+        return typed
+    if right_fails and not (is_special value.kind.left)
+        right = has_to_work value.kind.right with world in changing checker
+        left = typed_next_to value.kind.left about right.type with world in changing checker
+        typed = check_compare give left with give right by compare at value.span about world in changing checker
+        return typed
+    typed = typed_value value with world in changing checker
+    return typed
+
+# Whether this has a meaning of its own beside an "is".
+to is_special value: Expression returns Bool
+    return value.kind is WrittenNothing or value.kind is WrittenShape
+
+# A call that can fail, and ends the test if it does.
+to has_to_work call: Expression with world: World in changing checker: Checker returns Typed
+    value = check_any_call call by Handles(failure: true) with world in changing checker
+    problem_local = new_local problem_name with text_type in changing checker
+    reason = [TypedLetters(letters: "This fails: "), TypedValue(value: local_value problem_local with text_type at call.span)]
+    line = stops give reason at call.span in changing checker
+    id = block_id in changing checker
+    type = value.type
+    instead = TypedInsteadBlock(block: TypedBlock(id: id, statements: [give line]))
+    return Typed(kind: TypedOtherwise(value: give value, problem_local: problem_local, instead: give instead), type: type, span: call.span)
+
+# "check call fails", and maybe with this reason.
+public to check_check_fails call: Expression about reason: Expression or nothing with world: World in changing checker: Checker returns TypedLineKind
+    errors = count of checker.errors
+    if not (can_fail call with world in checker)
+        add_error Report(code: "E0273", span: call.span, message: "This can't fail, so there is nothing to check here.", fix: "leave out \"fails\", or call a function whose first line says \"or fails\".") in changing checker
+        ignored = typed_value call with world in changing checker
+    typed_reason: Typed or nothing = nothing
+    if reason is not nothing
+        value = typed_value reason with world in changing checker
+        is_only = only_unchecked text_type about value with world in changing checker
+        if not is_only and not (accepts text_type from value.type in checker.types)
+            add_error Report(code: "E0253", span: value.span, message: "The reason of a failure is a text, but this is {described value.type in checker.types}.", fix: "write the reason between quotes.") in changing checker
+        typed_reason = give value
+    if count of checker.errors > errors, return DoPrint(pieces: [])
+    lines: List of TypedLine = []
+    reason_local: Int or nothing = nothing
+    if typed_reason is not nothing
+        kept = kept_value give typed_reason into changing lines in changing checker
+        reason_local = kept
+    value = check_any_call call by Handles(failure: true, no_value: true) with world in changing checker
+    problem_local = new_local problem_name with text_type in changing checker
+    # The loop has only one round. A failure leaves it, and what comes after the call only
+    # runs if there was none.
+    failed: List of TypedLine = []
+    if reason_local is not nothing
+        is_same = compare_values (local_value problem_local with text_type at call.span) by Is to (local_value reason_local with text_type at call.span)
+        said = [TypedLetters(letters: "This fails with ")]
+        show_local problem_local with text_type at call.span into changing said
+        add TypedLetters(letters: ", and not with ") to changing said
+        show_local reason_local with text_type at call.span into changing said
+        add TypedLetters(letters: ".") to changing said
+        line = unless give is_same about give said at call.span in changing checker
+        add give line to changing failed
+    leave = leave_id in changing checker
+    add TypedLine(kind: DoBreak(id: leave), span: call.span) to changing failed
+    id = block_id in changing checker
+    type = value.type
+    instead = TypedInsteadBlock(block: TypedBlock(id: id, statements: give failed))
+    tried = Typed(kind: TypedOtherwise(value: give value, problem_local: problem_local, instead: give instead), type: type, span: call.span)
+    round: List of TypedLine = []
+    said = [TypedLetters(letters: "This doesn't fail.")]
+    if type is nothing_type
+        add TypedLine(kind: DoCall(call: give tried), span: call.span) to changing round
+    else
+        given = kept_value give tried into changing round in changing checker
+        said = [TypedLetters(letters: "This doesn't fail. It gives ")]
+        show_local given with type at call.span into changing said
+        add TypedLetters(letters: ".") to changing said
+    last = stops give said at call.span in changing checker
+    add give last to changing round
+    id = block_id in changing checker
+    add TypedLine(kind: DoWhile(condition: always at call.span, body: TypedBlock(id: id, statements: give round)), span: call.span) to changing lines
+    together_line = together give lines at call.span in changing checker
+    return together_line
+
+# The values in a condition that are kept, what to show if it isn't true, and where that is.
+thing TakenApart
+    condition: Typed
+    reason: List of TypedPiece
+    place: Span
+
+to taken_apart take condition: Typed into changing lines: List of TypedLine in changing checker: Checker returns TakenApart
+    span = condition.span
+    is_not = false
+    inner = give condition
+    if inner.kind is TypedNot
+        inner = give inner.kind.inner
+        is_not = true
+    if inner.kind is TypedCompare and not is_not
+        if inner.kind is TypedCompare
+            compare = inner.kind.compare
+            left_span = inner.kind.left.span
+            right_span = inner.kind.right.span
+            left_type = inner.kind.left.type
+            right_type = inner.kind.right.type
+            right_value = give inner.kind.right
+            left = kept_value give inner.kind.left into changing lines in changing checker
+            right = kept_value give right_value into changing lines in changing checker
+            reason = [TypedLetters(letters: "This is ")]
+            show_local left with left_type at left_span into changing reason
+            add TypedLetters(letters: words_after compare) to changing reason
+            if compare is not IsNot
+                show_local right with right_type at right_span into changing reason
+                add TypedLetters(letters: ".") to changing reason
+            tested = compare_values (local_value left with left_type at left_span) by compare to (local_value right with right_type at right_span)
+            if compare is Is and is_decimal left_type in checker.types
+                tested = nearly left to right with left_type at left_span in checker.types
+            return TakenApart(condition: give tested, reason: give reason, place: left_span)
+    if inner.kind is TypedIsThere
+        place = inner.kind.inner.span
+        type = inner.kind.inner.type
+        value = kept_value give inner.kind.inner into changing lines in changing checker
+        reason = [TypedLetters(letters: "This is nothing.")]
+        if is_not
+            reason = [TypedLetters(letters: "This is ")]
+            show_local value with type at place into changing reason
+            add TypedLetters(letters: ", and not nothing.") to changing reason
+        tested = Typed(kind: TypedIsThere(inner: local_value value with type at place), type: bool_type, span: span)
+        if is_not, tested = not_true give tested
+        return TakenApart(condition: give tested, reason: give reason, place: place)
+    if inner.kind is TypedIsShape
+        place = inner.kind.inner.span
+        type = inner.kind.inner.type
+        shapes = give inner.kind.shapes
+        value = kept_value give inner.kind.inner into changing lines in changing checker
+        reason = [TypedLetters(letters: "This is ")]
+        show_local value with type at place into changing reason
+        add TypedLetters(letters: ".") to changing reason
+        tested = Typed(kind: TypedIsShape(inner: local_value value with type at place, shapes: give shapes), type: bool_type, span: span)
+        if is_not, tested = not_true give tested
+        return TakenApart(condition: give tested, reason: give reason, place: place)
+    if inner.kind is TypedIsIn
+        place = inner.kind.wanted.span
+        type = inner.kind.wanted.type
+        within_place = inner.kind.within.span
+        within_type = inner.kind.within.type
+        within_value = give inner.kind.within
+        wanted = kept_value give inner.kind.wanted into changing lines in changing checker
+        within = kept_value give within_value into changing lines in changing checker
+        reason: List of TypedPiece = []
+        show_local wanted with type at place into changing reason
+        words = " isn't in "
+        if is_not, words = " is in "
+        add TypedLetters(letters: give words) to changing reason
+        show_local within with within_type at within_place into changing reason
+        add TypedLetters(letters: ".") to changing reason
+        tested = Typed(kind: TypedIsIn(wanted: local_value wanted with type at place, within: local_value within with within_type at within_place), type: bool_type, span: span)
+        if is_not, tested = not_true give tested
+        return TakenApart(condition: give tested, reason: give reason, place: span)
+    words = "This isn't true."
+    if is_not
+        words = "This is true with \"not\" in front of it, so it isn't true."
+        inner = not_true give inner
+    return TakenApart(condition: give inner, reason: [TypedLetters(letters: give words)], place: span)
+
+to words_after compare: Compare returns Text
+    match compare
+        Is, return ", and not "
+        IsNot, return ", and it shouldn't be."
+        Less, return ", which isn't less than "
+        LessEqual, return ", which is more than "
+        Greater, return ", which isn't more than "
+        GreaterEqual, return ", which is less than "
+
+# Whether two decimals are the same as people write them. 0.1 + 0.2 is
+# 0.30000000000000004, and nobody means that by 0.3.
+to nearly left: Int to right: Int with type: Int at span: Span in types: Types returns Typed
+    closeness = 1.0e-24
+    if bits_of type in types is 32, closeness = 1.0e-10
+    limit = Typed(kind: TypedDecimal(number: closeness), type: type, span: span)
+    one = local_value left with type at span
+    other = local_value right with type at span
+    square = math_of (copy of other) by Times to (copy of other)
+    limit = math_of give limit by Times to give square
+    apart = math_of (copy of one) by Minus to (copy of other)
+    distance = math_of (copy of apart) by Times to give apart
+    is_close = compare_values give distance by LessEqual to give limit
+    is_same = compare_values give one by Is to give other
+    return Typed(kind: TypedOr(left: give is_same, right: give is_close), type: bool_type, span: span)
+
+to math_of take left: Typed by math: Math to take right: Typed returns Typed
+    type = left.type
+    span = left.span
+    return Typed(kind: TypedMath(math: math, left: give left, right: give right), type: type, span: span)
+
+to compare_values take left: Typed by compare: Compare to take right: Typed returns Typed
+    span = left.span
+    return Typed(kind: TypedCompare(compare: compare, left: give left, right: give right), type: bool_type, span: span)
+
+# Stores a value under a name that no program can use. A value that already has a place
+# stays there, and this is a copy.
+to kept_value take value: Typed into changing lines: List of TypedLine in changing checker: Checker returns Int
+    span = value.span
+    type = value.type
+    own = own_value give value in checker.types
+    local = new_local "check" with type in changing checker
+    id = store_id in changing checker
+    add TypedLine(kind: DoStore(id: id, local: local, creates: true, value: give own), span: span) to changing lines
+    return local
+
+to own_value take value: Typed in types: Types returns Typed
+    span = value.span
+    type = value.type
+    match value.kind
+        TypedThere
+            inner = own_value give value.kind.inner in types
+            return Typed(kind: TypedThere(inner: give inner), type: type, span: span)
+        TypedCall or TypedValueCall or TypedText or TypedList or TypedMap or TypedSet or TypedThing or TypedShape or TypedCopy or TypedGive or TypedRemove or TypedNothing
+            return value
+        TypedOtherwise
+            if value.kind.instead is TypedInsteadBlock
+                problem_local = value.kind.problem_local
+                instead = give value.kind.instead
+                inner = own_value give value.kind.value in types
+                return Typed(kind: TypedOtherwise(value: give inner, problem_local: problem_local, instead: give instead), type: type, span: span)
+        else
+            is_other = true
+    if copies_freely type in types, return value
+    return Typed(kind: TypedCopy(inner: give value), type: type, span: span)
+
+# Adds a value to a text the way it is written in a program, so a text has its quotes.
+to show_local local: Int with type: Int at span: Span into changing pieces: List of TypedPiece
+    if type is text_type, add TypedLetters(letters: "\"") to changing pieces
+    add TypedValue(value: local_value local with type at span) to changing pieces
+    if type is text_type, add TypedLetters(letters: "\"") to changing pieces
+
+to unless take condition: Typed about take reason: List of TypedPiece at place: Span in changing checker: Checker returns TypedLine
+    line = stops give reason at place in changing checker
+    id = block_id in changing checker
+    body = TypedBlock(id: id, statements: [give line])
+    branch = TypedBranch(condition: not_true give condition, body: give body)
+    return TypedLine(kind: DoIf(branches: [give branch], last_else: nothing, keeps: []), span: place)
+
+to stops take reason: List of TypedPiece at place: Span in changing checker: Checker returns TypedLine
+    typed = Typed(kind: TypedText(pieces: give reason), type: text_type, span: place)
+    id = leave_id in changing checker
+    return TypedLine(kind: DoUntrue(id: id, reason: give typed), span: place)
+
+to together take lines: List of TypedLine at span: Span in changing checker: Checker returns TypedLineKind
+    id = block_id in changing checker
+    return DoBlock(condition: always at span, body: TypedBlock(id: id, statements: give lines), keeps: [])
+
+to local_value local: Int with type: Int at span: Span returns Typed
+    return Typed(kind: TypedLocal(local: local), type: type, span: span)
+
+to always at span: Span returns Typed
+    return Typed(kind: TypedBool(value: true), type: bool_type, span: span)
+
+to not_true take condition: Typed returns Typed
+    span = condition.span
+    return Typed(kind: TypedNot(inner: give condition), type: bool_type, span: span)

@@ -1,0 +1,582 @@
+# What is known about values that may be missing, and about the shapes of choices.
+#
+# A check such as "found is nothing" says something about what runs after it. The checker
+# carries that along as facts about names and what is in them. Every path starts with the
+# facts from before it, and where paths meet, only what holds on all of them is left.
+
+use "check_choices.flowt"
+use "check_missing.flowt"
+use "check_values.flowt"
+use "checker.flowt"
+use "errors.flowt"
+use "headers.flowt"
+use "source.flowt"
+use "tree.flowt"
+use "typed.flowt"
+use "types.flowt"
+use "wide.flowt"
+
+# A step from a name into what it holds.
+public choice FactStep
+    StepField
+        field: Int
+    # The item at this position, or the value with this number as its key.
+    StepItem
+        number: Wide
+    # The value with this text as its key.
+    StepKey
+        key: Text
+    # The item at the position or with the key that a name holds.
+    StepItemAt
+        local: Int
+    # An item at a position that takes some math.
+    StepAnyItem
+    # Into a value that may be missing, for what is known about the value itself. It only
+    # comes last.
+    StepInside
+
+# A name, or a part of what it holds.
+public thing PlaceKey
+    local: Int
+    steps: List of FactStep
+
+public choice What
+    # It may be missing in general, but not here.
+    IsThere
+    IsMissing
+    # It has one of these shapes, in order.
+    HasShapes
+        shapes: List of Int
+
+public thing Fact
+    what: What
+    # The check or the store that settled it.
+    since: Span
+
+public thing Facts
+    known: Map of PlaceKey to Fact = []
+
+# A check that no longer counts.
+public thing LostCheck
+    check_span: Span
+    change: Span
+
+# What is known after a value turned out to be true, and to be false.
+public thing Outcomes
+    yes: Facts
+    no: Facts
+
+public thing Reasoned
+    value: Typed
+    yes: Facts
+    no: Facts
+
+# Whether two steps from the same place can lead to the same one.
+to may_be first: FactStep with second: FactStep returns Bool
+    if first is StepField and second is StepField
+        return first.field is second.field
+    if first is StepItem and second is StepItem
+        return first.number is second.number
+    if first is StepKey and second is StepKey, return first.key is second.key
+    if first is StepInside and second is StepInside, return true
+    if first is StepField or first is StepInside or second is StepField or second is StepInside
+        return false
+    return true
+
+# What is still known if one of the two holds.
+to either_fact first: Fact with second: Fact returns Fact or nothing
+    if first.what is HasShapes and second.what is HasShapes
+        shapes = copy of first.what.shapes
+        for shape in second.what.shapes
+            if shape is not in shapes, add shape to changing shapes
+        return Fact(what: HasShapes(shapes: in_number_order shapes), since: first.since)
+    if first.what is second.what, return copy of first
+    return nothing
+
+to in_number_order numbers: List of Int returns List of Int
+    sorted: List of Int = []
+    for number in numbers
+        place = count of sorted
+        add number to changing sorted
+        while place > 0 and sorted[place - 1] > number
+            sorted[place] = sorted[place - 1]
+            place = place - 1
+        sorted[place] = number
+    return sorted
+
+# What holds on both of two paths. A path that can't happen is missing.
+public to meeting of first: Facts or nothing with second: Facts or nothing returns Facts or nothing
+    if first is nothing, return copy of second
+    if second is nothing, return copy of first
+    both = Facts()
+    for key, fact in first.known
+        other = copy of second.known[key]
+        if other is nothing, continue
+        common = either_fact fact with other
+        if common is not nothing, both.known[key] = give common
+    return both
+
+# Forgets what is in a place that changes, and with "whole" also whether there is anything
+# in the place itself. If the place holds a position, that now means another item.
+to forget place: PlaceKey by whole: Bool at change: Span in changing checker: Checker
+    kept = Facts()
+    for key, fact in checker.frame.facts.known
+        is_part = key.local is place.local and count of key.steps >= count of place.steps
+        if is_part
+            for i, step in place.steps
+                if not (may_be key.steps[i] with step), is_part = false
+        is_moved = count of place.steps is 0 and StepItemAt(local: place.local) is in key.steps
+        is_forgotten = is_moved or (is_part and (whole or count of key.steps > count of place.steps))
+        if not is_forgotten
+            kept.known[key] = copy of fact
+        else if fact.what is not IsMissing
+            checker.frame.lost[key] = LostCheck(check_span: fact.since, change: change)
+    checker.frame.facts = give kept
+
+to with_step take key: PlaceKey by step: FactStep returns PlaceKey
+    add copy of step to changing key.steps
+    return key
+
+# Where a value is kept, if it has a place.
+to place_key value: Typed returns PlaceKey or nothing
+    match value.kind
+        TypedLocal, return PlaceKey(local: value.kind.local, steps: [])
+        TypedInside, return place_key value.kind.inner
+        TypedFieldOf
+            key = place_key value.kind.inner
+            if key is nothing, return nothing
+            return with_step give key by StepField(field: value.kind.field)
+        TypedItem
+            key = place_key value.kind.inner
+            if key is nothing, return nothing
+            return with_step give key by (step_to value.kind.position)
+        TypedEntryOf
+            key = place_key value.kind.inner
+            if key is nothing, return nothing
+            return with_step give key by (step_to value.kind.key)
+        else, return nothing
+
+to step_to position: Typed returns FactStep
+    match position.kind
+        TypedWhole, return StepItem(number: position.kind.number)
+        TypedText
+            if count of position.kind.pieces is 0, return StepKey(key: "")
+            if count of position.kind.pieces is 1
+                if position.kind.pieces[0] is TypedLetters
+                    return StepKey(key: copy of position.kind.pieces[0].letters)
+            return StepAnyItem
+        TypedLocal, return StepItemAt(local: position.kind.local)
+        TypedConvert, return step_to position.kind.inner
+        TypedInside, return step_to position.kind.inner
+        TypedThere, return step_to position.kind.inner
+        else, return StepAnyItem
+
+# The place of a value, if facts about it can be remembered.
+public to fact_key value: Typed returns PlaceKey or nothing
+    key = place_key value
+    if key is nothing, return nothing
+    if StepAnyItem is in key.steps, return nothing
+    return key
+
+# The place of a value for what is known about its shape. Whether it is there is something
+# else.
+public to shape_key value: Typed returns PlaceKey or nothing
+    key = fact_key value
+    if key is nothing, return nothing
+    if value.kind is TypedInside, return with_step give key by StepInside
+    return key
+
+# Whether it is a name or a field, whose type is written somewhere.
+public to has_name value: Typed returns Bool
+    key = place_key value
+    if key is nothing, return false
+    for step in key.steps
+        if step is not StepField, return false
+    return true
+
+# A place that may have nothing, as the value in it if that is known to be there.
+public to narrowed take value: Typed in checker: Checker returns Typed
+    type = inside_of value.type in checker.types
+    if type is nothing, return value
+    if not (is_known_there value in checker), return value
+    span = value.span
+    return Typed(kind: TypedInside(inner: give value), type: type, span: span)
+
+# The place itself again, which may have nothing, or a copy of it.
+public to whole_place take value: Typed returns Typed
+    span = value.span
+    match value.kind
+        TypedInside, return value.kind.inner
+        TypedCopy
+            inner = whole_place give value.kind.inner
+            type = inner.type
+            return Typed(kind: TypedCopy(inner: give inner), type: type, span: span)
+        TypedGive
+            inner = whole_place give value.kind.inner
+            type = inner.type
+            return Typed(kind: TypedGive(inner: give inner), type: type, span: span)
+        else, return value
+
+public to learn what: What about key: PlaceKey or nothing at since: Span into changing facts: Facts in changing checker: Checker
+    if key is nothing, return
+    checker.frame.lost[key] = nothing
+    facts.known[key] = Fact(what: copy of what, since: since)
+
+# A place got this value, so what was known about it is over.
+public to was_stored place: Typed with value: Typed in changing checker: Checker
+    key = place_key place
+    if key is not nothing, forget key by true at place.span in changing checker
+    facts = give checker.frame.facts
+    checker.frame.facts = Facts()
+    since = place.span
+    fact = fact_key place
+    shape = shape_key place
+    match value.kind
+        TypedNothing
+            learn IsMissing about fact at since into changing facts in changing checker
+        TypedThere
+            learn IsThere about fact at since into changing facts in changing checker
+            if shape is not nothing, shape = with_step give shape by StepInside
+            learn_shape value.kind.inner about shape at since into changing facts in changing checker
+        else
+            learn_shape value about shape at since into changing facts in changing checker
+    checker.frame.facts = give facts
+
+to learn_shape value: Typed about key: PlaceKey or nothing at since: Span into changing facts: Facts in changing checker: Checker
+    if value.kind is TypedShape
+        learn HasShapes(shapes: [value.kind.shape]) about key at since into changing facts in changing checker
+
+# Reports an error if working out a value emptied the place it goes into.
+public to still_there place: Typed with world: World in changing checker: Checker
+    match place.kind
+        TypedInside
+            if not (is_known_there place.kind.inner in checker)
+                source = source_of place.kind.inner.span in world.sources
+                add_error Report(code: "E0246", span: place.kind.inner.span, message: "Once the value on this line is worked out, {source} may be nothing.", fix: "store the value in a name first, and then check {source} again.") in changing checker
+                return
+            still_there place.kind.inner with world in changing checker
+        TypedFieldOf
+            if not (has_field place.kind.inner at place.kind.field in checker)
+                source = source_of place.kind.inner.span in world.sources
+                add_error Report(code: "E0262", span: place.kind.inner.span, message: "Once the value on this line is worked out, {source} may have another shape.", fix: "store the value in a name first, and then check {source} again.") in changing checker
+                return
+            still_there place.kind.inner with world in changing checker
+        TypedItem
+            still_there place.kind.inner with world in changing checker
+        TypedEntryOf
+            still_there place.kind.inner with world in changing checker
+        else
+            return
+
+# A call may have changed this place.
+public to may_have_changed place: Typed in changing checker: Checker
+    whole = place.kind is not TypedInside
+    key = place_key place
+    if key is not nothing, forget key by whole at place.span in changing checker
+
+# Nothing is known yet about a name that starts here.
+public to starts_now local: Int in changing checker: Checker
+    if count of checker.frame.facts.known > 0
+        kept = Facts()
+        for key, fact in checker.frame.facts.known
+            if key.local is not local and StepItemAt(local: local) is not in key.steps
+                kept.known[key] = copy of fact
+        checker.frame.facts = give kept
+    if count of checker.frame.lost > 0
+        lost: Map of PlaceKey to LostCheck = []
+        for key, one in checker.frame.lost
+            if key.local is not local and StepItemAt(local: local) is not in key.steps
+                lost[key] = one
+        checker.frame.lost = give lost
+
+# Something that a loop changes.
+thing LoopChange
+    place: PlaceKey
+    # Whether the value itself can become "nothing", and not only what is in it.
+    whole: Bool
+    span: Span
+
+# Each round of a loop starts with what holds on every round, so everything the loop
+# changes is forgotten before it.
+public to before_loop body: Block with world: World in changing checker: Checker
+    if count of checker.frame.facts.known is 0, return
+    changes: List of LoopChange = []
+    find_changes body into changing changes with world in checker
+    for change in changes
+        forget change.place by change.whole at change.span in changing checker
+
+thing WrittenKey
+    key: PlaceKey
+    type: Int or nothing
+
+# The key of a place that isn't checked yet, and its type. Names that don't exist yet have
+# none. It ends at a choice, whose fields depend on its shape, and then there is no type.
+to written_key place: Expression in checker: Checker returns WrittenKey or nothing
+    match place.kind
+        WrittenName
+            binding = binding_of place.kind.name in checker
+            if binding is nothing, return nothing
+            return WrittenKey(key: PlaceKey(local: binding.local, steps: []), type: binding.type)
+        WrittenField
+            found = written_key place.kind.inner in checker
+            if found is nothing, return nothing
+            if found.type is nothing, return found
+            type = present_type found.type in checker.types
+            if count of checker.types.entries[type].shapes > 0
+                found.type = nothing
+                return found
+            for i, field in checker.types.entries[type].fields
+                if field.name is place.kind.name.text
+                    add StepField(field: i) to changing found.key.steps
+                    found.type = field.type
+                    return found
+            return nothing
+        WrittenItem
+            found = written_key place.kind.inner in checker
+            if found is nothing, return nothing
+            if found.type is nothing, return found
+            kind = kind_of (present_type found.type in checker.types) in checker.types
+            item = 0
+            if kind is ListKind
+                item = kind.item
+            else if kind is MapKind
+                item = kind.value
+            else
+                return nothing
+            add (written_step place.kind.position in checker) to changing found.key.steps
+            found.type = item
+            return found
+        else, return nothing
+
+public to written_whole digits: Text by is_negative: Bool returns Wide
+    number = wide_from digits
+    if is_negative, return wide_negative of number
+    return number
+
+to written_step position: Expression in checker: Checker returns FactStep
+    match position.kind
+        WrittenWhole, return StepItem(number: written_whole position.kind.digits by position.kind.is_negative)
+        WrittenText
+            if count of position.kind.pieces is 0, return StepKey(key: "")
+            if count of position.kind.pieces is 1
+                if position.kind.pieces[0] is PieceLetters
+                    return StepKey(key: copy of position.kind.pieces[0].letters)
+            return StepAnyItem
+        WrittenName
+            binding = binding_of position.kind.name in checker
+            if binding is nothing, return StepAnyItem
+            return StepItemAt(local: binding.local)
+        else, return StepAnyItem
+
+to add_change place: Expression by whole: Bool into changing found: List of LoopChange in checker: Checker
+    key = written_key place in checker
+    if key is nothing, return
+    add LoopChange(place: give key.key, whole: whole and key.type is not nothing, span: place.span) to changing found
+
+to find_changes block: Block into changing found: List of LoopChange with world: World in checker: Checker
+    for statement in block.statements
+        match statement.kind
+            StoreLine
+                find_changes_in statement.kind.value into changing found with world in checker
+                binding = binding_of statement.kind.name.text in checker
+                if binding is not nothing
+                    add LoopChange(place: PlaceKey(local: binding.local, steps: []), whole: true, span: statement.kind.name.span) to changing found
+            StoreIntoLine
+                find_changes_in statement.kind.value into changing found with world in checker
+                add_change statement.kind.place by true into changing found in checker
+            PrintLine, find_changes_in statement.kind.value into changing found with world in checker
+            CallLine, find_changes_in statement.kind.call into changing found with world in checker
+            CheckLine, find_changes_in statement.kind.value into changing found with world in checker
+            CheckFailsLine, find_changes_in statement.kind.call into changing found with world in checker
+            ReturnLine
+                if statement.kind.value is not nothing
+                    find_changes_in statement.kind.value into changing found with world in checker
+            FailLine
+                if statement.kind.reason is not nothing
+                    find_changes_in statement.kind.reason into changing found with world in checker
+            IfLine
+                for branch in statement.kind.branches
+                    find_changes branch.body into changing found with world in checker
+                if statement.kind.last_else is not nothing
+                    find_changes statement.kind.last_else.body into changing found with world in checker
+            MatchLine
+                for arm in statement.kind.arms
+                    find_changes arm.body into changing found with world in checker
+                if statement.kind.last_else is not nothing
+                    find_changes statement.kind.last_else.body into changing found with world in checker
+            ForLine, find_changes statement.kind.body into changing found with world in checker
+            EachLine, find_changes statement.kind.body into changing found with world in checker
+            WhileLine, find_changes statement.kind.body into changing found with world in checker
+            TestLine, find_changes statement.kind.body into changing found with world in checker
+            BreakLine or ContinueLine or ForeignLine, continue
+
+# A call only changes something as a whole line, or right before an "otherwise". The
+# ownership checker rejects all others.
+to find_changes_in value: Expression into changing found: List of LoopChange with world: World in checker: Checker
+    match value.kind
+        WrittenOtherwise
+            find_changes_in value.kind.value into changing found with world in checker
+            match value.kind.instead
+                InsteadValue
+                    find_changes_in value.kind.instead.value into changing found with world in checker
+                InsteadBlock
+                    find_changes value.kind.instead.block into changing found with world in checker
+        WrittenCall
+            match value.kind.function
+                CallsDefined
+                    number = value.kind.function.number
+                    header = world.headers.defined[number]
+                    for i, argument in value.kind.arguments
+                        if world.headers.list[header].parameters[i].mode is not Change
+                            continue
+                        # Without a written type it could be either.
+                        whole = true
+                        type = checker.signatures[number].parameters[i]
+                        if type is not nothing
+                            whole = is_maybe type in checker.types
+                        add_change argument by whole into changing found in checker
+                CallsRemove
+                    add_change value.kind.arguments[1] by false into changing found in checker
+                else
+                    # In a list or a set the other items stay where they are.
+                    return
+        WrittenValueCall
+            for i, argument in value.kind.arguments
+                if value.kind.modes[i] is Change
+                    add_change argument by true into changing found in checker
+        else
+            return
+
+# Checks "if" and "while" conditions, and both sides of "and" and "or". What is known if
+# it is true, and if it is false, comes with it.
+public to check_condition value: Expression about word: Text by code: Text with world: World in changing checker: Checker returns Reasoned
+    found = reasoned value with world in changing checker
+    found.value = true_or_false give found.value about word by code with world in changing checker
+    return found
+
+# "x is 5 or 6" is an error about 6, which says to repeat what comes before it.
+to suggest_repeating left: Typed about right: Span from first: Int with world: World in changing checker: Checker
+    compared = last_compared left
+    if compared is nothing or first >= count of checker.errors, return
+    if checker.errors[first].span is not right, return
+    checker.errors[first].fix = "write \"{source_of compared in world.sources} is {source_of right in world.sources}\"."
+    checker.errors[first].edits = []
+
+to last_compared value: Typed returns Span or nothing
+    match value.kind
+        TypedOr, return last_compared value.kind.right
+        TypedCompare
+            if value.kind.compare is Is, return value.kind.left.span
+            return nothing
+        TypedIsShape, return value.kind.inner.span
+        else, return nothing
+
+public to true_or_false take value: Typed about word: Text by code: Text with world: World in changing checker: Checker returns Typed
+    typed = present give value with world in changing checker
+    if typed.type is not bool_type and typed.type is not unknown_type
+        what = described typed.type in checker.types
+        message = "\"{word}\" works on true and false, but this is {what}."
+        if code is "E0209"
+            message = "\"{word}\" needs something true or false, but this is {what}."
+        report = suggest_comparison Report(code: copy of code, span: typed.span, message: give message) about typed with world in checker
+        add_error give report in changing checker
+    return typed
+
+# Checks a value, following what its parts say about each other.
+public to reasoned value: Expression with world: World in changing checker: Checker returns Reasoned
+    span = value.span
+    match value.kind
+        WrittenNot
+            inner = check_condition value.kind.inner about "not" by "E0210" with world in changing checker
+            typed = Typed(kind: TypedNot(inner: give inner.value), type: bool_type, span: span)
+            return Reasoned(value: give typed, yes: give inner.no, no: give inner.yes)
+        WrittenPair
+            if value.kind.operator is AndOperator or value.kind.operator is OrOperator
+                is_and = value.kind.operator is AndOperator
+                both = reasoned_pair value.kind.left with value.kind.right by is_and at span about world in changing checker
+                return both
+        else
+            is_other = true
+    typed = typed_value value with world in changing checker
+    outcomes = outcomes_of typed in changing checker
+    return Reasoned(value: give typed, yes: give outcomes.yes, no: give outcomes.no)
+
+to reasoned_pair left: Expression with right: Expression by is_and: Bool at span: Span about world: World in changing checker: Checker returns Reasoned
+    word = "or"
+    if is_and, word = "and"
+    first = reasoned left with world in changing checker
+    inner = inside_of first.value.type in checker.types
+    if not is_and and inner is not nothing
+        if inner is not bool_type
+            # Other languages use "or" for this.
+            add_error Report(code: "E0210", span: first.value.span, message: "\"or\" works on true and false, and doesn't replace what is missing.", fix: "write \"otherwise\" in place of \"or\".") in changing checker
+            ignored = typed_value right with world in changing checker
+            return Reasoned(value: unknown_value at span, yes: give first.yes, no: give first.no)
+    typed_left = true_or_false give first.value about word by "E0210" with world in changing checker
+    # The right side only runs if the left one isn't the answer.
+    more = give first.no
+    answered = give first.yes
+    if is_and
+        swapped = give more
+        more = give answered
+        answered = give swapped
+    before = give checker.frame.facts
+    checker.frame.facts = give more
+    errors = count of checker.errors
+    second = check_condition right about word by "E0210" with world in changing checker
+    if not is_and and second.value.type is not bool_type
+        suggest_repeating typed_left about right.span from errors with world in changing checker
+    checker.frame.facts = give before
+    if is_and
+        no = (meeting of answered with second.no) otherwise Facts()
+        typed = Typed(kind: TypedAnd(left: give typed_left, right: give second.value), type: bool_type, span: span)
+        return Reasoned(value: give typed, yes: give second.yes, no: give no)
+    yes = (meeting of answered with second.yes) otherwise Facts()
+    typed = Typed(kind: TypedOr(left: give typed_left, right: give second.value), type: bool_type, span: span)
+    return Reasoned(value: give typed, yes: give yes, no: give second.no)
+
+# What a comparison says about a place that may have nothing.
+public to outcomes_of value: Typed in changing checker: Checker returns Outcomes
+    yes = copy of checker.frame.facts
+    no = copy of checker.frame.facts
+    span = value.span
+    match value.kind
+        TypedIsThere
+            if is_maybe value.kind.inner.type in checker.types
+                key = fact_key value.kind.inner
+                learn IsThere about key at span into changing yes in changing checker
+                learn IsMissing about key at span into changing no in changing checker
+        TypedIsShape
+            halves = divided_shapes of value.kind.inner by value.kind.shapes in checker
+            key = shape_key value.kind.inner
+            learn HasShapes(shapes: copy of halves.these) about key at span into changing yes in changing checker
+            if count of halves.others > 0
+                learn HasShapes(shapes: copy of halves.others) about key at span into changing no in changing checker
+        TypedNot
+            inner = outcomes_of value.kind.inner in changing checker
+            return Outcomes(yes: give inner.no, no: give inner.yes)
+        TypedCompare
+            compare = value.kind.compare
+            # What equals a value is there.
+            if (compare is Is or compare is IsNot) and is_maybe value.kind.left.type in checker.types
+                left_there = is_known_there value.kind.left in checker
+                right_there = is_known_there value.kind.right in checker
+                if left_there is right_there
+                    return Outcomes(yes: give yes, no: give no)
+                key = fact_key value.kind.left
+                if left_there, key = fact_key value.kind.right
+                if compare is Is
+                    learn IsThere about key at span into changing yes in changing checker
+                else
+                    learn IsThere about key at span into changing no in changing checker
+        else
+            return Outcomes(yes: give yes, no: give no)
+    return Outcomes(yes: give yes, no: give no)
+
+# Whether a value of a type that may be missing is known to be there.
+public to is_known_there value: Typed in checker: Checker returns Bool
+    if value.kind is TypedThere, return true
+    key = fact_key value
+    if key is nothing, return false
+    if checker.frame.facts.known[key] is nothing, return false
+    return checker.frame.facts.known[key].what is IsThere

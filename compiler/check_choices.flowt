@@ -1,0 +1,619 @@
+# Checks choices, "match", constants, maps and sets.
+
+use text
+use "check_calls.flowt"
+use "check_facts.flowt"
+use "check_missing.flowt"
+use "check_things.flowt"
+use "check_values.flowt"
+use "checker.flowt"
+use "errors.flowt"
+use "headers.flowt"
+use "names.flowt"
+use "source.flowt"
+use "tree.flowt"
+use "typed.flowt"
+use "types.flowt"
+
+# Something that every function can see.
+public thing KnownConstant
+    # Where its value is among the program's constants. Missing if there is a mistake in it.
+    value: Int or nothing
+    type: Int
+    span: Span
+    # Where it is kept, if it is more than one number or a Bool. Those are worked out
+    # where they are used.
+    place: Int or nothing
+    is_public: Bool
+
+# Something whose value has to be known before the program runs.
+public choice Fixed
+    # The constant with this name.
+    ConstantFixed
+        name: Named
+    # The usual value of a field.
+    UsualFixed
+
+public thing ShapePlace
+    definition: Int
+    shape: Int
+
+# Choices
+
+# The choice that has a shape with this name, and which one it is.
+public to shape_named name: Named with world: World returns ShapePlace or nothing
+    number = choice_with name.text in world.headers from name.span.file
+    if number is nothing, return nothing
+    for i, shape in world.headers.things[number].shapes
+        if shape.name.text is name.text
+            return ShapePlace(definition: number, shape: i)
+    return nothing
+
+# "Unpaid", as a value.
+public to lone_shape name: Named about wanted: Int or nothing with world: World in changing checker: Checker returns Typed
+    found = shape_named name with world
+    if found is nothing, return unknown_value at name.span
+    number = found.definition
+    type = plain_thing number in checker
+    if count of world.headers.things[number].any > 0
+        type = types_for number about name from 0 to 0 with [] by wanted at world in changing checker
+    if type is unknown_type, return unknown_value at name.span
+    first = world.headers.things[number].shapes[found.shape].first
+    end = world.headers.things[number].shapes[found.shape].end
+    names: List of Text = []
+    forms: List of Text = []
+    all_usual = true
+    for i in first to end - 1
+        field = copy of world.headers.things[number].fields[i].name.text
+        if not world.headers.things[number].fields[i].has_usual
+            all_usual = false
+        add "{field}: ..." to changing forms
+        add give field to changing names
+    if end > first and all_usual
+        add_error Report(code: "E0234", span: name.span, message: "{name.text} has fields, so it is made with parentheses.", fix: "write \"{name.text}()\".") in changing checker
+    else if end > first
+        add_error (capitalized Report(code: "E0234", span: name.span, message: "{with_an name.text} needs a value for every field, and this leaves out {joined_names names}.", fix: "write \"{name.text}({joined from forms with ", "})\".")) in changing checker
+    return Typed(kind: TypedShape(shape: found.shape, fields: []), type: type, span: name.span)
+
+# "payment is Cash". Several names come from "match".
+public to is_shape_value value: Expression to names: List of Named at span: Span with world: World in changing checker: Checker returns Typed
+    typed = typed_value value with world in changing checker
+    asked = has_shape_value give typed to names at span with world in changing checker
+    return asked
+
+# The same for a value that is typed already.
+public to has_shape_value take value: Typed to names: List of Named at span: Span with world: World in changing checker: Checker returns Typed
+    typed = present give value with world in changing checker
+    type = typed.type
+    if count of checker.types.entries[type].shapes is 0
+        if type is not unknown_type
+            add_error Report(code: "E0258", span: typed.span, message: "Only a choice has shapes, but this is {described type in checker.types}.") in changing checker
+        return Typed(kind: TypedUnknown, type: bool_type, span: span)
+    asked: List of Int = []
+    for name in names
+        found: Int or nothing = nothing
+        for i, shape in checker.types.entries[type].shapes
+            if shape.name is name.text, found = i
+        if found is nothing
+            no_such_shape name to type in changing checker
+        else
+            add found to changing asked
+    if count of asked is 0
+        return Typed(kind: TypedUnknown, type: bool_type, span: span)
+    return Typed(kind: TypedIsShape(inner: give typed, shapes: give asked), type: bool_type, span: span)
+
+to no_such_shape name: Named to type: Int in changing checker: Checker
+    report = Report(code: "E0259", span: name.span, message: "{with_article type in checker.types} has no shape called {name.text}.")
+    suggest_name name.text from (shape_names of type in checker.types) to changing report
+    add_error (capitalized give report) in changing checker
+
+# The shapes that a value can have here.
+to shapes_here value: Typed in checker: Checker returns List of Int
+    key = shape_key value
+    if key is not nothing
+        if checker.frame.facts.known[key] is not nothing
+            if checker.frame.facts.known[key].what is HasShapes
+                return copy of checker.frame.facts.known[key].what.shapes
+    all: List of Int = []
+    for i in 0 to count of checker.types.entries[value.type].shapes - 1
+        add i to changing all
+    return all
+
+public thing DividedShapes
+    these: List of Int
+    others: List of Int
+
+# The shapes a value can have if it has one of these, and if it doesn't.
+public to divided_shapes of value: Typed by asked: List of Int in checker: Checker returns DividedShapes
+    these: List of Int = []
+    others: List of Int = []
+    for shape in shapes_here value in checker
+        if shape is in asked
+            add shape to changing these
+        else
+            add shape to changing others
+    # If it can't have them, this never runs, and then anything goes.
+    if count of these is 0, these = copy of asked
+    return DividedShapes(these: give these, others: give others)
+
+# Whether this value is sure to have this field here.
+public to has_field value: Typed at field: Int in checker: Checker returns Bool
+    shape = shape_with field from value.type in checker.types
+    if shape is nothing, return true
+    return (shapes_here value in checker) is [shape]
+
+to field_in_shape name: Text from shape: Int to type: Int in types: Types returns Int or nothing
+    first = types.entries[type].shapes[shape].first
+    end = types.entries[type].shapes[shape].end
+    for i in first to end - 1
+        if types.entries[type].fields[i].name is name, return i
+    return nothing
+
+# "payment.amount", which depends on the shape. The value itself is there.
+public to field_of_choice name: Named from take inner: Typed at span: Span with world: World in changing checker: Checker returns Typed
+    type = inner.type
+    possible = shapes_here inner in checker
+    if count of possible is 1
+        shape = possible[0]
+        field = field_in_shape name.text from shape to type in checker.types
+        if field is not nothing
+            field_type = checker.types.entries[type].fields[field].type
+            return narrowed Typed(kind: TypedFieldOf(inner: give inner, field: field), type: field_type, span: span) in checker
+        names: List of Text = []
+        for i in checker.types.entries[type].shapes[shape].first to checker.types.entries[type].shapes[shape].end - 1
+            add copy of checker.types.entries[type].fields[i].name to changing names
+        report = Report(code: "E0233", span: name.span, message: "{with_an checker.types.entries[type].shapes[shape].name} has no field called {name.text}.")
+        suggest_name name.text from names to changing report
+        add_error (capitalized give report) in changing checker
+        return unknown_value at span
+    with_field: List of Text = []
+    for i, shape in checker.types.entries[type].shapes
+        if (field_in_shape name.text from i to type in checker.types) is not nothing
+            add copy of shape.name to changing with_field
+    if count of with_field > 0
+        report = other_shape_error inner about possible by with_field to name with world in checker
+        add_error give report in changing checker
+        return unknown_value at span
+    add_error Report(code: "E0233", span: name.span, message: "No shape of {name_of_type type in checker.types} has a field called {name.text}.") in changing checker
+    return unknown_value at span
+
+to other_shape_error inner: Typed about possible: List of Int by with_field: List of Text to name: Named with world: World in checker: Checker returns Report
+    source = source_of inner.span in world.sources
+    names: List of Text = []
+    for shape in possible
+        add copy of checker.types.entries[inner.type].shapes[shape].name to changing names
+    key = shape_key inner
+    report = Report(code: "E0262", span: name.span, message: "This can have several shapes, so its fields can't be used before a check.", fix: "store it in a name first, and check its shape with \"is\" or \"match\".")
+    if key is nothing, return report
+    report.message = "{source} can be {either_of names} here, so its fields can't be used before a check."
+    lost = checker.frame.lost[key]
+    if lost is not nothing
+        report.message = "{source} may have another shape here. Line {line_of lost.check_span in world.sources} makes sure of its shape, but line {line_of lost.change in world.sources} can change it after that."
+    if count of with_field is 1
+        report.fix = "put this under \"if {source} is {with_field[0]}\"."
+    else
+        report.fix = "use \"match {source}\", with a block for each shape. {joined_names with_field} have {name.text}."
+    return report
+
+# "a, b or c"
+to either_of names: List of Text returns Text
+    size = count of names
+    page = ""
+    for i, name in names
+        if i is 0
+            page = copy of name
+        else if i is size - 1
+            page = "{page} or {name}"
+        else
+            page = "{page}, {name}"
+    return page
+
+# "match payment", which becomes an "if" for each of its blocks.
+public to check_match span: Span about value: Expression to arms: List of Arm with last_else: LastElse or nothing by world: World in changing checker: Checker returns CheckedLine
+    looked_at = typed_value value with world in changing checker
+    looked_at = present give looked_at with world in changing checker
+    type = looked_at.type
+    size = count of checker.types.entries[type].shapes
+    if size is 0 and type is not unknown_type
+        add_error Report(code: "E0258", span: value.span, message: "\"match\" goes through the shapes of a choice, but this is {described type in checker.types}.", fix: "compare it with \"if\" and \"else if\".") in changing checker
+    else if type is not unknown_type and (shape_key looked_at) is nothing
+        add_error Report(code: "E0258", span: value.span, message: "\"match\" needs a name here, so that the lines under it can use its fields.", fix: "store the value in a name first.") in changing checker
+    left = shapes_here looked_at in checker
+    has_type = size > 0
+    seen: Map of Int to Span = []
+    after: Facts or nothing = nothing
+    checked: List of CheckedBranch = []
+    typed: List of TypedBranch = []
+    for i, arm in arms
+        condition = unknown_value at arm.start
+        if has_type
+            condition = is_shape_value value to arm.shapes at arm.start with world in changing checker
+        if condition.kind is TypedIsShape
+            check_new_shapes arm.shapes to type about condition.kind.shapes by changing seen with world in changing checker
+            others: List of Int = []
+            for shape in left
+                if shape is not in condition.kind.shapes
+                    add shape to changing others
+            left = give others
+        outcomes = outcomes_of condition in changing checker
+        checker.frame.facts = give outcomes.yes
+        inside = check_block arm.body from arm.start with world in changing checker
+        if not inside.branch.leaves
+            after = meeting of after with checker.frame.facts
+        checker.frame.facts = give outcomes.no
+        add give inside.branch to changing checked
+        add TypedBranch(condition: give condition, body: give inside.block) to changing typed
+        # The last one needs no question.
+        is_last = i + 1 is count of arms and last_else is nothing
+        if is_last and count of left is 0 and count of typed > 1, break
+    typed_else: TypedBlock or nothing = nothing
+    if last_else is not nothing
+        if count of seen is size and has_type
+            add_error Report(code: "E0260", span: last_else.start, message: "This \"else\" never runs, because every shape of {name_of_type type in checker.types} is above it.", fix: "remove it.") in changing checker
+        inside = check_block last_else.body from last_else.start with world in changing checker
+        if not inside.branch.leaves
+            after = meeting of after with checker.frame.facts
+        add give inside.branch to changing checked
+        typed_else = give inside.block
+    else if count of left > 0 and has_type
+        after = meeting of after with checker.frame.facts
+        names: List of Text = []
+        for shape in left
+            add copy of checker.types.entries[type].shapes[shape].name to changing names
+        fix = "add a line for each of them, or \"else\" for all of them."
+        if count of names is 1
+            fix = "add a line \"{names[0]}\" with what to do then."
+        add_error Report(code: "E0261", span: span, message: "This \"match\" has nothing for {joined_names names}, which {source_of value.span in world.sources} can also be.", fix: give fix) in changing checker
+    else if count of typed > 1
+        last = remove at (count of typed - 1) from changing typed
+        typed_else = give last.body
+    checker.frame.facts = give after otherwise Facts()
+    leaves = true
+    for branch in checked
+        if not branch.leaves, leaves = false
+    start = span
+    if count of arms > 0, start = arms[0].start
+    keeps = join_branches checked from start with true in changing checker
+    if count of typed is 0, return CheckedLine(kind: nothing, leaves: leaves)
+    if typed_else is nothing and count of typed is 1
+        only = remove at 0 from changing typed
+        return CheckedLine(kind: DoBlock(condition: give only.condition, body: give only.body, keeps: give keeps), leaves: leaves)
+    return CheckedLine(kind: DoIf(branches: give typed, last_else: give typed_else, keeps: give keeps), leaves: leaves)
+
+# Reports shapes that a block above already deals with.
+to check_new_shapes names: List of Named to type: Int about asked: List of Int by changing seen: Map of Int to Span with world: World in changing checker: Checker
+    for shape in asked
+        text = copy of checker.types.entries[type].shapes[shape].name
+        found: Span or nothing = nothing
+        for name in names
+            if name.text is text, found = name.span
+        if found is nothing, continue
+        first = seen[shape]
+        seen[shape] = found
+        if first is nothing, continue
+        add_error Report(code: "E0260", span: found, message: "Line {line_of first in world.sources} already deals with {text}, so this never runs.", fix: "remove it.") in changing checker
+
+# Constants
+
+# Works out the constants. The ones that are kept in a place get a line that stores them.
+public to read_constants into changing kept: List of Int with world: World in changing checker: Checker returns List of TypedLine
+    lines: List of TypedLine = []
+    for number in 0 to count of world.program.constants - 1
+        name = copy of world.program.constants[number].name
+        first = constant_for name.text at name.span with world in checker
+        if first is not nothing
+            add_error Report(code: "E0263", span: name.span, message: "There is already a constant called {name.text}, on {place_from first.span to name.span in world.sources}.", fix: "give this one another name.") in changing checker
+            continue
+        written: Int or nothing = nothing
+        if world.program.constants[number].written_type is not nothing
+            found = type_for world.program.constants[number].written_type with world in changing checker
+            written = found
+        span = world.program.constants[number].value.span
+        checker.reading_constant = span
+        errors = count of checker.errors
+        not_known world.program.constants[number].value about ConstantFixed(name: copy of name) with world in changing checker
+        is_known = count of checker.errors is errors
+        value = unknown_value at span
+        if is_known
+            value = typed_for world.program.constants[number].value about written with world in changing checker
+        checker.reading_constant = nothing
+        if written is nothing
+            value = not_nothing give value in changing checker
+        type = written otherwise value.type
+        if not (accepts type from value.type in checker.types)
+            is_only = only_unchecked type about value with world in changing checker
+            if not is_only
+                report = Report(code: "E0203", span: value.span, message: "{name.text} is written as {described type in checker.types}, but this value is {described value.type in checker.types}.")
+                error_with_conversion give report about type by value with world in changing checker
+        value = fitted give value about type in checker
+        place: Int or nothing = nothing
+        if not (is_single type in checker.types) and type is not unknown_type
+            place = count of kept
+            add TypedLine(kind: DoSetConstant(constant_number: count of kept, value: give value), span: span) to changing lines
+            add type to changing kept
+        value_place: Int or nothing = nothing
+        if is_known, value_place = number
+        is_public = world.program.constants[number].is_public
+        if is_public
+            check_public_type type at name.span about name.text with world in changing checker
+        checker.constants[ConstantKey(file: name.span.file, name: copy of name.text)] = KnownConstant(value: value_place, type: type, span: name.span, place: place, is_public: is_public)
+    return lines
+
+# Reports what isn't known before the program runs in a value that has to be.
+public to not_known value: Expression about what: Fixed with world: World in changing checker: Checker
+    is_usual = what is UsualFixed
+    message = "A constant is known before the program runs, so its value can't come from a function."
+    fix = "write the value here, or store it in a name when the program runs."
+    if is_usual
+        message = "A usual value is known before the program runs, so it can't come from a function."
+        fix = "write the value here, or give the field its value where the thing is made."
+    match value.kind
+        WrittenWhole or WrittenDecimal or WrittenBool or WrittenNothing or WrittenShape, return
+        WrittenText
+            for piece in value.kind.pieces
+                match piece
+                    PieceLetters, continue
+                    PieceValue, not_known piece.value about what with world in changing checker
+                    PieceRounded, not_known piece.value about what with world in changing checker
+            return
+        WrittenNegative
+            not_known value.kind.inner about what with world in changing checker
+            return
+        WrittenNot
+            not_known value.kind.inner about what with world in changing checker
+            return
+        WrittenConversion
+            not_known value.kind.inner about what with world in changing checker
+            return
+        WrittenPair
+            not_known value.kind.left about what with world in changing checker
+            not_known value.kind.right about what with world in changing checker
+            return
+        WrittenList
+            for item in value.kind.items
+                not_known item about what with world in changing checker
+            return
+        WrittenThing
+            for field in value.kind.fields
+                not_known field.value about what with world in changing checker
+            return
+        WrittenField
+            not_known value.kind.inner about what with world in changing checker
+            return
+        WrittenItem
+            not_known value.kind.inner about what with world in changing checker
+            not_known value.kind.position about what with world in changing checker
+            return
+        WrittenCall
+            if value.kind.function is CallsCopy or value.kind.function is CallsBuiltIn
+                for argument in value.kind.arguments
+                    not_known argument about what with world in changing checker
+                return
+        WrittenMap
+            if is_usual
+                for key in value.kind.keys
+                    not_known key about what with world in changing checker
+                for one in value.kind.values
+                    not_known one about what with world in changing checker
+                return
+            message = "A constant can't be a map."
+            fix = "store it in a name when the program runs, or write a function that returns it."
+        WrittenName
+            unknown_constant value.kind.name at value.span about what with world in changing checker
+            return
+        else
+            is_other = true
+    code = "E0264"
+    if is_usual, code = "E0274"
+    add_error Report(code: give code, span: value.span, message: give message, fix: give fix) in changing checker
+
+to unknown_constant name: Text at span: Span about what: Fixed with world: World in changing checker: Checker
+    if (constant_for name at span with world in checker) is not nothing, return
+    later: Span or nothing = nothing
+    for one in world.program.constants
+        if later is nothing and one.name.text is name and one.name.span.file is span.file
+            later = one.name.span
+    code = "E0264"
+    message = "{name} isn't a constant, and a constant can only use others."
+    fix = "write \"constant {name} = ...\" above this line, if it never changes."
+    if what is UsualFixed
+        code = "E0274"
+        message = "{name} isn't a constant, and a usual value can only use those."
+        fix = "write \"constant {name} = ...\", if it never changes. Otherwise give the field its value where the thing is made."
+        if later is not nothing
+            # A constant makes a thing with this value too early.
+            reading = checker.reading_constant
+            if reading is nothing, return
+            add_error Report(code: "E0264", span: reading, message: "This needs {name}, which is only defined on {place_from later to reading in world.sources}.", fix: "move the constant {name} above this one.") in changing checker
+            return
+    if what is ConstantFixed and later is not nothing
+        if what.name.text is name
+            message = "{name} can't be used to work out its own value."
+            fix = "write its value here."
+        else
+            line = line_of later in world.sources
+            message = "{name} is only defined on line {line}."
+            fix = "move line {line} above this line."
+    else if is_constant_elsewhere name from span.file with world
+        message = "{name} is worked out after the constants in this file, because the two files use each other."
+        fix = "write its value here, or move it to this file."
+    add_error Report(code: give code, span: span, message: give message, fix: give fix) in changing checker
+
+# Whether a file that this one uses will have a public constant with this name.
+to is_constant_elsewhere name: Text from file: Int with world: World returns Bool
+    for one in world.program.constants
+        if one.is_public and one.name.text is name and is_used one.name.span.file by file in world.headers
+            return true
+    return false
+
+# The constant with this name, for code in this place: one in the same file, or a public
+# one in a file that it uses.
+to constant_for name: Text at span: Span with world: World in checker: Checker returns KnownConstant or nothing
+    own = checker.constants[ConstantKey(file: span.file, name: copy of name)]
+    if own is not nothing, return own
+    for used in world.headers.scopes[span.file].uses
+        other = checker.constants[ConstantKey(file: used.file, name: copy of name)]
+        if other is not nothing
+            if other.is_public, return other
+    return nothing
+
+# Reports constants with the same name from two files that one file uses.
+public to check_constants_clash with world: World in changing checker: Checker
+    for file in 0 to count of world.headers.scopes - 1
+        seen: Map of Text to Int = []
+        for used in world.headers.scopes[file].uses
+            for key, known in checker.constants
+                if not known.is_public or key.file is not used.file, continue
+                first = seen[key.name]
+                seen[key.name] = used.file
+                if first is nothing or used.span is nothing, continue
+                add Report(code: "E0263", span: used.span, message: "{path_of first in world.sources} and {path_of used.file in world.sources} both have a constant called {key.name}, so it isn't clear which one is meant.", fix: "rename one of them, or use only one of the files.") to changing checker.errors
+
+# The value of a constant, if there is one with this name.
+public to constant_value name: Text at span: Span with world: World in changing checker: Checker returns Typed or nothing
+    known = constant_for name at span with world in checker
+    if known is nothing, return nothing
+    place = known.place
+    if place is nothing
+        if known.value is nothing, return unknown_value at span
+        errors = count of checker.errors
+        value = typed_for world.program.constants[known.value].value about known.type with world in changing checker
+        forget_errors from errors in changing checker
+        value.span = span
+        return value
+    # Usual values bring constants from other files, and names that are written the same can
+    # mean something else here.
+    local: Int or nothing = nothing
+    for one in checker.frame.constants
+        if one.constant_number is place, local = one.local
+    if local is nothing
+        new = new_local name with known.type in changing checker
+        add UsedConstant(local: new, constant_number: place) to changing checker.frame.constants
+        local = new
+    return narrowed Typed(kind: TypedLocal(local: local), type: known.type, span: span) in checker
+
+# Reports a value that gets the name of a constant.
+public to check_not_constant name: Text at span: Span with world: World in changing checker: Checker returns Bool
+    known = constant_for name at span with world in checker
+    if known is nothing, return true
+    add_error Report(code: "E0263", span: span, message: "{name} is a constant, from {place_from known.span to span in world.sources}, so it always keeps its value.", fix: "use another name here.") in changing checker
+    return false
+
+# Whether this is the name of a constant, which can't change.
+public to constant_changes name: Text at span: Span with world: World in changing checker: Checker returns Bool
+    known = constant_for name at span with world in checker
+    if known is nothing, return false
+    fix = "change a copy: \"new_{name} = copy of {name}\"."
+    if known.place is nothing, fix = "store the new value in another name."
+    add_error Report(code: "E0263", span: span, message: "{name} is a constant, so it can't change.", fix: give fix) in changing checker
+    return true
+
+# Maps and sets
+
+# "Map of Text to Int"
+public to map_type types: List of Int at span: Span in changing checker: Checker returns Int
+    if count of types is not 2
+        add_error Report(code: "E0265", span: span, message: "Map is written \"Map of _ to _\", with the type of its keys and the type of its values.") in changing checker
+        return unknown_type
+    if is_maybe types[1] in checker.types
+        add_error Report(code: "E0267", span: span, message: "The values of a map may always be missing, so they need no \"or nothing\".", fix: "leave it out.") in changing checker
+    check_key types[0] at span in changing checker
+    type = map_of types[0] to types[1] in changing checker.types
+    return type
+
+# "Set of Text"
+public to set_type types: List of Int at span: Span in changing checker: Checker returns Int
+    if count of types is not 1
+        add_error Report(code: "E0265", span: span, message: "Set is written \"Set of _\", with the type of what is in it.") in changing checker
+        return unknown_type
+    check_key types[0] at span in changing checker
+    type = set_of types[0] in changing checker.types
+    return type
+
+to check_key type: Int at span: Span in changing checker: Checker
+    if can_be_key type in checker.types, return
+    add_error (capitalized Report(code: "E0267", span: span, message: "{with_article type in checker.types} can't be a key or be in a set, because it is a map or a set, or has one inside.")) in changing checker
+
+# "["eggs": 3, "hay": 7]"
+public to map_value keys: List of Expression to values: List of Expression at span: Span about wanted: Int or nothing with world: World in changing checker: Checker returns Typed
+    key: Int or nothing = nothing
+    value: Int or nothing = nothing
+    if wanted is not nothing
+        kind = kind_of wanted in checker.types
+        if kind is MapKind
+            key = kind.key
+            value = kind.value
+    typed_keys = alike keys at span about key to "keys of a map" by "Here each is" with world in changing checker
+    typed_values = alike values at span about value to "values of a map" by "Here each is" with world in changing checker
+    check_key typed_keys.type at span in changing checker
+    entries: List of TypedEntry = []
+    while count of typed_keys.items > 0 and count of typed_values.items > 0
+        one = remove at 0 from changing typed_keys.items
+        other = remove at 0 from changing typed_values.items
+        add TypedEntry(key: give one, value: give other) to changing entries
+    type = map_of typed_keys.type to typed_values.type in changing checker.types
+    return Typed(kind: TypedMap(entries: give entries), type: type, span: span)
+
+# "prices["eggs"]", which may be missing.
+public to entry_value take map: Typed at key: Expression by span: Span with world: World in changing checker: Checker returns Typed
+    kind = kind_of map.type in checker.types
+    if kind is not MapKind, return unknown_value at span
+    typed_key = key_for key about kind.key to map with world in changing checker
+    if typed_key.type is unknown_type, return unknown_value at span
+    type = maybe_of kind.value in changing checker.types
+    return narrowed Typed(kind: TypedEntryOf(inner: give map, key: give typed_key), type: type, span: span) in checker
+
+# A key, as the type of the keys that a map or a set has.
+to key_for key: Expression about holds: Int to within: Typed with world: World in changing checker: Checker returns Typed
+    typed = typed_next_to key about holds with world in changing checker
+    if not (accepts holds from typed.type in checker.types)
+        is_only = only_unchecked holds about typed with world in changing checker
+        if not is_only
+            source = source_of within.span in world.sources
+            what = "Each key of {source} is"
+            if checker.types.entries[within.type].kind is SetKind
+                what = "{source} holds"
+            report = Report(code: "E0267", span: typed.span, message: "{what} {described holds in checker.types}, but this is {described typed.type in checker.types}.")
+            error_with_conversion give report about holds by typed with world in changing checker
+            return unknown_value at typed.span
+    return fitted give typed about holds in checker
+
+# "prices["eggs"] = 0.5", or "= nothing" to take it out.
+public to check_store_entry source: Text to take place: Typed by value: Expression with world: World in changing checker: Checker returns TypedLineKind
+    typed = typed_next_to value about place.type with world in changing checker
+    check_field source about place.type by typed with world in changing checker
+    typed = fitted give typed about place.type in checker
+    if place.kind is TypedEntryOf
+        still_there place.kind.inner with world in changing checker
+    was_stored place with typed in changing checker
+    if place.kind is not TypedEntryOf, return DoBreak(id: 0)
+    return DoStoreEntry(map: give place.kind.inner, key: give place.kind.key, value: give typed)
+
+# "remove "hen" from changing seen"
+public to check_remove_value arguments: List of Expression with world: World in changing checker: Checker returns TypedLineKind or nothing
+    found = changing_place arguments[1] with world in changing checker
+    if found is nothing
+        ignored = typed_value arguments[0] with world in changing checker
+        return nothing
+    set = present give found with world in changing checker
+    kind = kind_of set.type in checker.types
+    if kind is SetKind
+        value = key_for arguments[0] about kind.item to set with world in changing checker
+        return DoRemoveValue(set: give set, value: give value)
+    ignored = typed_value arguments[0] with world in changing checker
+    if set.type is unknown_type, return nothing
+    source = source_of set.span in world.sources
+    report = Report(code: "E0223", span: set.span, message: "\"remove _ from\" takes a value out of a set, but this is {described set.type in checker.types}.")
+    if kind is MapKind
+        report.fix = "write \"{source}[{source_of arguments[0].span in world.sources}] = nothing\"."
+    else if kind is ListKind
+        report.fix = "say which position it is at: \"remove at 0 from changing {source}\"."
+    add_error give report in changing checker
+    return nothing
+
+# Whether a function can change this place. A value in a map may not be there, and then
+# there is no place for a new one.
+public to check_can_change place: Typed with world: World in changing checker: Checker
+    if place.kind is not TypedEntryOf, return
+    source = source_of place.span in world.sources
+    add_error Report(code: "E0267", span: place.span, message: "{source} may not be in the map, so a function can't put something in its place.", fix: "store it in a name, change that, and store it back in {source}.") in changing checker

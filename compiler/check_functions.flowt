@@ -1,0 +1,515 @@
+# Checks functions, once for each set of argument types they are called with.
+
+use text
+use "check_calls.flowt"
+use "check_choices.flowt"
+use "check_facts.flowt"
+use "check_missing.flowt"
+use "check_things.flowt"
+use "check_values.flowt"
+use "checker.flowt"
+use "errors.flowt"
+use "headers.flowt"
+use "names.flowt"
+use "parser.flowt"
+use "source.flowt"
+use "tree.flowt"
+use "typed.flowt"
+use "types.flowt"
+
+public to read_signatures with world: World in changing checker: Checker
+    for id, number in world.headers.defined
+        # Each name after "any" is a type of its own here, to check the function for every
+        # type at once.
+        for name in world.headers.list[number].any
+            check_free name with world in changing checker
+            type = add_any_type name.text with (has_named name.text in world.headers.list[number].compares) to changing checker.types
+            checker.frame.type_names[name.text] = type
+        parameters: List of (Int or nothing) = []
+        for parameter in world.headers.list[number].parameters
+            if parameter.written_type is nothing
+                add nothing to changing parameters
+                continue
+            type = type_for parameter.written_type with world in changing checker
+            add type to changing parameters
+        result: Int or nothing = nothing
+        if world.headers.list[number].written_result is not nothing
+            type = type_for world.headers.list[number].written_result with world in changing checker
+            result = type
+        else if world.headers.list[number].can_fail
+            # It says "returns nothing or fails".
+            result = nothing_type
+        add WrittenSignature(parameters: give parameters, result: result) to changing checker.signatures
+        checker.frame.type_names = []
+        if world.headers.list[number].c_name is not nothing
+            check_types_for_c id with world in changing checker
+        if not world.headers.list[number].is_public, continue
+        name = copy of world.headers.list[number].name
+        for parameter in world.headers.list[number].parameters
+            if parameter.written_type is not nothing
+                check_public parameter.written_type about name with world in changing checker
+        if world.headers.list[number].written_result is not nothing
+            check_public world.headers.list[number].written_result about name with world in changing checker
+        for parameter in world.headers.list[number].parameters
+            if parameter.written_type is not nothing or parameter.span is nothing
+                continue
+            add_error Report(code: "E0228", span: parameter.span, message: "{name} is public, so {parameter.name} needs a written type.", fix: "add one, such as \"{parameter.name}: Int\".") in changing checker
+            break
+
+public to has_named name: Text in names: List of Named returns Bool
+    for other in names
+        if other.text is name, return true
+    return false
+
+# Functions that nothing calls are checked too, as far as that is possible without knowing
+# their argument types.
+public to check_uncalled with world: World in changing checker: Checker
+    for id, number in world.headers.defined
+        is_any = count of world.headers.list[number].any > 0
+        # The library has its own tests.
+        if (id is in checker.checked and not is_any) or is_library_function id with world
+            continue
+        types: List of Int = []
+        for type in checker.signatures[id].parameters
+            add (type otherwise unknown_type) to changing types
+        ignored = instance_of id about types at nothing with world in changing checker
+
+to is_library_function id: Int with world: World returns Bool
+    span = world.headers.list[world.headers.defined[id]].span
+    if span is nothing, return false
+    return world.sources.files[span.file].is_library
+
+# "List of anything" for "List of any Item", where the name of the type says nothing.
+to with_anything written: Text returns Text
+    page = ""
+    skips = false
+    for i, word in parts of written by " "
+        if skips
+            skips = false
+            continue
+        if i > 0, page = "{page} "
+        if word is "any"
+            page = "{page}anything"
+            skips = true
+        else
+            page = "{page}{word}"
+    return page
+
+# In which order the arguments of a function for any type are looked at. What is only
+# written, such as a number, adapts to the others, and whole numbers to decimal ones. A
+# function without written types gets them from the others.
+to argument_order arguments: List of Expression with world: World in changing checker: Checker returns List of Int
+    ranks: List of Int = []
+    for argument in arguments
+        natural = natural_type of argument in changing checker
+        rank = 0
+        if natural is nothing
+            if (named_function argument with world in checker) is not nothing
+                rank = 3
+        else
+            rank = 2
+            if is_decimals natural in checker.types, rank = 1
+        add rank to changing ranks
+    order: List of Int = []
+    for rank in 0 to 3
+        for i, own in ranks
+            if own is rank, add i to changing order
+    return order
+
+# Checks a call.
+public to check_call id: Int at span: Span to arguments: List of Expression by handles: Handles with world: World in changing checker: Checker returns Typed
+    header = world.headers.defined[id]
+    is_any = count of world.headers.list[header].any > 0
+    known: Map of Text to Int = []
+    order: List of Int = []
+    if is_any
+        order = argument_order arguments with world in changing checker
+    else
+        for i in 0 to count of arguments - 1
+            add i to changing order
+    checked: List of (Argument or nothing) = []
+    types: List of Int = []
+    for argument in arguments
+        add nothing to changing checked
+        add 0 to changing types
+    for i in order
+        done = check_argument arguments[i] at i to id by changing known with world in changing checker
+        types[i] = done.type
+        checked[i] = give done.argument
+    has_needs = check_needs header about known at span with world in changing checker
+    has_unknown = false
+    for type in types
+        if is_unknown_type type in checker.types, has_unknown = true
+    # What is wrong is reported, and its lines would only repeat it.
+    if not has_needs or (is_any and has_unknown), return unknown_value at span
+    typed: List of Argument = []
+    while count of checked > 0
+        one = remove at 0 from changing checked
+        if one is not nothing, add give one to changing typed
+    for argument in typed
+        if argument.mode is Change
+            may_have_changed argument.value in changing checker
+    instance = instance_of id about types at span with world in changing checker
+    result = checker.instances[instance].result
+    name = shown_name of world.headers.list[header]
+    type = result_type name about result with world.headers.list[header].can_fail by handles at span in changing checker
+    return Typed(kind: TypedCall(function: instance, arguments: give typed), type: type, span: span)
+
+thing CheckedArgument
+    argument: Argument
+    type: Int
+
+to check_argument written: Expression at i: Int to id: Int by changing known: Map of Text to Int with world: World in changing checker: Checker returns CheckedArgument
+    header = world.headers.defined[id]
+    is_any = count of world.headers.list[header].any > 0
+    mode = world.headers.list[header].parameters[i].mode
+    has_type = world.headers.list[header].parameters[i].written_type is not nothing
+    type: Int or nothing = checker.signatures[id].parameters[i]
+    if is_any and world.headers.list[header].parameters[i].written_type is not nothing
+        type = known_type world.headers.list[header].parameters[i].written_type about world.headers.list[header].any from known with world in changing checker
+    # What a function changes it may look at too.
+    if mode is Change and written.kind is WrittenName
+        add copy of written.kind.name to changing checker.frame.used
+    argument = unknown_value at written.span
+    if mode is Change
+        place = changing_place written with world in changing checker
+        if place is not nothing
+            argument = give place
+            # It gets the whole place if it may store nothing there.
+            if type is not nothing
+                if is_maybe type in checker.types
+                    argument = whole_place give argument
+                    check_can_change argument with world in changing checker
+    else if type is not nothing
+        argument = typed_next_to written about type with world in changing checker
+    else
+        argument = argument_without_type written at i to header by known with world in changing checker
+    if type is nothing and world.headers.list[header].parameters[i].written_type is not nothing
+        fits = fits_any world.headers.list[header].parameters[i].written_type to argument.type about world.headers.list[header].any by changing known with world in changing checker
+        if not fits
+            source = source_of world.headers.list[header].parameters[i].written_type.span in world.sources
+            words = copy of source
+            if not (starts source with "any ")
+                words = with_an (with_anything source)
+            add_error Report(code: "E0223", span: argument.span, message: "{shown_name of world.headers.list[header]} needs {words} for {world.headers.list[header].parameters[i].name}, but this is {described argument.type in checker.types}.") in changing checker
+            argument = unknown_value at argument.span
+        found = known_type world.headers.list[header].parameters[i].written_type about world.headers.list[header].any from known with world in changing checker
+        own = found otherwise unknown_type
+        if mode is not Change
+            argument = fitted give argument about own in checker
+        return CheckedArgument(argument: Argument(mode: mode, value: give argument), type: own)
+    name = copy of world.headers.list[header].parameters[i].name
+    function = copy of world.headers.list[header].name
+    if type is nothing and argument.type is nothing_type
+        add_error Report(code: "E0248", span: argument.span, message: "{function} doesn't say what {name} is when it is there.", fix: "write its type in the first line of {function}, such as \"{name}: Int or nothing\".") in changing checker
+        argument = unknown_value at argument.span
+    own = type otherwise argument.type
+    # What is changed stays where it is, so it can't be fitted.
+    fits = is_same_type own with argument.type in checker.types
+    if mode is not Change
+        fits = accepts own from argument.type in checker.types
+    if not fits
+        fits = only_unchecked own about argument with world in changing checker
+    if not fits
+        report = Report(code: "E0223", span: argument.span, message: "{shown_name of world.headers.list[header]} needs {described own in checker.types} for {name}, but this is {described argument.type in checker.types}.")
+        if argument.type is nothing_type and not (is_library_function id with world)
+            # A converted number is a new one, so it can't be changed.
+            report.fix = "write \"{name}: {name_of_type own in checker.types} or nothing\" in the first line of {function}, if it may be missing."
+            add_error give report in changing checker
+        else if mode is Change
+            add_error give report in changing checker
+        else
+            error_with_conversion give report about own by argument with world in changing checker
+    if mode is not Change, argument = fitted give argument about own in checker
+    return CheckedArgument(argument: Argument(mode: mode, value: give argument), type: own)
+
+# An argument whose type isn't known before it.
+to argument_without_type written: Expression at i: Int to header: Int by known: Map of Text to Int with world: World in changing checker: Checker returns Typed
+    if world.headers.list[header].parameters[i].written_type is not nothing
+        if world.headers.list[header].parameters[i].written_type.kind is FunctionType
+            function = named_function written with world in checker
+            if function is not nothing
+                takes: List of (Int or nothing) = []
+                for parameter in world.headers.list[header].parameters[i].written_type.kind.parameters
+                    part = known_type parameter.part about world.headers.list[header].any from known with world in changing checker
+                    add part to changing takes
+                typed = function_value function at written.span about takes with world in changing checker
+                return typed
+    typed = typed_value written with world in changing checker
+    return typed
+
+# A call on a line by itself.
+public to check_call_line call: Expression with world: World in changing checker: Checker returns TypedLineKind or nothing
+    if call.kind is WrittenOtherwise
+        line = check_otherwise_line call with world in changing checker
+        return line
+    changes = call_changes_something call with world
+    if call.kind is WrittenValueCall
+        value = check_any_call call by Handles(no_value: true) with world in changing checker
+        is_unused = value.type is not nothing_type and value.type is not unknown_type
+        # The error about the failure comes first.
+        if is_unused and not (can_fail call with world in checker) and not changes
+            unused_result value.span with false in changing checker
+        if value.kind is TypedValueCall, return DoCall(call: give value)
+        return nothing
+    if call.kind is not WrittenCall, return nothing
+    match call.kind.function
+        CallsDefined
+            id = call.kind.function.number
+            value = check_call id at call.span to call.kind.arguments by Handles(no_value: true) with world in changing checker
+            # Its mistakes are reported.
+            if value.kind is not TypedCall, return nothing
+            instance = value.kind.function
+            result = checker.instances[instance].result
+            if result is nothing
+                add call.span to changing checker.instances[instance].unused_results
+            else if result is not nothing_type and result is not unknown_type
+                # The error about the failure comes first.
+                if not world.headers.list[world.headers.defined[id]].can_fail and not changes
+                    unused_result value.span with false in changing checker
+            return DoCall(call: give value)
+        CallsRemoveValue
+            line = check_remove_value call.kind.arguments with world in changing checker
+            return line
+        CallsRemove
+            value = removed_item call.kind.arguments at call.span with world in changing checker
+            return DoCall(call: give value)
+        else
+            line = check_add call.kind.arguments with world in changing checker
+            return line
+
+# The error for a result that nothing uses, from a call that maybe also changes something.
+public to unused_result span: Span with changes: Bool in changing checker: Checker
+    report = does_nothing span with (checker.frame.function is not nothing)
+    # Then it can't just go.
+    if changes, report.fix = "store it in a name."
+    add_error give report in changing checker
+
+# The function checked for these argument types, checking it now if this is the first call
+# with them.
+public to instance_of id: Int about types: List of Int at call: Span or nothing with world: World in changing checker: Checker returns Int
+    key = InstanceKey(function: id, types: copy of types)
+    known = checker.known_instances[key]
+    if known is not nothing, return known
+    number = count of checker.instances
+    checker.known_instances[key] = number
+    add id to changing checker.checked
+    header = world.headers.defined[id]
+    is_any = count of world.headers.list[header].any > 0
+    names: Map of Text to Int = []
+    result = checker.signatures[id].result
+    if is_any
+        for i, parameter in world.headers.list[header].parameters
+            if parameter.written_type is not nothing
+                ignored = fits_any parameter.written_type to types[i] about world.headers.list[header].any by changing names with world in changing checker
+        if world.headers.list[header].written_result is not nothing
+            own = known_type world.headers.list[header].written_result about world.headers.list[header].any from names with world in changing checker
+            result = own otherwise unknown_type
+    add Instance(result: result) to changing checker.instances
+    origin: Text or nothing = nothing
+    if call is not nothing
+        origin = origin_of header about types at call with world in checker
+    outer = give checker.frame
+    checker.frame = Frame(function: CurrentFunction(header: header, instance: number, origin: give origin), type_names: give names)
+    waiting = give checker.waiting
+    checker.waiting = []
+    open_scope in changing checker
+    parameters: List of BodyParameter = []
+    for i, parameter in world.headers.list[header].parameters
+        span = parameter.span otherwise Span(file: 0, start: 0, end: 0)
+        ignored = check_not_constant parameter.name at span with world in changing checker
+        local = local_for parameter.name with types[i] in changing checker
+        add BodyParameter(local: local, mode: parameter.mode) to changing parameters
+        bind parameter.name to Binding(local: local, type: types[i], span: span, kind: ParameterName(mode: parameter.mode), type_written: parameter.written_type is not nothing) in changing checker
+    body = check_body id about number from give parameters with world in changing checker
+    checker.frame = give outer
+    checker.waiting = give waiting
+    checker.instances[number].body = give body
+    return number
+
+to check_body id: Int about number: Int from take parameters: List of BodyParameter with world: World in changing checker: Checker returns Body
+    header = world.headers.defined[id]
+    name = world.headers.list[header].span
+    name_text = copy of world.headers.list[header].name
+    can_fail_here = world.headers.list[header].can_fail
+    c_name = copy of world.headers.list[header].c_name
+    if c_name is not nothing
+        result = checker.instances[number].result otherwise nothing_type
+        checker.instances[number].result = result
+        block = block_id in changing checker
+        return Body(name: name, name_text: give name_text, parameters: give parameters, result: result, locals: copy of checker.frame.locals, block: TypedBlock(id: block, statements: []), behind: BehindAny(name: copy of c_name))
+    behind: Behind or nothing = nothing
+    block = TypedBlock(id: 0, statements: [])
+    place = world.bodies[id]
+    if place is not nothing
+        library_function = foreign_line_of world.program.functions[place].block
+        if library_function is not nothing
+            block.id = block_id in changing checker
+            behind = BehindLibrary(name: copy of library_function)
+        else
+            errors = count of checker.errors
+            start = name otherwise Span(file: 0, start: 0, end: 0)
+            checked = check_block world.program.functions[place].block from start with world in changing checker
+            if count of checker.errors is errors
+                check_seems_to_change header from (count of parameters) in world.program.functions[place].block with world by changing checker
+            if not checked.branch.leaves
+                check_function_end header about number at start with world in changing checker
+            block = give checked.block
+    result = checker.instances[number].result otherwise nothing_type
+    checker.instances[number].result = result
+    if result is not nothing_type and result is not unknown_type
+        changes = changes_something world.headers.list[header]
+        for span in copy of checker.instances[number].unused_results
+            if not changes, unused_result span with changes in changing checker
+    checker.instances[number].unused_results = []
+    any: List of AnyPart = []
+    for one in world.headers.list[header].any
+        type = checker.frame.type_names[one.text] otherwise unknown_type
+        add AnyPart(type: type, compares: has_named one.text in world.headers.list[header].compares) to changing any
+    types_written = has_one_form world.headers.list[header]
+    constants = give checker.frame.constants
+    checker.frame.constants = []
+    locals = give checker.frame.locals
+    checker.frame.locals = []
+    return Body(name: name, name_text: give name_text, parameters: give parameters, types_written: types_written, result: result, can_fail: can_fail_here, locals: give locals, block: give block, behind: give behind, any: give any, constants: give constants)
+
+# The function in the runtime that is the whole body of one in the library.
+to foreign_line_of block: Block returns Text or nothing
+    if count of block.statements is not 1, return nothing
+    if block.statements[0].kind is ForeignLine
+        return copy of block.statements[0].kind.name
+    return nothing
+
+# "total = 5" in a function looks like it changes a total outside. What is stored into a
+# parameter does go outside, if it is "changing".
+to check_seems_to_change header: Int from first: Int in body: Block with world: World by changing checker: Checker
+    span = world.headers.list[header].span
+    if span is nothing, return
+    if span.file is not world.file, return
+    function = copy of world.headers.list[header].name
+    for i in first to count of checker.frame.locals - 1
+        name = copy of checker.frame.locals[i].name
+        if name is in checker.frame.used or not (is_stored name in world.program.block)
+            continue
+        # Loop variables have no store.
+        found = find_store_in name to body
+        if found is nothing, continue
+        add Report(code: "E0229", span: found.span, message: "This makes a new {name} that only exists inside {function}, and nothing uses it. The {name} outside doesn't change.", fix: "return the value instead, and store it where {function} is called.") to changing checker.errors
+
+# Which call a function without written types is being checked for.
+to origin_of header: Int about types: List of Int at call: Span with world: World in checker: Checker returns Text or nothing
+    untyped: List of Text = []
+    for i, parameter in world.headers.list[header].parameters
+        if parameter.written_type is nothing and types[i] is not unknown_type
+            add "{parameter.name} is {name_of_type types[i] in checker.types}" to changing untyped
+    if count of untyped is 0, return nothing
+    return " This comes from the call on line {line_of call in world.sources}, where {joined from untyped with " and "}."
+
+# The end of the function can be reached, so it can't promise a value.
+to check_function_end header: Int about number: Int at name: Span with world: World in changing checker: Checker
+    result = checker.instances[number].result
+    if result is nothing, return
+    if result is nothing_type or result is unknown_type, return
+    promise = "should return {described result in checker.types}"
+    returned = checker.instances[number].returned
+    if returned is not nothing
+        promise = "returns {name_of_type result in checker.types} on line {line_of returned in world.sources}"
+    fix = "add a \"return\" as its last line."
+    if is_maybe result in checker.types
+        fix = "add \"return nothing\" as its last line."
+    add_error Report(code: "E0227", span: name, message: "{world.headers.list[header].name} {promise}, but it can also reach its end without returning anything.", fix: give fix) in changing checker
+
+public to check_return value: Expression or nothing at span: Span with world: World in changing checker: Checker returns TypedLineKind
+    function = copy of checker.frame.function
+    if function is nothing, return DoReturn(id: 0, value: nothing)
+    header = function.header
+    number = function.instance
+    known = checker.instances[number].result
+    typed: Typed or nothing = nothing
+    type = nothing_type
+    place = span
+    if value is not nothing
+        found = unknown_value at span
+        if known is not nothing
+            found = typed_next_to value about known with world in changing checker
+        else
+            found = typed_value value with world in changing checker
+        type = found.type
+        place = found.span
+        typed = give found
+    states_result = world.headers.list[header].written_result is not nothing or world.headers.list[header].can_fail
+    may_miss = is_maybe type in checker.types or (value is not nothing and type is nothing_type)
+    if not states_result and may_miss
+        unstated_nothing header about known to type at place with world in changing checker
+        type = unknown_type
+    # Working out the value can settle the type, through recursion.
+    expected = checker.instances[number].result otherwise type
+    checker.instances[number].result = expected
+    returned = checker.instances[number].returned otherwise place
+    checker.instances[number].returned = returned
+    if world.headers.list[header].is_public and not states_result and type is not nothing_type and type is not unknown_type
+        add_error Report(code: "E0228", span: place, message: "{world.headers.list[header].name} is public, so its first line has to state what it returns.", fix: "add \"returns {name_of_type type in checker.types}\" at the end of its first line.") in changing checker
+    else if returns_wrong expected from type with (value is not nothing) in checker.types
+        is_only = false
+        if typed is not nothing
+            is_only = only_unchecked expected about typed with world in changing checker
+        if not is_only
+            report = wrong_return header about expected from type at place to returned with world in checker
+            if typed is not nothing
+                fix = conversion_fix expected about typed with world in checker
+                if fix is not nothing, report.fix = give fix
+            add_error give report in changing checker
+    if typed is not nothing, typed = fitted give typed about expected in checker
+    id = leave_id in changing checker
+    return DoReturn(id: id, value: give typed)
+
+# Whether a "return" doesn't go with what the function returns. "return nothing" and
+# "return" alone have the same type.
+to returns_wrong expected: Int from type: Int with has_value: Bool in types: Types returns Bool
+    if expected is unknown_type, return false
+    if expected is nothing_type
+        if type is nothing_type, return has_value
+        return true
+    if type is nothing_type
+        return not has_value or not (is_maybe expected in types)
+    return not (accepts expected from type in types)
+
+# The error for a function that can return "nothing", when its first line doesn't say so.
+to unstated_nothing header: Int about known: Int or nothing to type: Int at place: Span with world: World in changing checker: Checker
+    example = inside_of type in checker.types
+    if example is nothing and known is not nothing
+        if known is not nothing_type and known is not unknown_type
+            example = known
+    fix = "write what it returns at its end, such as \"returns Int or nothing\". If it never returns a value, write \"return\" alone here."
+    if example is not nothing
+        fix = "write \"returns {name_of_type example in checker.types} or nothing\" at its end."
+    add_error Report(code: "E0252", span: place, message: "{world.headers.list[header].name} can return nothing here, and its first line doesn't say so.", fix: give fix) in changing checker
+
+to wrong_return header: Int about expected: Int from type: Int at place: Span to returned: Span with world: World in checker: Checker returns Report
+    name = copy of world.headers.list[header].name
+    can_fail_here = world.headers.list[header].can_fail
+    has_result = world.headers.list[header].written_result is not nothing
+    if expected is nothing_type and type is nothing_type
+        return Report(code: "E0226", span: place, message: "{name} never returns a value.", fix: "write \"return\" alone.")
+    promise = "should return {described expected in checker.types}"
+    if not has_result and not can_fail_here
+        what = "a value"
+        if expected is not unknown_type
+            what = with_article expected in checker.types
+        promise = "returns {what} on line {line_of returned in world.sources}"
+    this = "this is {described type in checker.types}"
+    if type is unknown_type, this = "this returns a value"
+    if type is nothing_type, this = "this returns nothing"
+    report = Report(code: "E0226", span: place, message: "{name} {promise}, but {this}.", fix: "return the same kind of value every time.")
+    if expected is nothing_type
+        if can_fail_here
+            report.fix = "write \"returns {name_of_type type in checker.types} or fails\" at the end of its first line."
+    else if type is nothing_type and is_maybe expected in checker.types
+        report.fix = "write \"return nothing\"."
+    else if type is nothing_type and can_fail_here
+        report.fix = "return a value, or write \"fail\" and a reason."
+    else if type is nothing_type and has_result
+        report.fix = "return a value, or write \"returns {name_of_type expected in checker.types} or nothing\" at the end of its first line."
+    if is_whole expected in checker.types and is_decimal type in checker.types
+        report.fix = "write \"returns {name_of_type type in checker.types}\" at the end of its first line."
+    return report

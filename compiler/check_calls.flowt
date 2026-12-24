@@ -1,0 +1,469 @@
+# Functions as values, functions in C, and types that can be anything.
+
+use text
+use "check_facts.flowt"
+use "check_functions.flowt"
+use "check_missing.flowt"
+use "check_things.flowt"
+use "check_values.flowt"
+use "checker.flowt"
+use "errors.flowt"
+use "headers.flowt"
+use "source.flowt"
+use "tree.flowt"
+use "typed.flowt"
+use "types.flowt"
+use "check_choices.flowt"
+
+# The function that this name stands for, if it isn't called here and no value has the
+# name.
+public to named_function value: Expression with world: World in checker: Checker returns Int or nothing
+    if value.kind is not WrittenName, return nothing
+    number = header_number of value.kind.name in world.headers from value.span.file
+    if number is nothing, return nothing
+    if world.headers.list[number].function is not CallsDefined, return nothing
+    if count of world.headers.list[number].parameters is 0 or world.headers.list[number].c_name is not nothing
+        return nothing
+    if is_bound value.kind.name in checker, return nothing
+    return world.headers.list[number].function.number
+
+to values_in_words number: Int returns Text
+    if number is 1, return "1 value"
+    return "{number} values"
+
+# A function by its name, for a place that wants one. It takes values of these types, as
+# far as they are known.
+public to function_value id: Int at span: Span about takes: List of (Int or nothing) with world: World in changing checker: Checker returns Typed
+    header = world.headers.defined[id]
+    name = copy of world.headers.list[header].name
+    size = count of world.headers.list[header].parameters
+    if size is not count of takes
+        add_error Report(code: "E0268", span: span, message: "{name} is called with {values_in_words size}, and the function that is needed here with {count of takes}.") in changing checker
+        return unknown_value at span
+    is_any = count of world.headers.list[header].any > 0
+    known: Map of Text to Int = []
+    parameters: List of SignatureValue = []
+    for i, parameter in world.headers.list[header].parameters
+        wanted = takes[i]
+        type: Int or nothing = wanted
+        if parameter.written_type is not nothing
+            type = checker.signatures[id].parameters[i]
+            if is_any
+                if wanted is not nothing
+                    fits = fits_any parameter.written_type to wanted about world.headers.list[header].any by changing known with world in changing checker
+                    if not fits
+                        add_error Report(code: "E0268", span: span, message: "{name} can't be used here, because it would be called with {described wanted in checker.types}.") in changing checker
+                        return unknown_value at span
+                type = known_type parameter.written_type about world.headers.list[header].any from known with world in changing checker
+        if type is nothing
+            add_error Report(code: "E0268", span: span, message: "Nothing here says what {parameter.name} is in {name}.", fix: "write its type in the first line of {name}, such as \"{parameter.name}: Int\".") in changing checker
+            return unknown_value at span
+        add SignatureValue(mode: parameter.mode, type: type) to changing parameters
+    types: List of Int = []
+    for parameter in parameters
+        if is_unknown_type parameter.type in checker.types
+            return unknown_value at span
+        add parameter.type to changing types
+    has_needs = check_needs header about known at span with world in changing checker
+    if not has_needs, return unknown_value at span
+    instance = instance_of id about types at span with world in changing checker
+    result = checker.instances[instance].result
+    if result is nothing
+        result_not_known (shown_name of world.headers.list[header]) at span in changing checker
+        return unknown_value at span
+    if is_unknown_type result in checker.types, return unknown_value at span
+    type = function_of Signature(parameters: give parameters, result: result, can_fail: world.headers.list[header].can_fail) in changing checker.types
+    return Typed(kind: TypedFunction(function: instance), type: type, span: span)
+
+# "test of 3", where "test" is a name that has a function.
+to check_value_call name: Named at span: Span to arguments: List of Expression by handles: Handles with world: World in changing checker: Checker returns Typed
+    binding = binding_of name.text in checker
+    if binding is nothing
+        note_missing_name name.text at name.span with world in changing checker
+        return unknown_value at span
+    type = binding.type
+    add copy of name.text to changing checker.frame.used
+    signature = signature_of type in checker.types
+    fits_count = false
+    if signature is not nothing
+        fits_count = count of signature.parameters is count of arguments
+    if signature is nothing or not fits_count
+        if type is not unknown_type
+            add_error Report(code: "E0218", span: name.span, message: "{name.text} is {with_article type in checker.types} here, so it can't be called like this.") in changing checker
+        return unknown_value at span
+    typed: List of Argument = []
+    for i, argument in arguments
+        mode = signature.parameters[i].mode
+        own = signature.parameters[i].type
+        value = unknown_value at argument.span
+        if mode is Change
+            place = changing_place argument with world in changing checker
+            if place is not nothing
+                value = give place
+                if is_maybe own in checker.types
+                    value = whole_place give value
+                    check_can_change value with world in changing checker
+        else
+            value = typed_next_to argument about own with world in changing checker
+        fits = is_same_type own with value.type in checker.types
+        if mode is not Change
+            fits = accepts own from value.type in checker.types
+        if not fits
+            fits = only_unchecked own about value with world in changing checker
+        if not fits
+            report = Report(code: "E0223", span: value.span, message: "{name.text} is called with {described own in checker.types}, but this is {described value.type in checker.types}.")
+            if mode is Change
+                add_error give report in changing checker
+            else
+                error_with_conversion give report about own by value with world in changing checker
+        if mode is not Change, value = fitted give value about own in checker
+        add Argument(mode: mode, value: give value) to changing typed
+    for argument in typed
+        if argument.mode is Change
+            may_have_changed argument.value in changing checker
+    called = Typed(kind: TypedLocal(local: binding.local), type: type, span: name.span)
+    result = result_type name.text about signature.result with signature.can_fail by handles at span in changing checker
+    return Typed(kind: TypedValueCall(called: give called, arguments: give typed), type: result, span: span)
+
+# A call to a function of the program or the library, or to one in a name.
+public to check_any_call call: Expression by handles: Handles with world: World in changing checker: Checker returns Typed
+    if call.kind is WrittenValueCall
+        typed = check_value_call call.kind.name at call.span to call.kind.arguments by handles with world in changing checker
+        return typed
+    if call.kind is WrittenCall
+        if call.kind.function is CallsDefined
+            typed = check_call call.kind.function.number at call.span to call.kind.arguments by handles with world in changing checker
+            return typed
+    return unknown_value at call.span
+
+# Whether this is a call to a function that can fail.
+public to can_fail value: Expression with world: World in checker: Checker returns Bool
+    if value.kind is WrittenCall
+        if value.kind.function is not CallsDefined, return false
+        return world.headers.list[world.headers.defined[value.kind.function.number]].can_fail
+    if value.kind is WrittenValueCall
+        binding = binding_of value.kind.name.text in checker
+        if binding is nothing, return false
+        type = binding.type
+        if checker.types.entries[type].function is nothing, return false
+        return checker.types.entries[type].function.can_fail
+    return false
+
+# Whether a call changes one of the values it is given.
+public to call_changes_something call: Expression with world: World returns Bool
+    if call.kind is WrittenCall
+        if call.kind.function is not CallsDefined, return false
+        return changes_something world.headers.list[world.headers.defined[call.kind.function.number]]
+    if call.kind is WrittenValueCall, return Change is in call.kind.modes
+    return false
+
+# The type of what a call returns, if it can be used like this. There is no result yet for
+# a function that is still being checked.
+public to result_type name: Text about result: Int or nothing with can_fail_here: Bool by handles: Handles at span: Span in changing checker: Checker returns Int
+    needs_value = not handles.no_value
+    # Until a "return" says otherwise, it returns nothing.
+    type = result otherwise nothing_type
+    if needs_value and result is nothing
+        result_not_known name at span in changing checker
+        type = unknown_type
+    else if needs_value and type is nothing_type
+        add_error Report(code: "E0224", span: span, message: "{name} doesn't return anything, so there is no value here.", fix: "call it on its own line, or make it return a value.") in changing checker
+        type = unknown_type
+    if can_fail_here and not handles.failure
+        not_handled name at span in changing checker
+    return type
+
+to result_not_known name: Text at span: Span in changing checker: Checker
+    add_error Report(code: "E0225", span: span, message: "{name} calls itself here before its first \"return\", so what it returns isn't known yet.", fix: "write the type at the end of its first line, such as \"returns Int\".") in changing checker
+
+# Types that can be anything
+
+# A written type, if it is known what every name in it stands for.
+public to known_type written: WrittenType about any: List of Named from known: Map of Text to Int with world: World in changing checker: Checker returns Int or nothing
+    if mentions_open written about any from known, return nothing
+    outer = give checker.frame.type_names
+    checker.frame.type_names = copy of known
+    type = type_for written with world in changing checker
+    checker.frame.type_names = give outer
+    return type
+
+# Whether a written type has a name in it for any type that isn't known yet.
+to mentions_open written: WrittenType about any: List of Named from known: Map of Text to Int returns Bool
+    match written.kind
+        NamedType, return has_named written.kind.name in any and written.kind.name is not in known
+        AnyType, return has_named written.kind.name in any and written.kind.name is not in known
+        ListType, return mentions_open written.kind.item about any from known
+        MaybeType, return mentions_open written.kind.inner about any from known
+        MadeType
+            for part in written.kind.parts
+                if mentions_open part.part about any from known, return true
+            return false
+        FunctionType
+            for parameter in written.kind.parameters
+                if mentions_open parameter.part about any from known
+                    return true
+            if written.kind.result is nothing, return false
+            return mentions_open written.kind.result about any from known
+
+# Whether a value of this type fits a written type. Learns what the names in it stand for.
+public to fits_any written: WrittenType to type: Int about any: List of Named by changing known: Map of Text to Int with world: World in changing checker: Checker returns Bool
+    kind = kind_of type in checker.types
+    if kind is UnknownKind, return true
+    match written.kind
+        NamedType
+            fits = fits_name written.kind.name to type about any by changing known at written with world in changing checker
+            return fits
+        AnyType
+            fits = fits_name written.kind.name to type about any by changing known at written with world in changing checker
+            return fits
+        FunctionType
+            fits = fits_function written to type about any by changing known with world in changing checker
+            return fits
+        ListType
+            if kind is not ListKind, return false
+            fits = fits_any written.kind.item to kind.item about any by changing known with world in changing checker
+            return fits
+        MaybeType
+            if type is nothing_type, return true
+            fits = fits_any written.kind.inner to (present_type type in checker.types) about any by changing known with world in changing checker
+            return fits
+        MadeType
+            types: List of Int = []
+            if written.kind.name is "Map"
+                if kind is not MapKind, return false
+                types = [kind.key, kind.value]
+            else if written.kind.name is "Set"
+                if kind is not SetKind, return false
+                types = [kind.item]
+            else
+                made = made_from type in checker.types
+                if made is nothing, return false
+                if (thing_number of written.kind.name in world.headers from written.span.file) is not made.definition
+                    return false
+                types = give made.types
+            if count of types is not count of written.kind.parts, return false
+            for i, part in written.kind.parts
+                fits = fits_any part.part to types[i] about any by changing known with world in changing checker
+                if not fits, return false
+            return true
+
+to fits_name name: Text to type: Int about any: List of Named by changing known: Map of Text to Int at written: WrittenType with world: World in changing checker: Checker returns Bool
+    if has_named name in any
+        if type is nothing_type, return false
+        first = known[name] otherwise type
+        known[name] = first
+        return is_same_type first with type in checker.types
+    holds = type_for written with world in changing checker
+    return accepts holds from type in checker.types
+
+# The same for the type of a function. Its types have to be exactly the same, because its
+# caller only knows the written ones.
+to fits_function written: WrittenType to type: Int about any: List of Named by changing known: Map of Text to Int with world: World in changing checker: Checker returns Bool
+    signature = signature_of type in checker.types
+    if signature is nothing or written.kind is not FunctionType, return false
+    returns_something = signature.result is not nothing_type
+    if written.kind.can_fail is not signature.can_fail, return false
+    if count of written.kind.parameters is not count of signature.parameters
+        return false
+    if (written.kind.result is not nothing) is not returns_something
+        return false
+    for i, parameter in written.kind.parameters
+        if parameter.mode is not signature.parameters[i].mode, return false
+    for i, parameter in written.kind.parameters
+        fits = fits_any parameter.part to signature.parameters[i].type about any by changing known with world in changing checker
+        if not fits, return false
+    if written.kind.result is not nothing
+        fits = fits_any written.kind.result to signature.result about any by changing known with world in changing checker
+        if not fits, return false
+    whole = known_type written about any from known with world in changing checker
+    if whole is nothing, return false
+    return is_same_type whole with type in checker.types
+
+# Which types a thing for any type is for, where one is made. That comes from where it
+# goes, or from its fields.
+public to types_for number: Int about name: Named from first: Int to end: Int with written: List of GivenField by wanted: Int or nothing at world: World in changing checker: Checker returns Int
+    if wanted is not nothing
+        made = made_from wanted in checker.types
+        if made is not nothing
+            if made.definition is number, return wanted
+    any: List of Named = []
+    for one in world.headers.things[number].any
+        add copy of one.name to changing any
+    known: Map of Text to Int = []
+    # What is only written, such as a number, adapts to the others.
+    for adapts_now in [false, true]
+        for given in written
+            natural = natural_type of given.value in changing checker
+            if (natural is not nothing) is not adapts_now, continue
+            field: Int or nothing = nothing
+            for i in first to end - 1
+                if field is nothing and world.headers.things[number].fields[i].name.text is given.name.text
+                    field = i
+            if field is nothing, continue
+            already = known_type world.headers.things[number].fields[field].written_type about any from known with world in changing checker
+            if already is not nothing, continue
+            # Its mistakes are found when it is checked with its type.
+            errors = count of checker.errors
+            value = typed_value given.value with world in changing checker
+            forget_errors from errors in changing checker
+            ignored = fits_any world.headers.things[number].fields[field].written_type to value.type about any by changing known with world in changing checker
+    types: List of Int = []
+    missing = ""
+    for one in any
+        type = known[one.text]
+        if type is not nothing
+            add type to changing types
+        else if missing is ""
+            missing = copy of one.text
+    if missing is ""
+        type = make_thing number about types at name.span with world in changing checker
+        return type
+    base = copy of world.headers.things[number].name.text
+    form = ""
+    for one in world.headers.things[number].any
+        form = "{form} {one.word} Int"
+    add_error Report(code: "E0265", span: name.span, message: "Nothing here says what {missing} is in this {base}.", fix: "write its type where it is stored, like \"name: {base}{form} = ...\", with the right type in place of Int.") in changing checker
+    return unknown_type
+
+# Whether a function can work with these types. Reports it if not.
+public to check_needs header: Int about known: Map of Text to Int at span: Span with world: World in changing checker: Checker returns Bool
+    has_all = true
+    for name in world.headers.list[header].compares
+        type = known[name.text]
+        if type is nothing, continue
+        if has_order type in checker.types or type is unknown_type, continue
+        fix = "use it with numbers or text."
+        if checker.types.entries[type].kind is AnyKind
+            fix = "write \"needs {name_of_type type in checker.types} to compare\" at the end of the first line of this function."
+        add_error Report(code: "E0266", span: span, message: "{world.headers.list[header].name} has to compare values with <, and {with_article type in checker.types} has no order.", fix: give fix) in changing checker
+        has_all = false
+    return has_all
+
+# Functions in C
+
+# What C sees of a value. Two descriptions of a function have to agree on it.
+public choice InC
+    NothingInC
+    ValueInC
+        type: Int
+    PointerInC
+
+# Where a function in C was described first, and how.
+public thing SeenInC
+    span: Span
+    values: List of InC
+
+public to check_types_for_c id: Int with world: World in changing checker: Checker
+    header = world.headers.defined[id]
+    seen: List of InC = []
+    for i, parameter in world.headers.list[header].parameters
+        type = checker.signatures[id].parameters[i]
+        if type is nothing, continue
+        in_c = parameter_in_c type by parameter.mode in checker.types
+        if in_c is nothing
+            if parameter.written_type is not nothing
+                not_for_c parameter.written_type.span about type with false in changing checker
+            return
+        add in_c to changing seen
+    result = checker.signatures[id].result otherwise nothing_type
+    in_c = result_in_c result in checker.types
+    if in_c is nothing
+        if world.headers.list[header].written_result is not nothing
+            not_for_c world.headers.list[header].written_result.span about result with true in changing checker
+        return
+    add in_c to changing seen
+    symbol = copy of world.headers.list[header].c_name otherwise ""
+    span = world.headers.list[header].span
+    if span is nothing, return
+    first = copy of checker.in_c[symbol]
+    if first is nothing
+        checker.in_c[symbol] = SeenInC(span: span, values: give seen)
+        return
+    if first.values is seen, return
+    add_error Report(code: "E0272", span: span, message: "This is the same function in C as on {place_from first.span to span in world.sources}, and the types there are different.", fix: "describe it once.") in changing checker
+
+to not_for_c span: Span about type: Int with is_result: Bool in changing checker: Checker
+    if is_unknown_type type in checker.types, return
+    what = with_article type in checker.types
+    if is_result
+        add_error Report(code: "E0271", span: span, message: "A function in C can't return {what}.", fix: "use a number, a Bool, a Text or a Handle. The last two can also be \"or nothing\".") in changing checker
+        return
+    add_error Report(code: "E0271", span: span, message: "A function in C can't get {what} like this.", fix: "use a number, a Bool, a Text, a Handle, a thing or a list of numbers, or a function that works with these. A Text and a Handle can also be \"or nothing\".") in changing checker
+
+# The public functions of the program that C can call too.
+public to find_exports with world: World in changing checker: Checker returns List of Int
+    exports: List of Int = []
+    for id, header in world.headers.defined
+        span = world.headers.list[header].span
+        if span is nothing or not world.headers.list[header].is_public, continue
+        if span.file is not world.file or not (has_one_form world.headers.list[header])
+            continue
+        if world.headers.list[header].can_fail or world.headers.list[header].c_name is not nothing
+            continue
+        types: List of Int = []
+        fits = true
+        for i, parameter in world.headers.list[header].parameters
+            type = checker.signatures[id].parameters[i] otherwise unknown_type
+            add type to changing types
+            is_plain = is_laid_out_in_c type in checker.types or (parameter.mode is Look and type is text_type)
+            if parameter.mode is Take or not is_plain, fits = false
+        result = checker.signatures[id].result otherwise nothing_type
+        if not (result is nothing_type or result is text_type or is_value_in_c result in checker.types)
+            fits = false
+        if not fits, continue
+        instance = instance_of id about types at nothing with world in changing checker
+        add instance to changing exports
+    return exports
+
+to parameter_in_c type: Int by mode: Mode in types: Types returns InC or nothing
+    is_changing = mode is Change
+    if is_value_in_c type in types
+        if is_changing or type is handle_type, return PointerInC
+        return ValueInC(type: type)
+    kind = kind_of type in types
+    match kind
+        TextKind
+            if is_changing, return nothing
+            return PointerInC
+        MaybeKind
+            if is_changing or (kind.inner is not handle_type and kind.inner is not text_type)
+                return nothing
+            return PointerInC
+        ThingKind
+            if is_laid_out_in_c type in types, return PointerInC
+            return nothing
+        ListKind
+            if is_laid_out_in_c kind.item in types, return PointerInC
+            return nothing
+        FunctionKind
+            if is_changing or types.entries[type].function is nothing
+                return nothing
+            result = types.entries[type].function.result
+            if types.entries[type].function.can_fail, return nothing
+            if result is not nothing_type and not (is_value_in_c result in types)
+                return nothing
+            for value in types.entries[type].function.parameters
+                if value.mode is Take or not (is_laid_out_in_c value.type in types)
+                    return nothing
+            return PointerInC
+        else, return nothing
+
+to result_in_c type: Int in types: Types returns InC or nothing
+    kind = kind_of (present_type type in types) in types
+    if kind is NothingKind, return NothingInC
+    if kind is TextKind or kind is HandleKind, return PointerInC
+    if is_value_in_c type in types, return ValueInC(type: type)
+    return nothing
+
+# Numbers, a Bool and a handle, which C passes the same way.
+to is_value_in_c type: Int in types: Types returns Bool
+    if is_number type in types, return true
+    return type is bool_type or type is handle_type
+
+# Whether C finds the same parts in the same places.
+to is_laid_out_in_c type: Int in types: Types returns Bool
+    if is_value_in_c type in types, return true
+    if types.entries[type].kind is not ThingKind, return false
+    for field in types.entries[type].fields
+        if not (is_laid_out_in_c field.type in types), return false
+    return true

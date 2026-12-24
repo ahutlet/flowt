@@ -1,0 +1,371 @@
+# Checks values that may be missing, and calls that can fail.
+
+use text
+use "check_calls.flowt"
+use "check_facts.flowt"
+use "check_functions.flowt"
+use "check_values.flowt"
+use "checker.flowt"
+use "errors.flowt"
+use "headers.flowt"
+use "source.flowt"
+use "tree.flowt"
+use "typed.flowt"
+use "types.flowt"
+
+# The name of the reason after an "otherwise". It is a reserved word, so no other name is
+# the same.
+public constant problem_name = "problem"
+
+# What the line with a call deals with.
+public thing Handles
+    # It has an "otherwise".
+    failure: Bool = false
+    # It needs no value from the call.
+    no_value: Bool = false
+
+# Checks "value is nothing" and "value is not nothing".
+public to check_for_nothing value: Expression at span: Span by compare: Compare with world: World in changing checker: Checker returns Typed
+    typed = typed_value value with world in changing checker
+    typed = whole_place give typed
+    # The same code may also run with a value that can be missing.
+    is_always_there = not (is_maybe typed.type in checker.types) and typed.type is not unknown_type
+    if is_always_there and types_are_written with world in checker
+        source = source_of typed.span in world.sources
+        is_name = has_name typed
+        report = Report(code: "E0247", span: span, message: "This compares nothing with itself.")
+        if typed.type is not nothing_type
+            what = "This"
+            if is_name, what = copy of source
+            report.message = "{what} is {described typed.type in checker.types}, so it is never nothing."
+        report.fix = "leave out this check."
+        if is_name
+            report.fix = "leave out this check, or write \"{name_of_type typed.type in checker.types} or nothing\" where {source} gets its type."
+        add_error give report in changing checker
+    is_there = Typed(kind: TypedIsThere(inner: give typed), type: bool_type, span: span)
+    if compare is IsNot, return is_there
+    return Typed(kind: TypedNot(inner: give is_there), type: bool_type, span: span)
+
+# Whether this code runs for one set of types only.
+public to types_are_written with world: World in checker: Checker returns Bool
+    if checker.frame.function is nothing, return true
+    return has_one_form world.headers.list[checker.frame.function.header]
+
+# A value that has to be there. Reports an error if it may be missing. "nothing" itself is
+# left to what checks the type.
+public to present take value: Typed with world: World in changing checker: Checker returns Typed
+    if not (is_maybe value.type in checker.types), return value
+    may_be_missing value with world in changing checker
+    return unknown_value at value.span
+
+# A value of any type that has to be there.
+public to something take value: Typed with world: World in changing checker: Checker returns Typed
+    typed = not_nothing give value in changing checker
+    typed = present give typed with world in changing checker
+    return typed
+
+# A value of any type, also one that may be missing. Only "nothing" itself has no type.
+public to not_nothing take value: Typed in changing checker: Checker returns Typed
+    if value.type is not nothing_type, return value
+    add_error Report(code: "E0248", span: value.span, message: "There has to be a value here, and this is nothing.") in changing checker
+    return unknown_value at value.span
+
+public thing TypedPair
+    left: Typed
+    right: Typed
+
+# The sides of "is", as the same type if only one of them may be missing.
+public to fit_each_other take left: Typed with take right: Typed by world: World in changing checker: Checker returns TypedPair
+    if accepts left.type from right.type in checker.types
+        type = left.type
+        return TypedPair(left: give left, right: fitted give right about type in checker)
+    if accepts right.type from left.type in checker.types
+        type = right.type
+        return TypedPair(left: fitted give left about type in checker, right: give right)
+    # Numbers of two types can be equal, once both of them are there.
+    left_is_number = is_number (present_type left.type in checker.types) in checker.types
+    if left_is_number and is_number (present_type right.type in checker.types) in checker.types
+        first = present give left with world in changing checker
+        second = present give right with world in changing checker
+        return TypedPair(left: give first, right: give second)
+    return TypedPair(left: give left, right: give right)
+
+# Whether the only thing wrong with a value is that it may be missing. Reports that.
+public to only_unchecked holds: Int about value: Typed with world: World in changing checker: Checker returns Bool
+    inner = inside_of value.type in checker.types
+    if inner is nothing, return false
+    if not (accepts holds from inner in checker.types), return false
+    may_be_missing value with world in changing checker
+    return true
+
+# The error for using a value that may be missing.
+to may_be_missing value: Typed with world: World in changing checker: Checker
+    if value.kind is TypedCopy
+        may_be_missing value.kind.inner with world in changing checker
+        return
+    if value.kind is TypedGive
+        may_be_missing value.kind.inner with world in changing checker
+        return
+    source = source_of value.span in world.sources
+    key = fact_key value
+    example = example_of (present_type value.type in checker.types) in checker.types
+    message = "This may be nothing, so it needs a check before it is used."
+    fix = "store it in a name first, and check that with \"is nothing\"."
+    if key is not nothing
+        if checker.frame.facts.known[key] is not nothing
+            if checker.frame.facts.known[key].what is IsMissing
+                line = line_of checker.frame.facts.known[key].since in world.sources
+                add_error Report(code: "E0246", span: value.span, message: "{source} is nothing here. Line {line} makes sure of that.") in changing checker
+                return
+        message = "{source} may be nothing, so it needs a check before this."
+        lost = checker.frame.lost[key]
+        if lost is not nothing
+            message = "{source} may be nothing here. Line {line_of lost.check_span in world.sources} makes sure that it isn't, but line {line_of lost.change in world.sources} can change it after that."
+        fix = "put this under \"if {source} is not nothing\", or write what to use instead: \"{source} otherwise {example}\"."
+    else
+        match value.kind
+            TypedCall or TypedValueCall or TypedRemove
+                fix = "store it in a name and check that with \"is nothing\", or write what to use instead: \"{without_brackets source} otherwise {example}\"."
+            TypedOtherwise
+                fix = "add one more \"otherwise\" with a value that is always there, like \"otherwise {example}\"."
+            else
+                is_plain = true
+    add_error Report(code: "E0246", span: value.span, message: give message, fix: give fix) in changing checker
+
+to without_brackets source: Text returns Text
+    letters = letters of source
+    first = 0
+    last = count of letters - 1
+    while first <= last and (letters[first] is "(" or letters[first] is ")")
+        first = first + 1
+    while last >= first and (letters[last] is "(" or letters[last] is ")")
+        last = last - 1
+    inside = ""
+    for i in first to last
+        inside = "{inside}{letters[i]}"
+    return inside
+
+# A value of this type to show in a fix.
+to example_of type: Int in types: Types returns Text
+    match types.entries[type].kind
+        WholeKind, return "0"
+        DecimalKind, return "0.0"
+        BoolKind, return "false"
+        TextKind, return "\"none\""
+        ListKind, return "[]"
+        else, return "..."
+
+# A value as the type of the place it goes to, which accepts it.
+public to fitted take value: Typed about holds: Int in checker: Checker returns Typed
+    can_be_there = not (is_maybe value.type in checker.types) and value.type is not unknown_type
+    if not (is_maybe holds in checker.types) or not can_be_there, return value
+    span = value.span
+    if value.type is nothing_type
+        return Typed(kind: TypedNothing, type: holds, span: span)
+    if value.kind is TypedInside
+        if value.kind.inner.type is holds, return value.kind.inner
+    return Typed(kind: TypedThere(inner: give value), type: holds, span: span)
+
+# Failures
+
+# "problem", the reason of the last failure.
+public to problem_value at span: Span in changing checker: Checker returns Typed
+    binding = binding_of problem_name in checker
+    if binding is nothing
+        add_error Report(code: "E0256", span: span, message: "There is no problem here. It only exists after the \"otherwise\" of a call that failed.") in changing checker
+        return unknown_value at span
+    return Typed(kind: TypedLocal(local: binding.local), type: text_type, span: span)
+
+# "fail "reason""
+public to check_fail reason: Expression or nothing at span: Span with world: World in changing checker: Checker returns TypedLineKind
+    # A test shows where it failed instead.
+    is_for_a_person = reason is not nothing and checker.frame.function is nothing and not world.runs_tests
+    typed = unknown_value at span
+    if reason is not nothing
+        typed = typed_value reason with world in changing checker
+    else if is_bound problem_name in checker
+        typed = problem_value at span in changing checker
+    else
+        message = "Nothing failed before this, so there is no reason to pass on."
+        if checker.frame.after_missing
+            message = "A missing value comes without a reason, so there is none to pass on."
+        add_error Report(code: "E0256", span: span, message: give message, fix: "write one after it, such as: fail \"There is no goat.\"") in changing checker
+    is_only = only_unchecked text_type about typed with world in changing checker
+    if not is_only and not (accepts text_type from typed.type in checker.types)
+        add_error Report(code: "E0253", span: typed.span, message: "The reason after \"fail\" is a text, but this is {described typed.type in checker.types}.", fix: "write what went wrong in words, between quotes.") in changing checker
+    check_says_fails at span with world in changing checker
+    id = leave_id in changing checker
+    if is_for_a_person, return DoFinish(id: id, reason: give typed)
+    return DoFail(id: id, reason: give typed)
+
+# A function that fails has to say so in its first line.
+to check_says_fails at span: Span with world: World in changing checker: Checker
+    function = copy of checker.frame.function
+    if function is nothing, return
+    if world.headers.list[function.header].can_fail, return
+    name = copy of world.headers.list[function.header].name
+    fix = "write \"returns nothing or fails\" at its end, or the type of what it returns in place of \"nothing\"."
+    result = checker.instances[function.instance].result
+    if result is not nothing
+        inner = inside_of result in checker.types
+        if inner is not nothing
+            fix = "write \"returns {name_of_type inner in checker.types} or fails\" there, or \"return nothing\" here."
+        else if result is not nothing_type and result is not unknown_type
+            fix = "write \"returns {name_of_type result in checker.types} or fails\" at its end."
+    add_error Report(code: "E0251", span: span, message: "{name} can fail here, and its first line doesn't say so.", fix: give fix) in changing checker
+
+# The error for a call that can fail in a line that doesn't deal with it.
+public to not_handled name: Text at span: Span in changing checker: Checker
+    if checker.frame.before_otherwise
+        add_error Report(code: "E0249", span: span, message: "{name} can fail, and it needs an \"otherwise\" right after it.", fix: "store what it returns in a name first, or put ( ) around it and its own \"otherwise\".") in changing checker
+        return
+    add_error Report(code: "E0249", span: span, message: "{name} can fail, so this line has to say what happens then.", fix: "write \"otherwise\" after the call, and then a value or an action such as \"fail\".") in changing checker
+
+# Checks "value otherwise instead". It needs no value where it stands on a line by itself.
+public to check_otherwise written: Expression about wanted: Int or nothing by needs_value: Bool with world: World in changing checker: Checker returns Typed
+    span = written.span
+    if written.kind is not WrittenOtherwise, return unknown_value at span
+    errors = count of checker.errors
+    word = written.kind.word
+    fails_too = can_fail written.kind.value with world in checker
+    value = unknown_value at span
+    if fails_too
+        handles = Handles(failure: true, no_value: not needs_value)
+        value = check_any_call written.kind.value by handles with world in changing checker
+    else
+        outer = checker.frame.before_otherwise
+        checker.frame.before_otherwise = true
+        value = typed_for written.kind.value about wanted with world in changing checker
+        checker.frame.before_otherwise = outer
+        value = whole_place give value
+    gives = inside_of value.type in checker.types
+    if fails_too, gives = value.type
+    is_needed = gives is not nothing or count of checker.errors > errors
+    given = gives otherwise unknown_type
+    before = copy of checker.frame.facts
+    if not fails_too
+        facts = copy of before
+        key = fact_key value
+        learn IsMissing about key at word into changing facts in changing checker
+        checker.frame.facts = give facts
+    # Each one has its own place, because one can be inside another.
+    problem_local: Int or nothing = nothing
+    if fails_too
+        local = new_local problem_name with text_type in changing checker
+        problem_local = local
+    outer = checker.frame.after_missing
+    checker.frame.after_missing = not fails_too
+    instead = TypedInsteadValue(id: 0, value: unknown_value at span)
+    type = given
+    open_scope in changing checker
+    if problem_local is not nothing
+        bind problem_name to Binding(local: problem_local, type: text_type, span: word) in changing checker
+    match written.kind.instead
+        InsteadValue
+            if problem_local is not nothing
+                add problem_local to changing checker.frame.ending
+            other = unknown_value at span
+            if given is nothing_type
+                other = typed_value written.kind.instead.value with world in changing checker
+            else
+                other = typed_next_to written.kind.instead.value about given with world in changing checker
+            type = instead_type given about other by fails_too with world in changing checker
+            other = handed_over give other in checker
+            other = fitted give other about type in checker
+            if problem_local is not nothing
+                remove at (count of checker.frame.ending - 1) from changing checker.frame.ending
+            scope = close_scope in changing checker
+            checker.frame.facts = give before
+            id = block_id in changing checker
+            instead = TypedInsteadValue(id: id, value: give other)
+        InsteadBlock
+            ending = give checker.frame.ending
+            checker.frame.ending = []
+            checked = check_open_block written.kind.instead.block from word with world in changing checker
+            checker.frame.ending = give ending
+            if not checked.branch.leaves and needs_value and is_needed
+                must_leave at word in changing checker
+            after: Facts or nothing = nothing
+            if not checked.branch.leaves, after = copy of checker.frame.facts
+            checker.frame.facts = (meeting of before with after) otherwise Facts()
+            for name, binding in checked.branch.scope
+                if name is not problem_name
+                    checker.frame.gone[name] = GoneOtherwise(start: word)
+            instead = TypedInsteadBlock(block: give checked.block)
+    checker.frame.after_missing = outer
+    if not is_needed
+        if types_are_written with world in checker
+            not_needed value at word with world in changing checker
+        return value
+    return Typed(kind: TypedOtherwise(value: give value, problem_local: problem_local, instead: give instead), type: type, span: span)
+
+# The type of "value otherwise instead", where the value gives this type.
+to instead_type gives: Int about instead: Typed by failed: Bool with world: World in changing checker: Checker returns Int
+    if gives is nothing_type
+        add_error Report(code: "E0224", span: instead.span, message: "The call before this \"otherwise\" returns nothing, so there is no value to replace.", fix: "write what to do instead on its own line under this one.") in changing checker
+        return unknown_type
+    if instead.type is nothing_type
+        if not failed and gives is not unknown_type
+            add_error Report(code: "E0250", span: instead.span, message: "This may already be nothing, so \"otherwise nothing\" changes nothing.", fix: "leave out \"otherwise nothing\".") in changing checker
+        type = maybe_of gives in changing checker.types
+        return type
+    if gives is unknown_type or accepts instead.type from gives in checker.types
+        return instead.type
+    if not (accepts gives from instead.type in checker.types)
+        report = Report(code: "E0254", span: instead.span, message: "This takes the place of {described gives in checker.types}, but it is {described instead.type in checker.types}.")
+        error_with_conversion give report about gives by instead with world in changing checker
+    return gives
+
+# "problem" ends with its "otherwise", so as the value there it has to move out.
+to handed_over take value: Typed in checker: Checker returns Typed
+    if value.kind is TypedLocal
+        if value.kind.local is in checker.frame.ending
+            return Typed(kind: TypedHandOver(local: value.kind.local), type: value.type, span: value.span)
+    return value
+
+to must_leave at word: Span in changing checker: Checker
+    ways = "\"fail\""
+    in_function = checker.frame.function is not nothing
+    in_loop = count of checker.frame.loops > 0
+    if in_loop and in_function
+        ways = "\"return\", \"continue\", \"break\" or \"fail\""
+    else if in_loop
+        ways = "\"continue\", \"break\" or \"fail\""
+    else if in_function
+        ways = "\"return\" or \"fail\""
+    add_error Report(code: "E0255", span: word, message: "The lines under this \"otherwise\" can reach their end, and then there is no value for this line.", fix: "end them with {ways}, or write a value after \"otherwise\".") in changing checker
+
+to not_needed value: Typed at word: Span with world: World in changing checker: Checker
+    if value.kind is TypedItem
+        # It may be a map.
+        if value.kind.inner.type is unknown_type, return
+    if value.kind is TypedItem or value.kind is TypedRemove
+        add_error Report(code: "E0250", span: word, message: "An item that isn't in the list stops the program, so \"otherwise\" never does anything here.", fix: "compare the position with \"count of\" the list before this, and leave out \"otherwise\".") in changing checker
+        return
+    what = "What comes before this"
+    if has_name value, what = source_of value.span in world.sources
+    add_error Report(code: "E0250", span: word, message: "{what} can't be missing and can't fail, so \"otherwise\" never does anything.", fix: "leave out \"otherwise\" and what follows it.") in changing checker
+
+# "check of n otherwise ..." on its own line.
+public to check_otherwise_line written: Expression with world: World in changing checker: Checker returns TypedLineKind or nothing
+    if written.kind is not WrittenOtherwise, return nothing
+    span = written.kind.value.span
+    if not (can_fail written.kind.value with world in checker)
+        errors = count of checker.errors
+        line = check_call_line written.kind.value with world in changing checker
+        if line is nothing, return nothing
+        type = nothing_type
+        if line is DoCall, type = line.call.type
+        if count of checker.errors is errors
+            value = Typed(kind: TypedUnknown, type: type, span: span)
+            not_needed value at written.kind.word with world in changing checker
+        return nothing
+    typed = check_otherwise written about nothing by false with world in changing checker
+    if typed.kind is TypedOtherwise
+        type = typed.kind.value.type
+        if type is not nothing_type and type is not unknown_type
+            # Nothing uses the other value after "otherwise" either.
+            changes = call_changes_something written.kind.value with world
+            if not changes or typed.kind.instead is TypedInsteadValue
+                unused_result span with changes in changing checker
+    return DoCall(call: give typed)

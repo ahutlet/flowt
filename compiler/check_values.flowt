@@ -1,0 +1,1018 @@
+# Checks values: what type each one has, and whether they work together.
+
+use text
+use "check_calls.flowt"
+use "check_choices.flowt"
+use "check_facts.flowt"
+use "check_functions.flowt"
+use "check_missing.flowt"
+use "check_things.flowt"
+use "checker.flowt"
+use "errors.flowt"
+use "headers.flowt"
+use "names.flowt"
+use "similar.flowt"
+use "source.flowt"
+use "tree.flowt"
+use "typed.flowt"
+use "types.flowt"
+use "wide.flowt"
+use "written_types.flowt"
+
+public to typed_value value: Expression with world: World in changing checker: Checker returns Typed
+    typed = typed_for value about nothing with world in changing checker
+    return typed
+
+# Checks a value that will be used as this type. Only numbers written in the code, and
+# lists of them, adapt to it.
+public to typed_for value: Expression about wanted: Int or nothing with world: World in changing checker: Checker returns Typed
+    span = value.span
+    # A number doesn't change because it is allowed to be missing.
+    goal = wanted
+    if wanted is not nothing
+        goal = present_type wanted in checker.types
+        if value.kind is WrittenName
+            signature = signature_of (present_type wanted in checker.types) in checker.types
+            if signature is not nothing
+                function = named_function value with world in checker
+                if function is not nothing
+                    takes: List of (Int or nothing) = []
+                    for parameter in signature.parameters
+                        add parameter.type to changing takes
+                    typed = function_value function at span about takes with world in changing checker
+                    return typed
+    match value.kind
+        WrittenWhole
+            typed = whole_value (written_whole value.kind.digits by value.kind.is_negative) at span about goal with value.kind by world in changing checker
+            return typed
+        WrittenDecimal
+            typed = decimal_value value.kind.number at span about goal with world in changing checker
+            return typed
+        WrittenBool, return Typed(kind: TypedBool(value: value.kind.value), type: bool_type, span: span)
+        WrittenText
+            pieces = pieces_of value with world in changing checker
+            return Typed(kind: TypedText(pieces: give pieces), type: text_type, span: span)
+        WrittenName
+            typed = named_value value.kind.name at span with world in changing checker
+            return typed
+        WrittenShape
+            typed = lone_shape value.kind.name about goal with world in changing checker
+            return typed
+        WrittenNegative
+            typed = negated value.kind.inner at span with world in changing checker
+            return typed
+        WrittenNothing, return Typed(kind: TypedNothing, type: nothing_type, span: span)
+        WrittenProblem
+            typed = problem_value at span in changing checker
+            return typed
+        WrittenOtherwise
+            typed = check_otherwise value about goal by true with world in changing checker
+            return typed
+        WrittenNot
+            found = reasoned value with world in changing checker
+            return found.value
+        WrittenPair
+            typed = pair_value value with world in changing checker
+            return typed
+        WrittenCall
+            typed = call_value value about goal with world in changing checker
+            return typed
+        WrittenValueCall
+            typed = check_any_call value by Handles() with world in changing checker
+            return typed
+        WrittenGive
+            inner = typed_for value.kind.inner about goal with world in changing checker
+            inner = not_nothing give inner in changing checker
+            type = inner.type
+            return Typed(kind: TypedGive(inner: give inner), type: type, span: span)
+        WrittenConversion
+            typed = converted value.kind.inner to value.kind.name at span with world in changing checker
+            return typed
+        WrittenList
+            typed = list_value value.kind.items at span about goal with world in changing checker
+            return typed
+        WrittenMap
+            typed = map_value value.kind.keys to value.kind.values at span about goal with world in changing checker
+            return typed
+        WrittenThing
+            typed = made_thing value.kind.name from value.kind.fields at span about goal with world in changing checker
+            return typed
+        WrittenField
+            typed = field_value value.kind.name from value.kind.inner at span with world in changing checker
+            return typed
+        WrittenItem
+            typed = item_value value.kind.inner at value.kind.position by span with world in changing checker
+            return typed
+
+to named_value name: Text at span: Span with world: World in changing checker: Checker returns Typed
+    binding = binding_of name in checker
+    if binding is not nothing
+        add copy of name to changing checker.frame.used
+        return narrowed Typed(kind: TypedLocal(local: binding.local), type: binding.type, span: span) in checker
+    number = header_number of name in world.headers from span.file
+    if number is not nothing
+        if world.headers.list[number].c_name is not nothing
+            add_error Report(code: "E0268", span: span, message: "{name} is a function in C, which can only be called.", fix: "write a function of your own that calls it, and use that.") in changing checker
+            return unknown_value at span
+    known = constant_value name at span with world in changing checker
+    if known is not nothing, return known
+    note_missing_name name at span with world in changing checker
+    return unknown_value at span
+
+to pair_value value: Expression with world: World in changing checker: Checker returns Typed
+    span = value.span
+    if value.kind is not WrittenPair, return unknown_value at span
+    match value.kind.operator
+        AndOperator or OrOperator
+            found = reasoned value with world in changing checker
+            return found.value
+        IsInOperator
+            typed = is_in_value value.kind.left in value.kind.right at span with world by changing checker
+            return typed
+        IsNotInOperator
+            typed = is_in_value value.kind.left in value.kind.right at span with world by changing checker
+            return Typed(kind: TypedNot(inner: give typed), type: bool_type, span: span)
+        CompareOperator
+            typed = compared_value value by value.kind.operator.compare with world in changing checker
+            return typed
+        MathOperator
+            math = value.kind.operator.math
+            if math is Plus
+                typed = sum_value value with world in changing checker
+                return typed
+            both = typed_pair value.kind.left with value.kind.right by world in changing checker
+            typed = math_value math from give both.left to give both.right with world in changing checker
+            return typed
+
+to compared_value value: Expression by compare: Compare with world: World in changing checker: Checker returns Typed
+    span = value.span
+    if value.kind is not WrittenPair, return unknown_value at span
+    if compare is Is or compare is IsNot
+        left_is_shape = value.kind.left.kind is WrittenShape
+        right_is_shape = value.kind.right.kind is WrittenShape
+        if left_is_shape is not right_is_shape
+            asked = unknown_value at span
+            if value.kind.left.kind is WrittenShape
+                asked = is_shape_value value.kind.right to [copy of value.kind.left.kind.name] at span with world in changing checker
+            else if value.kind.right.kind is WrittenShape
+                asked = is_shape_value value.kind.left to [copy of value.kind.right.kind.name] at span with world in changing checker
+            if compare is Is, return asked
+            return Typed(kind: TypedNot(inner: give asked), type: bool_type, span: span)
+        if value.kind.right.kind is WrittenNothing
+            typed = check_for_nothing value.kind.left at span by compare with world in changing checker
+            return typed
+        if value.kind.left.kind is WrittenNothing
+            typed = check_for_nothing value.kind.right at span by compare with world in changing checker
+            return typed
+    both = typed_pair value.kind.left with value.kind.right by world in changing checker
+    typed = check_compare give both.left with give both.right by compare at span about world in changing checker
+    return typed
+
+to call_value value: Expression about wanted: Int or nothing with world: World in changing checker: Checker returns Typed
+    span = value.span
+    if value.kind is not WrittenCall, return unknown_value at span
+    match value.kind.function
+        CallsCopy
+            inner = typed_for value.kind.arguments[0] about wanted with world in changing checker
+            inner = not_nothing give inner in changing checker
+            type = inner.type
+            return Typed(kind: TypedCopy(inner: give inner), type: type, span: span)
+        CallsBuiltIn
+            typed = built_in_value value.kind.function.which to value.kind.arguments[0] at span about wanted with world in changing checker
+            return typed
+        CallsAdd
+            add_error Report(code: "E0224", span: span, message: "add changes a list and doesn't return anything, so there is no value here.", fix: "put it on its own line, and use the list after it.") in changing checker
+            return unknown_value at span
+        CallsRemove
+            typed = removed_item value.kind.arguments at span with world in changing checker
+            return typed
+        CallsDefined
+            typed = check_call value.kind.function.number at span to value.kind.arguments by Handles() with world in changing checker
+            return typed
+        CallsRemoveValue or CallsValue or CallsBroken
+            return unknown_value at span
+
+# Written values
+
+to whole_value number: Wide at span: Span about wanted: Int or nothing with written: ExpressionKind by world: World in changing checker: Checker returns Typed
+    type = int_type
+    if wanted is not nothing
+        if is_number wanted in checker.types, type = wanted
+    limits = limits_of type in checker.types
+    if limits is not nothing
+        if not (fits_type number in type with checker.types)
+            add_error Report(code: "E0204", span: span, message: "This number doesn't fit in {with_article type in checker.types}, which goes from {wide_text of limits.low} to {wide_text of limits.high}.") in changing checker
+        return Typed(kind: TypedWhole(number: number), type: type, span: span)
+    decimal = 0.0
+    if written is WrittenWhole
+        if bits_of type in checker.types is 32
+            decimal = Float of (small_decimal from written.digits)
+        else
+            decimal = Float from written.digits otherwise 0.0
+        if written.is_negative, decimal = -decimal
+        if number is wide_zero, decimal = 0.0
+    return Typed(kind: TypedDecimal(number: decimal), type: type, span: span)
+
+to small_decimal from digits: Text returns Float32
+    return Float32 from digits otherwise 0.0
+
+to decimal_value number: Float at span: Span about wanted: Int or nothing with world: World in changing checker: Checker returns Typed
+    type = float_type
+    if wanted is not nothing
+        if is_decimal wanted in checker.types, type = wanted
+    limit = "1.8e308"
+    value = number
+    is_infinite = number is 1.0 / 0.0 or number is -1.0 / 0.0
+    if bits_of type in checker.types is 32
+        # Read it again, because rounding twice can give another number.
+        written = source_of span in world.sources
+        for sign in [" ", "(", ")"]
+            written = replace sign with "" in written
+        limit = "3.4e38"
+        small = Float32 from written otherwise nothing
+        if small is nothing
+            is_infinite = true
+        else
+            value = Float of small
+            is_infinite = value is 1.0 / 0.0 or value is -1.0 / 0.0
+    if is_infinite
+        add_error Report(code: "E0204", span: span, message: "This number is too large for {with_article type in checker.types}, which goes up to about {limit}.") in changing checker
+    return Typed(kind: TypedDecimal(number: value), type: type, span: span)
+
+# The type a value has by itself, if it can still take another one: numbers written in the
+# code, "nothing", and lists of them.
+public to natural_type of value: Expression in changing checker: Checker returns Int or nothing
+    match value.kind
+        WrittenWhole, return int_type
+        WrittenDecimal, return float_type
+        WrittenNothing, return nothing_type
+        WrittenCall
+            if value.kind.function is not CallsCopy, return nothing
+            natural = natural_type of value.kind.arguments[0] in changing checker
+            return natural
+        WrittenList
+            item = unknown_type
+            for part in value.kind.items
+                natural = natural_type of part in changing checker
+                if natural is nothing, return nothing
+                common = common_type of item with natural in changing checker
+                if common is nothing, return nothing
+                item = common
+            type = list_of item in changing checker.types
+            return type
+        else, return nothing
+
+# The type that fits two written values.
+to common_type of first: Int with second: Int in changing checker: Checker returns Int or nothing
+    if first is second, return first
+    a = kind_of first in checker.types
+    b = kind_of second in checker.types
+    if a is UnknownKind or a is NothingKind, return second
+    if b is UnknownKind or b is NothingKind, return first
+    if a is ListKind and b is ListKind
+        item = common_type of a.item with b.item in changing checker
+        if item is nothing, return nothing
+        type = list_of item in changing checker.types
+        return type
+    if is_number first in checker.types and is_number second in checker.types
+        return float_type
+    return nothing
+
+# Whether a written value of this type can become another one.
+to adapts natural: Int to wanted: Int in types: Types returns Bool
+    goal = present_type wanted in types
+    a = kind_of natural in types
+    b = kind_of goal in types
+    if a is UnknownKind or a is NothingKind or b is UnknownKind, return true
+    if a is ListKind
+        if b is ListKind, return adapts a.item to b.item in types
+        if b is SetKind, return adapts a.item to b.item in types
+        # An empty list can be an empty map.
+        if b is MapKind, return a.item is unknown_type
+        return false
+    if a is WholeKind, return is_number goal in types
+    if a is DecimalKind, return is_decimal goal in types
+    return false
+
+# Checks a value next to one of another type, which it adapts to if it can.
+public to typed_next_to value: Expression about other: Int with world: World in changing checker: Checker returns Typed
+    natural = natural_type of value in changing checker
+    fits = true
+    if natural is not nothing, fits = adapts natural to other in checker.types
+    if fits
+        typed = typed_for value about other with world in changing checker
+        return typed
+    typed = typed_value value with world in changing checker
+    return typed
+
+# Checks both sides of an operator. A written side adapts to the other.
+to typed_pair left: Expression with right: Expression by world: World in changing checker: Checker returns TypedPair
+    left_natural = natural_type of left in changing checker
+    if left_natural is not nothing
+        right_natural = natural_type of right in changing checker
+        if right_natural is nothing
+            typed_right = typed_value right with world in changing checker
+            typed_left = typed_next_to left about typed_right.type with world in changing checker
+            return TypedPair(left: give typed_left, right: give typed_right)
+    typed_left = typed_value left with world in changing checker
+    typed_right = typed_next_to right about typed_left.type with world in changing checker
+    return TypedPair(left: give typed_left, right: give typed_right)
+
+# Lists
+
+to list_value items: List of Expression at span: Span about wanted: Int or nothing with world: World in changing checker: Checker returns Typed
+    goal: Int or nothing = nothing
+    is_set = false
+    if wanted is not nothing
+        kind = kind_of wanted in checker.types
+        if kind is MapKind and count of items is 0
+            type = map_of kind.key to kind.value in changing checker.types
+            return Typed(kind: TypedMap(entries: []), type: type, span: span)
+        if kind is ListKind, goal = kind.item
+        if kind is SetKind
+            goal = kind.item
+            is_set = true
+    what = "items of a list"
+    these = "This list holds"
+    if is_set
+        what = "values of a set"
+        these = "This set holds"
+    found = alike items at span about goal to what by these with world in changing checker
+    if checker.types.entries[found.type].depth >= deepest_type
+        add_error Report(code: "E0118", span: span, message: "This list has too many lists inside each other to follow.", fix: "put the inner lists in a thing.") in changing checker
+        return unknown_value at span
+    if is_set
+        type = set_of found.type in changing checker.types
+        return Typed(kind: TypedSet(items: give found.items), type: type, span: span)
+    type = list_of found.type in changing checker.types
+    return Typed(kind: TypedList(items: give found.items), type: type, span: span)
+
+public thing AlikeItems
+    items: List of Typed
+    type: Int
+
+# Values that all have to be of the same type, and that type. The words say what they are,
+# for the errors.
+public to alike items: List of Expression at span: Span about wanted: Int or nothing to what: Text by these: Text with world: World in changing checker: Checker returns AlikeItems
+    checked: List of (Typed or nothing) = []
+    for one in items
+        add nothing to changing checked
+    item = unknown_type
+    if wanted is not nothing
+        item = wanted
+    else
+        # The first item that can't adapt decides for all of them.
+        deciding: Int or nothing = nothing
+        for i, one in items
+            if deciding is not nothing, break
+            natural = natural_type of one in changing checker
+            if natural is nothing, deciding = i
+        if deciding is not nothing
+            first = typed_value items[deciding] with world in changing checker
+            item = first.type
+            checked[deciding] = give first
+        else
+            item = type_of_written items at span in changing checker
+    for i, one in items
+        if checked[i] is not nothing, continue
+        typed = typed_next_to one about item with world in changing checker
+        if is_unknown_type item in checker.types and accepts item from typed.type in checker.types
+            item = typed.type
+        checked[i] = give typed
+    values: List of Typed = []
+    while count of checked > 0
+        one = remove at 0 from changing checked
+        if one is not nothing, add give one to changing values
+    if count of values > 0
+        if not (accepts item from values[0].type in checker.types)
+            # When nothing fits what is wanted, this is another kind of list, and whoever
+            # wanted the other one says so.
+            none_fit = true
+            for value in values
+                if accepts item from value.type in checker.types
+                    none_fit = false
+            if wanted is nothing or none_fit, item = values[0].type
+    for value in values
+        if accepts item from value.type in checker.types, continue
+        is_only = only_unchecked item about value with world in changing checker
+        if is_only, continue
+        report = Report(code: "E0238", span: value.span, message: "All {what} have the same type. {these} {described item in checker.types}, but this is {described value.type in checker.types}.")
+        if value.type is nothing_type
+            name = copy of checker.frame.storing otherwise "names"
+            report.fix = "write its type where it is first stored, if items may be missing: \"{name}: List of ({name_of_type item in checker.types} or nothing) = ...\"."
+            add_error give report in changing checker
+            continue
+        error_with_conversion give report about item by value with world in changing checker
+    done: List of Typed = []
+    while count of values > 0
+        value = remove at 0 from changing values
+        add (fitted give value about item in checker) to changing done
+    return AlikeItems(items: give done, type: item)
+
+# The type of the items when all of them are written numbers, or lists of them. One
+# decimal number makes all of them decimal.
+to type_of_written items: List of Expression at span: Span in changing checker: Checker returns Int
+    item = unknown_type
+    for value in items
+        natural = natural_type of value in changing checker
+        common = common_type of item with (natural otherwise unknown_type) in changing checker
+        # The items that differ get an error of their own.
+        if common is nothing, return item
+        item = common
+    name = copy of checker.frame.storing otherwise "names"
+    if is_unknown_type item in checker.types
+        written = "List of List of Text = [[]]"
+        if count of items is 0, written = "List of Text = []"
+        add_error Report(code: "E0239", span: span, message: "This list is empty, so Flowt can't tell what it will hold.", fix: "write its type where it is first stored: \"{name}: {written}\".") in changing checker
+    if is_only_nothing item in checker.types
+        add_error Report(code: "E0248", span: span, message: "This list only has nothing in it, so Flowt can't tell what else it will hold.", fix: "write its type where it is first stored: \"{name}: List of (Text or nothing) = ...\".") in changing checker
+        # The lists inside it don't need the same error.
+        depth = checker.types.entries[item].depth
+        item = unknown_type
+        for i in 1 to depth
+            item = list_of item in changing checker.types
+    return item
+
+to item_value list: Expression at position: Expression by span: Span with world: World in changing checker: Checker returns Typed
+    typed = typed_value list with world in changing checker
+    typed = present give typed with world in changing checker
+    kind = kind_of typed.type in checker.types
+    if kind is MapKind
+        entry = entry_value give typed at position by span with world in changing checker
+        return entry
+    typed_position = typed_value position with world in changing checker
+    source = source_of typed.span in world.sources
+    if kind is not ListKind and kind is not UnknownKind
+        report = Report(code: "E0236", span: typed.span, message: "Only lists and maps have items, but this is {described typed.type in checker.types}.")
+        if typed.type is text_type
+            here = source_of typed_position.span in world.sources
+            report.fix = "go through its letters with \"for\", or write \"part of {source} from {here} to {here}\", which needs \"use text\"."
+            if "\n" is in source
+                report.fix = "store it in a name first, and go through its letters with \"for\"."
+        add_error give report in changing checker
+        return unknown_value at span
+    item = item_at give typed at give typed_position by span about "{source}[count of {source} - " with "]" to world in changing checker
+    return narrowed give item in checker
+
+# "remove at 0 from changing jobs"
+public to removed_item arguments: List of Expression at span: Span with world: World in changing checker: Checker returns Typed
+    position = typed_value arguments[0] with world in changing checker
+    found = changing_place arguments[1] with world in changing checker
+    if found is nothing, return unknown_value at span
+    list = present give found with world in changing checker
+    may_have_changed list in changing checker
+    kind = kind_of list.type in checker.types
+    if kind is not ListKind and kind is not UnknownKind
+        add_error Report(code: "E0223", span: list.span, message: "\"remove\" takes an item out of a list, but this is {described list.type in checker.types}.") in changing checker
+        return unknown_value at span
+    source = source_of list.span in world.sources
+    item = item_at give list at give position by span about "remove at (count of {source} - " with ") from changing {source}" to world in changing checker
+    if item.kind is not TypedItem, return item
+    type = item.type
+    return Typed(kind: TypedRemove(inner: give item), type: type, span: span)
+
+# An item of a list. The words are how to write the last one, or the ones before it, with
+# a number between them.
+to item_at take list: Typed at take position: Typed by span: Span about before: Text with after: Text to world: World in changing checker: Checker returns Typed
+    item = item_of list.type in checker.types
+    here = present give position with world in changing checker
+    is_known = here.type is not unknown_type and list.type is not unknown_type
+    if not (is_whole here.type in checker.types) and is_known
+        add_error Report(code: "E0237", span: here.span, message: "A position in a list is a whole number, but this is {described here.type in checker.types}.") in changing checker
+        return unknown_value at span
+    if here.kind is TypedWhole
+        if is_below_zero here.kind.number
+            back = wide_text of (wide_negative of here.kind.number)
+            add_error Report(code: "E0237", span: here.span, message: "Items are counted from 0 up, so there is no item {wide_text of here.kind.number}.", fix: "count back from the end with \"{before}{back}{after}\".") in changing checker
+    return Typed(kind: TypedItem(inner: give list, position: give here), type: item otherwise unknown_type, span: span)
+
+# Things
+
+to made_thing name: Named from written: List of GivenField at span: Span about wanted: Int or nothing with world: World in changing checker: Checker returns Typed
+    shape = shape_named name with world
+    number = thing_number of name.text in world.headers from name.span.file
+    if shape is not nothing, number = shape.definition
+    type = unknown_type
+    if number is nothing
+        type = find_type name.text at name.span with world in changing checker
+    else if count of world.headers.things[number].any > 0
+        first = 0
+        end = count of world.headers.things[number].fields
+        if shape is not nothing
+            first = world.headers.things[number].shapes[shape.shape].first
+            end = world.headers.things[number].shapes[shape.shape].end
+        type = types_for number about name from first to end with written by wanted at world in changing checker
+    else
+        type = plain_thing number in checker
+    if type is unknown_type, shape = nothing
+    # Which fields it has, and what to call it.
+    first = 0
+    end = count of checker.types.entries[type].fields
+    what = with_article type in checker.types
+    if shape is not nothing
+        first = checker.types.entries[type].shapes[shape.shape].first
+        end = checker.types.entries[type].shapes[shape.shape].end
+        what = with_an name.text
+        if first is end and count of written is 0
+            add_error Report(code: "E0121", span: span, message: "{name.text} has no fields, so it needs no parentheses.", fix: "write \"{name.text}\".") in changing checker
+    if shape is nothing and checker.types.entries[type].kind is not ThingKind
+        not_made_from_fields name to type from written with world in changing checker
+        return unknown_value at span
+    values: List of TypedField = []
+    has_unknown = false
+    for given in written
+        found: Int or nothing = nothing
+        for i in first to end - 1
+            if checker.types.entries[type].fields[i].name is given.name.text
+                found = i
+        if found is nothing
+            report = no_such_field given.name to type from first to end by what in checker
+            add_error give report in changing checker
+            ignored = typed_value given.value with world in changing checker
+            has_unknown = true
+            continue
+        holds = checker.types.entries[type].fields[found].type
+        value = typed_next_to given.value about holds with world in changing checker
+        for other in values
+            if other.field is found
+                add_error Report(code: "E0232", span: given.name.span, message: "This gives {given.name.text} a value twice.", fix: "leave one of them out.") in changing checker
+                break
+        check_field given.name.text about holds by value with world in changing checker
+        add TypedField(field: found, value: fitted give value about holds in checker) to changing values
+    usual: List of Int = []
+    missing: List of Int = []
+    for i in first to end - 1
+        is_given = false
+        for other in values
+            if other.field is i, is_given = true
+        if is_given, continue
+        has_usual = false
+        if number is not nothing
+            has_usual = world.headers.things[number].fields[i].has_usual
+        if has_usual
+            add i to changing usual
+        else
+            add i to changing missing
+    if number is not nothing
+        add_usual_values usual to changing values about number by type with world in changing checker
+    if count of missing > 0 and not has_unknown
+        fields_left_out missing to type at span about what in changing checker
+    if shape is not nothing
+        return Typed(kind: TypedShape(shape: shape.shape, fields: give values), type: type, span: span)
+    return Typed(kind: TypedThing(fields: give values), type: type, span: span)
+
+to not_made_from_fields name: Named to type: Int from written: List of GivenField with world: World in changing checker: Checker
+    errors = count of checker.errors
+    for given in written
+        ignored = typed_value given.value with world in changing checker
+    # That a list has no type yet is the same mistake again.
+    keep_errors about ["E0239"] from errors with true in changing checker
+    if type is unknown_type, return
+    report = Report(code: "E0121", span: name.span, message: "{name.text} isn't a thing, so it can't be made from fields.")
+    shapes = shape_names of type in checker.types
+    if count of shapes > 0
+        report.fix = "it is a choice, so make one of its shapes: {joined_names shapes}."
+    add_error give report in changing checker
+
+to fields_left_out missing: List of Int to type: Int at span: Span about what: Text in changing checker: Checker
+    names: List of Text = []
+    forms: List of Text = []
+    optional: List of Text = []
+    for i in missing
+        name = copy of checker.types.entries[type].fields[i].name
+        if is_maybe checker.types.entries[type].fields[i].type in checker.types
+            add copy of name to changing optional
+        add "{name}: ..." to changing forms
+        add give name to changing names
+    fix = "add \"{joined from forms with ", "}\"."
+    if count of optional > 0
+        fix = "{fix} {joined_names optional} can be nothing."
+    add_error (capitalized Report(code: "E0234", span: span, message: "{what} needs a value for every field, and this leaves out {joined_names names}.", fix: give fix)) in changing checker
+
+public to shape_names of type: Int in types: Types returns List of Text
+    names: List of Text = []
+    for shape in types.entries[type].shapes
+        add copy of shape.name to changing names
+    return names
+
+public to check_field name: Text about holds: Int by value: Typed with world: World in changing checker: Checker
+    if accepts holds from value.type in checker.types, return
+    is_only = only_unchecked holds about value with world in changing checker
+    if is_only, return
+    report = Report(code: "E0203", span: value.span, message: "{name} holds {described holds in checker.types}, but this is {described value.type in checker.types}.")
+    if value.type is nothing_type
+        report.fix = "write \"{name_of_type holds in checker.types} or nothing\" where {name} gets its type, if it may be missing."
+        add_error give report in changing checker
+        return
+    error_with_conversion give report about holds by value with world in changing checker
+
+# The words are for a thing, or for a shape with these fields of a choice.
+to no_such_field field: Named to type: Int from first: Int to end: Int by what: Text in checker: Checker returns Report
+    names: List of Text = []
+    for i in first to end - 1
+        add copy of checker.types.entries[type].fields[i].name to changing names
+    report = Report(code: "E0233", span: field.span, message: "{what} has no field called {field.text}.")
+    suggest_name field.text from names to changing report
+    return capitalized give report
+
+public to suggest_name name: Text from names: List of Text to changing report: Report
+    similar = similar_to name in names
+    if similar is not nothing
+        report.fix = "did you mean {similar}?"
+    else if count of names > 0
+        report.fix = "use one it has: {joined_names names}."
+
+to field_value name: Named from inner: Expression at span: Span with world: World in changing checker: Checker returns Typed
+    typed = typed_value inner with world in changing checker
+    typed = present give typed with world in changing checker
+    type = typed.type
+    kind = kind_of type in checker.types
+    match kind
+        ChoiceKind
+            found = field_of_choice name from give typed at span with world in changing checker
+            return found
+        UnknownKind, return unknown_value at span
+        ThingKind
+            for i, field in checker.types.entries[type].fields
+                if field.name is name.text
+                    field_type = field.type
+                    return narrowed Typed(kind: TypedFieldOf(inner: give typed, field: i), type: field_type, span: span) in checker
+            what = with_article type in checker.types
+            report = no_such_field name to type from 0 to (count of checker.types.entries[type].fields) by what in checker
+            add_error give report in changing checker
+            return unknown_value at span
+        else
+            source = source_of typed.span in world.sources
+            report = Report(code: "E0235", span: name.span, message: "Only a thing has fields, but {source} is {described type in checker.types}.")
+            if name.text is in ["count", "len", "length", "size"] and (item_of type in checker.types) is not nothing
+                report.fix = "write \"count of {as_argument typed.span in world.sources}\"."
+            add_error give report in changing checker
+            return unknown_value at span
+
+# Built-in functions and conversions
+
+to built_in_value which: BuiltIn to argument: Expression at span: Span about wanted: Int or nothing with world: World in changing checker: Checker returns Typed
+    name = built_in_name of which
+    if which is Root
+        goal: Int or nothing = nothing
+        if wanted is not nothing
+            if is_decimal wanted in checker.types, goal = wanted
+        number = typed_for argument about goal with world in changing checker
+        number = present give number with world in changing checker
+        if not (is_number number.type in checker.types)
+            wrong_built_in name about "a number" by number with world in changing checker
+            return unknown_value at span
+        number = as_decimal give number in checker
+        type = number.type
+        return Typed(kind: TypedBuiltIn(which: which, inner: give number), type: type, span: span)
+    list = typed_value argument with world in changing checker
+    list = present give list with world in changing checker
+    kind = kind_of list.type in checker.types
+    item = unknown_type
+    if kind is ListKind
+        item = kind.item
+    else if not (kind is UnknownKind or (which is Count and (kind is MapKind or kind is SetKind)))
+        wrong_built_in name about "a list" by list with world in changing checker
+        return unknown_value at span
+    if which is not Count and not (is_number item in checker.types) and item is not unknown_type
+        wrong_built_in name about "a list of numbers" by list with world in changing checker
+        return unknown_value at span
+    type = item
+    if which is Count, type = int_type
+    if which is Average and is_whole item in checker.types, type = float_type
+    return Typed(kind: TypedBuiltIn(which: which, inner: give list), type: type, span: span)
+
+to wrong_built_in name: Text about wanted: Text by value: Typed with world: World in changing checker: Checker
+    if value.type is unknown_type, return
+    report = Report(code: "E0223", span: value.span, message: "\"{name} of\" needs {wanted}, but this is {described value.type in checker.types}.")
+    if name is "count" and value.type is text_type
+        report.fix = "write \"length of {as_argument value.span in world.sources}\" to count its letters, which needs \"use text\"."
+    add_error give report in changing checker
+
+# "Float of n"
+to converted value: Expression to name: Named at span: Span with world: World in changing checker: Checker returns Typed
+    type: Int or nothing = nothing
+    if name.text is not "List"
+        found = find_type name.text at name.span with world in changing checker
+        type = found
+    source = source_of value.span in world.sources
+    if type is not nothing
+        if is_number type in checker.types
+            typed = converted_number value to type about name at span with world in changing checker
+            return typed
+        if type is unknown_type
+            ignored = typed_value value with world in changing checker
+            return unknown_value at span
+    ignored = typed_value value with world in changing checker
+    report = Report(code: "E0242", span: name.span, message: "Only numbers can be converted, and only to other numbers. {name.text} isn't a number type.")
+    if type is text_type and "\"" is not in source
+        report.fix = "put the value in a text: \"{{{source}}}\", with its quotes."
+    else if type is bool_type
+        report.fix = "compare the value with something: \"{source} is not 0\"."
+    add_error give report in changing checker
+    return unknown_value at span
+
+to converted_number value: Expression to type: Int about name: Named at span: Span with world: World in changing checker: Checker returns Typed
+    typed = typed_for value about type with world in changing checker
+    typed = present give typed with world in changing checker
+    if not (is_number typed.type in checker.types)
+        if typed.type is not unknown_type
+            report = Report(code: "E0242", span: typed.span, message: "Only numbers can be converted, but this is {described typed.type in checker.types}.")
+            if typed.type is text_type
+                report.fix = "write \"{name.text} from {as_argument typed.span in world.sources}\" to read a number that is written in a text."
+            add_error give report in changing checker
+        return Typed(kind: TypedUnknown, type: type, span: span)
+    if typed.type is type
+        return Typed(kind: give typed.kind, type: type, span: span)
+    return Typed(kind: TypedConvert(inner: give typed), type: type, span: span)
+
+# Text
+
+# The parts of a text, or of any value on its way into one.
+public to pieces_of value: Expression with world: World in changing checker: Checker returns List of TypedPiece
+    pieces: List of TypedPiece = []
+    put_pieces value into changing pieces with world in changing checker
+    return pieces
+
+to put_pieces value: Expression into changing pieces: List of TypedPiece with world: World in changing checker: Checker
+    if value.kind is not WrittenText
+        typed = typed_value value with world in changing checker
+        typed = something give typed with world in changing checker
+        add TypedValue(value: give typed) to changing pieces
+        return
+    for piece in value.kind.pieces
+        match piece
+            PieceLetters, add TypedLetters(letters: copy of piece.letters) to changing pieces
+            PieceValue, put_pieces piece.value into changing pieces with world in changing checker
+            PieceRounded
+                typed = typed_value piece.value with world in changing checker
+                typed = present give typed with world in changing checker
+                works = expect_number typed about "\"with decimals\"" in changing checker
+                if works
+                    add TypedRounded(value: give typed, decimals: piece.decimals) to changing pieces
+
+# Operators
+
+# Whether a value can be used in math. Reports an error if it can't.
+to expect_number value: Typed about symbol: Text in changing checker: Checker returns Bool
+    if is_number value.type in checker.types, return true
+    if value.type is not unknown_type
+        add_error Report(code: "E0206", span: value.span, message: "{symbol} works on numbers, but this is {described value.type in checker.types}.") in changing checker
+    return false
+
+to negated inner: Expression at span: Span with world: World in changing checker: Checker returns Typed
+    typed = typed_value inner with world in changing checker
+    typed = present give typed with world in changing checker
+    works = expect_number typed about "-" in changing checker
+    if not works, return unknown_value at span
+    type = typed.type
+    if is_whole type in checker.types and not (is_signed type in checker.types)
+        add_error Report(code: "E0244", span: span, message: "This is {with_article type in checker.types}, which has no negative numbers.", fix: "convert it first: \"-(Int of {as_argument typed.span in world.sources})\".") in changing checker
+    return Typed(kind: TypedNegate(inner: give typed), type: type, span: span)
+
+thing CheckedSum
+    values: List of Typed
+    type: Int
+
+# Everything joined by "+", checked together so that a mistake with text gets one error
+# and one fix for the whole line.
+to sum_value value: Expression with world: World in changing checker: Checker returns Typed
+    span = value.span
+    checked = sum_parts value with world in changing checker
+    report = belongs_to_call checked.values[0] with checked.values[1] about "+" by world in checker
+    if report is not nothing
+        add_error give report in changing checker
+        return unknown_value at span
+    first_text: Int or nothing = nothing
+    for i, part in checked.values
+        if part.type is text_type and first_text is nothing, first_text = i
+    if first_text is not nothing
+        joined_words = joined_text checked.values from first_text with world.sources
+        report = Report(code: "E0205", span: span, message: "Text can't be joined with +.")
+        # A text of several lines doesn't fit into the line of a fix.
+        if "\n" is in joined_words
+            report.fix = "put the values inside one text, each between {{ and }}."
+        else
+            report.fix = "put the values inside one text: \"{joined_words}\"."
+            report.edits = [WriteEdit(span: span, words: "\"{joined_words}\"")]
+        add_error give report in changing checker
+        return unknown_value at span
+    sum = remove at 0 from changing checked.values
+    while count of checked.values > 0
+        next = remove at 0 from changing checked.values
+        sum = math_value Plus from give sum to give next with world in changing checker
+    return sum
+
+to sum_parts value: Expression with world: World in changing checker: Checker returns CheckedSum
+    if value.kind is not WrittenPair
+        return CheckedSum(values: [], type: unknown_type)
+    if is_sum value.kind.left
+        checked = sum_parts value.kind.left with world in changing checker
+        next = typed_next_to value.kind.right about checked.type with world in changing checker
+        checked.type = mixed_type checked.type with next.type in checker.types
+        add give next to changing checked.values
+        return checked
+    both = typed_pair value.kind.left with value.kind.right by world in changing checker
+    type = mixed_type both.left.type with both.right.type in checker.types
+    return CheckedSum(values: [give both.left, give both.right], type: type)
+
+to is_sum value: Expression returns Bool
+    if value.kind is not WrittenPair, return false
+    if value.kind.operator is not MathOperator, return false
+    return value.kind.operator.math is Plus
+
+# "part of word from 0 to n - 1" takes 1 from the text, and "n - 1" was meant. This is the
+# error for that.
+to belongs_to_call left: Typed with right: Typed about symbol: Text by world: World in checker: Checker returns Report or nothing
+    if left.kind is not TypedCall, return nothing
+    last: Span or nothing = nothing
+    for argument in left.kind.arguments
+        type = argument.value.type
+        if argument.value.span.end is left.span.end and is_number type in checker.types
+            last = argument.value.span
+    if last is nothing, return nothing
+    if left.type is unknown_type or is_number left.type in checker.types or not (is_number right.type in checker.types)
+        return nothing
+    math = join of last to right.span
+    source = source_of math in world.sources
+    return Report(code: "E0206", span: left.span, message: "{symbol} works on numbers, but this is {described left.type in checker.types}.", fix: "write \"({source})\" if that belongs together. Without ( ) the call comes first.", edits: [WriteEdit(span: math, words: "({source})")])
+
+# The type of two numbers added up.
+to mixed_type left: Int with right: Int in types: Types returns Int
+    if is_whole left in types and is_decimal right in types, return right
+    return left
+
+# What "a + "b" + c" means as one text. Numbers before the first text were being added up,
+# so they stay together.
+to joined_text values: List of Typed from first_text: Int with sources: Sources returns Text
+    page = ""
+    if first_text > 0
+        page = "{{{source_of (join of values[0].span to values[first_text - 1].span) in sources}}}"
+    for i in first_text to count of values - 1
+        source = source_of values[i].span in sources
+        size = length of source
+        if values[i].kind is TypedText and size > 1 and starts source with "\"" and ends source with "\""
+            if size > 2, page = "{page}{part of source from 1 to (size - 2)}"
+        else
+            page = "{page}{{{source}}}"
+    return page
+
+to math_value math: Math from take left: Typed to take right: Typed with world: World in changing checker: Checker returns Typed
+    span = join of left.span to right.span
+    symbol = math_symbol of math
+    first = present give left with world in changing checker
+    second = present give right with world in changing checker
+    report = belongs_to_call first with second about symbol by world in checker
+    if report is not nothing
+        add_error give report in changing checker
+        return unknown_value at span
+    works = expect_number first about symbol in changing checker
+    if works, works = expect_number second about symbol in changing checker
+    if not works, return unknown_value at span
+    decimal: Span or nothing = nothing
+    decimal_type = 0
+    if is_decimal first.type in checker.types
+        decimal = first.span
+        decimal_type = first.type
+    else if is_decimal second.type in checker.types
+        decimal = second.span
+        decimal_type = second.type
+    if decimal is not nothing and (math is WholeDivided or math is Remainder)
+        report = Report(code: "E0216", span: decimal, message: "{symbol} works on whole numbers only, but this is {with_article decimal_type in checker.types}.")
+        if math is WholeDivided, report.fix = "use / to divide decimal numbers."
+        add_error give report in changing checker
+        return unknown_value at span
+    fits = check_sizes first with second at span by world in changing checker
+    if not fits, return unknown_value at span
+    if decimal is not nothing or math is Divided
+        first = as_decimal give first in checker
+        second = as_decimal give second in checker
+    type = first.type
+    return Typed(kind: TypedMath(math: math, left: give first, right: give second), type: type, span: span)
+
+# Whether two numbers can be used together. The only types that mix are a whole number and
+# a Float. Reports an error if these don't.
+public to check_sizes left: Typed with right: Typed at span: Span by world: World in changing checker: Checker returns Bool
+    if left.type is right.type, return true
+    if is_whole left.type in checker.types and right.type is float_type
+        return true
+    if is_whole right.type in checker.types and left.type is float_type
+        return true
+    # Convert the one that surely fits in the other.
+    small = left.span
+    large = right.type
+    if fits_in right.type to left.type in checker.types
+        small = right.span
+        large = left.type
+    add_error Report(code: "E0230", span: span, message: "This mixes {with_article left.type in checker.types} with {with_article right.type in checker.types}, and Flowt doesn't choose which one the answer should be.", fix: "convert one of them: \"{name_of_type large in checker.types} of {as_argument small in world.sources}\".") in changing checker
+    return false
+
+to fits_in small: Int to large: Int in types: Types returns Bool
+    inner = limits_of small in types
+    outer = limits_of large in types
+    if inner is not nothing and outer is not nothing
+        return not (is_wide_less inner.low by outer.low) and not (is_wide_less outer.high by inner.high)
+    if inner is not nothing, return true
+    if outer is not nothing, return false
+    return large is float_type
+
+to as_decimal take value: Typed in checker: Checker returns Typed
+    if is_decimal value.type in checker.types, return value
+    span = value.span
+    return Typed(kind: TypedConvert(inner: give value), type: float_type, span: span)
+
+# ""ell" is in word" or "3 is in numbers"
+to is_in_value wanted: Expression in within: Expression at span: Span with world: World by changing checker: Checker returns Typed
+    typed_within = typed_value within with world in changing checker
+    typed_within = present give typed_within with world in changing checker
+    item = item_of typed_within.type in checker.types
+    if item is nothing, item = key_of typed_within.type in checker.types
+    if typed_within.type is text_type, item = text_type
+    holds = item otherwise unknown_type
+    typed = typed_next_to wanted about holds with world in changing checker
+    if item is not nothing
+        if not (accepts item from typed.type in checker.types)
+            is_only = only_unchecked item about typed with world in changing checker
+            if not is_only
+                report = Report(code: "E0257", span: typed.span, message: "{source_of typed_within.span in world.sources} holds {described item in checker.types}, so {described typed.type in checker.types} can never be in it.")
+                error_with_conversion give report about item by typed with world in changing checker
+    else if typed_within.type is not unknown_type
+        add_error Report(code: "E0257", span: typed_within.span, message: "\"is in\" looks in a list, a map, a set or a text, but this is {described typed_within.type in checker.types}.") in changing checker
+    typed = fitted give typed about holds in checker
+    return Typed(kind: TypedIsIn(wanted: give typed, within: give typed_within), type: bool_type, span: span)
+
+public to check_compare take left: Typed with take right: Typed by compare: Compare at span: Span about world: World in changing checker: Checker returns Typed
+    is_equality = compare is Is or compare is IsNot
+    first = unknown_value at span
+    second = unknown_value at span
+    if is_equality
+        both = fit_each_other give left with give right by world in changing checker
+        first = give both.left
+        second = give both.right
+    else
+        first = present give left with world in changing checker
+        second = present give right with world in changing checker
+    is_known = first.type is not unknown_type and second.type is not unknown_type
+    are_numbers = is_number first.type in checker.types and is_number second.type in checker.types
+    first_has_order = has_order first.type in checker.types
+    if is_known and not are_numbers and not (first_has_order and first.type is second.type)
+        if is_equality and not (accepts first.type from second.type in checker.types)
+            add_error Report(code: "E0207", span: span, message: "This compares {described first.type in checker.types} with {described second.type in checker.types}, which can never be equal.") in changing checker
+        else if not is_equality
+            wrong = first.type
+            wrong_span = first.span
+            if first_has_order
+                wrong = second.type
+                wrong_span = second.span
+            add_error Report(code: "E0208", span: wrong_span, message: "{compare_words of compare} compares two numbers or two texts, but this is {described wrong in checker.types}.") in changing checker
+    if are_numbers and first.type is not second.type
+        fits = check_sizes first with second at span by world in changing checker
+        if fits
+            first = as_decimal give first in checker
+            second = as_decimal give second in checker
+    return Typed(kind: TypedCompare(compare: compare, left: give first, right: give second), type: bool_type, span: span)
+
+# Fixes
+
+# Adds the fix that converts a value to the type that is expected, unless that would lose
+# the part after the point.
+public to error_with_conversion take report: Report about holds: Int by value: Typed with world: World in changing checker: Checker
+    fix = conversion_fix holds about value with world in checker
+    if fix is not nothing, report.fix = give fix
+    add_error give report in changing checker
+
+public to conversion_fix holds: Int about value: Typed with world: World in checker: Checker returns Text or nothing
+    if not (is_number holds in checker.types) or not (is_number value.type in checker.types)
+        return nothing
+    if is_whole holds in checker.types and is_decimal value.type in checker.types
+        return nothing
+    return "write \"{name_of_type holds in checker.types} of {as_argument value.span in world.sources}\"."
+
+# The source of a value, in parentheses if a call needs them around it.
+public to as_argument span: Span in sources: Sources returns Text
+    source = source_of span in sources
+    letters = letters of source
+    quotes = 0
+    for c in letters
+        if c is "\"", quotes = quotes + 1
+    if starts source with "\"" and quotes is 2, return source
+    depth = 0
+    for i, c in letters
+        if c is "(" or c is "["
+            depth = depth + 1
+        else if c is ")" or c is "]"
+            depth = depth - 1
+        is_inside = depth > 0 or c is in [")", "]", ".", "_"]
+        is_plain = (is_letter c and unicode of c < 128) or is_digit c or (i is 0 and c is "-")
+        if not is_inside and not is_plain, return "({source})"
+    return source
+
+# "a", "a and b", or "a, b and c".
+public to joined_names names: List of Text returns Text
+    size = count of names
+    if size is 0, return ""
+    page = copy of names[0]
+    for i in 1 to size - 2
+        page = "{page}, {names[i]}"
+    if size > 1, page = "{page} and {names[size - 1]}"
+    return page
