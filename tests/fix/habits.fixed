@@ -21,7 +21,7 @@ print count of list
 print count of list
 print size % 2
 for item in list
-    print (item)
+    print item
 
 to half of n: Int returns Int
     return n // 2

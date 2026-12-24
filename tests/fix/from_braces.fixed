@@ -16,9 +16,9 @@ to biggest of numbers: List of Int returns Int
     return best
 
 point = Point(x: 1.5, y: 2.0)
-print (length of point)
-print (biggest of [3, 9, 4])
+print length of point
+print biggest of [3, 9, 4]
 i = 0
 while (i < 3)
     i = i + 1
-print (i)
+print i

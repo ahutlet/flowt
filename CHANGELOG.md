@@ -24,8 +24,8 @@ Better help:
 
 - Habits from other languages, such as `x == 1 && y`, `{"a": 1}`, `list.append(3)`, `f"{x}"`,
   `null` or `enum`, get an error that says what to write in Flowt. `flowt fix` writes it
-  where there is only one way to mean it. It can often turn a small program in Python or
-  JavaScript into Flowt.
+  where there is only one way to mean it. It can often [turn a small program in Python
+  or JavaScript into Flowt](https://ahutlet.github.io/flowt/start/other-languages).
 - `flowt fix` puts parentheses where they were meant in more cases, mends braces in texts of
   one line, and never renames a type or a shape. `flowt fmt` leaves a `use` line in the wrong
   place for its error to explain.

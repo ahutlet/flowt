@@ -1,0 +1,15 @@
+class Hen:
+    name: str
+    eggs: int = 0
+
+def is_good(hen: Hen) -> bool:
+    return hen.eggs > 4
+
+hens = [Hen("Bella", 5), Hen("Ada", 2), Hen("Rosa")]
+for hen in hens:
+    if is_good(hen):
+        print(hen.name, "is good")
+total = 0
+for hen in hens:
+    total += hen.eggs
+print(f"{len(hens)} hens laid {total} eggs")

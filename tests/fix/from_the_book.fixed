@@ -1,0 +1,14 @@
+thing Hen
+    name: Text
+    eggs: Int = 0
+
+to is_good of hen: Hen returns Bool
+    return hen.eggs > 4
+
+hens = [Hen(name: "Bella", eggs: 5), Hen(name: "Ada", eggs: 2), Hen(name: "Rosa")]
+for hen in hens
+    if is_good of hen, print "{hen.name} is good"
+total = 0
+for hen in hens
+    total = total + hen.eggs
+print "{count of hens} hens laid {total} eggs"

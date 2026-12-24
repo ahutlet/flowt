@@ -64,6 +64,7 @@ export default defineConfig({
           { text: "What Flowt is", link: "/" },
           { text: "Install it", link: "/start/install" },
           { text: "Your first program", link: "/start/first-program" },
+          { text: "Coming from another language", link: "/start/other-languages" },
           { text: "Reading Flowt", link: "/read/reading" },
           { text: "Your editor", link: "/start/editor" },
         ],

@@ -11,9 +11,9 @@ to is_good of hen: Hen returns Bool
 
 event = Laid
 hen = Hen(name: "Bella", eggs: 4)
-if (event is Laid and is_good of hen), print (hen.name)
+if (event is Laid and is_good of hen), print hen.name
 
 to twice of n: Int returns Int
     return n * 2
 
-print (twice of 4)
+print twice of 4

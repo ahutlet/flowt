@@ -30,8 +30,8 @@ to count_words of text: Text returns Map of Text to Int
 add Task(title: "milk") to changing tasks
 add Task(title: "eggs", done: true) to changing tasks
 for task in tasks
-    print (shown of task)
-print ("{count of tasks} tasks")
+    print shown of task
+print "{count of tasks} tasks"
 primes: List of Int = []
 for n in 0 to 19
     if is_prime of n, add n to changing primes
@@ -41,5 +41,5 @@ for word, times in counts
     print "{(uppercase of word)}: {times}"
 names = ["Cy", "Ada"]
 sort changing names
-print (joined from names with ", ")
-if (starts "ada" with "a") and not "Bo" is in names, print (trimmed of "  x ")
+print joined from names with ", "
+if (starts "ada" with "a") and not "Bo" is in names, print trimmed of "  x "

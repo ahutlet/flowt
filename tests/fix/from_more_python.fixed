@@ -8,7 +8,7 @@ to deposit of account: Account with amount: Float returns nothing or fails
 
 accounts = [Account(owner: "Ann"), Account(owner: "Bo", balance: 5.0)]
 total = 7.0
-print ("Total: {total with 2 decimals}")
+print "Total: {total with 2 decimals}"
 print "{total} {count of accounts}"
 while true
     break

@@ -97,10 +97,60 @@ public to fixed page: Text at path: Text with library: Text returns Fixed or fai
         next = next_trial state at path with library
         if next is nothing, break
         state = give next
+    if state.page is not page
+        # "print(x)" is right too, but nobody writes it like that here.
+        plain = without_print_brackets state.page from page in state.file
+        if plain is not state.page
+            tried = try_page plain at path with library otherwise fail
+            if count of tried.left <= count of state.left, state = give tried
     shaped = formatted state.file in state.sources
     if count of shaped.mistakes is 0 and not shaped.has_changed
         state = try_page shaped.page at path with library otherwise fail
     return Fixed(lines: different_lines from page to state.page, page: copy of state.page, left: give state.left, sources: give state.sources)
+
+# The program without ( ) around all that a "print" shows, in lines that are different from
+# the old ones.
+to without_print_brackets page: Text from old: Text in file: Int returns Text
+    letters = letters of page
+    changed = different_lines from old to page
+    lexed = tokens_of (copy of letters) in file
+    out = copy of letters
+    line = 1
+    counted = 0
+    for i, token in lexed.tokens
+        if token.kind is not Word, continue
+        if token.kind.word is not "print", continue
+        while counted < token.span.start
+            if letters[counted] is "\n", line = line + 1
+            counted = counted + 1
+        if line is not in changed, continue
+        close = closing_bracket (i + 1) in lexed.tokens
+        if close is nothing, continue
+        after = close + 1
+        if after < count of lexed.tokens
+            if lexed.tokens[after].kind is not NewLine and lexed.tokens[after].kind is not End
+                continue
+        open = i + 1
+        out[lexed.tokens[open].span.start] = " "
+        out[lexed.tokens[close].span.start] = ""
+    return joined from out with ""
+
+# Where the bracket ends that starts here.
+to closing_bracket open: Int in tokens: List of Token returns Int or nothing
+    if open >= count of tokens, return nothing
+    depth = 0
+    for i in open to count of tokens - 1
+        if tokens[i].kind is Symbol
+            if tokens[i].kind.symbol is "(" or tokens[i].kind.symbol is "["
+                depth = depth + 1
+            if tokens[i].kind.symbol is ")" or tokens[i].kind.symbol is "]"
+                depth = depth - 1
+        if depth is 0
+            if i is open, return nothing
+            return i
+        if i is open and tokens[i].kind is Symbol
+            if tokens[i].kind.symbol is "[", return nothing
+    return nothing
 
 # How far into its line something is.
 to column_of span: Span in sources: Sources returns Int
