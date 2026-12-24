@@ -1,0 +1,3 @@
+Farm(hens: ["new"], eggs: ["Berta": 3], shed: Shed(tools: ["Berta", "Anna", "fork"], size: 5), notes: "4 [\"fork\"]")
+["new", "Berta", "Anna", "fork"]
+["new"]

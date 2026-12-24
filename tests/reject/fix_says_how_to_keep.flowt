@@ -1,0 +1,25 @@
+# error: E0302 line 9
+# error: E0307 line 13
+# error: E0311 line 23
+# What a fix says has to work at once, and not lead to the next error.
+thing Box
+    items: List of Int
+
+to boxed items: List of Int returns Box
+    return Box(items: items)
+
+to longer changing list: List of Int returns List of Int
+    add 1 to changing list
+    return give list
+
+thing Machine
+    heap: List of Text = []
+
+to check_size of heap: List of Text returns nothing or fails
+    if count of heap > 3, fail "Too large."
+
+to work changing machine: Machine returns nothing or fails
+    # It can end before the heap is back.
+    heap = give machine.heap
+    check_size of heap otherwise fail
+    machine.heap = give heap

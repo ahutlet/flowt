@@ -1,4 +1,4 @@
-# Flowt language spec, v0.27
+# Flowt language spec, v0.28
 
 Files end in `.flowt`.
 
@@ -380,6 +380,21 @@ reset with changing reading
 
 Built-in functions follow the same rule: `add 21.5 to changing temps`.
 
+While a call changes one part of a thing, it can use the others:
+
+```flowt
+thing Farm
+    hens: List of Text = ["Berta"]
+    eggs: List of Int = [2, 3]
+
+to name_eggs changing hens: List of Text by eggs: List of Int
+    add "a hen with {sum of eggs} eggs" to changing hens
+
+farm = Farm()
+name_eggs changing farm.hens by farm.eggs
+print farm.hens
+```
+
 **`take` and `give` transfer ownership:**
 
 ```flowt
@@ -398,7 +413,7 @@ Rules:
 - `give` only goes where something takes the value: a `take` parameter, `add`, a name, a field or an item of a list. Anywhere else it is an error.
 - A `take` parameter belongs to the function, so the function can change it, keep it, return it or give it on.
 - A borrowed value can't be returned, or stored in a thing, list or name.
-- While a value is being changed, nothing else can use it. One call can't receive the same value as `changing` and in any other way, except as a copy. Changing one field counts as changing the whole thing.
+- While a value is being changed, nothing else can use it. One call can't receive the same value as `changing` and in any other way, except as a copy. Separate fields of a thing are separate values, so one call can change one of them and use another. A field and the thing it is in are not, and neither are two items of a list, because Flowt can't always tell whether they are the same one.
 - A call with `changing` is a whole line, or everything after `=`, `print` or `return`. In the middle of a line, a change would be easy to miss.
 - A list can't be changed while a `for` loop is going through it. This applies from milestone 3, because it keeps memory safe.
 - What you gave away is empty until you store a new value in it. Then it is usable again.

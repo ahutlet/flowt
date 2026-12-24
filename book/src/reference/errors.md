@@ -1379,7 +1379,7 @@ Fix: write "copy of list".
 Changing a value, or giving it away, while the same line uses it.
 
 ```text
-E0306 changing_twice.flowt line 31
+E0306 changing_twice.flowt line 27
     hand of names to give names
                      ^^^^^^^^^^
 This line is still using names, so it can't give names away.

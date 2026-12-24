@@ -7,7 +7,7 @@ E0302 tests/reject/any_owners.flowt line 12
         y: Item = x
                   ^
 Flowt doesn't copy values of any type unless you ask for it, so this can't store x in y.
-Fix: write "y = copy of x". Then there are two, and changing one doesn't change the other.
+Fix: write "y = copy of x". Then there are two, and changing one doesn't change the other. To keep it without a copy, write "give x" here, and "take x" in the first line of b.
 E0302 tests/reject/any_owners.flowt line 13
         return [y, x]
                 ^
@@ -17,7 +17,7 @@ E0302 tests/reject/any_owners.flowt line 13
         return [y, x]
                    ^
 Flowt doesn't copy values of any type unless you ask for it, so x can't go in here.
-Fix: write "copy of x". Then there are two, and changing one doesn't change the other.
+Fix: write "copy of x". Then there are two, and changing one doesn't change the other. To keep it without a copy, write "give x" here, and "take x" in the first line of b.
 E0301 tests/reject/any_owners.flowt line 16
         print x
               ^

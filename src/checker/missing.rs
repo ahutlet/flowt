@@ -179,7 +179,22 @@ impl<'a> Checker<'a> {
             value.kind,
             ExpressionKind::Call(..) | ExpressionKind::CallValue(..) | ExpressionKind::Remove(_)
         );
+        // A function can't change what is written after an "otherwise".
+        let start = value.span.start as usize;
+        let before = &self.sources.file(value.span.file).text[..start];
+        let is_changing = before.trim_end().ends_with("changing");
+        let map = match &value.kind {
+            ExpressionKind::Entry(map, _) if is_changing => Some(self.sources.text(map.span)),
+            _ => None,
+        };
         self.error(match key {
+            None if map.is_some() => error.fix(format!(
+                "store the key in a name first, such as key, and put this under \"if {}[key] is not nothing\".",
+                map.unwrap_or_default()
+            )),
+            Some(_) if is_changing => {
+                error.fix(format!("put this under \"if {source} is not nothing\"."))
+            }
             Some(_) => error.fix(format!(
                 "put this under \"if {source} is not nothing\", or write what to use instead: \"{source} otherwise {example}\"."
             )),

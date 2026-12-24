@@ -1,0 +1,15 @@
+E0302 tests/reject/fix_says_how_to_keep.flowt line 9
+        return Box(items: items)
+                          ^^^^^
+Flowt doesn't copy lists unless you ask for it, so items can't go in here.
+Fix: write "copy of items". Then there are two, and changing one doesn't change the other. To keep it without a copy, write "give items" here, and "take items" in the first line of boxed.
+E0307 tests/reject/fix_says_how_to_keep.flowt line 13
+        return give list
+               ^^^^^^^^^
+"return" already hands the value over.
+Fix: write "return copy of list".
+E0311 tests/reject/fix_says_how_to_keep.flowt line 23
+        heap = give machine.heap
+               ^^^^^^^^^^^^^^^^^
+machine belongs to whoever called work, so machine.heap needs a new value before work ends on line 24.
+Fix: store a new value in machine.heap before line 24, or write "copy of machine.heap".

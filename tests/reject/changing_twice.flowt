@@ -1,9 +1,7 @@
+# error: E0306 line 25
+# error: E0306 line 26
 # error: E0306 line 27
-# error: E0306 line 28
-# error: E0306 line 29
-# error: E0306 line 30
-# error: E0306 line 31
-# error: E0302 line 34
+# error: E0302 line 30
 thing Farm
     names: List of Text
     others: List of Text
@@ -26,8 +24,6 @@ names = ["a"]
 farm = Farm(names: ["b"], others: ["c"])
 join changing names with names
 swap changing names with changing names
-swap changing farm.names with changing farm.others
-join changing farm.names with farm.others
 hand of names to give names
 hand of names to (copy of names)
 join changing names with (copy of names)

@@ -1,0 +1,10 @@
+thing Farm
+    hens: List of Text = ["Berta"]
+    eggs: List of Int = [2, 3]
+
+to name_eggs changing hens: List of Text by eggs: List of Int
+    add "a hen with {sum of eggs} eggs" to changing hens
+
+farm = Farm()
+name_eggs changing farm.hens by farm.eggs
+print farm.hens

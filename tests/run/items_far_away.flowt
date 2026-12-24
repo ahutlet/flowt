@@ -1,0 +1,15 @@
+# A part of a long list takes as long near its end as near its start.
+
+use lists
+
+bytes = filled with (UInt8 of 65) by 20000000
+bytes[19999999] = 66
+total = 0
+for step in 1 to 3000
+    total = total + count of (items of bytes from (19000000 + step) to (19000030 + step))
+print total
+print items of bytes from 19999998 to 20000005
+print items of bytes from -3 to 1
+print count of (items of bytes from 5 to 4)
+print count of (items of bytes from 20000000 to 20000001)
+print count of (items of bytes from -9 to -5)

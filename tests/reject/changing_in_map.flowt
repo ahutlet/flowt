@@ -1,0 +1,10 @@
+# error: E0246 line 8
+# error: E0246 line 10
+# A list in a map may not be there, and a function can't change what comes after an
+# "otherwise". So the fix is about a check above it.
+to tag_all changing tags: Map of Text to List of Int
+    number = 1
+    # A key that is worked out can't be checked first.
+    add 5 to changing tags["n{number}"]
+    key = "a"
+    add 5 to changing tags[key]

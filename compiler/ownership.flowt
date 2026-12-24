@@ -210,7 +210,7 @@ public to check_ownership of body: Body in view: View returns OwnedResult
     for parameter in body.parameters
         if parameter.mode is Take, add parameter.local to changing open.locals
     follow_block body.block from give open with [] in view by changing owner
-    check_filled in view by changing owner
+    check_filled at nothing in view by changing owner
     return OwnedResult(frees: give owner.frees, errors: give owner.errors)
 
 # Blocks and paths
@@ -370,7 +370,9 @@ to is_reported span: Span in owner: Owner returns Bool
 
 # A function only borrows what it may change, so the caller has to find a value there when
 # the function ends.
-to check_filled in view: View by changing owner: Owner
+#
+# There may be a line that ends it, unless that is the last one.
+to check_filled at leaves: Span or nothing in view: View by changing owner: Owner
     if owner.state.ended, return
     for i in 0 to count of owner.state.given - 1
         one = copy of owner.state.given[i]
@@ -381,7 +383,15 @@ to check_filled in view: View by changing owner: Owner
         what = "it"
         if count of one.place.steps > 0, what = copy of source
         name = copy of owner.locals[one.place.local].name
-        add Report(code: "E0311", span: one.given.span, message: "{name} belongs to whoever called {owner.function}, so {what} needs a new value before {owner.function} ends.", fix: "store a new value in {source} after this, or write \"copy of {source}\".") to changing owner.errors
+        # It can end in several places, and one of them may be easy to miss.
+        end = "ends"
+        when = "after this"
+        if leaves is not nothing
+            line = line_of leaves in view.sources
+            if line > line_of one.given.span in view.sources
+                end = "ends on line {line}"
+                when = "before line {line}"
+        add Report(code: "E0311", span: one.given.span, message: "{name} belongs to whoever called {owner.function}, so {what} needs a new value before {owner.function} {end}.", fix: "store a new value in {source} {when}, or write \"copy of {source}\".") to changing owner.errors
 
 # A way through an "if" or past an "otherwise".
 thing PathEnd
@@ -492,19 +502,19 @@ to follow_line line: TypedLine in view: View by changing owner: Owner
         DoReturn
             if line.kind.value is not nothing
                 check_returned line.kind.value in view by changing owner
-            leave_function line.kind.id in view by changing owner
+            leave_function line.kind.id at line.span in view by changing owner
         DoFail
-            follow_failure line.kind.reason at line.kind.id in view by changing owner
+            follow_failure line.kind.reason at line.span about line.kind.id in view by changing owner
         DoFinish
-            follow_failure line.kind.reason at line.kind.id in view by changing owner
+            follow_failure line.kind.reason at line.span about line.kind.id in view by changing owner
         DoUntrue
-            follow_failure line.kind.reason at line.kind.id in view by changing owner
+            follow_failure line.kind.reason at line.span about line.kind.id in view by changing owner
 
-to follow_failure reason: Typed at id: Int in view: View by changing owner: Owner
+to follow_failure reason: Typed at span: Span about id: Int in view: View by changing owner: Owner
     owner.leaving = "fail"
     check_returned reason in view by changing owner
     owner.leaving = "return"
-    leave_function id in view by changing owner
+    leave_function id at span in view by changing owner
 
 to keep_locals keeps: List of Int in changing owner: Owner
     last = count of owner.open - 1
@@ -551,8 +561,8 @@ to follow_each line: TypedLine in view: View by changing owner: Owner
     remove at (count of owner.loops - 1) from changing owner.loops
     remove at (count of owner.open - 1) from changing owner.open
 
-to leave_function id: Int in view: View by changing owner: Owner
-    check_filled in view by changing owner
+to leave_function id: Int at span: Span in view: View by changing owner: Owner
+    check_filled at span in view by changing owner
     owner.frees.on_leave[id] = owned_now with false in view by owner
     owner.state.ended = true
 
@@ -812,7 +822,7 @@ to check_together start: Int to last: Int in view: View by changing owner: Owner
     other: Int or nothing = nothing
     for i in start to last - 1
         is_either_change = owner.in_use[i].is_change or owner.in_use[last].is_change
-        if other is nothing and owner.in_use[i].place.local is owner.in_use[last].place.local and is_either_change
+        if other is nothing and is_either_change and overlaps owner.in_use[i].place with owner.in_use[last].place
             other = i
     if other is nothing, return
     changed = other
@@ -821,14 +831,23 @@ to check_together start: Int to last: Int in view: View by changing owner: Owner
         changed = last
         used = other
     source = source_of owner.in_use[changed].span in view.sources
-    all = ","
-    if count of owner.in_use[changed].place.steps > 0
-        all = ", which counts as changing all of {owner.locals[owner.in_use[changed].place.local].name},"
     used_source = source_of owner.in_use[used].span in view.sources
+    # How the two belong together, if that isn't plain to see.
+    why = ", which is part of {used_source},"
+    if contains owner.in_use[changed].place with owner.in_use[used].place
+        why = ", and {used_source} is part of it,"
+    has_items = false
+    for i, step in owner.in_use[changed].place.steps
+        if step is item_step and i < count of owner.in_use[used].place.steps
+            has_items = true
+    if has_items and not (starts used_source with source) and not (starts source with used_source)
+        # Only their positions could tell them apart.
+        why = ". Flowt can't always tell two items apart,"
+    if source is used_source, why = ","
     fix = "give it a copy, by writing \"copy of {used_source}\"."
     if owner.in_use[used].is_change
         fix = "change one at a time, on separate lines."
-    add Report(code: "E0306", span: owner.in_use[last].span, message: "This call changes {source}{all} so it can't use {used_source} at the same time.", fix: give fix) to changing owner.errors
+    add Report(code: "E0306", span: owner.in_use[last].span, message: "This call changes {source}{why} so it can't use {used_source} at the same time.", fix: give fix) to changing owner.errors
 
 # Everything in a place that is used has to be there, or for a store at least what is around
 # it.
@@ -944,6 +963,12 @@ to keep_value value: Typed about name: Text or nothing in view: View by changing
         report.fix = "write \"{copy_words}\"."
     else
         report.fix = "write \"{copy_words}\". Then there are two, and changing one doesn't change the other."
+        # Whoever calls this function could hand it over, if it asks for that.
+        if place is not nothing
+            mode = mode_of place.local in owner otherwise Take
+            is_looked_at = mode is Look and not (is_constant_name place.local in owner)
+            if count of place.steps is 0 and is_looked_at
+                report.fix = "{report.fix} To keep it without a copy, write \"give {source}\" here, and \"take {source}\" in the first line of {owner.function}."
     if is_text
         add (insert_edit of "copy of " at value.span) to changing report.edits
     add give report to changing owner.errors
@@ -1108,7 +1133,12 @@ to check_returned value: Typed in view: View by changing owner: Owner
             look_at value.kind.inner in view by changing owner
             word = copy of owner.leaving
             source = source_of value.kind.inner.span in view.sources
-            add Report(code: "E0307", span: value.span, message: "\"{word}\" already hands the value over.", fix: "write \"{word} {source}\".") to changing owner.errors
+            # What isn't its own can't be handed over with this word either.
+            copy_words = ""
+            if not (copies_freely value.kind.inner.type in view.types)
+                if (not_own value.kind.inner at value.kind.inner.span with true in view by owner) is not nothing
+                    copy_words = "copy of "
+            add Report(code: "E0307", span: value.span, message: "\"{word}\" already hands the value over.", fix: "write \"{word} {copy_words}{source}\".") to changing owner.errors
             return
         TypedOtherwise
             follow_otherwise value to Returns with true in view by changing owner

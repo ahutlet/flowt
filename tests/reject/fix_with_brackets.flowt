@@ -1,0 +1,19 @@
+# error: E0203 line 9
+# error: E0226 line 12
+# error: E0236 line 17
+# error: E0236 line 17
+# error: E0236 line 19
+# error: E0236 line 19
+# The math in these goes into the fix with all of its parentheses.
+a = 1
+x: UInt8 = (a + 1) * 2
+
+to packed a: Int with b: Int returns UInt32
+    return (255 - a) * 256 + (255 - b)
+
+constant digits = "0123456789abcdef"
+
+to hex of byte: UInt8 returns Text
+    return "{digits[byte // 16]}{digits[byte % 16]}"
+
+print "{digits[a]}{digits[a + 1]}{hex of 255}{packed 1 with 2}{x}"

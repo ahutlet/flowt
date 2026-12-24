@@ -12,4 +12,4 @@ E0302 tests/reject/give_or_copy.flowt line 11
         keep names
              ^^^^^
 Flowt doesn't copy lists unless you ask for it, so names can't go in here.
-Fix: write "copy of names". Then there are two, and changing one doesn't change the other.
+Fix: write "copy of names". Then there are two, and changing one doesn't change the other. To keep it without a copy, write "give names" here, and "take names" in the first line of hold.

@@ -1,0 +1,30 @@
+E0306 tests/reject/parts_in_a_call.flowt line 32
+    swap changing farm.names with changing farm.names
+                                           ^^^^^^^^^^
+This call changes farm.names, so it can't use farm.names at the same time.
+Fix: change one at a time, on separate lines.
+E0306 tests/reject/parts_in_a_call.flowt line 33
+    add_all of farm to changing farm.names
+                                ^^^^^^^^^^
+This call changes farm.names, which is part of farm, so it can't use farm at the same time.
+Fix: give it a copy, by writing "copy of farm".
+E0306 tests/reject/parts_in_a_call.flowt line 34
+    change_all changing farm with farm.shed.tools
+                                  ^^^^^^^^^^^^^^^
+This call changes farm, and farm.shed.tools is part of it, so it can't use farm.shed.tools at the same time.
+Fix: give it a copy, by writing "copy of farm.shed.tools".
+E0306 tests/reject/parts_in_a_call.flowt line 35
+    swap changing lists[0] with changing lists[1]
+                                         ^^^^^^^^
+This call changes lists[1]. Flowt can't always tell two items apart, so it can't use lists[0] at the same time.
+Fix: change one at a time, on separate lines.
+E0306 tests/reject/parts_in_a_call.flowt line 36
+    join changing lists[0] with lists[1]
+                                ^^^^^^^^
+This call changes lists[0]. Flowt can't always tell two items apart, so it can't use lists[1] at the same time.
+Fix: give it a copy, by writing "copy of lists[1]".
+E0306 tests/reject/parts_in_a_call.flowt line 37
+    show_shed changing farm.shed with farm.shed.paint
+                                      ^^^^^^^^^^^^^^^
+This call changes farm.shed, and farm.shed.paint is part of it, so it can't use farm.shed.paint at the same time.
+Fix: give it a copy, by writing "copy of farm.shed.paint".

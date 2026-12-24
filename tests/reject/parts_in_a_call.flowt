@@ -1,0 +1,40 @@
+# error: E0306 line 32
+# error: E0306 line 33
+# error: E0306 line 34
+# error: E0306 line 35
+# error: E0306 line 36
+# error: E0306 line 37
+# Two separate parts of a thing can go into one call. A part and what it is in can't, and
+# neither can two items of a list, because they may be the same one.
+thing Shed
+    tools: List of Text
+    paint: List of Text
+
+thing Farm
+    names: List of Text
+    shed: Shed
+
+to join changing names: List of Text with others: List of Text
+    for other in others
+        add copy of other to changing names
+
+to swap changing a: List of Text with changing b: List of Text
+    print "{a} {b}"
+
+to add_all of farm: Farm to changing names: List of Text
+    add copy of farm.names[0] to changing names
+
+to change_all changing farm: Farm with names: List of Text
+    add copy of names[0] to changing farm.names
+
+farm = Farm(names: ["a"], shed: Shed(tools: ["b"], paint: ["c"]))
+lists = [["a"], ["b"]]
+swap changing farm.names with changing farm.names
+add_all of farm to changing farm.names
+change_all changing farm with farm.shed.tools
+swap changing lists[0] with changing lists[1]
+join changing lists[0] with lists[1]
+show_shed changing farm.shed with farm.shed.paint
+
+to show_shed changing shed: Shed with paint: List of Text
+    add copy of paint[0] to changing shed.tools

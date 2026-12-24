@@ -1,0 +1,10 @@
+E0246 tests/reject/changing_in_map.flowt line 8
+        add 5 to changing tags["n{number}"]
+                          ^^^^^^^^^^^^^^^^^
+This may be nothing, so it needs a check before it is used.
+Fix: store the key in a name first, such as key, and put this under "if tags[key] is not nothing".
+E0246 tests/reject/changing_in_map.flowt line 10
+        add 5 to changing tags[key]
+                          ^^^^^^^^^
+tags[key] may be nothing, so it needs a check before this.
+Fix: put this under "if tags[key] is not nothing".

@@ -113,8 +113,11 @@ impl<'a> Checker<'a> {
                 }
                 Operator::Math(Math::Add) => return self.sum(value),
                 Operator::Math(math) => {
+                    // These places have the parentheses of both sides, if there
+                    // are any, and what comes out of `pair` hasn't.
+                    let span = left.span.to(right.span);
                     let (left, right) = self.pair(left, right);
-                    return self.math(*math, left, right);
+                    return self.math(span, *math, left, right);
                 }
             },
             Ast::Call {
@@ -489,7 +492,7 @@ impl<'a> Checker<'a> {
                 list.span,
                 format!("Only lists and maps have items, but this is {described}."),
             );
-            let at = self.sources.text(position.span);
+            let at = self.as_position(&position);
             self.error(match list.ty {
                 Types::TEXT if source.contains('\n') => {
                     error.fix("store it in a name first, and go through its letters with \"for\".")
@@ -1059,10 +1062,13 @@ impl<'a> Checker<'a> {
             });
             return self.unknown(value.span);
         }
-        checked
-            .into_iter()
-            .reduce(|left, right| self.math(Math::Add, left, right))
-            .expect("a sum has values")
+        let mut values = checked.into_iter().zip(operands);
+        let (mut sum, first) = values.next().expect("a sum has values");
+        for (value, operand) in values {
+            let span = first.span.to(operand.span);
+            sum = self.math(span, Math::Add, sum, value);
+        }
+        sum
     }
 
     /// `part of word from 0 to n - 1` takes 1 from the text, and `n - 1` was
@@ -1126,8 +1132,7 @@ impl<'a> Checker<'a> {
         joined
     }
 
-    fn math(&mut self, math: Math, left: Expression, right: Expression) -> Expression {
-        let span = left.span.to(right.span);
+    fn math(&mut self, span: Span, math: Math, left: Expression, right: Expression) -> Expression {
         let symbol = math.symbol();
         let (left, right) = (self.present(left), self.present(right));
         if let Some(error) = self.belongs_to_call(&left, &right, symbol) {
@@ -1349,6 +1354,15 @@ impl<'a> Checker<'a> {
                 self.as_argument(value.span)
             )
         })
+    }
+
+    /// The source of a position as a value of a call, which has to be an `Int`.
+    fn as_position(&self, position: &Expression) -> String {
+        let source = self.as_argument(position.span);
+        match self.types.is_whole(position.ty) && position.ty != Types::INT {
+            true => format!("(Int of {source})"),
+            false => source,
+        }
     }
 
     /// The source of a value, in parentheses if a call needs them around it.

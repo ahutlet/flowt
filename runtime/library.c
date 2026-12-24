@@ -777,29 +777,28 @@ bool flowt_folder_folders(List *result, Text *reason, const Text *folder) {
     return list_folder(result, reason, folder, true);
 }
 
-/* Whether there is something at this path, and if that is a folder. */
-static bool look_at(const Text *path, bool *folder) {
+/* What is at this path, in the way of S_IFMT. Zero if there is nothing. */
+static mode_t kind_at(const Text *path) {
     Text reason;
     char *name = system_path(path, &reason);
     if (name == NULL) {
         flowt_text_free(&reason);
-        return false;
+        return 0;
     }
     struct stat about;
-    bool found = stat(name, &about) == 0;
-    *folder = found && S_ISDIR(about.st_mode);
+    mode_t kind = stat(name, &about) == 0 ? about.st_mode & S_IFMT : 0;
     release(name);
-    return found;
+    return kind;
 }
 
+/* Reading from a pipe with a name would wait for somebody who writes, so that is
+ * no file. */
 bool flowt_is_file(const Text *path) {
-    bool folder;
-    return look_at(path, &folder) && !folder;
+    return kind_at(path) == S_IFREG;
 }
 
 bool flowt_is_folder(const Text *path) {
-    bool folder;
-    return look_at(path, &folder) && folder;
+    return kind_at(path) == S_IFDIR;
 }
 
 bool flowt_file_size(int64_t *result, Text *reason, const Text *path) {

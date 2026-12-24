@@ -1,0 +1,45 @@
+# One call can use separate parts of the same thing, also to change both or to take one.
+
+thing Shed
+    tools: List of Text
+    size: Int
+
+thing Farm
+    hens: List of Text
+    eggs: Map of Text to Int
+    shed: Shed
+    notes: Text = ""
+
+to join changing names: List of Text with others: List of Text
+    for other in others
+        add copy of other to changing names
+
+to swap changing a: List of Text with changing b: List of Text
+    kept = give a
+    a = give b
+    b = give kept
+
+to note changing page: Text about farm_shed: Shed with take words: List of Text
+    farm_words = give words
+    page = "{page}{farm_shed.size} {farm_words}"
+
+to count_up changing number: Int by names: List of Text
+    for name in names
+        number = number + 1
+
+to work changing farm: Farm
+    join changing farm.hens with farm.shed.tools
+    swap changing farm.hens with changing farm.shed.tools
+    note changing farm.notes about farm.shed with give farm.hens
+    farm.hens = ["new"]
+    count_up changing farm.shed.size by farm.hens
+
+farm = Farm(hens: ["Berta", "Anna"], eggs: ["Berta": 3], shed: Shed(tools: ["fork"], size: 4))
+work changing farm
+print farm
+
+# The parts of an item of a list are separate too.
+farms = [copy of farm, copy of farm]
+join changing farms[1].hens with farms[1].shed.tools
+print farms[1].hens
+print farms[0].hens

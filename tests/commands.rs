@@ -916,3 +916,19 @@ fn a_file_that_is_no_text_is_named() {
         );
     }
 }
+
+/// A pipe with a name is no file: whoever reads it waits for somebody to write.
+#[cfg(unix)]
+#[test]
+fn a_named_pipe_is_no_file() {
+    let folder = folder("pipe");
+    let made = Command::new("mkfifo")
+        .arg(folder.join("pipe"))
+        .status()
+        .unwrap();
+    assert!(made.success());
+    let source = "use files\n\nprint is_file at \"pipe\"\nprint is_folder at \"pipe\"\nprint is_file at \"a.flowt\"\n";
+    fs::write(folder.join("a.flowt"), source).unwrap();
+    let output = flowt(&["run", "a.flowt"], &folder);
+    assert_eq!(text(&output.stdout), "false\nfalse\ntrue\n");
+}

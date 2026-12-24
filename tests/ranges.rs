@@ -683,6 +683,14 @@ impl Machine<'_> {
                 let items = Rc::new(RefCell::new(vec![0; *count]));
                 write(slot(to), Holds::List(items));
             }
+            Instruction::ListKnown { to, items } => {
+                let items = items.iter().map(|item| match item {
+                    Known::Value(value) => get(value, values),
+                    Known::Letters(_) => 0,
+                });
+                let items = Rc::new(RefCell::new(items.collect()));
+                write(slot(to), Holds::List(items));
+            }
             Instruction::ListCount { to, list: from } => {
                 values[to.0 as usize] = list(slot(from)).borrow().len() as i128;
             }

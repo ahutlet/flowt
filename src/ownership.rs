@@ -64,7 +64,7 @@ pub fn check(body: &Body, types: &Types, sources: &Sources) -> (Frees, Vec<Diagn
         ..OpenBlock::default()
     };
     checker.block(&body.block, open, &[]);
-    checker.check_filled();
+    checker.check_filled(None);
     (checker.frees, checker.errors)
 }
 
@@ -421,7 +421,8 @@ impl<'a> Checker<'a> {
 
     /// A function only borrows what it may change, so the caller has to find a
     /// value there when the function ends.
-    fn check_filled(&mut self) {
+    /// `leaves` is the line that ends it, unless that is the last one.
+    fn check_filled(&mut self, leaves: Option<Span>) {
         if self.state.ended {
             return;
         }
@@ -436,16 +437,26 @@ impl<'a> Checker<'a> {
             };
             let name = self.name(place.local);
             let function = &self.body.name_text;
+            let copy = format!("copy of {}", self.sources.text(given.value));
+            // It can end in several places, and one of them may be easy to miss.
+            let given_line = self.sources.line(given.span);
+            let line = leaves.map(|span| self.sources.line(span));
+            let (end, when) = match line.filter(|line| *line > given_line) {
+                Some(line) => (
+                    format!("ends on line {line}"),
+                    format!("before line {line}"),
+                ),
+                None => ("ends".into(), "after this".into()),
+            };
             let error = Diagnostic::new(
                 Code::E0311,
                 given.span,
                 format!(
-                    "{name} belongs to whoever called {function}, so {what} needs a new value before {function} ends."
+                    "{name} belongs to whoever called {function}, so {what} needs a new value before {function} {end}."
                 ),
             );
-            let copy = format!("copy of {}", self.sources.text(given.value));
             let error = error.fix(format!(
-                "store a new value in {source} after this, or write \"{copy}\"."
+                "store a new value in {source} {when}, or write \"{copy}\"."
             ));
             self.errors.push(error);
         }
@@ -637,7 +648,7 @@ impl<'a> Checker<'a> {
                 if let Some(value) = value {
                     self.check_return(value);
                 }
-                self.leave_function(*id);
+                self.leave_function(*id, statement.span);
             }
             StatementKind::Fail(id, reason)
             | StatementKind::Finish(id, reason)
@@ -645,13 +656,13 @@ impl<'a> Checker<'a> {
                 let outer = std::mem::replace(&mut self.leaving, "fail");
                 self.check_return(reason);
                 self.leaving = outer;
-                self.leave_function(*id);
+                self.leave_function(*id, statement.span);
             }
         }
     }
 
-    fn leave_function(&mut self, id: LeaveId) {
-        self.check_filled();
+    fn leave_function(&mut self, id: LeaveId, span: Span) {
+        self.check_filled(Some(span));
         let frees = self.owned(false);
         self.frees.on_leave.insert(id, frees);
         self.state.ended = true;
@@ -967,28 +978,35 @@ impl<'a> Checker<'a> {
         let (last, others) = self.in_use[start..=last]
             .split_last()
             .expect("the call has a value");
-        let other = others.iter().find(|other| {
-            other.place.local == last.place.local && (other.is_change || last.is_change)
-        });
+        let other = others
+            .iter()
+            .find(|other| other.place.overlaps(&last.place) && (other.is_change || last.is_change));
         let Some(other) = other else { return };
         let (changed, used) = match last.is_change {
             true => (last, other),
             false => (other, last),
         };
         let source = self.sources.text(changed.span);
-        let all = match changed.place.steps.is_empty() {
-            true => ",".to_string(),
-            false => format!(
-                ", which counts as changing all of {},",
-                self.name(changed.place.local)
-            ),
-        };
         let used_source = self.sources.text(used.span);
+        // How the two belong together, if that isn't plain to see.
+        let steps = changed.place.steps.iter().zip(&used.place.steps);
+        let has_items = steps.into_iter().any(|(step, _)| *step == Step::Item);
+        let why = if source == used_source {
+            ",".to_string()
+        } else if has_items && !used_source.starts_with(source) && !source.starts_with(used_source)
+        {
+            // Only their positions could tell them apart.
+            ". Flowt can't always tell two items apart,".into()
+        } else if changed.place.contains(&used.place) {
+            format!(", and {used_source} is part of it,")
+        } else {
+            format!(", which is part of {used_source},")
+        };
         let error = Diagnostic::new(
             Code::E0306,
             last.span,
             format!(
-                "This call changes {source}{all} so it can't use {used_source} at the same time."
+                "This call changes {source}{why} so it can't use {used_source} at the same time."
             ),
         );
         self.errors.push(match used.is_change {
@@ -1146,8 +1164,13 @@ impl<'a> Checker<'a> {
             ),
             Into::Call | Into::Part => (format!("give {source}"), format!("copy of {source}")),
         };
-        let can_give = place.is_some_and(|place| self.can_give(&place));
+        let can_give = place.as_ref().is_some_and(|place| self.can_give(place));
         let is_text = self.is_text(value);
+        // Whoever calls this function could hand it over, if it asks for that.
+        let could_take = place.is_some_and(|place| {
+            let is_looked_at = self.mode(place.local) == Some(Mode::Look);
+            place.steps.is_empty() && is_looked_at && !self.is_constant(place.local)
+        });
         let error = match can_give {
             true => error
                 .fix(format!(
@@ -1155,9 +1178,18 @@ impl<'a> Checker<'a> {
                 ))
                 .insert(value.span, "give "),
             false if is_text => error.fix(format!("write \"{copy}\".")),
-            false => error.fix(format!(
-                "write \"{copy}\". Then there are two, and changing one doesn't change the other."
-            )),
+            false => {
+                let kept = match could_take {
+                    true => format!(
+                        " To keep it without a copy, write \"give {source}\" here, and \"take {source}\" in the first line of {}.",
+                        self.body.name_text
+                    ),
+                    false => String::new(),
+                };
+                error.fix(format!(
+                    "write \"{copy}\". Then there are two, and changing one doesn't change the other.{kept}"
+                ))
+            }
         };
         self.errors.push(match is_text {
             true => error.insert(value.span, "copy of "),
@@ -1429,8 +1461,13 @@ impl<'a> Checker<'a> {
             format!("\"{word}\" already hands the value over."),
         );
         let source = self.source(inner);
+        // What isn't its own can't be handed over with this word either.
+        let copy = match self.not_own(inner, inner.span, true) {
+            Some(_) if !self.types.copies_freely(inner.ty) => "copy of ",
+            _ => "",
+        };
         self.errors
-            .push(error.fix(format!("write \"{word} {source}\".")));
+            .push(error.fix(format!("write \"{word} {copy}{source}\".")));
     }
 
     // Changes

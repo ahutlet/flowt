@@ -140,8 +140,11 @@ to pair_value value: Expression with world: World in changing checker: Checker r
             if math is Plus
                 typed = sum_value value with world in changing checker
                 return typed
+            # These places have the parentheses of both sides, if there are any, and what
+            # comes out of the check hasn't.
+            span = join of value.kind.left.span to value.kind.right.span
             both = typed_pair value.kind.left with value.kind.right by world in changing checker
-            typed = math_value math from give both.left to give both.right with world in changing checker
+            typed = math_value math from give both.left to give both.right at span with world in changing checker
             return typed
 
 to compared_value value: Expression by compare: Compare with world: World in changing checker: Checker returns Typed
@@ -445,7 +448,7 @@ to item_value list: Expression at position: Expression by span: Span with world:
     if kind is not ListKind and kind is not UnknownKind
         report = Report(code: "E0236", span: typed.span, message: "Only lists and maps have items, but this is {described typed.type in checker.types}.")
         if typed.type is text_type
-            here = source_of typed_position.span in world.sources
+            here = as_position typed_position with world in checker
             report.fix = "go through its letters with \"for\", or write \"part of {source} from {here} to {here}\", which needs \"use text\"."
             if "\n" is in source
                 report.fix = "store it in a name first, and go through its letters with \"for\"."
@@ -772,6 +775,8 @@ to negated inner: Expression at span: Span with world: World in changing checker
 
 thing CheckedSum
     values: List of Typed
+    # Where each of them is, with any parentheses around it.
+    spans: List of Span
     type: Int
 
 # Everything joined by "+", checked together so that a mistake with text gets one error
@@ -800,21 +805,23 @@ to sum_value value: Expression with world: World in changing checker: Checker re
     sum = remove at 0 from changing checked.values
     while count of checked.values > 0
         next = remove at 0 from changing checked.values
-        sum = math_value Plus from give sum to give next with world in changing checker
+        place = join of checked.spans[0] to checked.spans[count of checked.spans - count of checked.values - 1]
+        sum = math_value Plus from give sum to give next at place with world in changing checker
     return sum
 
 to sum_parts value: Expression with world: World in changing checker: Checker returns CheckedSum
     if value.kind is not WrittenPair
-        return CheckedSum(values: [], type: unknown_type)
+        return CheckedSum(values: [], spans: [], type: unknown_type)
     if is_sum value.kind.left
         checked = sum_parts value.kind.left with world in changing checker
         next = typed_next_to value.kind.right about checked.type with world in changing checker
         checked.type = mixed_type checked.type with next.type in checker.types
         add give next to changing checked.values
+        add value.kind.right.span to changing checked.spans
         return checked
     both = typed_pair value.kind.left with value.kind.right by world in changing checker
     type = mixed_type both.left.type with both.right.type in checker.types
-    return CheckedSum(values: [give both.left, give both.right], type: type)
+    return CheckedSum(values: [give both.left, give both.right], spans: [value.kind.left.span, value.kind.right.span], type: type)
 
 to is_sum value: Expression returns Bool
     if value.kind is not WrittenPair, return false
@@ -857,8 +864,7 @@ to joined_text values: List of Typed from first_text: Int with sources: Sources 
             page = "{page}{{{source}}}"
     return page
 
-to math_value math: Math from take left: Typed to take right: Typed with world: World in changing checker: Checker returns Typed
-    span = join of left.span to right.span
+to math_value math: Math from take left: Typed to take right: Typed at span: Span with world: World in changing checker: Checker returns Typed
     symbol = math_symbol of math
     first = present give left with world in changing checker
     second = present give right with world in changing checker
@@ -987,6 +993,13 @@ public to conversion_fix holds: Int about value: Typed with world: World in chec
     if is_whole holds in checker.types and is_decimal value.type in checker.types
         return nothing
     return "write \"{name_of_type holds in checker.types} of {as_argument value.span in world.sources}\"."
+
+# The source of a position as a value of a call, which has to be an Int.
+to as_position position: Typed with world: World in checker: Checker returns Text
+    source = as_argument position.span in world.sources
+    if is_whole position.type in checker.types and position.type is not int_type
+        return "(Int of {source})"
+    return source
 
 # The source of a value, in parentheses if a call needs them around it.
 public to as_argument span: Span in sources: Sources returns Text
