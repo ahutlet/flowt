@@ -44,10 +44,11 @@ whether the list is that long. So no position is checked in the loop. What is le
 check after each of the nine additions, because the sum could be too large.
 
 **Words** makes a text for each word before it looks that up. C does that on the
-stack, and Flowt needs a piece of memory for each new word.
+stack, and in Flowt each text has memory of its own.
 
-**Trees** are pieces of memory that point at each other. In Flowt every part also says
-whether it is there, so it is twice as large.
+**Trees** are pieces of memory that point at each other. In Flowt a part also says
+whether it is there, each call looks whether there is room for more, and a tree is
+freed in a way that works for any depth.
 
 **Fib** does little but call itself. C turns half of those calls into a loop. In Flowt
 recursion without an end has to stop with an error, so they stay calls, and each
