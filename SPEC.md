@@ -1,4 +1,4 @@
-# Flowt language spec, v0.28
+# Flowt language spec, v0.29
 
 Files end in `.flowt`.
 
@@ -848,6 +848,7 @@ print last of ["hen", "cow"] otherwise "none"
 - A function like this is checked once by itself, for every type it can get, so a mistake in it is found where it is written and not where it is called.
 - With a value of any type a function can do what works for all types: store, copy, give, print and compare with `is`.
 - For more, the header says what it needs: `needs Item to compare` at its end allows `<`, `>`, `<=` and `>=`. Then it can only be called with numbers and text.
+- A value that a function changes keeps the type that it was written with. So an `Int or nothing` is that for the function too, also while the compiler knows that something is there.
 - `any` is for functions that say exactly what they take. Leaving a type out still works, and is shorter.
 
 **Things and choices for any type** name it after `of`:
@@ -1024,7 +1025,8 @@ print primes[0]                         # 2
 - It goes through a list or a range.
 - A round can look at everything outside of the loop, and change nothing there. That would depend on which round comes first, so it is an error.
 - A round can add to a list outside. What the rounds add is put there in the order of the rounds, when the loop is done. A round can't look at a list that the rounds add to.
-- What rounds print also comes out in their order, and each round has its own random numbers, which only depend on the seed. So a loop gives the same result with `parallel` as without it, and as every time before.
+- What rounds print also comes out in their order, and each round has its own random numbers, which only depend on the seed. So a loop gives the same result as every time before, and apart from random numbers also the same as without `parallel`.
+- If rounds stop with an error, the first of them is the one that is shown, after everything that the rounds before it print.
 - `continue` ends a round. `break`, `return` and `fail` would leave the loop, so they are errors. If a round stops the program, all of it stops.
 - A parallel loop inside a round does its own rounds one after the other.
 - There are at least 16 threads, and one for each core if there are more cores. So a loop also helps when its rounds wait for something slow, such as pages from the network. The environment variable `FLOWT_THREADS` can ask for another number.
@@ -1175,6 +1177,7 @@ This is 5.0, and not 5.4.
 
 - `check price of -1 at 45 fails` is right if the call fails. `fails with "There are no -1 eggs."` also looks at the reason.
 - In a `check`, a call that can fail needs no `otherwise`. If it fails, the test does too.
+- `check a and b` is a check of each, so it says which of the two isn't true.
 - Decimals that a `check` compares with `is` are the same if they only differ after about 12 digits. So `check 0.1 + 0.2 is 0.3` is right, although the sum is 0.30000000000000004. Decimals inside of a list or a thing have to be exactly the same.
 - A test sees constants, functions and what it stores itself, and nothing of what the program does. It can't be inside of another block.
 - Each test runs by itself, so one that stops with an error doesn't disturb the others. One that takes longer than 60 seconds has failed.
