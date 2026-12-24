@@ -1,8 +1,8 @@
 E0240 tests/reject/any_inside_itself.flowt line 5
         inner: Box of Item
                ^^^^^^^^^^^
-This puts Box of Item inside itself, which would never end.
-Fix: use a list, which can be empty: "inner: List of Box of Item".
+A Box of Item always needs another Box of Item inside, so making one would never end.
+Fix: say that it may be missing: "inner: Box of Item or nothing".
 E0118 tests/reject/any_inside_itself.flowt line 7
         more: List of Growing of List of Item
                       ^^^^^^^^^^^^^^^^^^^^^^^

@@ -1,0 +1,5 @@
+# error: E0264 line 3
+# Two constants that need each other, and then one of them is used.
+constant first = second
+constant second = first + 1
+print second

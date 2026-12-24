@@ -1,0 +1,19 @@
+# A chain this long is freed without filling the stack.
+thing Node
+    number: Int
+    next: Node or nothing = nothing
+
+chain = Node(number: 0)
+for i in 1 to 300000
+    chain = Node(number: i, next: give chain)
+print chain.number
+
+total = 0
+rest: Node or nothing = give chain
+for i in 1 to 100000
+    if rest is nothing, break
+    total = total + rest.number
+    next = give rest.next
+    rest = give next
+print total
+if rest is not nothing, print rest.number

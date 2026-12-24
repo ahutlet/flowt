@@ -1,0 +1,58 @@
+# A chain, and a tree that is changed in its place.
+thing Node
+    name: Text
+    next: Node or nothing = nothing
+
+thing Branch
+    key: Int
+    note: Text
+    low: Branch or nothing = nothing
+    high: Branch or nothing = nothing
+
+to put key: Int into changing branch: Branch
+    if key < branch.key
+        if branch.low is nothing
+            branch.low = Branch(key: key, note: "low {key}")
+        else
+            put key into changing branch.low
+    else if key > branch.key
+        if branch.high is nothing
+            branch.high = Branch(key: key, note: "high {key}")
+        else
+            put key into changing branch.high
+
+to put_keys of branch: Branch or nothing into changing keys: List of Int
+    if branch is nothing, return
+    put_keys of branch.low into changing keys
+    add branch.key to changing keys
+    put_keys of branch.high into changing keys
+
+chain = Node(name: "a", next: Node(name: "b", next: Node(name: "c")))
+print chain
+if chain.next is not nothing
+    chain.next.name = "B"
+    print chain.next.name
+    if chain.next.next is not nothing, print chain.next.next.name
+
+# Takes the chain apart, one node after the other.
+rest: Node or nothing = give chain
+while rest is not nothing
+    print rest.name
+    next = give rest.next
+    rest = give next
+
+tree = Branch(key: 50, note: "top")
+for i in 1 to 40
+    add_one i * 37 % 101 into changing tree
+keys: List of Int = []
+put_keys of tree into changing keys
+print keys
+print count of keys
+
+to add_one key: Int into changing branch: Branch
+    put key into changing branch
+
+tree.low = nothing
+keys = []
+put_keys of tree into changing keys
+print keys

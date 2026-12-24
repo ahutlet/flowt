@@ -751,6 +751,8 @@ fn stores(instruction: &Instruction) -> Vec<Slot> {
         | Instruction::IsThere { .. }
         | Instruction::SetThere { .. }
         | Instruction::Inside { .. }
+        | Instruction::Apart { .. }
+        | Instruction::FreeApart { .. }
         | Instruction::Equal { .. }
         | Instruction::IsIn { .. }
         | Instruction::Order { .. }
@@ -823,6 +825,8 @@ pub fn made(
         | Instruction::SetRemove { .. }
         | Instruction::Constant { .. }
         | Instruction::Inside { .. }
+        | Instruction::Apart { .. }
+        | Instruction::FreeApart { .. }
         | Instruction::TextLetters { .. }
         | Instruction::TextBuild { .. }
         | Instruction::TextAdd { .. }
@@ -893,6 +897,8 @@ fn uses(instruction: &Instruction, used: &mut Vec<Operand>) {
         | Instruction::IsThere { .. }
         | Instruction::SetThere { .. }
         | Instruction::Inside { .. }
+        | Instruction::Apart { .. }
+        | Instruction::FreeApart { .. }
         | Instruction::Equal { .. }
         | Instruction::IsIn { .. }
         | Instruction::Order { .. }
@@ -1230,6 +1236,8 @@ impl<'a> Walk<'a> {
             | Instruction::IsThere { .. }
             | Instruction::SetThere { .. }
             | Instruction::Inside { .. }
+            | Instruction::Apart { .. }
+            | Instruction::FreeApart { .. }
             | Instruction::Equal { .. }
             | Instruction::IsIn { .. }
             | Instruction::Order { .. }

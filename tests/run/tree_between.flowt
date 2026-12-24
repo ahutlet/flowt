@@ -1,0 +1,46 @@
+# Two types can go through each other, also those for any type, and a tree can
+# be a key.
+choice Statement
+    Print
+        value: Value
+    If
+        condition: Value
+        body: List of Statement
+choice Value
+    Whole
+        number: Int
+    Block
+        statement: Statement
+        result: Value
+
+thing Tree of any Item
+    item: Item
+    left: Tree of Item or nothing = nothing
+    right: Tree of Item or nothing = nothing
+
+to size_of tree: Tree of any Item or nothing returns Int
+    if tree is nothing, return 0
+    return 1 + (size_of tree.left) + (size_of tree.right)
+
+to depth_of value: Value returns Int
+    if value is Whole, return 1
+    if value.statement is Print, return 1 + (depth_of value.statement.value)
+    return 1 + (depth_of value.result)
+
+one = Whole(number: 1)
+value = Block(statement: Print(value: copy of one), result: copy of one)
+print depth_of value
+deep = Block(statement: Print(value: copy of value), result: copy of one)
+print depth_of deep
+print deep
+
+words: Tree of Text = Tree(item: "m", left: Tree(item: "a"), right: Tree(item: "z", left: Tree(item: "p")))
+print size_of words
+numbers = Tree(item: 3, right: Tree(item: 4))
+print size_of numbers
+print numbers
+
+names: Map of Value to Text = [value: "small", deep: "large"]
+print names[value] otherwise "?"
+print names[deep] otherwise "?"
+print names[one] otherwise "?"

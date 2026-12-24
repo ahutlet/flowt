@@ -532,6 +532,12 @@ impl<'a> Checker<'a> {
     }
 
     fn not_needed(&mut self, value: &Expression, word: Span) {
+        if let ExpressionKind::Item(list, _) = &value.kind
+            && list.ty == Types::UNKNOWN
+        {
+            // It may be a map.
+            return;
+        }
         if let ExpressionKind::Item(..) | ExpressionKind::Remove(_) = value.kind {
             let error = Diagnostic::new(
                 Code::E0250,

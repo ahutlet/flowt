@@ -15,6 +15,7 @@ enum {
     IS_THING,
     IS_CHOICE,
     IS_OTHER,
+    IS_APART,
     /* How many lists and things can be inside each other. */
     DEEPEST_JSON = 200,
     /* The last whole number that every decimal can be. */
@@ -233,6 +234,10 @@ static void write_json(Text *out, const char *value, const Description *is) {
         flowt_text_add_letters(out, "}", 1);
         break;
     }
+    case IS_APART:
+        check_depth();
+        write_json(out, *(const char *const *)value, is->item);
+        break;
     default: add_words(out, "null");
     }
 }
@@ -569,6 +574,36 @@ static void empty(char *value, const Description *is) {
     memset(value, 0, (size_t)is->size);
 }
 
+/* What was read of a new value before it went wrong. All zeros isn't something
+ * that every type can have, so nothing of it stays. */
+static bool gone(char *value, const Description *is) {
+    empty(value, is);
+    return true;
+}
+
+/* The memory of a value that is apart, which is new if there is none yet. */
+static char *apart(char *value, const Description *is, bool *is_new) {
+    char *inner;
+    memcpy(&inner, value, sizeof inner);
+    if (inner == NULL) {
+        inner = (char *)flowt_list_memory(1, is->item->size);
+        memset(inner, 0, (size_t)is->item->size);
+        memcpy(value, &inner, sizeof inner);
+        *is_new = true;
+    }
+    return inner;
+}
+
+/* Gives a new field that wasn't there nothing, if it can have that. */
+static bool can_miss(char *value, const Description *is) {
+    bool is_new;
+    if (is->what == IS_APART && is->item->what == IS_MAYBE) {
+        apart(value, is, &is_new);
+        return true;
+    }
+    return is->what == IS_MAYBE;
+}
+
 static bool wrong_kind(Json *json, const JsonStep *step, const char *wanted) {
     char sign = next_sign(json);
     char why[96];
@@ -675,7 +710,8 @@ static bool read_list(Json *json, char *value, const Description *is, const Json
             JsonStep inner = {.outer = step, .position = list->count};
             list->count++;
             if (read_value(json, item, is->item, true, &inner)) {
-                return true;
+                list->count--;
+                return gone(item, is->item);
             }
         } while (takes(json, ','));
         if (needs(json, ']')) {
@@ -832,7 +868,7 @@ static bool read_fields(Json *json, char *value, const FieldDescription *fields,
         failed = failed || needs(json, '}');
     }
     for (int64_t field = 0; !failed && is_new && field < count; field++) {
-        if (!given[field] && fields[field].is->what != IS_MAYBE) {
+        if (!given[field] && !can_miss(value + fields[field].at, fields[field].is)) {
             JsonStep inner = {
                 .outer = step, .name = fields[field].name, .length = fields[field].length};
             failed = unfit(json, &inner, "is missing.");
@@ -879,16 +915,22 @@ static bool read_choice(Json *json, char *value, const Description *is, const Js
     if (!has_fields && shape->fields > 0) {
         return unfit(json, step, "needs fields after its name.");
     }
-    empty(value, is);
-    memcpy(value, &at, (size_t)is->detail);
-    if (!has_fields) {
-        return false;
-    }
+    char *made = resize(NULL, is->size);
+    memset(made, 0, (size_t)is->size);
+    memcpy(made, &at, (size_t)is->detail);
     JsonStep inner = {.outer = step, .name = shape->name, .length = shape->length};
-    return needs(json, ':') ||
-           read_fields(json, value, is->fields + shape->first_field, shape->fields, true,
-                       &inner) ||
-           needs(json, '}');
+    bool failed = has_fields && (needs(json, ':') ||
+                                 read_fields(json, made, is->fields + shape->first_field,
+                                             shape->fields, true, &inner) ||
+                                 needs(json, '}'));
+    if (failed) {
+        gone(made, is);
+    } else {
+        empty(value, is);
+        memcpy(value, made, (size_t)is->size);
+    }
+    release(made);
+    return failed;
 }
 
 /* Reads what comes next into a value of this type. A new one has only zeros in
@@ -929,12 +971,16 @@ static bool read_value(Json *json, char *value, const Description *is, bool is_n
         }
         if (!*(const bool *)value) {
             memset(value, 0, (size_t)is->size);
-            is_new = true;
+            *(bool *)value = true;
+            return read_value(json, value + is->detail, is->item, true, step) && gone(value, is);
         }
-        *(bool *)value = true;
         return read_value(json, value + is->detail, is->item, is_new, step);
     case IS_THING: return read_fields(json, value, is->fields, is->field_count, is_new, step);
     case IS_CHOICE: return read_choice(json, value, is, step);
+    case IS_APART: {
+        char *inner = apart(value, is, &is_new);
+        return read_value(json, inner, is->item, is_new, step);
+    }
     default: return unfit(json, step, "is something that JSON can't have.");
     }
 }

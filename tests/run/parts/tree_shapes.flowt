@@ -1,0 +1,22 @@
+# This file and tree_words.flowt use each other.
+use "tree_words.flowt"
+
+public choice Tree
+    Leaf
+        word: Text
+    Branch
+        left: Tree
+        right: Tree
+
+public constant deepest = 10
+
+public to size_of tree: Tree returns Int
+    match tree
+        Leaf, return letters_in tree.word
+        Branch, return (size_of tree.left) + (size_of tree.right)
+
+to note number: Int returns Text
+    return "shapes {number}"
+
+public to shape_note number: Int returns Text
+    return note number

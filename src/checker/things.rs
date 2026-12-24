@@ -1,5 +1,7 @@
 //! Checks types and the things a program defines.
 
+use std::ops::Range;
+
 use super::choices::Fixed;
 use super::*;
 use crate::ast::{TypeName, TypeNameKind};
@@ -332,16 +334,21 @@ impl<'a> Checker<'a> {
         }
         making.look = Look::Open;
         let (thing, mut fields) = (making.thing, making.fields.clone());
-        let mut sizes = Vec::new();
+        let (mut sizes, mut apart) = (Vec::new(), Vec::new());
         for (at, field) in fields.iter_mut().enumerate() {
             let present = self.types.present(*field);
             path.push((id, at));
+            let mut is_apart = false;
             let size = match self.types.get(present) {
                 Type::List(_) | Type::Text | Type::Any { .. } => 24,
                 Type::Map(..) | Type::Set(_) => 40,
                 Type::Thing | Type::Choice => {
                     let is_open = |making: &Making| making.look == Look::Open;
                     match self.making.get(&present).is_some_and(is_open) {
+                        true if self.can_be_made(present) => {
+                            is_apart = true;
+                            8
+                        }
                         true => {
                             self.contains_itself(path, present);
                             *field = Types::UNKNOWN;
@@ -353,8 +360,13 @@ impl<'a> Checker<'a> {
                 _ => 8,
             };
             path.pop();
-            sizes.push(size + if present == *field { 0 } else { 8 });
+            sizes.push(match is_apart || present == *field {
+                true => size,
+                false => size + 8,
+            });
+            apart.push(is_apart.then(|| self.types.apart_of(*field)));
         }
+        let fields: Vec<(TypeId, Option<TypeId>)> = fields.into_iter().zip(apart).collect();
         let size = self.finish_fields(id, thing, &fields, &sizes);
         if let Some(making) = self.making.get_mut(&id) {
             making.look = Look::Done { size };
@@ -363,7 +375,13 @@ impl<'a> Checker<'a> {
     }
 
     /// Gives a thing its fields, and returns its size.
-    fn finish_fields(&mut self, id: TypeId, at: usize, fields: &[TypeId], sizes: &[u64]) -> u64 {
+    fn finish_fields(
+        &mut self,
+        id: TypeId,
+        at: usize,
+        fields: &[(TypeId, Option<TypeId>)],
+        sizes: &[u64],
+    ) -> u64 {
         let thing = &self.headers.things[at];
         // The shapes of a choice take the same place.
         let size = match &thing.shapes[..] {
@@ -378,7 +396,7 @@ impl<'a> Checker<'a> {
         let names = thing.fields.iter().map(|field| field.name.text.clone());
         let fields = names
             .zip(fields)
-            .map(|(name, ty)| Field { name, ty: *ty })
+            .map(|(name, &(ty, apart))| Field { name, ty, apart })
             .collect();
         self.types.set_fields(id, fields);
         if size <= LARGEST_THING {
@@ -399,9 +417,44 @@ impl<'a> Checker<'a> {
         0
     }
 
+    /// Whether a value of this thing or choice can ever be complete. It can't if
+    /// it always needs another one of its own type first.
+    fn can_be_made(&self, id: TypeId) -> bool {
+        // These need nothing but each other, as far as is known.
+        let mut endless: HashSet<TypeId> = HashSet::new();
+        let mut waiting = vec![id];
+        while let Some(id) = waiting.pop() {
+            if let Some(making) = self.making.get(&id)
+                && endless.insert(id)
+            {
+                waiting.extend(&making.fields);
+            }
+        }
+        loop {
+            let before = endless.len();
+            let known = endless.clone();
+            endless.retain(|id| {
+                let making = &self.making[id];
+                let needs = |fields: Range<usize>| {
+                    (making.fields[fields].iter()).any(|field| known.contains(field))
+                };
+                match &self.headers.things[making.thing].shapes[..] {
+                    [] => needs(0..making.fields.len()),
+                    shapes => shapes.iter().all(|shape| needs(shape.fields.clone())),
+                }
+            });
+            if endless.len() == before {
+                return !endless.contains(&id);
+            }
+        }
+    }
+
     /// `path` leads to the thing that is inside itself, whose last field is
     /// `inner` again.
     fn contains_itself(&mut self, path: &[(TypeId, usize)], inner: TypeId) {
+        if !self.never_ends.insert(inner) {
+            return;
+        }
         let start = path.iter().position(|(thing, _)| *thing == inner);
         let start = start.expect("it is open");
         let between: Vec<&str> = (path[start + 1..].iter())
@@ -414,22 +467,22 @@ impl<'a> Checker<'a> {
             written_type: written,
             ..
         } = &outer.fields[*field];
+        let has_shapes = !outer.shapes.is_empty();
         let name = self.types.name(inner);
         let through = match between.is_empty() {
             true => String::new(),
             false => format!(" through {}", between.join(" and ")),
         };
-        let message = match written.kind {
-            TypeNameKind::Maybe(_) => format!(
-                "This puts {name} inside itself{through}. A field is part of its thing, even when it may be missing, so that would never end."
-            ),
-            _ => format!("This puts {name} inside itself{through}, which would never end."),
-        };
-        let error = Diagnostic::new(Code::E0240, written.span, message);
-        self.error(error.fix(format!(
-            "use a list, which can be empty: \"{}: List of {name}\".",
-            field_name.text
-        )));
+        let message = format!(
+            "{} always needs another {name} inside{through}, so making one would never end.",
+            an(name)
+        );
+        let error = values::capitalized(Diagnostic::new(Code::E0240, written.span, message));
+        let field = format!("{}: {name} or nothing", field_name.text);
+        self.error(error.fix(match has_shapes {
+            true => format!("add a shape without one, or say that it may be missing: \"{field}\"."),
+            false => format!("say that it may be missing: \"{field}\"."),
+        }));
     }
 
     pub(super) fn written_type(&mut self, written: &TypeName) -> TypeId {

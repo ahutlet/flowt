@@ -1,0 +1,82 @@
+# What is given away out of a tree leaves the rest of it to be freed.
+choice Expression
+    Name
+        text: Text
+    Call
+        name: Text
+        first: Expression
+        second: Expression or nothing
+        rest: List of Expression
+
+thing Pair
+    left: Expression
+    right: Expression
+
+to named text: Text returns Expression
+    return Name(text: copy of text)
+
+to called text: Text returns Expression
+    return Call(name: copy of text, first: named "x", second: named "y", rest: [named "z", named "w"])
+
+to first_of take call: Expression returns Expression
+    if call is Call, return call.first
+    return call
+
+to second_of take call: Expression returns Expression
+    if call is Call and call.second is not nothing, return call.second
+    return named "none"
+
+to name_of take call: Expression returns Text
+    if call is Call
+        if call.first is Name, return call.first.text
+    return "no name"
+
+to swap changing pair: Pair
+    left = give pair.left
+    pair.left = give pair.right
+    pair.right = give left
+
+print first_of (called "f")
+print second_of (called "g")
+print second_of (named "h")
+print name_of (called "i")
+
+pair = Pair(left: called "one", right: named "two")
+swap changing pair
+print pair
+for i in 1 to 3
+    taken = give pair.right
+    if i is 2
+        pair.right = Call(name: "again", first: give taken, second: nothing, rest: [])
+    else
+        pair.right = give taken
+print pair.right
+
+# Only a part of the inside is gone when it is filled again, or freed.
+other = called "part"
+if other is Call and other.first is Name
+    gone = give other.first.text
+    print gone
+    other.first = named "new"
+    print other.first
+last = called "last"
+if last is Call and last.first is Name
+    gone = give last.first.text
+    print gone
+
+# In a loop, and only on one of two paths.
+box = Pair(left: named "left", right: named "right")
+outer = called "outer"
+for i in 1 to 4
+    if outer is Call
+        if i % 2 is 0
+            box.left = give outer.first
+            outer.first = named "even {i}"
+        else if outer.second is not nothing
+            box.right = give outer.second
+            outer.second = nothing
+print box
+print outer
+if outer is Call and count of outer.rest > 5
+    box.left = give outer.first
+print "end"

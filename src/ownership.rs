@@ -147,6 +147,9 @@ pub struct Place {
 pub enum Step {
     Field(u32),
     Item,
+    /// The memory of a field that is apart, without what was in it. Only the
+    /// last step of something to free is one.
+    Memory,
 }
 
 impl Place {
@@ -330,7 +333,11 @@ impl<'a> Checker<'a> {
         for (field, info) in (0..).zip(self.types.fields(self.types.present(ty))) {
             let mut part = place.clone();
             part.steps.push(Step::Field(field));
-            self.add_full(part, info.ty, empty, full);
+            self.add_full(part.clone(), info.ty, empty, full);
+            if info.apart.is_some() {
+                part.steps.push(Step::Memory);
+                full.push(part);
+            }
         }
     }
 

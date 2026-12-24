@@ -1,0 +1,42 @@
+use json
+
+choice Shape
+    Dot
+    Group
+        name: Text
+        first: Shape
+        rest: List of Shape
+
+thing Person
+    name: Text
+    mother: Person or nothing
+
+person = Person(name: "Ann", mother: Person(name: "Bea", mother: nothing))
+page = json_of person
+print page
+again = Person(name: "", mother: nothing)
+read_json page into changing again otherwise fail
+print again is person
+read_json "{{\"mother\": {{\"mother\": {{\"name\": \"Cy\"}}}}}}" into changing again otherwise fail
+print again
+read_json "{{\"mother\": null}}" into changing again otherwise fail
+print again
+read_json "{{\"mother\": {{\"mother\": 3}}}}" into changing again otherwise
+    print problem
+print again
+
+shape = Group(name: "a", first: Group(name: "b", first: Dot, rest: []), rest: [Dot])
+page = json_of shape
+print page
+other = Dot
+read_json page into changing other otherwise fail
+print other is shape
+read_json "{{\"Group\": {{\"name\": \"c\", \"first\": {{\"Group\": {{\"name\": \"d\"}}}}}}}}" into changing other otherwise
+    print problem
+
+# What was read before a mistake doesn't stay.
+print other is shape
+list = [copy of other]
+read_json "[\"Dot\", {{\"Group\": {{\"name\": \"e\"}}}}]" into changing list otherwise
+    print problem
+print list

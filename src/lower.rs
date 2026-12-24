@@ -456,7 +456,9 @@ impl<'a> Lowering<'a> {
         for place in places {
             let mut slot = self.slot_of(place.local);
             let mut after = None;
-            for step in &place.steps {
+            let mut steps = place.steps.iter().peekable();
+            let mut is_free = false;
+            while let Some(step) = steps.next() {
                 let ownership::Step::Field(field) = step else {
                     unreachable!("an item is only freed with its list");
                 };
@@ -472,9 +474,17 @@ impl<'a> Lowering<'a> {
                     let condition = self.is_shape(slot, vec![shape]);
                     self.goes_on_if(condition, after);
                 }
+                if steps.peek() == Some(&&ownership::Step::Memory) {
+                    let (slot, _) = self.place_of_field(slot, *field);
+                    self.push(Instruction::FreeApart { slot });
+                    is_free = true;
+                    break;
+                }
                 slot = self.field(slot, *field);
             }
-            self.free(slot);
+            if !is_free {
+                self.free(slot);
+            }
             if let Some(after) = after {
                 self.end(End::Jump(after));
                 self.current = after;
@@ -1336,10 +1346,31 @@ impl<'a> Lowering<'a> {
     }
 
     fn field(&mut self, thing: Slot, field: u32) -> Slot {
-        let ty = self.types.fields(self.slots[thing.0 as usize].ty)[field as usize].ty;
+        self.found_field(thing, field, false)
+    }
+
+    /// Where the value of a field goes in a thing that is being made.
+    fn new_field(&mut self, thing: Slot, field: u32) -> Slot {
+        self.found_field(thing, field, true)
+    }
+
+    fn found_field(&mut self, thing: Slot, field: u32, is_new: bool) -> Slot {
+        let (from, apart) = self.place_of_field(thing, field);
+        let Some(ty) = apart else {
+            return from;
+        };
         let to = self.view(ty);
-        self.push(Instruction::Field { to, thing, field });
+        self.push(Instruction::Apart { to, from, is_new });
         to
+    }
+
+    /// What is in the thing itself for a field, and the type of its value if that
+    /// is apart.
+    fn place_of_field(&mut self, thing: Slot, field: u32) -> (Slot, Option<TypeId>) {
+        let info = &self.types.fields(self.slots[thing.0 as usize].ty)[field as usize];
+        let to = self.view(info.kept());
+        self.push(Instruction::Field { to, thing, field });
+        (to, info.apart.map(|_| info.ty))
     }
 
     fn item(
@@ -2123,7 +2154,7 @@ impl<'a> Lowering<'a> {
             }
             ExpressionKind::Thing(fields) => {
                 for (field, value) in fields {
-                    let slot = self.field(to, *field);
+                    let slot = self.new_field(to, *field);
                     self.build(slot, value);
                 }
             }
@@ -2161,7 +2192,7 @@ impl<'a> Lowering<'a> {
                 let shape = *shape;
                 self.push(Instruction::SetShape { choice: to, shape });
                 for (field, value) in fields {
-                    let slot = self.field(to, *field);
+                    let slot = self.new_field(to, *field);
                     self.build(slot, value);
                 }
             }

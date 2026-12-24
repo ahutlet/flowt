@@ -67,6 +67,11 @@ declare void @flowt_list_free(ptr nocapture, i64, ptr nocapture) nounwind
 declare i1 @flowt_list_equal(ptr nocapture, ptr nocapture, i64, ptr nocapture) nounwind
 declare void @flowt_list_show(ptr nocapture, ptr nocapture, i64, ptr nocapture) nounwind
 declare i1 @flowt_list_has(ptr nocapture, ptr nocapture, i64, ptr nocapture) nounwind
+declare void @flowt_apart_copy(ptr nocapture, ptr nocapture, i64, ptr nocapture) nounwind
+declare void @flowt_apart_free(ptr nocapture, i64, ptr nocapture) nounwind
+declare i1 @flowt_apart_equal(ptr nocapture, ptr nocapture, i64, ptr nocapture) nounwind
+declare void @flowt_apart_show(ptr nocapture, ptr nocapture, i64, ptr nocapture) nounwind
+declare i64 @flowt_apart_hash(ptr nocapture, i64, ptr nocapture) nounwind
 declare nonnull ptr @flowt_map_find(ptr nocapture, ptr nocapture, ptr nocapture) nounwind
 declare ptr @flowt_map_next(ptr nocapture, ptr nocapture, ptr nocapture) nounwind
 declare i1 @flowt_map_has(ptr nocapture, ptr nocapture, ptr nocapture) nounwind
@@ -366,7 +371,7 @@ fn type_name(types: &Types, ty: TypeId) -> String {
         Type::Decimal { bits: 32 } => "float".into(),
         Type::Decimal { .. } => "double".into(),
         Type::Bool => "i1".into(),
-        Type::Function | Type::Handle => "ptr".into(),
+        Type::Function | Type::Handle | Type::Apart(_) => "ptr".into(),
         Type::Text => "%Text".into(),
         Type::List(_) => "%List".into(),
         Type::Map(..) | Type::Set(_) => "%Map".into(),
@@ -399,7 +404,7 @@ fn extension(types: &Types, ty: TypeId) -> &'static str {
 fn write_type(ty: TypeId, types: &Types, out: &mut String) {
     let name = type_name(types, ty);
     let names = |fields: &[Field]| {
-        let names = fields.iter().map(|field| type_name(types, field.ty));
+        let names = fields.iter().map(|field| type_name(types, field.kept()));
         names.collect::<Vec<_>>().join(", ")
     };
     let fields = types.fields(ty);
@@ -415,7 +420,7 @@ fn write_type(ty: TypeId, types: &Types, out: &mut String) {
             continue;
         }
         let _ = writeln!(out, "{name}.{at} = type {{ {tag}, {} }}", names(fields));
-        let parts = fields.iter().map(|field| layout(types, field.ty));
+        let parts = fields.iter().map(|field| layout(types, field.kept()));
         room = room.max(laid_out(parts).0.div_ceil(8));
     }
     let _ = match room {
@@ -440,16 +445,19 @@ fn layout(types: &Types, ty: TypeId) -> (u64, u64) {
     match types.get(ty) {
         Type::Whole { bits, .. } | Type::Decimal { bits } => single(u64::from(bits / 8)),
         Type::Bool => single(1),
-        Type::Function | Type::Handle => single(8),
+        Type::Function | Type::Handle | Type::Apart(_) => single(8),
         Type::Text | Type::List(_) => (24, 8),
         Type::Map(..) | Type::Set(_) => (40, 8),
         Type::Maybe(inner) => laid_out([single(1), layout(types, inner)].into_iter()),
-        Type::Thing => laid_out(types.fields(ty).iter().map(|field| layout(types, field.ty))),
+        Type::Thing => {
+            let fields = types.fields(ty).iter();
+            laid_out(fields.map(|field| layout(types, field.kept())))
+        }
         Type::Choice if types.fields(ty).is_empty() => single(2),
         Type::Choice => {
             let sizes = types.shapes(ty).iter().map(|shape| {
                 let fields = types.fields(ty)[shape.fields_range()].iter();
-                laid_out(fields.map(|field| layout(types, field.ty))).0
+                laid_out(fields.map(|field| layout(types, field.kept()))).0
             });
             (8 + sizes.max().unwrap_or(0).next_multiple_of(8), 8)
         }
@@ -547,6 +555,11 @@ fn action(
             };
             let size = size(types, item);
             format!("call {result} @flowt_list_{name}({values}, {size}, ptr {for_items})")
+        }
+        Type::Apart(inner) => {
+            let does = helper(action, inner, helpers);
+            let size = size(types, inner);
+            format!("call {result} @flowt_apart_{name}({values}, {size}, ptr {does})")
         }
         Type::Map(..) | Type::Set(_) => {
             helpers.insert((Action::Hash, ty));
@@ -675,6 +688,10 @@ fn describe(ty: TypeId, types: &Types, helpers: &mut Helpers, out: &mut String) 
             detail = format!("i64 {bytes}");
             10
         }
+        Type::Apart(inner) => {
+            item = format!("ptr {}", also(Action::Describe, inner));
+            12
+        }
         _ => 11,
     };
     let is_made = matches!(what, 9 | 10);
@@ -696,7 +713,7 @@ fn describe(ty: TypeId, types: &Types, helpers: &mut Helpers, out: &mut String) 
             "%FieldDescription {{ {}, {}, ptr {} }}",
             named(&field.name),
             offset(&inside, place),
-            also(Action::Describe, field.ty)
+            also(Action::Describe, field.kept())
         ));
     }
     let mut shapes = Vec::new();
@@ -862,8 +879,11 @@ fn choice(
             let _ = writeln!(out, "different:\n  ret i1 false\nboth:");
         }
         Action::Hash => {
-            let _ = writeln!(out, "  %wide = zext {tag} %shape to i64");
-            let _ = writeln!(out, "  %first = call i64 @flowt_hash_whole(i64 %wide)");
+            let wide = if tag == "i64" { "%shape" } else { "%wide" };
+            if tag != "i64" {
+                let _ = writeln!(out, "  %wide = zext {tag} %shape to i64");
+            }
+            let _ = writeln!(out, "  %first = call i64 @flowt_hash_whole(i64 {wide})");
         }
         Action::Free | Action::Show | Action::Order | Action::Describe => {}
     }
@@ -940,7 +960,7 @@ fn parts(
     for at in range {
         let field = &types.fields(ty)[at as usize];
         let (name, place) = field_place(types, ty, at);
-        if what == Action::Free && types.copies_freely(field.ty) {
+        if what == Action::Free && types.copies_freely(field.kept()) {
             continue;
         }
         for side in ["a", "b"] {
@@ -952,10 +972,10 @@ fn parts(
                 "  %{side}{at} = getelementptr inbounds {name}, ptr %{side}, i32 0, i32 {place}"
             );
         }
-        let field_name = type_name(types, field.ty);
+        let field_name = type_name(types, field.kept());
         match what {
-            Action::Equal if types.is_single(field.ty) => {
-                let compare = comparison(types, Compare::Is, field.ty);
+            Action::Equal if types.is_single(field.kept()) => {
+                let compare = comparison(types, Compare::Is, field.kept());
                 let _ = writeln!(out, "  %left{at} = load {field_name}, ptr %a{at}");
                 let _ = writeln!(out, "  %right{at} = load {field_name}, ptr %b{at}");
                 let _ = writeln!(
@@ -963,7 +983,7 @@ fn parts(
                     "  %equal{at} = {compare} {field_name} %left{at}, %right{at}"
                 );
             }
-            Action::Copy if types.is_single(field.ty) => {
+            Action::Copy if types.is_single(field.kept()) => {
                 let _ = writeln!(out, "  %value{at} = load {field_name}, ptr %b{at}");
                 let _ = writeln!(out, "  store {field_name} %value{at}, ptr %a{at}");
             }
@@ -972,7 +992,7 @@ fn parts(
                     Action::Free | Action::Hash => format!("ptr %a{at}"),
                     _ => format!("ptr %a{at}, ptr %b{at}"),
                 };
-                let call = action(what, field.ty, &values, types, waiting);
+                let call = action(what, field.kept(), &values, types, waiting);
                 let _ = match what {
                     Action::Equal => writeln!(out, "  %equal{at} = {call}"),
                     Action::Hash => writeln!(
@@ -1189,7 +1209,7 @@ fn show_parts(
             "  %b{at} = getelementptr inbounds {name}, ptr %b, i32 0, i32 {place}"
         );
         let values = format!("ptr %a, ptr %b{at}");
-        let call = action(Action::Show, field.ty, &values, types, helpers);
+        let call = action(Action::Show, field.kept(), &values, types, helpers);
         let _ = writeln!(out, "  {call}");
     }
     if has_fields {
@@ -1708,6 +1728,26 @@ impl Writer<'_> {
                 self.ty(self.slot_type(*maybe)),
                 maybe.0
             ),
+            Instruction::Apart { to, from, is_new } => {
+                let to = to.0;
+                if *is_new {
+                    let size = size(self.types, self.slot_type(Slot(to)));
+                    line!(
+                        self,
+                        "  %s{to} = call ptr @flowt_list_memory(i64 1, {size})"
+                    );
+                    line!(self, "  store ptr %s{to}, ptr %s{}{HEADER}", from.0);
+                } else {
+                    line!(self, "  %s{to} = load ptr, ptr %s{}{HEADER}", from.0);
+                }
+            }
+            Instruction::FreeApart { slot } => {
+                line!(
+                    self,
+                    "  call void @flowt_apart_free(ptr %s{}, i64 0, ptr null)",
+                    slot.0
+                );
+            }
             Instruction::StopWith { stop, reason } => {
                 // It comes last, so it needs no block of its own.
                 let id = stop.0;

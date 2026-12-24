@@ -37,6 +37,7 @@ typedef struct {
 } List;
 
 /* What the compiler writes for items that are more than plain numbers. */
+typedef int64_t HashItem(const void *item);
 typedef void CopyItem(void *to, const void *from);
 typedef void FreeItem(void *item);
 typedef bool EqualItems(const void *a, const void *b);
@@ -1021,6 +1022,34 @@ void flowt_list_show(Text *text, const List *list, int64_t size, ShowItem *show_
     flowt_text_add_letters(text, "]", 1);
 }
 
+/* A field that is in memory of its own, because its thing would be inside itself.
+ * Going from one to the next can go on for as long as with lists. */
+
+void flowt_apart_copy(void **to, void *const *from, int64_t size, CopyItem *copy_item) {
+    check_depth();
+    void *copy = flowt_list_memory(1, size);
+    copy_item(copy, *from);
+    *to = copy;
+}
+
+bool flowt_apart_equal(void *const *a, void *const *b, int64_t size, EqualItems *equal_items) {
+    (void)size;
+    check_depth();
+    return equal_items(*a, *b);
+}
+
+void flowt_apart_show(Text *text, void *const *from, int64_t size, ShowItem *show_item) {
+    (void)size;
+    check_depth();
+    show_item(text, *from);
+}
+
+int64_t flowt_apart_hash(void *const *from, int64_t size, HashItem *hash_item) {
+    (void)size;
+    check_depth();
+    return hash_item(*from);
+}
+
 /* Moves the items after a gap up by one. The item that was there has already
  * been moved out or freed. */
 void flowt_list_close(List *list, void *gap, int64_t size) {
@@ -1055,7 +1084,6 @@ typedef struct {
     uint32_t *table; /* twice as many places as there is room for entries */
 } Map;
 
-typedef int64_t HashItem(const void *item);
 
 /* What is in a map, written by the compiler. A set has no values. The functions
  * that copy and free are missing for plain memory. */
@@ -1274,12 +1302,8 @@ const char *flowt_map_next(const Map *map, int64_t *at, const MapKind *kind) {
     return NULL;
 }
 
-/* Makes room for one more entry. The ones that were taken out go away here. */
-static void grow_map(Map *map, const MapKind *kind) {
-    int64_t room = map->room;
-    if (map->count >= room / 2) {
-        room = room == 0 ? 8 : room * 2;
-    }
+/* Puts the entries into new memory. The ones that were taken out go away. */
+static void move_map(Map *map, int64_t room, const MapKind *kind) {
     Map grown = {.count = map->count, .room = room, .table = new_table(room)};
     grown.entries = list_memory(NULL, room, kind->entry_size);
     int64_t mask = room * 2 - 1;
@@ -1297,6 +1321,15 @@ static void grow_map(Map *map, const MapKind *kind) {
     release(map->entries);
     release(map->table);
     *map = grown;
+}
+
+/* Makes room for one more entry. */
+static void grow_map(Map *map, const MapKind *kind) {
+    int64_t room = map->room;
+    if (map->count >= room / 2) {
+        room = room == 0 ? 8 : room * 2;
+    }
+    move_map(map, room, kind);
 }
 
 static void copy_item(void *to, const void *from, int64_t size, CopyItem *copy) {
@@ -1339,6 +1372,14 @@ void flowt_map_remove(Map *map, const void *key, const MapKind *kind) {
     memset(entry, 0, sizeof(int64_t));
     free_entry(entry, kind);
     map->count--;
+    /* A loop goes past all that were taken out, so there can't be too many. */
+    if (map->used >= 64 && map->count < map->used / 4) {
+        int64_t room = 8;
+        while (room < map->count * 2) {
+            room *= 2;
+        }
+        move_map(map, room, kind);
+    }
 }
 
 /* Moves the value in. It begins with whether it is there. */
@@ -1490,6 +1531,15 @@ void flowt_list_free(List *list, int64_t size, FreeItem *free_item) {
         return;
     }
     free_inside(&(Waiting){.list = *list, .size = size, .free_item = free_item});
+}
+
+/* There is nothing at this place if reading a value for it failed. */
+void flowt_apart_free(void **from, int64_t size, FreeItem *free_item) {
+    if (*from == NULL) {
+        return;
+    }
+    List one = {.items = *from, .count = 1, .room = 1};
+    flowt_list_free(&one, size, free_item);
 }
 
 void flowt_map_free(Map *map, const MapKind *kind) {

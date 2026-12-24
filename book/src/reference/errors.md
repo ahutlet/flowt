@@ -444,7 +444,7 @@ Fix: put this in a function, or use "constant" for a value that never changes.
 
 ### E0140
 
-Files that use each other in a circle.
+A file that uses itself.
 
 ### E0141
 
@@ -922,8 +922,8 @@ A thing that contains itself.
 E0240 thing_contains_itself.flowt line 8
         barn: Barn
               ^^^^
-This puts Barn inside itself through Farm, which would never end.
-Fix: use a list, which can be empty: "barn: List of Barn".
+A Barn always needs another Barn inside through Farm, so making one would never end.
+Fix: say that it may be missing: "barn: Barn or nothing".
 ```
 
 ### E0241

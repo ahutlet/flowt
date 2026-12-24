@@ -1,0 +1,12 @@
+{"name": "Ann", "mother": {"name": "Bea", "mother": null}}
+true
+Person(name: "Ann", mother: Person(name: "Bea", mother: Person(name: "Cy", mother: nothing)))
+Person(name: "Ann", mother: nothing)
+mother.mother is a number, and not a thing with fields.
+Person(name: "Ann", mother: nothing)
+{"Group": {"name": "a", "first": {"Group": {"name": "b", "first": "Dot", "rest": []}}, "rest": ["Dot"]}}
+true
+Group.first.Group.first is missing.
+true
+[1].Group.first is missing.
+[Group(name: "a", first: Group(name: "b", first: Dot, rest: []), rest: [Dot])]

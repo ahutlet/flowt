@@ -1,0 +1,35 @@
+# A map that lost most of its keys is as fast and as small as a new one, and
+# still in order.
+names: Map of Int to Text = []
+for i in 1 to 200000
+    names[i] = "{i}"
+for i in 1 to 199990
+    names[i] = nothing
+steps = 0
+for round in 1 to 20000
+    for number, name in names
+        steps = steps + number % 2
+print steps
+print names
+names[5] = "again"
+names[199995] = nothing
+names[199995] = "last"
+print names
+print names[199993] otherwise "none"
+print names[3] otherwise "none"
+
+# Like a queue: the first one goes out, and a new one comes in.
+waiting: Map of Text to Int = []
+for i in 1 to 10
+    waiting["w{i}"] = i
+sum = 0
+for i in 11 to 100000
+    first = ""
+    for name, number in waiting
+        first = copy of name
+        sum = sum + number
+        break
+    waiting[first] = nothing
+    waiting["w{i}"] = i
+print sum
+print count of waiting

@@ -109,7 +109,7 @@ codes! {
     E0138,
     /// A file that another one uses, and that does things by itself.
     E0139,
-    /// Files that use each other in a circle.
+    /// A file that uses itself.
     E0140,
     /// Leaving a parallel loop.
     E0141,

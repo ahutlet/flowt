@@ -1,0 +1,12 @@
+Name(text: "x")
+Name(text: "y")
+Name(text: "none")
+x
+Pair(left: Name(text: "two"), right: Call(name: "one", first: Name(text: "x"), second: Name(text: "y"), rest: [Name(text: "z"), Name(text: "w")]))
+Call(name: "again", first: Call(name: "one", first: Name(text: "x"), second: Name(text: "y"), rest: [Name(text: "z"), Name(text: "w")]), second: nothing, rest: [])
+x
+Name(text: "new")
+x
+Pair(left: Name(text: "even 2"), right: Name(text: "y"))
+Call(name: "outer", first: Name(text: "even 4"), second: nothing, rest: [Name(text: "z"), Name(text: "w")])
+end

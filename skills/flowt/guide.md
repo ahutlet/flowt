@@ -58,6 +58,8 @@ match command
     Quit, break
 ```
 
+A field can have the type it is part of, for trees: `left: Tree or nothing`, or in a shape of `choice Tree`.
+
 **Tests.** After the functions, for `flowt test file.flowt`. They see functions and constants:
 
 ```

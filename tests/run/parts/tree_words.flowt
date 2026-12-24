@@ -1,0 +1,23 @@
+use text
+use "tree_shapes.flowt"
+
+public thing Sentence
+    tree: Tree
+    author: Text
+
+public constant twice_deepest = deepest * 2
+
+public to letters_in word: Text returns Int
+    return length of word
+
+public to show_tree tree: Tree returns Text
+    match tree
+        Leaf, return copy of tree.word
+        Branch, return "({show_tree tree.left} {show_tree tree.right})"
+
+# The other file has one with this name too, which isn't public either.
+to note number: Int returns Text
+    return "words {number}, and {shape_note (number + 1)}"
+
+public to word_note number: Int returns Text
+    return note number

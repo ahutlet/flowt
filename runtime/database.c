@@ -433,9 +433,15 @@ static bool read_column(Json *json, sqlite3_stmt *query, int column, char *value
         }
         if (!*(const bool *)value) {
             memset(value, 0, (size_t)is->size);
+            *(bool *)value = true;
+            return read_column(json, query, column, value + is->detail, is->item, step) &&
+                   gone(value, is);
         }
-        *(bool *)value = true;
         return read_column(json, query, column, value + is->detail, is->item, step);
+    case IS_APART: {
+        bool is_new;
+        return read_column(json, query, column, apart(value, is, &is_new), is->item, step);
+    }
     case IS_BOOL: {
         int64_t number = is_number ? sqlite3_column_int64(query, column) : 2;
         if (kind != SQL_WHOLE || number < 0 || number > 1) {
@@ -550,7 +556,7 @@ static bool read_row(Json *json, sqlite3_stmt *query, char *value, const Descrip
                 if (read_column(json, query, column, value + field->at, field->is, &inner)) {
                     return true;
                 }
-            } else if (is_new && field->is->what != IS_MAYBE) {
+            } else if (is_new && !can_miss(value + field->at, field->is)) {
                 return unfit(json, &inner, "has no column.");
             }
         }
@@ -601,7 +607,8 @@ static bool read_all_rows(sqlite3 *file, sqlite3_stmt *query, char *value, const
             JsonStep step = {.position = list->count};
             list->count++;
             if (read_row(&json, query, item, is->item, true, &step)) {
-                return true;
+                list->count--;
+                return gone(item, is->item);
             }
         }
         return status != SQL_DONE && refuse_sql(reason, file);
@@ -622,7 +629,8 @@ static bool read_all_rows(sqlite3 *file, sqlite3_stmt *query, char *value, const
             memset(value, 0, (size_t)is->size);
         }
         *(bool *)value = true;
-        return read_row(&json, query, value + is->detail, is->item, is_new, NULL);
+        return read_row(&json, query, value + is->detail, is->item, is_new, NULL) &&
+               (!is_new || gone(value, is));
     }
     return read_row(&json, query, value, is, false, NULL);
 }

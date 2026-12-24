@@ -709,6 +709,8 @@ impl Machine<'_> {
             | Instruction::Negate { .. }
             | Instruction::Root { .. }
             | Instruction::Field { .. }
+            | Instruction::Apart { .. }
+            | Instruction::FreeApart { .. }
             | Instruction::IsShape { .. }
             | Instruction::MapMake { .. }
             | Instruction::FunctionValue { .. }

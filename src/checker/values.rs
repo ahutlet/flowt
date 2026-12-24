@@ -547,7 +547,8 @@ impl<'a> Checker<'a> {
     ) -> Expression {
         let item = self.types.item(list.ty).unwrap_or(Types::UNKNOWN);
         let position = self.present(position);
-        if !self.types.is_whole(position.ty) && position.ty != Types::UNKNOWN {
+        let is_known = position.ty != Types::UNKNOWN && list.ty != Types::UNKNOWN;
+        if !self.types.is_whole(position.ty) && is_known {
             self.error(Diagnostic::new(
                 Code::E0237,
                 position.span,

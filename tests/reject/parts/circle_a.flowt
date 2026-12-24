@@ -1,0 +1,2 @@
+use "circle_b.flowt"
+public constant high = low + 1

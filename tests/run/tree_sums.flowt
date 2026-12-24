@@ -1,0 +1,54 @@
+# A choice can have itself in its fields, and so can a thing where it may be
+# missing.
+choice Sum
+    Number
+        value: Float
+    Plus
+        left: Sum
+        right: Sum
+    Negative
+        inner: Sum
+
+to value_of sum: Sum returns Float
+    match sum
+        Number, return sum.value
+        Plus, return (value_of sum.left) + (value_of sum.right)
+        Negative, return 0 - (value_of sum.inner)
+
+to doubled take sum: Sum returns Sum
+    match sum
+        Number, return Number(value: sum.value * 2)
+        Plus
+            left = doubled give sum.left
+            right = doubled give sum.right
+            return Plus(left: give left, right: give right)
+        Negative
+            inner = doubled give sum.inner
+            return Negative(inner: give inner)
+
+two = Number(value: 2.0)
+sum = Plus(left: copy of two, right: Negative(inner: Number(value: 0.5)))
+print sum
+print value_of sum
+other = copy of sum
+print other is sum
+if other is Plus, other.left = Number(value: 7.0)
+print other is sum
+print other
+if other is Plus and other.right is Negative
+    other.right.inner = give two
+print other
+larger = doubled give other
+print larger
+print value_of larger
+
+two_more = copy of sum
+many = [copy of sum, copy of larger, give two_more]
+print count of many
+print sum is in many
+print position_of sum in many
+
+to position_of wanted: Sum in list: List of Sum returns Int
+    for i, one in list
+        if one is wanted, return i
+    return 0 - 1

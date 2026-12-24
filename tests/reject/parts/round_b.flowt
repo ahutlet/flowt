@@ -1,3 +1,0 @@
-use "round_a.flowt"
-public to b returns Int
-    return 1

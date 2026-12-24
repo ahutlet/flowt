@@ -1,0 +1,8 @@
+use "parts/tree_words.flowt"
+use "parts/tree_shapes.flowt"
+
+sentence = Sentence(tree: Branch(left: Leaf(word: "hay"), right: Branch(left: Leaf(word: "is"), right: Leaf(word: "dry"))), author: "Ann")
+print show_tree sentence.tree
+print size_of sentence.tree
+print word_note 1
+print deepest + twice_deepest

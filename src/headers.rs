@@ -238,23 +238,21 @@ pub struct Uses {
     pub span: Option<Span>,
 }
 
-/// The headers of every file of a program and of the library. The files are
-/// read one after the other, each one after those that it uses. Where the
-/// definitions are is about the file that was read last.
+/// The headers of every file of a program and of the library. Every file is read
+/// by itself first, because files can use each other. Then each of them gets
+/// what the others make public.
 #[derive(Default)]
 pub struct Headers {
     headers: Vec<Rc<Header>>,
     defined: Vec<usize>,
     pub things: Vec<Thing>,
     scopes: HashMap<FileId, Scope>,
-    /// The file that was read last.
-    file: FileId,
     /// By the token each definition starts with.
-    definitions: HashMap<usize, Definition>,
+    definitions: HashMap<(FileId, usize), Definition>,
     /// The token each thing's definition starts with.
-    thing_starts: HashSet<usize>,
+    thing_starts: HashSet<(FileId, usize)>,
     /// The same for blocks with functions in C.
-    foreign_starts: HashSet<usize>,
+    foreign_starts: HashSet<(FileId, usize)>,
     /// The libraries and files with these functions, and which file says so.
     pub libraries: Vec<Name>,
 }
@@ -264,8 +262,8 @@ impl Headers {
         &self.scopes[&file]
     }
 
-    fn scope_here(&mut self) -> &mut Scope {
-        self.scopes.entry(self.file).or_default()
+    fn scope_of(&mut self, file: FileId) -> &mut Scope {
+        self.scopes.entry(file).or_default()
     }
 
     /// The files that this one uses.
@@ -315,12 +313,12 @@ impl Headers {
         Some(error.fix(format!("use one of its shapes: {}.", shapes.join(", "))))
     }
 
-    pub fn is_foreign_at(&self, token: usize) -> bool {
-        self.foreign_starts.contains(&token)
+    pub fn is_foreign_at(&self, file: FileId, token: usize) -> bool {
+        self.foreign_starts.contains(&(file, token))
     }
 
-    pub fn is_thing_at(&self, token: usize) -> bool {
-        self.thing_starts.contains(&token)
+    pub fn is_thing_at(&self, file: FileId, token: usize) -> bool {
+        self.thing_starts.contains(&(file, token))
     }
 
     /// The function that a file calls by this name.
@@ -341,8 +339,8 @@ impl Headers {
         self.defined.len() as u32
     }
 
-    pub fn definition_at(&self, token: usize) -> Option<Definition> {
-        self.definitions.get(&token).copied()
+    pub fn definition_at(&self, file: FileId, token: usize) -> Option<Definition> {
+        self.definitions.get(&(file, token)).copied()
     }
 
     /// Where a function with this name is, if a file that this one uses has it
@@ -400,39 +398,34 @@ impl Headers {
         error.fix(format!("write \"{own}\"."))
     }
 
-    fn add(&mut self, header: Header) {
+    fn add(&mut self, header: Header, file: FileId) {
         let at = self.headers.len();
-        self.scope_here().functions.insert(header.name.clone(), at);
+        self.scope_of(file)
+            .functions
+            .insert(header.name.clone(), at);
         self.headers.push(Rc::new(header));
     }
 
-    /// Reads the headers in one more file, which can use what is public in the
-    /// files that it `uses`.
-    pub fn read(
-        &mut self,
-        file: FileId,
-        tokens: &[Token],
-        uses: Vec<Uses>,
-        sources: &Sources,
-    ) -> Vec<Diagnostic> {
+    /// Reads the headers in one more file. It can't see any other file yet.
+    pub fn read(&mut self, file: FileId, tokens: &[Token], sources: &Sources) -> Vec<Diagnostic> {
         if self.headers.is_empty() {
             self.headers = built_in().into_iter().map(Rc::new).collect();
         }
-        self.file = file;
-        self.definitions.clear();
-        self.thing_starts.clear();
-        self.foreign_starts.clear();
-        let first = self.headers.len();
         let mut reader = Reader {
             tokens,
             at: 0,
+            file,
             is_foreign: false,
             sources,
             errors: Vec::new(),
         };
-        self.scopes.insert(file, Scope::default());
-        self.bring_in(&uses, sources, &mut reader.errors);
-        self.scope_here().uses = uses;
+        let mut scope = Scope::default();
+        for (at, header) in self.headers.iter().enumerate() {
+            if header.span.is_none() {
+                scope.functions.insert(header.name.clone(), at);
+            }
+        }
+        self.scopes.insert(file, scope);
 
         let mut depth = 0;
         let mut line_start = true;
@@ -471,16 +464,22 @@ impl Headers {
                 reader.at += 1;
             }
         }
-        let mut errors = reader.errors;
-        self.check_parameters(first, &mut errors);
-        errors
+        reader.errors
     }
 
-    /// Finds the names that a file gets from the files that it uses. Two of them
-    /// can't both have one.
-    fn bring_in(&mut self, uses: &[Uses], sources: &Sources, errors: &mut Vec<Diagnostic>) {
+    /// Finds the names that a file gets from the files that it `uses`, once all
+    /// of them are read. Two of them can't both have one, and the file itself
+    /// can't have it again.
+    pub fn bring_in(
+        &mut self,
+        file: FileId,
+        uses: Vec<Uses>,
+        sources: &Sources,
+    ) -> Vec<Diagnostic> {
+        let mut errors = Vec::new();
+        let own = self.scopes.remove(&file).unwrap_or_default();
         let mut scope = Scope::default();
-        let mut clash = |code: Code, first: Span, at: &Uses, what: &str| {
+        let clash = |code: Code, first: Span, at: &Uses, what: &str| {
             let span = at.span.expect("only one file is used without saying so");
             let message = format!(
                 "{} and {} both have {what}, so it isn't clear which one is meant.",
@@ -488,14 +487,9 @@ impl Headers {
                 sources.file(at.file).path
             );
             let error = Diagnostic::new(code, span, message);
-            errors.push(error.fix("rename one of them, or use only one of the files."));
+            error.fix("rename one of them, or use only one of the files.")
         };
-        for (at, header) in self.headers.iter().enumerate() {
-            if header.span.is_none() {
-                scope.functions.insert(header.name.clone(), at);
-            }
-        }
-        for used in uses {
+        for used in &uses {
             for (at, header) in self.headers.iter().enumerate() {
                 let is_there = |span: Span| header.is_public && span.file == used.file;
                 if !header.span.is_some_and(is_there) {
@@ -505,8 +499,17 @@ impl Headers {
                 let first = scope.functions.get(name).map(|&at| &self.headers[at]);
                 if let Some(first) = first.and_then(|first| first.span) {
                     let what = format!("a function called {name}");
-                    clash(Code::E0220, first, used, &what);
+                    errors.push(clash(Code::E0220, first, used, &what));
                     continue;
+                }
+                if let Some(span) = (own.functions.get(name)).and_then(|&at| self.headers[at].span)
+                {
+                    let message = format!(
+                        "{} already has a function called {name}.",
+                        brought_in_by(used.file, sources)
+                    );
+                    let error = Diagnostic::new(Code::E0220, span, message);
+                    errors.push(error.fix("give this one another name."));
                 }
                 scope.functions.insert(name.clone(), at);
             }
@@ -524,8 +527,25 @@ impl Headers {
                     let first = places.iter().find_map(|names| names.get(&name.text));
                     let first = &self.things[*first.expect("just found")];
                     let what = format!("a type or a shape called {}", name.text);
-                    clash(Code::E0231, first.name.span, used, &what);
+                    errors.push(clash(Code::E0231, first.name.span, used, &what));
                     continue;
+                }
+                for name in taken {
+                    let Some(span) = self.own_type(&own, &name.text) else {
+                        continue;
+                    };
+                    let kind = match (name.span == thing.name.span, thing.shapes.is_empty()) {
+                        (true, true) => "a thing",
+                        (true, false) => "a choice",
+                        (false, _) => "a shape",
+                    };
+                    let message = format!(
+                        "{} already has {kind} called {}.",
+                        brought_in_by(used.file, sources),
+                        name.text
+                    );
+                    let error = Diagnostic::new(Code::E0231, span, message);
+                    errors.push(error.fix("give this one another name."));
                 }
                 scope.things.insert(thing.name.text.clone(), at);
                 scope
@@ -533,17 +553,41 @@ impl Headers {
                     .extend(shapes.map(|shape| (shape.text.clone(), at)));
             }
         }
-        *self.scope_here() = scope;
+        // Names of its own that clash are errors already.
+        for (names, own) in [
+            (&mut scope.functions, own.functions),
+            (&mut scope.things, own.things),
+            (&mut scope.shapes, own.shapes),
+        ] {
+            for (name, at) in own {
+                names.entry(name).or_insert(at);
+            }
+        }
+        scope.uses = uses;
+        self.scopes.insert(file, scope);
+        self.check_parameters(file, &mut errors);
+        errors
+    }
+
+    /// Where a file has a thing, a choice or a shape with this name.
+    fn own_type(&self, own: &Scope, name: &str) -> Option<Span> {
+        if let Some(&at) = own.things.get(name) {
+            return Some(self.things[at].name.span);
+        }
+        let shapes = &self.things[*own.shapes.get(name)?].shapes;
+        let shape = shapes.iter().find(|shape| shape.name.text == name)?;
+        Some(shape.name.span)
     }
 
     /// Parameters can't take the name of a function that keeps its name, and
     /// that is only known once every header is read.
-    fn check_parameters(&self, first: usize, errors: &mut Vec<Diagnostic>) {
-        for header in &self.headers[first..] {
+    fn check_parameters(&self, file: FileId, errors: &mut Vec<Diagnostic>) {
+        let is_own = |header: &&Rc<Header>| header.span.is_some_and(|span| span.file == file);
+        for header in self.headers.iter().filter(is_own) {
             for parameter in &header.parameters {
                 let is_function = (parameter.written_type.as_ref())
                     .is_some_and(|ty| matches!(ty.kind, TypeNameKind::Function(_)));
-                let taken = (self.get(&parameter.name, self.file))
+                let taken = (self.get(&parameter.name, file))
                     .is_some_and(|header| header.owns_name() || is_function);
                 if let Some(span) = parameter.span.filter(|_| taken) {
                     errors.push(name_taken(&parameter.name, span));
@@ -577,6 +621,7 @@ pub fn uses(tokens: &[Token], sources: &Sources) -> (Vec<Use>, Vec<Diagnostic>) 
     let mut reader = Reader {
         tokens,
         at: 0,
+        file: tokens[0].span.file,
         is_foreign: false,
         sources,
         errors: Vec::new(),
@@ -608,6 +653,15 @@ pub fn not_public(
     Diagnostic::new(code, span, message).fix(format!(
         "write \"public {word} {name}\" on line {line} of that file."
     ))
+}
+
+/// How a file says that it uses this one.
+fn brought_in_by(used: FileId, sources: &Sources) -> String {
+    let file = sources.file(used);
+    match file.is_library {
+        true => format!("\"use {}\"", file.path),
+        false => format!("{}, which this file uses,", file.path),
+    }
 }
 
 /// The error for a `use` of the same file or part again.
@@ -671,6 +725,7 @@ struct Reported;
 struct Reader<'a> {
     tokens: &'a [Token],
     at: usize,
+    file: FileId,
     /// Under `foreign`.
     is_foreign: bool,
     sources: &'a Sources,
@@ -755,7 +810,7 @@ impl<'a> Reader<'a> {
 
     /// `foreign "SDL3"`, and the functions under it.
     fn foreign(&mut self, start: usize, headers: &mut Headers) {
-        headers.foreign_starts.insert(start);
+        headers.foreign_starts.insert((self.file, start));
         self.at += 1;
         let _ = self.foreign_library(headers);
         self.skip_to_line_end();
@@ -915,10 +970,6 @@ impl<'a> Reader<'a> {
             let existing = headers.get(&name, span.file).map(|existing| existing.span);
             if let Some(first) = existing {
                 let message = match first {
-                    Some(first) if first.file != span.file => format!(
-                        "{} already has a function called {name}.",
-                        self.brought_in_by(first)
-                    ),
                     Some(first) => format!(
                         "There is already a function called {name}, on line {}.",
                         self.sources.line(first)
@@ -939,19 +990,10 @@ impl<'a> Reader<'a> {
                     definition.function = Some(id);
                     headers.defined.push(headers.headers.len());
                 }
-                headers.add(header);
+                headers.add(header, self.file);
             }
         }
-        headers.definitions.insert(start, definition);
-    }
-
-    /// How this file says that it uses the one with this place in it.
-    fn brought_in_by(&self, span: Span) -> String {
-        let file = self.sources.file(span.file);
-        match file.is_library {
-            true => format!("\"use {}\"", file.path),
-            false => format!("{}, which this file uses,", file.path),
-        }
+        headers.definitions.insert((self.file, start), definition);
     }
 
     fn skip_to_line_end(&mut self) {
@@ -962,7 +1004,7 @@ impl<'a> Reader<'a> {
 
     /// `thing Reading` and the lines under it.
     fn thing(&mut self, start: usize, headers: &mut Headers) {
-        headers.thing_starts.insert(start);
+        headers.thing_starts.insert((self.file, start));
         let is_public = self.at > start;
         let name = self.thing_name(Word::Thing);
         self.skip_to_line_end();
@@ -997,7 +1039,7 @@ impl<'a> Reader<'a> {
         if self.check_type_name(&thing.name, headers, "a thing") {
             let at = headers.things.len();
             let name = thing.name.text.clone();
-            headers.scope_here().things.insert(name, at);
+            headers.scope_of(self.file).things.insert(name, at);
             headers.things.push(thing);
         }
     }
@@ -1020,10 +1062,6 @@ impl<'a> Reader<'a> {
             (&thing.name, what)
         });
         let message = match thing.or(shape) {
-            Some((first, kind)) if first.span.file != span.file => format!(
-                "{} already has {kind} called {text}.",
-                self.brought_in_by(first.span)
-            ),
             Some((first, kind)) => format!(
                 "There is already {kind} called {text}, on line {}.",
                 self.sources.line(first.span)
@@ -1041,7 +1079,7 @@ impl<'a> Reader<'a> {
     /// `choice Payment`, its shapes under it, and their fields under them.
     fn choice(&mut self, start: usize, headers: &mut Headers) {
         const FORM: &str = "write each shape on its own line under it, like \"Cash\", and the fields of a shape under that.";
-        headers.thing_starts.insert(start);
+        headers.thing_starts.insert((self.file, start));
         let is_public = self.at > start;
         let name = self.thing_name(Word::Choice).ok();
         let has_name = name.is_some();
@@ -1111,7 +1149,7 @@ impl<'a> Reader<'a> {
         }
         if self.check_type_name(&choice.name, headers, "a choice") {
             let at = headers.things.len();
-            let scope = headers.scope_here();
+            let scope = headers.scope_of(self.file);
             scope.things.insert(choice.name.text.clone(), at);
             for shape in &choice.shapes {
                 scope.shapes.insert(shape.name.text.clone(), at);

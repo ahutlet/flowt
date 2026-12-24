@@ -6,7 +6,8 @@ use super::*;
 
 /// Something that every function can see.
 pub(super) struct Constant<'a> {
-    value: &'a ast::Expression,
+    /// Missing if there is a mistake in it.
+    value: Option<&'a ast::Expression>,
     ty: TypeId,
     span: Span,
     /// Where it is kept, if it is more than one number or a `Bool`. Those are
@@ -438,7 +439,8 @@ impl<'a> Checker<'a> {
                 Fixed::Constant(&constant.name),
                 &mut unknown,
             );
-            let value = match unknown.is_empty() {
+            let is_known = unknown.is_empty();
+            let value = match is_known {
                 true => self.expression_for(&constant.value, written),
                 false => self.unknown(constant.value.span),
             };
@@ -475,7 +477,7 @@ impl<'a> Checker<'a> {
                 }
             };
             let info = Constant {
-                value: &constant.value,
+                value: is_known.then_some(&constant.value),
                 ty,
                 span: *span,
                 place,
@@ -565,6 +567,10 @@ impl<'a> Checker<'a> {
                         )));
                         return;
                     }
+                    (None, _) if self.is_constant_elsewhere(name, value.span.file) => (
+                        format!("{name} is worked out after the constants in this file, because the two files use each other."),
+                        "write its value here, or move it to this file.".to_string(),
+                    ),
                     (None, Fixed::Constant(_)) => (
                         format!("{name} isn't a constant, and a constant can only use others."),
                         format!("write \"constant {name} = ...\" above this line, if it never changes."),
@@ -590,6 +596,15 @@ impl<'a> Checker<'a> {
         };
         let code = if is_usual { Code::E0274 } else { Code::E0264 };
         errors.push(Diagnostic::new(code, value.span, message).fix(fix));
+    }
+
+    /// Whether a file that this one uses will have a public constant with this
+    /// name.
+    fn is_constant_elsewhere(&self, name: &str, file: FileId) -> bool {
+        let mut public = self.all_constants.iter().filter(|other| other.is_public);
+        public.any(|other| {
+            other.name.text == name && self.headers.is_used(other.name.span.file, file)
+        })
     }
 
     /// The constant with this name, for code in this place: one in the same
@@ -639,7 +654,10 @@ impl<'a> Checker<'a> {
         let (value, ty, place) = (constant.value, constant.ty, constant.place);
         let Some(place) = place else {
             let errors = self.errors.len();
-            let value = self.expression_for(value, Some(ty));
+            let value = match value {
+                Some(value) => self.expression_for(value, Some(ty)),
+                None => self.unknown(span),
+            };
             self.errors.truncate(errors);
             return Some(Expression { span, ..value });
         };

@@ -41,6 +41,9 @@ pub enum Type {
     Choice,
     /// This type `or nothing`.
     Maybe(TypeId),
+    /// A value of this type in memory of its own. Only a field is kept like
+    /// this, where a thing would be inside itself. Programs never see it.
+    Apart(TypeId),
     /// A type that can be anything, while a function for any type is checked by
     /// itself. Programs that run have none.
     Any {
@@ -62,6 +65,15 @@ pub enum Type {
 pub struct Field {
     pub name: String,
     pub ty: TypeId,
+    /// The type of the place that leads to its value, if that is apart.
+    pub apart: Option<TypeId>,
+}
+
+impl Field {
+    /// The type of what is in the thing itself.
+    pub fn kept(&self) -> TypeId {
+        self.apart.unwrap_or(self.ty)
+    }
 }
 
 /// How a function is called, and what it gives back.
@@ -109,6 +121,8 @@ pub struct Types {
     lists: HashMap<TypeId, TypeId>,
     /// By the type of what may be missing.
     maybes: HashMap<TypeId, TypeId>,
+    /// By the type of what is apart.
+    aparts: HashMap<TypeId, TypeId>,
     /// By the types of their keys and values.
     maps: HashMap<(TypeId, TypeId), TypeId>,
     sets: HashMap<TypeId, TypeId>,
@@ -160,6 +174,7 @@ impl Types {
             by_name: HashMap::new(),
             lists: HashMap::new(),
             maybes: HashMap::new(),
+            aparts: HashMap::new(),
             maps: HashMap::new(),
             sets: HashMap::new(),
             made: HashMap::new(),
@@ -256,9 +271,10 @@ impl Types {
         })
     }
 
-    /// The things inside this one must have their fields already.
+    /// The things inside this one must have their fields already, unless they are
+    /// apart.
     pub fn set_fields(&mut self, thing: TypeId, fields: Vec<Field>) {
-        let owns = fields.iter().any(|field| !self.copies_freely(field.ty));
+        let owns = (fields.iter()).any(|field| !self.copies_freely(field.kept()));
         let entry = &mut self.entries[thing.0 as usize];
         entry.owns = owns;
         entry.fields = fields;
@@ -423,6 +439,18 @@ impl Types {
         maybe
     }
 
+    /// This type in memory of its own.
+    pub fn apart_of(&mut self, inner: TypeId) -> TypeId {
+        if let Some(known) = self.aparts.get(&inner) {
+            return *known;
+        }
+        let name = self.name(inner).to_string();
+        let apart = self.add_named(&name, Type::Apart(inner));
+        self.entries[apart.0 as usize].owns = true;
+        self.aparts.insert(inner, apart);
+        apart
+    }
+
     /// The same, once every type is known.
     pub fn known_maybe(&self, inner: TypeId) -> TypeId {
         match self.get(inner) {
@@ -497,10 +525,14 @@ impl Types {
 
     /// What a value is called in a sentence about all values like it.
     pub fn kind_of(&self, ty: TypeId) -> &'static str {
-        match self.get(self.present(ty)) {
+        let ty = self.present(ty);
+        let holds_itself = self.fields(ty).iter().any(|field| field.apart.is_some());
+        match self.get(ty) {
             Type::List(_) => "lists",
             Type::Map(..) => "maps",
             Type::Set(_) => "sets",
+            Type::Thing if holds_itself => "things that hold others like them",
+            Type::Choice if holds_itself => "choices that hold others like them",
             Type::Thing => "things that hold text or lists",
             Type::Choice => "choices that hold text or lists",
             Type::Any { .. } => "values of any type",

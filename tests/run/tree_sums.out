@@ -1,0 +1,11 @@
+Plus(left: Number(value: 2.0), right: Negative(inner: Number(value: 0.5)))
+1.5
+true
+false
+Plus(left: Number(value: 7.0), right: Negative(inner: Number(value: 0.5)))
+Plus(left: Number(value: 7.0), right: Negative(inner: Number(value: 2.0)))
+Plus(left: Number(value: 14.0), right: Negative(inner: Number(value: 4.0)))
+10.0
+3
+true
+0

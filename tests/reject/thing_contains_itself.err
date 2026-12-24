@@ -1,10 +1,10 @@
 E0240 tests/reject/thing_contains_itself.flowt line 4
         mother: Animal
                 ^^^^^^
-This puts Animal inside itself, which would never end.
-Fix: use a list, which can be empty: "mother: List of Animal".
+An Animal always needs another Animal inside, so making one would never end.
+Fix: say that it may be missing: "mother: Animal or nothing".
 E0240 tests/reject/thing_contains_itself.flowt line 8
         barn: Barn
               ^^^^
-This puts Barn inside itself through Farm, which would never end.
-Fix: use a list, which can be empty: "barn: List of Barn".
+A Barn always needs another Barn inside through Farm, so making one would never end.
+Fix: say that it may be missing: "barn: Barn or nothing".

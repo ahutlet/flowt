@@ -1,0 +1,4 @@
+use "circle_a.flowt"
+public constant low = high - 1
+public to note number: Int returns Text
+    return "b {number}"

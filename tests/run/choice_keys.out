@@ -1,0 +1,5 @@
+[Field(number: 3, name: "east"): 2, Home: 5, Field(number: 3, name: "west"): 7]
+2
+2
+true
+[Small, Large]

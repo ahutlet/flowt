@@ -1,0 +1,7 @@
+# Example from section 10.
+thing Person
+    name: Text
+    mother: Person or nothing = nothing
+
+ann = Person(name: "Ann", mother: Person(name: "Bea"))
+if ann.mother is not nothing, print ann.mother.name

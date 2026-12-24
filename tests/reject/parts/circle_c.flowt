@@ -1,0 +1,4 @@
+public to note number: Int returns Text
+    return "c {number}"
+public thing Barn
+    name: Text

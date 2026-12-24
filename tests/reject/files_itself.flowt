@@ -1,0 +1,4 @@
+# error: E0140 line 3
+# The path leads back to this file.
+use "../reject/files_itself.flowt"
+print 1

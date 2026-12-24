@@ -256,6 +256,17 @@ pub enum Instruction {
         to: Slot,
         maybe: Slot,
     },
+    /// Finds a value that is in memory of its own. A new one gets that memory
+    /// first.
+    Apart {
+        to: Slot,
+        from: Slot,
+        is_new: bool,
+    },
+    /// Frees only that memory, because the value itself is gone.
+    FreeApart {
+        slot: Slot,
+    },
     /// Whether a choice has one of these shapes.
     IsShape {
         to: Value,
@@ -574,8 +585,10 @@ impl Instruction {
             | Instruction::MapMake { to: slot }
             | Instruction::TextLetters { to: slot, .. }
             | Instruction::ListMake { to: slot, .. }
-            | Instruction::Free { slot } => act(Name::Place(slot)),
+            | Instruction::Free { slot }
+            | Instruction::FreeApart { slot } => act(Name::Place(slot)),
             Instruction::Inside { to, maybe: from }
+            | Instruction::Apart { to, from, .. }
             | Instruction::Field {
                 to, thing: from, ..
             } => {

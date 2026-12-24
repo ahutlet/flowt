@@ -1,0 +1,14 @@
+# Example from section 19.
+choice Sum
+    Number
+        value: Float
+    Plus
+        left: Sum
+        right: Sum
+
+to value_of sum: Sum returns Float
+    match sum
+        Number, return sum.value
+        Plus, return (value_of sum.left) + (value_of sum.right)
+
+print value_of Plus(left: Number(value: 1.0), right: Number(value: 2.5))     # 3.5

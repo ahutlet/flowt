@@ -1,14 +1,21 @@
-# error: E0240 line 6
-# error: E0240 line 13
+# error: E0240 line 7
+# error: E0240 line 20
+# Every shape needs another one inside, so making one would never end. Where one
+# shape doesn't, or something may be missing, it can end.
+choice Endless
+    One
+        inner: Endless
+    Two
+        list: List of Endless
+        inner: Endless
 choice Tree
     Leaf
     Branch
         left: Tree
-        right: List of Tree
 choice A
-    One
+    First
         b: B
 choice B
-    Two
-        a: A or nothing
+    Second
+        a: A
 print 1

@@ -1,0 +1,14 @@
+# error: E0302 line 11
+choice Sum
+    Number
+        value: Float
+    Plus
+        left: Sum
+        right: Sum
+
+to show sum: Sum
+    if sum is Plus
+        left = sum.left
+        print left
+
+show Number(value: 1.0)

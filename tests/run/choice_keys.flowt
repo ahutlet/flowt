@@ -1,0 +1,23 @@
+# Choices with fields and without them as keys of a map and in a set.
+choice Place
+    Home
+    Field
+        number: Int
+        name: Text
+
+choice Kind
+    Small
+    Large
+
+visits: Map of Place to Int = []
+visits[Field(number: 3, name: "east")] = 1
+visits[Home] = 5
+visits[Field(number: 3, name: "east")] = 2
+visits[Field(number: 3, name: "west")] = 7
+print visits
+print visits[Field(number: 3, name: "east")] otherwise 0
+seen: Set of Place = [Home, Home, Field(number: 1, name: "a")]
+print count of seen
+print Field(number: 1, name: "a") is in seen
+kinds: Set of Kind = [Small, Large, Small]
+print kinds

@@ -1,0 +1,9 @@
+2
+3
+Block(statement: Print(value: Block(statement: Print(value: Whole(number: 1)), result: Whole(number: 1))), result: Whole(number: 1))
+4
+2
+Tree(item: 3, left: nothing, right: Tree(item: 4, left: nothing, right: nothing))
+small
+large
+?

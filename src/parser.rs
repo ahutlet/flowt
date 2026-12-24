@@ -462,7 +462,7 @@ impl<'a> Parser<'a> {
                     _ => word,
                 };
                 // The header pass has read it, and explained any mistakes.
-                let result = match self.headers.is_thing_at(self.at) {
+                let result = match self.headers.is_thing_at(self.file, self.at) {
                     true => {
                         self.usual_values();
                         return Ok(None);
@@ -518,7 +518,7 @@ impl<'a> Parser<'a> {
             }
             TokenKind::Word(Word::Foreign) if !self.next_is_store() => {
                 // The header pass has read it, and explained any mistakes.
-                let result = match self.headers.is_foreign_at(self.at) {
+                let result = match self.headers.is_foreign_at(self.file, self.at) {
                     true => Ok(None),
                     false => self.error(
                         Diagnostic::new(
@@ -568,7 +568,7 @@ impl<'a> Parser<'a> {
 
     fn function(&mut self) -> Result<()> {
         let start = self.span();
-        let Some(definition) = self.headers.definition_at(self.at) else {
+        let Some(definition) = self.headers.definition_at(self.file, self.at) else {
             let result = self.error(
                 Diagnostic::new(
                     Code::E0123,

@@ -1,0 +1,11 @@
+# error: E0220 line 7
+# error: E0231 line 9
+# This file and the other one use each other, and both have these names.
+use "parts/circle_c.flowt"
+
+# The other one has it first.
+public to note number: Int returns Text
+    return "here {number}"
+public thing Barn
+    size: Int
+print note 1

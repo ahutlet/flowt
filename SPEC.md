@@ -1,4 +1,4 @@
-# Flowt language spec, v0.26
+# Flowt language spec, v0.27
 
 Files end in `.flowt`.
 
@@ -341,9 +341,20 @@ print Booking(name: "Ola", people: 2)
 - It is worked out again for each thing, so two of them never share a list. Its names mean what they mean in the file of the thing, and not where the thing is made.
 - A thing whose fields all have one is made with `Settings()`. The fields of a shape (section 19) can have usual values too.
 - Reading JSON or a database doesn't use them. There a missing field stays an error, because it may be a mistake in what was read.
-- A thing can't directly contain itself. A list of itself is fine.
+- A thing can contain another one of its own type where that one may be missing, or in a list:
+
+```flowt
+thing Person
+    name: Text
+    mother: Person or nothing = nothing
+
+ann = Person(name: "Ann", mother: Person(name: "Bea"))
+if ann.mother is not nothing, print ann.mother.name
+```
+
+- One that always needs another one inside could never be made, so that is an error. It has one owner like any other field: `rest = give chain.next` takes it out.
 - `list[i] = value` stores into a list the same way `reading.temp = 22.0` stores into a thing. They combine: `farm.barns[2].name = "North"`.
-- A thing can hold up to 16 KB directly. What its lists and texts hold doesn't count.
+- A thing can hold up to 16 KB directly. What its lists and texts hold doesn't count, and neither does another thing of its own type.
 - How a thing is laid out in memory is not promised.
 
 ## 11. Memory
@@ -732,7 +743,23 @@ payments = [Cash(amount: 5.0), Card(amount: 12.5, last_digits: "4021"), Unpaid]
 - A value is made the way a thing is made: `Cash(amount: 5.0)`. A shape without fields is just its name: `Unpaid`. The type of all of them is `Payment`.
 - Shapes, things and choices all have different names.
 - Two choices can be compared with `is`, like things.
-- A choice can't directly contain itself. A list of itself is fine.
+- A choice can contain itself, as long as one of its shapes doesn't need another one inside. That is how trees are written:
+
+```flowt
+choice Sum
+    Number
+        value: Float
+    Plus
+        left: Sum
+        right: Sum
+
+to value_of sum: Sum returns Float
+    match sum
+        Number, return sum.value
+        Plus, return (value_of sum.left) + (value_of sum.right)
+
+print value_of Plus(left: Number(value: 1.0), right: Number(value: 2.5))     # 3.5
+```
 
 **Which shape it is.** `payment is Cash` asks for the shape. It works like `is nothing`: after the check, the compiler knows the shape, and only then the fields of that shape can be used:
 
@@ -944,7 +971,8 @@ print area of Box(width: 2.0, height: 3.0)
 - What a file uses isn't passed on. Each file says itself what it needs.
 - A public function, thing or constant can't need a type that isn't public.
 - Only the program that is run does things. The files that it uses hold definitions.
-- Two files that one file uses can't both have the same public name, and files can't use each other in a circle. Both are errors.
+- Two files can use each other, so the parts of a large program can be split up in any way. Their constants are worked out one file after the other, so those can't need each other in a circle.
+- Two files that one file uses can't both have the same public name. That is an error.
 
 **Libraries.** `use chess` looks for a library of one's own if Flowt has none with that name: `libraries/chess/chess.flowt` or `libraries/chess.flowt`, next to the program that is run. There is nothing to install. A library is a folder that is copied there, and the program works as long as that folder does.
 

@@ -68,6 +68,7 @@ pub fn check<'a>(
         in_c: HashMap::new(),
         plain_things: HashMap::new(),
         making: HashMap::new(),
+        never_ends: HashSet::new(),
         making_depth: 0,
         reading_things: false,
         frame: Frame::default(),
@@ -244,6 +245,8 @@ struct Checker<'a> {
     any_things: HashMap<usize, TypeId>,
     /// The things and choices whose fields were worked out.
     making: HashMap<TypeId, things::Making>,
+    /// Things that always need another one inside, which is reported once.
+    never_ends: HashSet<TypeId>,
     making_depth: usize,
     /// Not all things have their fields yet.
     reading_things: bool,
