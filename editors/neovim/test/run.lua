@@ -94,6 +94,11 @@ vim.cmd("syntax off | syntax on")
 local function colour(letters)
   at(letters)
   local place = vim.api.nvim_win_get_cursor(0)
+  -- From line to line, as on a screen. Asked for a line far down at once, a busy computer
+  -- sometimes has no answer.
+  for number = 1, place[1] - 1 do
+    vim.fn.synID(number, 1, true)
+  end
   local id = vim.fn.synID(place[1], place[2] + 1, true)
   return vim.fn.synIDattr(id, "name")
 end
