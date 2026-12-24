@@ -1,0 +1,14 @@
+thing Account
+    owner: Text
+    balance: Float = 0.0
+
+to deposit of account: Account with amount: Float returns nothing or fails
+    if amount <= 0, fail "Amount must be positive"
+    print "Adding {amount} for {account.owner}"
+
+accounts = [Account(owner: "Ann"), Account(owner: "Bo", balance: 5.0)]
+total = 7.0
+print ("Total: {total with 2 decimals}")
+print "{total} {count of accounts}"
+while true
+    break

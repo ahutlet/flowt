@@ -227,13 +227,26 @@ to check_says_fails at span: Span with world: World in changing checker: Checker
     name = copy of world.headers.list[function.header].name
     fix = "write \"returns nothing or fails\" at its end, or the type of what it returns in place of \"nothing\"."
     result = checker.instances[function.instance].result
+    # What "flowt fix" can add to the end of that line.
+    says = " returns nothing or fails"
+    if world.headers.list[function.header].written_result is not nothing
+        says = " or fails"
     if result is not nothing
         inner = inside_of result in checker.types
         if inner is not nothing
+            says = ""
             fix = "write \"returns {name_of_type inner in checker.types} or fails\" there, or \"return nothing\" here."
         else if result is not nothing_type and result is not unknown_type
             fix = "write \"returns {name_of_type result in checker.types} or fails\" at its end."
-    add_error Report(code: "E0251", span: span, message: "{name} can fail here, and its first line doesn't say so.", fix: give fix) in changing checker
+            if says is not " or fails"
+                says = " returns {name_of_type result in checker.types} or fails"
+    edits: List of Edit = []
+    place = world.headers.list[function.header].span
+    if place is not nothing and says is not ""
+        end = end_of_line place in world.sources
+        if end is not nothing
+            add WriteEdit(span: end, words: copy of says) to changing edits
+    add_error Report(code: "E0251", span: span, message: "{name} can fail here, and its first line doesn't say so.", fix: give fix, edits: give edits) in changing checker
 
 # The error for a call that can fail in a line that doesn't deal with it.
 public to not_handled name: Text at span: Span in changing checker: Checker

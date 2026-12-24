@@ -258,6 +258,9 @@ to read_statement with after_comma_if: Bool in changing reader: Reader returns L
         skip_block in changing reader
         note Report(code: "E0103", span: first, message: "This line is indented, but the line above it doesn't start a block.", fix: "line it up with the line above.") in changing reader
         fail "reported"
+    if word is "from" and not stores
+        explain_import from start in changing reader
+        fail "reported"
     if name is "test" and starts_test reader
         read_test in changing reader otherwise fail
         return []
@@ -562,6 +565,40 @@ to unknown_function name: Text at span: Span in reader: Reader returns Report
         return Report(code: "E0218", span: span, message: "{name} is a value, and nothing here says how to call it.", fix: "if it has a function, write its type where it gets its value: \"{name}: (function of Int returns Int)\".")
     return unknown_name name at span in reader.headers with reader.sources
 
+# "from random import choice"
+to explain_import from start: Span in changing reader: Reader
+    here = reader.place
+    part = name_at (here + 1) in reader
+    edits: List of Edit = []
+    fix = "write \"use\" and a part of the library, such as \"use json\", or \"use\" and the name of a file."
+    last = here
+    while not (is_line_end_at (last + 1) in reader)
+        last = last + 1
+    whole = join of start to (span_at last in reader)
+    if has_part part in reader.sources
+        fix = "write \"use {part}\"."
+        add WriteEdit(span: whole, words: "use {part}") to changing edits
+    else if part is in ["dataclasses", "typing", "enum", "abc"]
+        # What they bring is a part of the language here.
+        fix = "leave out this line."
+        add WriteEdit(span: whole, words: "") to changing edits
+    note Report(code: "E0111", span: start, message: "Flowt has no \"from\" and \"import\".", fix: give fix, edits: give edits) in changing reader
+
+# "raise ValueError("Too large")", as "fail "Too large"".
+to fail_edits from start: Span in reader: Reader returns List of Edit
+    place = reader.place + 1
+    if (name_at place in reader) is "new", place = place + 1
+    if (type_at place in reader) is not "" and (symbol_at (place + 1) in reader) is "("
+        given = given_at (place + 1) in reader with false
+        if given is nothing, return []
+        if count of given.parts is not 1, return []
+        if not (starts given.parts[0] with "\""), return []
+        whole = Span(file: start.file, start: start.start, end: given.end)
+        return [WriteEdit(span: whole, words: "fail {given.parts[0]}")]
+    if reader.tokens[place].kind is Quoted
+        return [WriteEdit(span: start, words: "fail")]
+    return []
+
 # Only some of these words can't mean anything else.
 to thing_edits name: Text at start: Span returns List of Edit
     if name is in ["class", "struct", "record"]
@@ -620,7 +657,7 @@ to read_other_name name: Text in changing reader: Reader returns StatementKind o
         skip_definition in changing reader
         fail "reported"
     if name is in ["raise", "throw"] and not next_ends
-        note Report(code: "E0111", span: start, message: "Flowt has no \"{name}\".", fix: "write \"fail\" and then the reason, as text.") in changing reader
+        note Report(code: "E0111", span: start, message: "Flowt has no \"{name}\".", fix: "write \"fail\" and then the reason, as text.", edits: fail_edits from start in reader) in changing reader
         fail "reported"
     if name is in ["def", "function", "func", "fn", "fun", "sub"] and next_name is not ""
         note Report(code: "E0122", span: start, message: "Functions start with \"to\", not \"{name}\".", fix: "write it like \"to area of width by height\".", edits: [WriteEdit(span: start, words: "to")]) in changing reader
@@ -858,6 +895,21 @@ to read_comma_action in changing reader: Reader returns Block or fails
 
 to read_for with is_parallel: Bool in changing reader: Reader returns StatementKind or fails
     start = advance in changing reader
+    if is_symbol "(" in reader
+        # "for (const hen of hens)"
+        open = span_here reader
+        given = given_at reader.place in reader with false
+        edits: List of Edit = []
+        fix = "write it like \"for hen in hens\" or \"for i in 1 to 10\"."
+        if given is not nothing
+            if count of given.parts is 1
+                words = walking_words given.parts[0]
+                if words is not nothing
+                    fix = "write \"for {words}\"."
+                    whole = Span(file: open.file, start: open.start, end: given.end)
+                    add WriteEdit(span: whole, words: copy of words) to changing edits
+        note Report(code: "E0111", span: open, message: "A loop needs no ( ) around what it goes through.", fix: give fix, edits: give edits) in changing reader
+        fail "reported"
     name = read_name about "the loop's value" in changing reader otherwise fail
     position: Named or nothing = nothing
     has_comma = eat_symbol "," in changing reader
@@ -1754,11 +1806,17 @@ to explain_brackets about name: Text in changing reader: Reader
 
 # "(1 + 2)"
 to read_in_brackets in changing reader: Reader returns Expression or fails
+    open_at = reader.place
     start = advance in changing reader
     inner = read_expression in changing reader otherwise fail
     if not (is_symbol ")" in reader)
         if closes_later reader
-            note (left_over about "what is in the ( )" in reader) in changing reader
+            report = left_over about "what is in the ( )" in reader
+            shows = open_at > 0 and (word_at (open_at - 1) in reader) is "print"
+            if shows and is_symbol "," in reader
+                edit = print_words at open_at in reader
+                if edit is not nothing, report.edits = [give edit]
+            note give report in changing reader
         else
             note (never_closed start with ")" in reader) in changing reader
         fail "reported"
@@ -1874,7 +1932,10 @@ to read_comma from open: Span to close: Text in changing reader: Reader returns 
             before = span_before reader
             note (unknown_function (source_of before in reader.sources) at before in reader) in changing reader
         else
-            note Report(code: "E0111", span: span, message: "A comma or {close} should come here, not {source_of span in reader.sources}.") in changing reader
+            fix: Text or nothing = nothing
+            if is_word "for" in reader
+                fix = "store an empty list first, and add to it in a \"for\" loop."
+            note Report(code: "E0111", span: span, message: "A comma or {close} should come here, not {source_of span in reader.sources}.", fix: give fix) in changing reader
         fail "reported"
     ended = is_symbol close in reader
     if ended and line_of span in reader.sources is line_of (span_here reader) in reader.sources

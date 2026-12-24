@@ -4,6 +4,7 @@
 
 use text
 use "errors.flowt"
+use "habits.flowt"
 use "source.flowt"
 
 public choice Kind
@@ -170,7 +171,9 @@ to explain code: Text from start: Int to end: Int with message: Text by fix: Tex
     fail "reported"
 
 to explain_tab from start: Int to end: Int in changing lexer: Lexer returns nothing or fails
-    explain "E0102" from start to end with "This line is indented with a tab. Flowt indents with spaces." by "use 4 spaces for each level." in changing lexer otherwise fail
+    explain "E0102" from start to end with "This line is indented with a tab. Flowt indents with spaces." by "use 4 spaces for each level." in changing lexer otherwise
+        add_indentation to changing lexer
+        fail "reported"
 
 # Something that "flowt fix" can write for the last mistake.
 to add_edit take edit: Edit to changing lexer: Lexer
@@ -212,11 +215,60 @@ to read_indentation from start: Int in changing lexer: Lexer returns nothing or 
         s = "s"
         if width is 1, s = ""
         below = width // 4 * 4
-        explain "E0103" from start to end with "This line is indented by {width} space{s}, but each level is exactly 4." by "use {below} or {below + 4} spaces." in changing lexer otherwise fail
+        explain "E0103" from start to end with "This line is indented by {width} space{s}, but each level is exactly 4." by "use {below} or {below + 4} spaces." in changing lexer otherwise
+            add_indentation to changing lexer
+            fail "reported"
     if width // 4 > lexer.level + 1
         spaces = lexer.level * 4 + 4
         explain "E0103" from start to end with "This line is indented more than one level deeper than the line above it." by "use {spaces} spaces." in changing lexer otherwise fail
     go_to_level (width // 4) in changing lexer
+
+# Lets "flowt fix" write the whole program with 4 spaces for each level.
+to add_indentation to changing lexer: Lexer
+    # Once is enough, also if every line is like this.
+    if count of lexer.mistakes > 1, return
+    page = reindented lexer.letters
+    if page is nothing, return
+    whole = Span(file: lexer.file, start: 0, end: count of lexer.letters)
+    add_edit WriteEdit(span: whole, words: give page) to changing lexer
+
+# With 4 spaces for each level, if it has a tab or another number of spaces for each now.
+to reindented letters: List of Text returns Text or nothing
+    lines = lines of (joined from letters with "")
+    unit = 0
+    has_tabs = false
+    for line in lines
+        if (trimmed of line) is "", continue
+        tabs = 0
+        spaces = 0
+        for letter in line
+            if letter is "\t" and spaces is 0
+                tabs = tabs + 1
+            else if letter is " "
+                spaces = spaces + 1
+            else
+                break
+        if tabs > 0 and spaces > 0, return nothing
+        if tabs > 0, has_tabs = true
+        if spaces > 0 and (unit is 0 or spaces < unit), unit = spaces
+    if has_tabs and unit > 0, return nothing
+    if not has_tabs and (unit is 0 or unit is 4), return nothing
+    out: List of Text = []
+    for line in lines
+        first = 0
+        for letter in line
+            if letter is not " " and letter is not "\t", break
+            first = first + 1
+        level = first
+        if not has_tabs
+            if first % unit is not 0 and (trimmed of line) is not ""
+                return nothing
+            level = first // unit
+        add "{repeated "    " by level}{rest of line from first}" to changing out
+    page = joined from out with "\n"
+    size = count of letters
+    if size > 0 and letters[size - 1] is "\n", page = "{page}\n"
+    return page
 
 to go_to_level level: Int in changing lexer: Lexer
     while lexer.level < level
@@ -350,6 +402,15 @@ to read_token in changing lexer: Lexer returns nothing or fails
         pieces = read_text in changing lexer otherwise fail
         push Quoted(pieces: give pieces) from start to changing lexer
         return
+    for equal in ["===", "!=="]
+        if is_here equal in lexer
+            lexer.position = start + 3
+            words = "is"
+            if equal is "!==", words = "is not"
+            explain "E0101" from start to lexer.position with "Flowt doesn't use {equal} here." by "write \"{words}\" to compare." in changing lexer otherwise
+                span = Span(file: lexer.file, start: start, end: start + 3)
+                add_edit WriteEdit(span: span, words: give words) to changing lexer
+                fail "reported"
     for update in updates
         if is_here update in lexer
             explain_update update in changing lexer otherwise fail
@@ -381,6 +442,14 @@ to read_token in changing lexer: Lexer returns nothing or fails
             fail "reported"
     if c is "?"
         explain "E0101" from start to lexer.position with message by "choose with \"if\": store the usual value first, and the other one under the \"if\"." in changing lexer otherwise fail
+    if c is "@" and count of lexer.tokens is lexer.line_first
+        skip_line in changing lexer
+        name = source from start to lexer.position in lexer
+        explain "E0101" from start to (start + 1) with message by "leave out this line." in changing lexer otherwise
+            if starts name with "@dataclass" or name is in ["@staticmethod", "@override", "@Override"]
+                span = Span(file: lexer.file, start: start, end: lexer.position)
+                add_edit WriteEdit(span: span, words: "") to changing lexer
+            fail "reported"
     if c is "^"
         explain "E0101" from start to lexer.position with message by "multiply the number by itself, like \"x * x\"." in changing lexer otherwise fail
     report "E0101" from start to lexer.position with message in changing lexer otherwise fail
@@ -438,6 +507,7 @@ to explain_symbol i: Int in changing lexer: Lexer returns nothing or fails
     lexer.position = start + (length of symbol)
     end = lexer.position
     fix = copy of symbol_fixes[i]
+    from_here = start
     words: Text or nothing = nothing
     if symbol is "&&" or symbol is "||"
         words = "and"
@@ -451,7 +521,25 @@ to explain_symbol i: Int in changing lexer: Lexer returns nothing or fails
         next = end
         while next < count of lexer.letters and is_space lexer.letters[next]
             next = next + 1
-        if is_line_end at next in lexer, words = ""
+        if is_line_end at next in lexer
+            words = ""
+        else
+            loop = counting_loop at start in lexer
+            if loop is not nothing
+                from_here = loop.span.start
+                end = loop.span.end
+                words = copy of loop.words
+                fix = "write \"for {loop.words}\"."
+    else if symbol is "`"
+        close = end
+        while not (is_line_end at close in lexer)
+            if lexer.letters[close] is "`", break
+            close = close + 1
+        if not (is_line_end at close in lexer)
+            text = template_text (source from end to close in lexer)
+            if text is not nothing
+                words = give text
+                end = close + 1
     else if symbol is "'"
         text = quoted_from start in lexer
         if text is not nothing
@@ -463,7 +551,6 @@ to explain_symbol i: Int in changing lexer: Lexer returns nothing or fails
         if value is not nothing
             end = start + (length of value)
             words = give value
-    from_here = start
     if (symbol is "{{" or symbol is "}}") and words is nothing
         place = block_brace symbol at start in lexer
         if place is not nothing
@@ -476,6 +563,44 @@ to explain_symbol i: Int in changing lexer: Lexer returns nothing or fails
             span = Span(file: lexer.file, start: from_here, end: end)
             add_edit WriteEdit(span: span, words: copy of words) to changing lexer
         fail "reported"
+
+# "(let i = 0; i < size; i++)" after "for", and what it is in Flowt.
+thing CountingLoop
+    span: Span
+    words: Text
+
+to counting_loop at place: Int in lexer: Lexer returns CountingLoop or nothing
+    start = place
+    while start > 0
+        if lexer.letters[start - 1] is "\n", break
+        start = start - 1
+    open = start
+    while open < place and lexer.letters[open] is " "
+        open = open + 1
+    if (source from open to (smallest of [open + 4, place]) in lexer) is not "for "
+        return nothing
+    open = open + 4
+    # Go has no brackets there.
+    close = open
+    depth = 0
+    has_brackets = lexer.letters[open] is "("
+    while not (is_line_end at close in lexer)
+        c = copy of lexer.letters[close]
+        if c is "(", depth = depth + 1
+        if c is ")", depth = depth - 1
+        if (has_brackets and depth is 0) or (not has_brackets and c is "{{")
+            break
+        close = close + 1
+    if is_line_end at close in lexer, return nothing
+    inside = source from open to close in lexer
+    end = close
+    if has_brackets
+        inside = source from (open + 1) to close in lexer
+        end = close + 1
+    words = counting_words inside
+    if words is nothing, return nothing
+    if not has_brackets, words = "{words} "
+    return CountingLoop(span: Span(file: lexer.file, start: open, end: end), words: copy of words)
 
 # What goes with a brace around a block: the spaces before one that ends a line, and the whole
 # line of one that is alone on it.
@@ -630,7 +755,16 @@ to read_number in changing lexer: Lexer returns nothing or fails
         if fix is nothing
             report "E0105" from start to lexer.position with message in changing lexer otherwise fail
             return
-        explain "E0105" from start to lexer.position with message by fix in changing lexer otherwise fail
+        explain "E0105" from start to lexer.position with message by fix in changing lexer otherwise
+            # "{{price:.2f}}"
+            is_format = starts written with "." and ends written with "f" and start > 0
+            if is_format and lexer.letters[start - 1] is ":"
+                places = part of written from 1 to (length of written - 2)
+                unit = "decimals"
+                if places is "1", unit = "decimal"
+                span = Span(file: lexer.file, start: start - 1, end: start + (length of written))
+                add_edit WriteEdit(span: span, words: " with {places} {unit}") to changing lexer
+            fail "reported"
 
 # How to write a rejected number, if it is clear what was meant.
 to number_fix written: Text returns Text or nothing

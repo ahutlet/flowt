@@ -1,0 +1,18 @@
+from dataclasses import dataclass
+
+@dataclass
+class Account:
+	owner: str
+	balance: float = 0.0
+
+def deposit(account: Account, amount: float):
+	if amount <= 0:
+		raise ValueError("Amount must be positive")
+	print("Adding", amount, "for", account.owner)
+
+accounts = [Account("Ann"), Account("Bo", 5.0)]
+total = 7.0
+print(f"Total: {total:.2f}")
+print(total, len(accounts))
+while True:
+	break

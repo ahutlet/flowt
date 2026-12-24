@@ -1,0 +1,22 @@
+# A shop
+use text
+
+prices = ["milk": 2.5, "bread": 3.0]
+cart = ["milk", "bread", "milk", "jam"]
+
+to total of items with prices
+    sum = 0.0
+    for item in items
+        if (prices[item] is nothing)
+            print "No price for {item}"
+            continue
+        sum = sum + prices[item]
+    return sum
+
+for i in 0 to count of cart - 1
+    print uppercase of cart[i]
+print "Total: {total of cart with prices}"
+if (("jam" is in cart) and count of cart > 3)
+    print "sweet"
+else if (count of cart is 0)
+    print "empty"

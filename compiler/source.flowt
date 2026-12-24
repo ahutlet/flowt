@@ -162,6 +162,19 @@ public to letters_near span: Span in sources: Sources returns Nearby
         before = before - 1
     return Nearby(before: give last, word: give word, after: give next)
 
+# The end of the line of this place, if it has no comment.
+public to end_of_line place: Span in sources: Sources returns Span or nothing
+    end = place.end
+    size = count of sources.files[place.file].letters
+    while end < size
+        if sources.files[place.file].letters[end] is "\n", break
+        if sources.files[place.file].letters[end] is "#", return nothing
+        end = end + 1
+    while end > place.end
+        if sources.files[place.file].letters[end - 1] is not " ", break
+        end = end - 1
+    return Span(file: place.file, start: end, end: end)
+
 # The spaces that the line of this place starts with.
 public to indentation_at place: Span in sources: Sources returns Text
     start = place.start

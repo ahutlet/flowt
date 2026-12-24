@@ -110,7 +110,12 @@ public to is_line_end_here reader: Reader returns Bool
     return is_line_end_at reader.place in reader
 
 public to next_is_store reader: Reader returns Bool
-    return is_next_symbol "=" in reader or is_next_symbol ":" in reader
+    if is_next_symbol "=" in reader, return true
+    # "try:" starts a block in other languages.
+    after = reader.place + 2
+    if after < count of reader.tokens
+        if reader.tokens[after].kind is NewLine, return false
+    return is_next_symbol ":" in reader
 
 public to span_here reader: Reader returns Span
     return reader.tokens[reader.place].span

@@ -31,6 +31,9 @@ public to given_at open: Int in reader: Reader with angles: Bool returns Given o
             depth = depth + 1
         if symbol is in [")", "]"] or (angles and symbol is ">" and not (is_arrow place in reader))
             depth = depth - 1
+        # "key = by_size" and "x for x in list" have no place in a call.
+        is_odd = symbol is "=" or (word_at place in reader) is "for"
+        if depth is 1 and is_odd, return nothing
         ends_part = depth is 0 or (depth is 1 and symbol is ",")
         if ends_part
             words = trimmed of (source_of Span(file: span.file, start: start, end: span.start) in reader.sources)
@@ -61,6 +64,89 @@ to single words: Text returns Text
 to as_text words: Text returns Text or nothing
     if "\"" is in words or "{{" is in words, return nothing
     return "\"{{{words}}}\""
+
+# What "print(a, b)" shows, as one text. The values have a space between them.
+to together parts: List of Text returns Text or nothing
+    page: List of Text = []
+    for part in parts
+        letters = letters of part
+        last = count of letters - 1
+        marks = 0
+        for letter in letters
+            if letter is "\"", marks = marks + 1
+        if marks is 2 and letters[0] is "\"" and letters[last] is "\""
+            add (part of part from 1 to (last - 1)) to changing page
+        else if marks is 0 and "{{" is not in part
+            add "{{{part}}}" to changing page
+        else
+            return nothing
+    return "\"{joined from page with " "}\""
+
+# "print(a, b)", from its bracket on.
+public to print_words at open: Int in reader: Reader returns Edit or nothing
+    given = given_at open in reader with false
+    if given is nothing, return nothing
+    words = together given.parts
+    if words is nothing, return nothing
+    first = span_at open in reader
+    return WriteEdit(span: Span(file: first.file, start: first.start, end: given.end), words: " {words}")
+
+# Without a word such as "let" before a name.
+to bare_name words: Text returns Text
+    left = trimmed of words
+    for word in ["const ", "let ", "var ", "int ", "auto ", "final ", "mut "]
+        if starts left with word
+            left = trimmed of (rest of left from (length of word))
+    return left
+
+# "let i = 0; i < size; i++", as "i in 0 to size - 1".
+public to counting_words inside: Text returns Text or nothing
+    parts = parts of inside by ";"
+    if count of parts is not 3, return nothing
+    stored = parts of (bare_name parts[0]) by "="
+    if count of stored is not 2, return nothing
+    name = trimmed of (replace ":" with "" in stored[0])
+    step = replace " " with "" in parts[2]
+    if not (step is in ["{name}++", "++{name}", "{name}+=1", "{name}={name}+1"])
+        return nothing
+    until = trimmed of parts[1]
+    if starts until with "{name} <= "
+        return "{name} in {trimmed of stored[1]} to {rest of until from (length of name + 4)}"
+    if not (starts until with "{name} < "), return nothing
+    range = range_words [trimmed of stored[1], rest of until from (length of name + 3)]
+    if range is nothing, return nothing
+    return "{name} in {range}"
+
+# "const hen of hens", as "hen in hens".
+public to walking_words inside: Text returns Text or nothing
+    left = bare_name inside
+    for word in [" of ", " in "]
+        parts = parts of left by word
+        if count of parts is 2
+            return "{trimmed of parts[0]} in {trimmed of parts[1]}"
+    return nothing
+
+# What is written between two backticks, as a text. "${{x}}" is a value there.
+public to template_text inside: Text returns Text or nothing
+    if "\"" is in inside or "\\" is in inside, return nothing
+    page = ""
+    in_value = false
+    was_sign = false
+    for letter in inside
+        if letter is "{{" and was_sign
+            in_value = true
+            # Without the sign before it.
+            page = "{part of page from 0 to (length of page - 2)}{{"
+        else if letter is "}}" and in_value
+            in_value = false
+            page = "{page}}}"
+        else if letter is "{{" or letter is "}}"
+            if in_value, return nothing
+            page = "{page}{letter}{letter}"
+        else
+            page = "{page}{letter}"
+        was_sign = letter is "$"
+    return "\"{page}\""
 
 # "names.sort()" and the like, for a method without anything between its brackets.
 to bare_method word: Text from source: Text returns Text or nothing
@@ -163,6 +249,10 @@ public to explain_method name: Named about value: Span in reader: Reader returns
     given = given_at reader.place in reader with false
     if given is not nothing
         words = method_words name.text from source with given.parts
+        if source is "console" and name.text is in ["log", "info", "error", "warn", "debug"]
+            shown = together given.parts
+            if count of given.parts is 1, shown = copy of given.parts[0]
+            if shown is not nothing, words = "print {shown}"
         if words is not nothing
             whole = Span(file: value.file, start: value.start, end: given.end)
             return Report(code: "E0121", span: name.span, message: give message, fix: "write \"{words}\".", edits: [replacing whole with words in reader.sources])
@@ -250,7 +340,10 @@ public to header_words at open: Int in reader: Reader returns Edit or nothing
 public to named_values of thing_line: Definition at open: Int in reader: Reader returns Edit or nothing
     given = given_at open in reader with false
     if given is nothing, return nothing
-    if count of given.parts is not count of thing_line.fields, return nothing
+    if count of given.parts is 0 or count of given.parts > count of thing_line.fields
+        return nothing
+    for i, field in thing_line.fields
+        if i >= count of given.parts and not field.has_usual, return nothing
     named: List of Text = []
     for i, part in given.parts
         if starts part with "{thing_line.fields[i].name.text}:", return nothing

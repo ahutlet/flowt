@@ -1,0 +1,25 @@
+// A shop
+const prices = {"milk": 2.5, "bread": 3.0};
+const cart = ["milk", "bread", "milk", "jam"];
+
+function total(items, prices) {
+  let sum = 0.0;
+  for (const item of items) {
+    if (prices[item] === undefined) {
+      console.log(`No price for ${item}`);
+      continue;
+    }
+    sum += prices[item];
+  }
+  return sum;
+}
+
+for (let i = 0; i < cart.length; i++) {
+  console.log(cart[i].toUpperCase());
+}
+console.log("Total:", total(cart, prices));
+if (cart.includes("jam") && cart.length > 3) {
+  console.log("sweet");
+} else if (cart.length == 0) {
+  console.log("empty");
+}
