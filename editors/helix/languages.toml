@@ -18,4 +18,4 @@ language-servers = ["flowt"]
 
 [[grammar]]
 name = "flowt"
-source = { git = "https://github.com/ahutlet/flowt", rev = "68b465154853f608b2c7a01c62de71afdd6f8e0d", subpath = "editors/tree-sitter-flowt" }
+source = { git = "https://github.com/ahutlet/flowt", rev = "1b3593a00e9ca34a31d331bb43b0d98fea0e347c", subpath = "editors/tree-sitter-flowt" }
