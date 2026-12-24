@@ -5,7 +5,7 @@
 | `flowt run file.flowt` | builds a program and runs it. What follows the file goes to the program |
 | `flowt build file.flowt` | makes an optimized program in this folder |
 | `flowt check file.flowt` | looks for mistakes without building |
-| `flowt fix file.flowt` | writes what is only forgotten into the file, formats it, and shows the errors that are left |
+| `flowt fix file.flowt` | writes what is only forgotten into the file, or written like [in another language](/start/other-languages), formats it, and shows the errors that are left |
 | `flowt fmt file.flowt` | puts a file, or every file in a folder, into the one official format |
 | `flowt test file.flowt` | [does the tests](/learn/tests) in a program and the files that it uses. Without a file it does all of them in this folder |
 | `flowt outline file.flowt` | shows what is in a file, without the bodies of its functions |
