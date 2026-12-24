@@ -618,8 +618,19 @@ to store_entry line: TypedLine with unit: Unit in changing lowering: Lowering
     else
         slot = key_slot line.kind.key about changing temporaries with unit in changing lowering
         key = slot
-    source = temporary_slot type in changing lowering
-    build_value line.kind.value into source with unit in changing lowering
+    # A number that has a place in the map already goes right there.
+    number: Operand or nothing = nothing
+    source = 0
+    is_number_value = false
+    if line.kind.value.kind is TypedThere and lowering.needed is not nothing
+        is_number_value = is_single line.kind.value.kind.inner.type in unit.types
+        if is_number_value
+            single = single_value line.kind.value.kind.inner with unit in changing lowering
+            number = single
+    if not is_number_value
+        slot = temporary_slot type in changing lowering
+        source = slot
+        build_value line.kind.value into source with unit in changing lowering
     lowering.needed = nothing
     found = lowering.found
     lowering.found = nothing
@@ -630,9 +641,19 @@ to store_entry line: TypedLine with unit: Unit in changing lowering: Lowering
             next = new_block in changing lowering
             after = next
             when_there found.slot about missing in changing lowering
-            push CopyValue(place: found.slot, source: source) to changing lowering
+            if number is nothing
+                push CopyValue(place: found.slot, source: source) to changing lowering
+            else
+                place = find_inside found.slot with unit in changing lowering
+                push StoreValue(place: place, value: number) to changing lowering
             end_block GoesTo(block: next) in changing lowering
             lowering.current = missing
+    if number is not nothing
+        slot = temporary_slot type in changing lowering
+        source = slot
+        push SetThere(maybe: source, there: true) to changing lowering
+        place = find_inside source with unit in changing lowering
+        push StoreValue(place: place, value: number) to changing lowering
     map = reach way with unit in changing lowering
     push StoreInMap(map: map, key: key, value: source) to changing lowering
     if after is not nothing, go_on_at after in changing lowering

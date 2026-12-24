@@ -954,7 +954,7 @@ void flowt_text_show(Text *text, const Text *shown) {
  */
 
 /* No list gets more items than this. The compiler counts on it: MOST_ITEMS in
- * src/ir.rs is the same number. */
+ * compiler/ranges.flowt is the same number. */
 #define MOST_ITEMS (INT64_C(1) << 60)
 
 static void *list_memory(void *items, int64_t room, int64_t size) {
@@ -1121,8 +1121,9 @@ typedef struct {
 } MapKind;
 
 /* Found for a key that isn't there. It reads as nothing, whatever the type of
- * the value is, and no thing is larger than this. */
-static const char no_value[64 << 10];
+ * the value is, and no thing is larger than this. The program has one of its own, so
+ * that clang knows what is in it. Only what an older compiler wrote needs this one. */
+__attribute__((weak)) const char flowt_no_value[64 << 10];
 
 int64_t flowt_hash_whole(int64_t value) {
     uint64_t mixed = (uint64_t)value * 0x9E3779B97F4A7C15;
@@ -1197,6 +1198,24 @@ static inline uint32_t table_value(const Map *map, int64_t number, int64_t hash)
     return ((uint32_t)hash & ~number_bits(map)) | (uint32_t)(number + 1);
 }
 
+/* Memory for this many entries. The processor reads 64 bytes at once, and starts at a
+ * multiple of that. An entry that goes over such an edge would take twice as long. */
+static char *entries_memory(int64_t room, const MapKind *kind) {
+#ifdef FLOWT_GUARDED
+    /* This keeps track of the memory of an answer that may stop. */
+    return list_memory(NULL, room, kind->entry_size);
+#else
+    if (room > MOST_ENTRIES || room > (INT64_MAX - 64) / kind->entry_size) {
+        flowt_stop(flowt_memory_message, flowt_memory_message_length);
+    }
+    void *entries;
+    if (posix_memalign(&entries, 64, (size_t)(room * kind->entry_size)) != 0) {
+        flowt_stop(flowt_memory_message, flowt_memory_message_length);
+    }
+    return entries;
+#endif
+}
+
 /* An empty table for this many entries. */
 static uint32_t *new_table(int64_t room) {
     if (room > MOST_ENTRIES) {
@@ -1222,10 +1241,9 @@ static inline int64_t table_place(const Map *map, const void *key, int64_t hash,
     return place;
 }
 
-/* 0 is for entries that were taken out. */
+/* 0 is for entries that were taken out. The highest bit doesn't decide where to look. */
 static inline int64_t number_hash(int64_t key) {
-    int64_t hash = flowt_hash_whole(key);
-    return hash == 0 ? 1 : hash;
+    return flowt_hash_whole(key) | INT64_MIN;
 }
 
 static inline int64_t key_hash(const void *key, const MapKind *kind) {
@@ -1244,15 +1262,12 @@ static EACH_THREAD struct {
     int64_t number;
 } last_found;
 
-/* The same as below for a key that is a number. It is short because the
- * processor can then work on several lookups while it waits for the memory. */
+/* The same as below for a key that is a number. The compiler writes this once more
+ * for each such map, in compiler/llvm_parts.flowt, so that looking something up needs
+ * no call. The processor can then work on several lookups while it waits for the
+ * memory. */
 static inline char *find_number(const Map *map, int64_t key, const MapKind *kind) {
     int64_t entry_size = kind->entry_size;
-    char *entry = map->entries + last_found.number * entry_size;
-    if (last_found.entries == map->entries && last_found.number < map->used &&
-        number_at(entry + NUMBER_KEY_AT) == key && entry_hash(entry) != 0) {
-        return entry;
-    }
     int64_t hash = number_hash(key);
     uint32_t bits = number_bits(map);
     uint32_t place = (uint32_t)hash & bits;
@@ -1260,10 +1275,8 @@ static inline char *find_number(const Map *map, int64_t key, const MapKind *kind
     while ((found = map->table[place]) != 0) {
         if (((found ^ (uint32_t)hash) & ~bits) == 0) {
             int64_t number = (int64_t)(found & bits) - 1;
-            entry = map->entries + number * entry_size;
+            char *entry = map->entries + number * entry_size;
             if (number_at(entry + NUMBER_KEY_AT) == key && entry_hash(entry) != 0) {
-                last_found.entries = map->entries;
-                last_found.number = number;
                 return entry;
             }
         }
@@ -1297,7 +1310,7 @@ static char *find_entry(const Map *map, const void *key, const MapKind *kind) {
 
 const void *flowt_map_find(const Map *map, const void *key, const MapKind *kind) {
     const char *entry = find_entry(map, key, kind);
-    return entry == NULL ? no_value : entry + kind->value_at;
+    return entry == NULL ? flowt_no_value : entry + kind->value_at;
 }
 
 bool flowt_map_has(const Map *map, const void *key, const MapKind *kind) {
@@ -1318,7 +1331,7 @@ const char *flowt_map_next(const Map *map, int64_t *at, const MapKind *kind) {
 /* Puts the entries into new memory. The ones that were taken out go away. */
 static void move_map(Map *map, int64_t room, const MapKind *kind) {
     Map grown = {.count = map->count, .room = room, .table = new_table(room)};
-    grown.entries = list_memory(NULL, room, kind->entry_size);
+    grown.entries = entries_memory(room, kind);
     int64_t mask = room * 2 - 1;
     int64_t at = 0;
     const char *entry;
@@ -1440,7 +1453,7 @@ void flowt_map_copy(Map *to, const Map *from, const MapKind *kind) {
     while (room < from->count) {
         room *= 2;
     }
-    to->entries = list_memory(NULL, room, kind->entry_size);
+    to->entries = entries_memory(room, kind);
     to->table = new_table(room);
     to->room = room;
     int64_t at = 0;

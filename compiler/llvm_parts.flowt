@@ -125,12 +125,60 @@ to write_map_kind type: Int in machine: Machine with changing writer: Writer
             found = pointer_to what about value in machine by changing writer
             does = give found
         add give does to changing parts
-    has_number_keys = 0
-    key_kind = kind_of key in machine.types
-    if key_kind is WholeKind
-        if key_kind.bits is 64, has_number_keys = 1
-    add "i64 {has_number_keys}" to changing parts
+    number_keys = 0
+    if has_number_keys type in machine.types
+        number_keys = 1
+        write_find type in machine with changing writer
+    add "i64 {number_keys}" to changing parts
     put "\n{map_words type} = internal constant %MapKind {{ {joined from parts with ", "} }}" to changing writer
+
+# Whether the keys are whole numbers of 64 bits. Those maps get a function of their own that
+# finds an entry.
+public to has_number_keys type: Int in types: Types returns Bool
+    key = key_of type in types
+    if key is nothing, return false
+    kind = kind_of key in types
+    if kind is not WholeKind, return false
+    return kind.bits is 64
+
+# Finds the entry with a key, or gives null. This is "find_number" in runtime/flowt.c. LLVM
+# can put it right where it is needed, and a loop that looks up many numbers is much faster
+# then.
+to write_find type: Int in machine: Machine with changing writer: Writer
+    entry = entry_type type in machine
+    put "\ndefine internal ptr @find.{type}(ptr nocapture readonly %map, i64 %key) nounwind{sanitize_words machine.options} {{" to changing writer
+    put "  %count_at = getelementptr inbounds %Map, ptr %map, i32 0, i32 1\n  %count = load i64, ptr %count_at" to changing writer
+    put "  %none = icmp eq i64 %count, 0\n  br i1 %none, label %missing, label %start" to changing writer
+    put "start:\n  %room_at = getelementptr inbounds %Map, ptr %map, i32 0, i32 3\n  %room = load i64, ptr %room_at" to changing writer
+    put "  %table_at = getelementptr inbounds %Map, ptr %map, i32 0, i32 4\n  %table = load ptr, ptr %table_at" to changing writer
+    put "  %entries = load ptr, ptr %map, !nonnull !{{}}" to changing writer
+    # This is flowt_hash_whole, without the highest bit, which doesn't matter here.
+    put "  %m1 = mul i64 %key, -7046029254386353131\n  %m2 = lshr i64 %m1, 32\n  %m3 = xor i64 %m1, %m2" to changing writer
+    put "  %m4 = mul i64 %m3, -2960836687051489901\n  %m5 = lshr i64 %m4, 32\n  %m6 = xor i64 %m4, %m5" to changing writer
+    put "  %hash = trunc i64 %m6 to i32" to changing writer
+    put "  %small_room = trunc i64 %room to i32\n  %twice = shl i32 %small_room, 1\n  %bits = sub i32 %twice, 1\n  %others = xor i32 %bits, -1" to changing writer
+    put "  %first = and i32 %hash, %bits\n  br label %look" to changing writer
+    put "look:\n  %place = phi i32 [ %first, %start ], [ %next, %on ]\n  %wide = zext i32 %place to i64" to changing writer
+    put "  %found_at = getelementptr inbounds i32, ptr %table, i64 %wide\n  %found = load i32, ptr %found_at" to changing writer
+    put "  %empty = icmp eq i32 %found, 0\n  br i1 %empty, label %missing, label %check" to changing writer
+    put "check:\n  %mixed = xor i32 %found, %hash\n  %tag = and i32 %mixed, %others\n  %alike = icmp eq i32 %tag, 0" to changing writer
+    put "  br i1 %alike, label %compare, label %on" to changing writer
+    put "compare:\n  %small_number = and i32 %found, %bits\n  %after = zext i32 %small_number to i64\n  %number = sub i64 %after, 1" to changing writer
+    put "  %entry = getelementptr inbounds {entry}, ptr %entries, i64 %number" to changing writer
+    put "  %key_at = getelementptr inbounds {entry}, ptr %entry, i32 0, i32 1\n  %its_key = load i64, ptr %key_at" to changing writer
+    put "  %same = icmp eq i64 %its_key, %key\n  br i1 %same, label %alive, label %on" to changing writer
+    # 0 is for entries that were taken out.
+    put "alive:\n  %its_hash = load i64, ptr %entry\n  %is_gone = icmp eq i64 %its_hash, 0\n  br i1 %is_gone, label %on, label %here" to changing writer
+    kind = kind_of type in machine.types
+    if kind is MapKind
+        # What was found has a value, so nobody has to look.
+        put "here:\n  %there_at = getelementptr inbounds {entry}, ptr %entry, i32 0, i32 2\n  %there = load i1, ptr %there_at" to changing writer
+        put "  call void @llvm.assume(i1 %there)\n  ret ptr %entry" to changing writer
+        declare "void @llvm.assume(i1)" in changing writer
+    else
+        put "here:\n  ret ptr %entry" to changing writer
+    put "on:\n  %one_more = add i32 %place, 1\n  %next = and i32 %one_more, %bits\n  br label %look" to changing writer
+    put "missing:\n  ret ptr null\n}}" to changing writer
 
 # The function that does this to a value, or none if that is only its memory.
 to pointer_to what: Action about type: Int in machine: Machine by changing writer: Writer returns Text

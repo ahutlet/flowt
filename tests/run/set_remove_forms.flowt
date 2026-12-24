@@ -6,3 +6,11 @@ remove [1, 2] from changing groups
 gone = [3]
 remove (gone) from changing groups
 print groups
+
+# A number below zero.
+depths = [-13, 2, -4]
+lowest: Set of Int = []
+for depth in depths
+    add depth to changing lowest
+remove -13 from changing lowest
+print lowest

@@ -565,7 +565,7 @@ to read_other_name name: Text in changing reader: Reader returns StatementKind o
     next_is_symbol = next_symbol is not ""
     # "remove[0] = 1" is a list of the program's own.
     is_value = not next_is_symbol
-    if next_symbol is "(" or next_symbol is "["
+    if next_symbol is in ["(", "[", "-"]
         is_value = "remove" is not in reader.stored
     if name is "remove" and not (is_next_word "at" in reader) and is_value
         kind = read_remove_value in changing reader otherwise fail

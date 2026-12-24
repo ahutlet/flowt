@@ -43,6 +43,7 @@ public to llvm_text machine: Machine returns Text
     # Two libraries in one program each have their own.
     hidden = ""
     if machine.options.library is not nothing, hidden = "hidden "
+    put_global "@flowt_no_value = {hidden}constant [65536 x i8] zeroinitializer" to changing writer
     write_message "E0903" at "memory" about "The program ran out of memory, so it stopped." by hidden in machine with changing writer
     write_message "E0904" at "output" about "The program's output couldn't be written, so it stopped." by hidden in machine with changing writer
     write_message "E0909" at "nested" about "Lists are inside each other too deeply to follow, so the program stopped." by hidden in machine with changing writer
@@ -447,8 +448,20 @@ to write_step step: Step from function: LowFunction in machine: Machine with cha
         MakeMap
             put "  store %Map zeroinitializer, ptr %s{step.place}" to changing writer
         FindEntry
-            kind = kind_of_map function.slots[step.map].type in changing writer
-            put "  %s{step.place} = call ptr @flowt_map_find(ptr %s{step.map}, ptr %s{step.key}, ptr {kind})" to changing writer
+            type = function.slots[step.map].type
+            kind = kind_of_map type in changing writer
+            if has_number_keys type in machine.types
+                key = extra_name in changing writer
+                found = extra_name in changing writer
+                value = extra_name in changing writer
+                is_missing = extra_name in changing writer
+                put "  {key} = load i64, ptr %s{step.key}" to changing writer
+                put "  {found} = call ptr @find.{type}(ptr %s{step.map}, i64 {key})" to changing writer
+                put "  {is_missing} = icmp eq ptr {found}, null" to changing writer
+                put "  {value} = getelementptr {entry_type type in machine}, ptr {found}, i32 0, i32 2" to changing writer
+                put "  %s{step.place} = select i1 {is_missing}, ptr @flowt_no_value, ptr {value}" to changing writer
+            else
+                put "  %s{step.place} = call ptr @flowt_map_find(ptr %s{step.map}, ptr %s{step.key}, ptr {kind})" to changing writer
         StoreInMap
             kind = kind_of_map function.slots[step.map].type in changing writer
             put "  call void @flowt_map_store(ptr %s{step.map}, ptr %s{step.key}, ptr %s{step.value}, ptr {kind})" to changing writer
@@ -511,16 +524,46 @@ to write_step step: Step from function: LowFunction in machine: Machine with cha
         CloseGap
             put "  call void @flowt_list_close(ptr %s{step.list}, ptr %s{step.item}, {size_words (item_type function.slots[step.list].type in machine) in machine})" to changing writer
         CopyValue
-            call = action_call Copies about function.slots[step.place].type with "ptr %s{step.place}, ptr %s{step.source}" in machine by changing writer
-            put "  {call}" to changing writer
+            type = function.slots[step.place].type
+            if is_maybe_single type in machine.types
+                write_maybe_copy step.source to step.place about type in machine with changing writer
+            else
+                call = action_call Copies about type with "ptr %s{step.place}, ptr %s{step.source}" in machine by changing writer
+                put "  {call}" to changing writer
         MoveValue
-            put "  call void @llvm.memcpy.p0.p0.i64(ptr %s{step.place}, ptr %s{step.source}, {size_words function.slots[step.place].type in machine}, i1 false)" to changing writer
+            type = function.slots[step.place].type
+            if is_maybe_single type in machine.types
+                write_maybe_copy step.source to step.place about type in machine with changing writer
+            else
+                put "  call void @llvm.memcpy.p0.p0.i64(ptr %s{step.place}, ptr %s{step.source}, {size_words type in machine}, i1 false)" to changing writer
         FreeValue
             call = action_call Frees about function.slots[step.slot].type with "ptr %s{step.slot}" in machine by changing writer
             put "  {call}" to changing writer
         PrintOut
             write_pieces step.pieces by "print" about "" from function in machine with changing writer
             put "  call void @flowt_print_end()" to changing writer
+
+# Whether this is a number or a Bool that may be missing.
+to is_maybe_single type: Int in types: Types returns Bool
+    inner = inside_of type in types
+    if inner is nothing, return false
+    return is_single inner in types
+
+# Copies both parts by themselves. As one piece, the processor would have to wait until both
+# are written before it can read them together.
+to write_maybe_copy source: Int to place: Int about type: Int in machine: Machine with changing writer: Writer
+    inner = inside_of type in machine.types otherwise int_type
+    name = copy of machine.names[type]
+    there = extra_name in changing writer
+    from_place = extra_name in changing writer
+    to_place = extra_name in changing writer
+    value = extra_name in changing writer
+    put "  {there} = load i1, ptr %s{source}{number_mark}" to changing writer
+    put "  {from_place} = getelementptr inbounds {name}, ptr %s{source}, i32 0, i32 1" to changing writer
+    put "  {to_place} = getelementptr inbounds {name}, ptr %s{place}, i32 0, i32 1" to changing writer
+    put "  {value} = load {machine.names[inner]}, ptr {from_place}{number_mark}" to changing writer
+    put "  store i1 {there}, ptr %s{place}{number_mark}" to changing writer
+    put "  store {machine.names[inner]} {value}, ptr {to_place}{number_mark}" to changing writer
 
 # The constant for a map or a set, which has to be written then.
 to kind_of_map type: Int in changing writer: Writer returns Text
@@ -533,6 +576,13 @@ to write_ask_in step: Step about function: LowFunction in machine: Machine with 
     values = "ptr %s{step.within}, ptr %s{step.wanted}"
     if (key_of type in machine.types) is not nothing
         kind = kind_of_map type in changing writer
+        if has_number_keys type in machine.types
+            key = extra_name in changing writer
+            found = extra_name in changing writer
+            put "  {key} = load i64, ptr %s{step.wanted}" to changing writer
+            put "  {found} = call ptr @find.{type}(ptr %s{step.within}, i64 {key})" to changing writer
+            put "  %v{step.made} = icmp ne ptr {found}, null" to changing writer
+            return
         put "  %v{step.made} = call i1 @flowt_map_has({values}, ptr {kind})" to changing writer
         return
     item = item_of type in machine.types

@@ -76,7 +76,7 @@ to build_in folder: Text about page: Text from program: LowProgram at output: Te
         object = "{kept}/flowt-{number_of "{settings_words}{runtime_text}"}.o"
         if not (is_file at object)
             # Another build may be doing the same, so it appears all at once.
-            beside = "{object}-{process_number}"
+            beside = "{object}-{last_name of folder}"
             status = run "clang {settings_words} -pthread -c {quoted runtime_path} -o {quoted beside} && mv {quoted beside} {quoted object}"
             if status is not 0, fail "Flowt couldn't keep its runtime."
         runtime_path = give object
