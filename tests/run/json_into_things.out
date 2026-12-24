@@ -1,0 +1,47 @@
+Page(first_name: "hen", count: 255, ratio: 0.5, inner: nothing, kinds: ["a": true], by_number: [7: "x"], by_pay: [Free: 1], tags: ["b", "a"], pay: Cash(amount: 2.0))
+    true
+Page(first_name: "b", count: 1, ratio: 0.5, inner: Inner(a: 1, next: nothing), kinds: ["old": true], by_number: [1: "old"], by_pay: [Free: 1], tags: ["old"], pay: Free)
+    in a list: [0].ratio is missing.
+count is a number that doesn't fit here.
+count is a number that doesn't fit here.
+count isn't a whole number.
+count is a text, and not a number.
+ratio is a number that doesn't fit here.
+ratio is empty, and not a number.
+Page(first_name: "🐔 � é \n /", count: 1, ratio: 0.5, inner: Inner(a: 1, next: nothing), kinds: ["old": true], by_number: [1: "old"], by_pay: [Free: 1], tags: ["old"], pay: Free)
+    in a list: [0].count is missing.
+first_name is a list, and not a text.
+This JSON ends too early.
+This isn't right in JSON, on line 1: \x"}
+kinds. is a number, and not true or false.
+Page(first_name: "old", count: 1, ratio: 0.5, inner: Inner(a: 1, next: nothing), kinds: [], by_number: [1: "old"], by_pay: [Free: 1], tags: ["old"], pay: Free)
+    in a list: [0].first_name is missing.
+kinds is a list, and not a thing with fields.
+This isn't right in JSON, on line 1: x
+by_number[0] has a name that doesn't fit here.
+by_number[2] is a number, and not a text.
+by_pay can't be "Hen".
+Page(first_name: "old", count: 1, ratio: 0.5, inner: Inner(a: 1, next: nothing), kinds: ["old": true], by_number: [1: "old"], by_pay: [Cash(amount: 1.0): 3], tags: ["old"], pay: Free)
+    in a list: [0].first_name is missing.
+by_pay[0].Cash.amount is missing.
+tags[1] is a number, and not a text.
+inner.next.next.a is a text, and not a number.
+inner.next.a is missing.
+Page(first_name: "old", count: 1, ratio: 0.5, inner: Inner(a: 1, next: Inner(a: 3, next: nothing)), kinds: ["old": true], by_number: [1: "old"], by_pay: [Free: 1], tags: ["old"], pay: Free)
+    in a list: [0].first_name is missing.
+Page(first_name: "old", count: 1, ratio: 0.5, inner: Inner(a: 1, next: nothing), kinds: ["old": true], by_number: [1: "old"], by_pay: [Free: 1], tags: ["old"], pay: Free)
+    in a list: [0].first_name is missing.
+pay needs fields after its name.
+pay can't be "Hen".
+Page(first_name: "old", count: 1, ratio: 0.5, inner: Inner(a: 1, next: nothing), kinds: ["old": true], by_number: [1: "old"], by_pay: [Free: 1], tags: ["old"], pay: Free)
+    in a list: [0].first_name is missing.
+pay.Cash.amount is true or false, and not a number.
+This isn't right in JSON, on line 1: , "more": 2}}
+pay.Mixed.parts[1].Mixed.parts[0] is a number, and not one of several names.
+Page(first_name: "old", count: 9, ratio: 0.5, inner: Inner(a: 1, next: nothing), kinds: ["old": true], by_number: [1: "old"], by_pay: [Free: 1], tags: ["old"], pay: Free)
+    in a list: [0].first_name is missing.
+This isn't right in JSON, on line 1: }
+This isn't right in JSON, on line 1: 1}
+This isn't right in JSON, on line 1: x
+This is a list, and not a thing with fields.
+This JSON ends too early.

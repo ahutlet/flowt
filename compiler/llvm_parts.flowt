@@ -24,8 +24,10 @@ public choice Action
     Holds
     # Adds it to a text as JSON.
     Writes
+    # Fills it with what comes next in some JSON, and says whether that failed.
+    Reads
 
-constant actions = [Copies, Frees, Equals, Shows, Hashes, Orders, Describes, Holds, Writes]
+constant actions = [Copies, Frees, Equals, Shows, Hashes, Orders, Describes, Holds, Writes, Reads]
 
 # More than there are types in any program.
 constant most_types = 1000000000
@@ -41,6 +43,7 @@ to action_name of what: Action returns Text
         Describes, return "described"
         Holds, return "has"
         Writes, return "json"
+        Reads, return "read"
 
 # Asks for the function that does this to one value of a type.
 public to ask_for what: Action about type: Int in changing writer: Writer
@@ -68,8 +71,8 @@ public to action_call what: Action about type: Int with values: Text in machine:
             if what is Equals, return "call i1 @same_text({values})"
             if what is Writes
                 # The part of the runtime that has this function never gets here.
-                declare "void @flowt_json_text(ptr nocapture, ptr nocapture) nounwind" in changing writer
-                return "call void @flowt_json_text({values})"
+                declare "void @flowt_add_json_text(ptr nocapture, ptr nocapture) nounwind" in changing writer
+                return "call void @flowt_add_json_text({values})"
             return "call {result} @flowt_text_{name}({values})"
         ListKind
             if what is not Frees and what is not Hashes
@@ -287,7 +290,11 @@ to describe type: Int in machine: Machine with changing writer: Writer
     if calls_runtime machine.program with "flowt_json_write" or calls_runtime machine.program with "flowt_database_run_with"
         does = helper Writes about type in changing writer
         write_words = "ptr {does}"
-    put "{me} = internal constant %Description {{ i64 {what}, {size_words type in machine}, {detail}, {item}, {value}, {field_list}, i64 {count of fields}, {shape_list}, i64 {count of shapes}, {map_kind}, {free_words}, {write_words} }}" to changing writer
+    read_words = "ptr null"
+    if calls_runtime machine.program with "flowt_json_read" or calls_runtime machine.program with "flowt_database_read"
+        does = helper Reads about type in changing writer
+        read_words = "ptr {does}"
+    put "{me} = internal constant %Description {{ i64 {what}, {size_words type in machine}, {detail}, {item}, {value}, {field_list}, i64 {count of fields}, {shape_list}, i64 {count of shapes}, {map_kind}, {free_words}, {write_words}, {read_words} }}" to changing writer
 
 to described_list parts: List of Text about what: Text at name: Text in changing writer: Writer returns Text
     if count of parts is 0, return "ptr null"
@@ -308,10 +315,11 @@ public to write_helpers in machine: Machine with changing writer: Writer
 # What a helper gets, and what it gives back.
 to parameters_of what: Action returns Text
     if what is Frees or what is Hashes, return "ptr %a"
+    if what is Reads, return copy of read_values
     return "ptr %a, ptr %b"
 
 to result_of what: Action returns Text
-    if what is Equals or what is Holds, return "zeroext i1"
+    if what is Equals or what is Holds or what is Reads, return "zeroext i1"
     if what is Hashes or what is Orders, return "i64"
     return "void"
 
@@ -327,6 +335,9 @@ to write_helper what: Action about type: Int in machine: Machine with changing w
     kind = kind_of type in machine.types
     name = copy of machine.names[type]
     is_one = is_single type in machine.types
+    if what is Reads
+        read_type type in machine with changing writer
+        return
     if what is Writes and kind is not ListKind and kind is not MaybeKind
         write_json type in machine with changing writer
         return
@@ -774,3 +785,304 @@ to write_json_map type: Int about key: Int by value: Int or nothing in machine: 
     put "  %is_last = icmp eq ptr %next, null\n  br i1 %is_last, label %done, label %between\ndone:" to changing writer
     add_json_letters end by "{type}" to changing letters in changing writer
     put "  ret void\n}}\n{joined from letters with "\n"}" to changing writer
+
+# Reading JSON
+
+# What a helper gets that reads: the JSON, where it is in it, the place for the value, and
+# whether that is new. A new one has only zeros in it. If it fails the value may have changed,
+# but it can still be freed.
+constant read_values = "ptr %page, ptr %now, ptr %a, i1 zeroext %is_new"
+
+# Reads a value of a type into a place. The answer is whether it failed.
+to read_call type: Int at place: Text with is_new: Text in changing writer: Writer returns Text
+    does = helper Reads about type in changing writer
+    return "call zeroext i1 {does}(ptr %page, ptr %now, ptr {place}, i1 zeroext {is_new})"
+
+# Calls a function of json_reading.flowt with the JSON and where it is, and then these.
+to json_call result: Text about name: Text with values: Text in changing writer: Writer returns Text
+    types: List of Text = []
+    for value in parts of values by ", "
+        words = words of value
+        remove at (count of words - 1) from changing words
+        add (joined from words with " ") to changing types
+    declare "{result} @flowt_json_{name}(ptr, ptr, {joined from types with ", "})" in changing writer
+    return "call {result} @flowt_json_{name}(ptr %page, ptr %now, {values})"
+
+# Empties a value that is there already.
+to empty_value type: Int at place: Text in machine: Machine with changing writer: Writer
+    if not (copies_freely type in machine.types)
+        call = action_call Frees about type with "ptr {place}" in machine by changing writer
+        put "  {call}" to changing writer
+    put "  store {machine.names[type]} zeroinitializer, ptr {place}" to changing writer
+
+to read_type type: Int in machine: Machine with changing writer: Writer
+    kind = kind_of type in machine.types
+    name = copy of machine.names[type]
+    put "start:" to changing writer
+    match kind
+        WholeKind
+            call = json_call "zeroext i1" about "whole" with "i64 {kind.bits}, i1 zeroext {kind.is_signed}, ptr %number" in changing writer
+            put "  %number = alloca i64\n  store i64 0, ptr %number\n  %failed = {call}" to changing writer
+            put "  br i1 %failed, label %failure, label %store\nstore:\n  %wide = load i64, ptr %number" to changing writer
+            value = "%wide"
+            if kind.bits is not 64
+                put "  %value = trunc i64 %wide to {name}" to changing writer
+                value = "%value"
+            put "  store {name} {value}, ptr %a\n  ret i1 false\nfailure:\n  ret i1 true\n}}" to changing writer
+        DecimalKind
+            call = json_call "zeroext i1" about "decimal" with "i1 zeroext {kind.bits is 32}, ptr %number" in changing writer
+            put "  %number = alloca double\n  store double 0.0, ptr %number\n  %failed = {call}" to changing writer
+            put "  br i1 %failed, label %failure, label %store\nstore:\n  %wide = load double, ptr %number" to changing writer
+            value = "%wide"
+            if kind.bits is 32
+                put "  %value = fptrunc double %wide to float" to changing writer
+                value = "%value"
+            put "  store {name} {value}, ptr %a\n  ret i1 false\nfailure:\n  ret i1 true\n}}" to changing writer
+        BoolKind
+            call = json_call "zeroext i1" about "truth" with "ptr %a" in changing writer
+            put "  %failed = {call}\n  ret i1 %failed\n}}" to changing writer
+        TextKind
+            call = json_call "zeroext i1" about "word" with "ptr %a" in changing writer
+            put "  %failed = {call}\n  ret i1 %failed\n}}" to changing writer
+        ListKind, read_items type about kind.item in machine with changing writer
+        SetKind, read_entries type about kind.item by nothing in machine with changing writer
+        MapKind, read_entries type about kind.key by kind.value in machine with changing writer
+        MaybeKind
+            declare "i64 @flowt_json_null(ptr, ptr)" in changing writer
+            put "  %inside = getelementptr inbounds {name}, ptr %a, i32 0, i32 1" to changing writer
+            put "  %null = call i64 @flowt_json_null(ptr %page, ptr %now)" to changing writer
+            put "  switch i64 %null, label %failure [ i64 0, label %some i64 1, label %none ]\nnone:" to changing writer
+            empty_value type at "%a" in machine with changing writer
+            put "  ret i1 false\nsome:\n  %there = load i1, ptr %a\n  br i1 %there, label %old, label %new\nold:" to changing writer
+            call = read_call kind.inner at "%inside" with "%is_new" in changing writer
+            put "  %failed.old = {call}\n  ret i1 %failed.old\nnew:" to changing writer
+            put "  store {name} zeroinitializer, ptr %a\n  store i1 true, ptr %a" to changing writer
+            call = read_call kind.inner at "%inside" with "true" in changing writer
+            put "  %failed.new = {call}\n  br i1 %failed.new, label %gone, label %fine\nfine:\n  ret i1 false\ngone:" to changing writer
+            empty_value type at "%a" in machine with changing writer
+            put "  br label %failure\nfailure:\n  ret i1 true\n}}" to changing writer
+        ApartKind
+            inner = kind.inner
+            put "  %old = load ptr, ptr %a\n  %is_null = icmp eq ptr %old, null\n  %is_none = icmp eq ptr %old, @flowt_no_value" to changing writer
+            put "  %needs = or i1 %is_null, %is_none\n  br i1 %needs, label %make, label %keep\nmake:" to changing writer
+            put "  %made = call ptr @flowt_list_memory(i64 1, {size_words inner in machine})" to changing writer
+            put "  store {machine.names[inner]} zeroinitializer, ptr %made\n  store ptr %made, ptr %a" to changing writer
+            call = read_call inner at "%made" with "true" in changing writer
+            put "  %failed.new = {call}\n  ret i1 %failed.new\nkeep:" to changing writer
+            call = read_call inner at "%old" with "%is_new" in changing writer
+            put "  %failed.old = {call}\n  ret i1 %failed.old\n}}" to changing writer
+        ThingKind
+            put "  %value = getelementptr i8, ptr %a, i64 0" to changing writer
+            letters: List of Text = []
+            read_fields "f" about type from 0 to (count of machine.types.entries[type].fields) by "%is_new" with changing letters in machine to changing writer
+            put "f.fine:\n  ret i1 false\nf.failure:\n  ret i1 true\n}}\n{joined from letters with "\n"}" to changing writer
+        ChoiceKind, read_choice type in machine with changing writer
+        else
+            letters: List of Text = []
+            why = json_name "is something that JSON can't have." about type with changing letters
+            declare "void @flowt_json_doesnt_fit(ptr, ptr)" in changing writer
+            put "  call void @flowt_json_doesnt_fit(ptr %now, ptr {why})\n  ret i1 true\n}}\n{joined from letters with "\n"}" to changing writer
+
+# A text that is known, as a constant, for the functions that want one.
+to json_name word: Text about type: Int with changing letters: List of Text returns Text
+    name = "@read.{type}.name.{count of letters}"
+    add "{name}.letters = private unnamed_addr constant {letters_constant word}\n{name} = private unnamed_addr constant %Text {{ ptr {name}.letters, i64 {size_of_text word}, i64 0 }}" to changing letters
+    return name
+
+# Asks whether there is room for one more call, and goes into a list or a thing.
+to read_opening sign: Int in changing writer: Writer
+    declare "zeroext i1 @flowt_has_room()" in changing writer
+    call = json_call "i64" about "opens" with "i8 zeroext {sign}, i1 zeroext %has_room" in changing writer
+    put "  %has_room = call zeroext i1 @flowt_has_room()\n  %opened = {call}" to changing writer
+
+to read_items type: Int about item: Int in machine: Machine with changing writer: Writer
+    name = copy of machine.names[item]
+    read_opening 91 in changing writer
+    put "  %is_closed = icmp slt i64 %opened, 0\n  br i1 %is_closed, label %failure, label %begin\nbegin:" to changing writer
+    empty_value type at "%a" in machine with changing writer
+    put "  %is_empty = icmp eq i64 %opened, 1\n  %count.at = getelementptr inbounds %List, ptr %a, i32 0, i32 1" to changing writer
+    put "  %room.at = getelementptr inbounds %List, ptr %a, i32 0, i32 2\n  br i1 %is_empty, label %fine, label %look\nlook:" to changing writer
+    put "  %place = phi i64 [ 0, %begin ], [ %next, %on ]\n  %room = load i64, ptr %room.at\n  %is_full = icmp eq i64 %place, %room" to changing writer
+    put "  br i1 %is_full, label %grow, label %ready\ngrow:\n  call void @flowt_list_grow(ptr %a, {size_words item in machine})\n  br label %ready\nready:" to changing writer
+    put "  %items = load ptr, ptr %a\n  %x = getelementptr inbounds {name}, ptr %items, i64 %place" to changing writer
+    put "  store {name} zeroinitializer, ptr %x\n  %next = add nuw nsw i64 %place, 1\n  store i64 %next, ptr %count.at" to changing writer
+    call = read_call item at "%x" with "true" in changing writer
+    put "  %failed = {call}\n  br i1 %failed, label %gone, label %after\nafter:" to changing writer
+    call = json_call "i64" about "goes_on" with "i8 zeroext 91" in changing writer
+    put "  %more = {call}\n  switch i64 %more, label %failure [ i64 0, label %on i64 1, label %fine ]\non:\n  br label %look\ngone:" to changing writer
+    # What was read of it before it went wrong. Zeros aren't something that every type can
+    # have, so it doesn't stay.
+    put "  store i64 %place, ptr %count.at" to changing writer
+    empty_value item at "%x" in machine with changing writer
+    declare "void @flowt_json_add_position(i64, ptr)" in changing writer
+    put "  call void @flowt_json_add_position(i64 %place, ptr %now)\n  br label %failure\nfine:\n  ret i1 false\nfailure:\n  ret i1 true\n}}" to changing writer
+
+# The entries of a map, or the items of a set, which is a list in JSON.
+to read_entries type: Int about key: Int by value: Int or nothing in machine: Machine with changing writer: Writer
+    key_name = copy of machine.names[key]
+    ask_for Hashes about type in changing writer
+    letters: List of Text = []
+    sign = 91
+    if value is not nothing, sign = 123
+    put "  %key = alloca {key_name}\n  %name = alloca %Text" to changing writer
+    if value is not nothing
+        kept = known_maybe value in machine.types
+        put "  %value = alloca {machine.names[kept]}" to changing writer
+    read_opening sign in changing writer
+    put "  %is_closed = icmp slt i64 %opened, 0\n  br i1 %is_closed, label %failure, label %begin\nbegin:" to changing writer
+    empty_value type at "%a" in machine with changing writer
+    put "  %is_empty = icmp eq i64 %opened, 1\n  br i1 %is_empty, label %fine, label %look\nlook:" to changing writer
+    put "  %place = phi i64 [ 0, %begin ], [ %next, %on ]\n  %next = add nuw nsw i64 %place, 1" to changing writer
+    put "  store {key_name} zeroinitializer, ptr %key" to changing writer
+    if value is nothing
+        call = read_call key at "%key" with "true" in changing writer
+        put "  %failed = {call}\n  br i1 %failed, label %gone, label %store\nstore:" to changing writer
+        put "  call void @flowt_set_add(ptr %a, ptr %key, ptr {map_words type})\n  br label %after\nafter:" to changing writer
+    else
+        kept = known_maybe value in machine.types
+        call = json_call "zeroext i1" about "entry_name" with "ptr %name" in changing writer
+        put "  store %Text zeroinitializer, ptr %name\n  %unnamed = {call}\n  br i1 %unnamed, label %failure, label %named\nnamed:" to changing writer
+        if key is text_type
+            put "  call void @llvm.memcpy.p0.p0.i64(ptr %key, ptr %name, {size_words key in machine}, i1 false)\n  br label %keyed" to changing writer
+        else
+            # The name of an entry is always a text. What it means is JSON of its own, or the
+            # name of a shape.
+            declare "zeroext i1 @flowt_json_key(ptr, ptr, ptr, ptr, i64)" in changing writer
+            does = helper Describes about key in changing writer
+            put "  %unread = call zeroext i1 @flowt_json_key(ptr %now, ptr %name, ptr %key, ptr {does}, i64 %place)" to changing writer
+            put "  br i1 %unread, label %gone, label %keyed" to changing writer
+        put "keyed:\n  store {machine.names[kept]} zeroinitializer, ptr %value" to changing writer
+        call = read_call kept at "%value" with "true" in changing writer
+        put "  %failed = {call}\n  br i1 %failed, label %unfit, label %store\nstore:" to changing writer
+        put "  call void @flowt_map_store(ptr %a, ptr %key, ptr %value, ptr {map_words type})" to changing writer
+        # The map has a copy of the key.
+        empty_value key at "%key" in machine with changing writer
+        put "  br label %after\nafter:" to changing writer
+    call = json_call "i64" about "goes_on" with "i8 zeroext {sign}" in changing writer
+    put "  %more = {call}\n  switch i64 %more, label %failure [ i64 0, label %on i64 1, label %fine ]\non:\n  br label %look" to changing writer
+    declare "void @flowt_json_add_position(i64, ptr)" in changing writer
+    if value is nothing
+        put "gone:\n  call void @flowt_json_add_position(i64 %place, ptr %now)" to changing writer
+        empty_value key at "%key" in machine with changing writer
+        put "  br label %failure" to changing writer
+    else
+        kept = known_maybe value in machine.types
+        put "unfit:" to changing writer
+        if key is text_type
+            declare "void @flowt_json_add_step(ptr, ptr)" in changing writer
+            put "  call void @flowt_json_add_step(ptr %key, ptr %now)" to changing writer
+        else
+            put "  call void @flowt_json_add_position(i64 %place, ptr %now)" to changing writer
+        empty_value kept at "%value" in machine with changing writer
+        put "  br label %gone\ngone:" to changing writer
+        empty_value key at "%key" in machine with changing writer
+        put "  br label %failure" to changing writer
+    put "fine:\n  ret i1 false\nfailure:\n  ret i1 true\n}}" to changing writer
+
+# The names of some fields, as a constant list for next_field.
+to names_of_fields fields: List of Text about type: Int by number: Text returns Text
+    values: List of Text = []
+    letters: List of Text = []
+    for i, field in fields
+        add "@read.{type}.{number}.{i} = private unnamed_addr constant {letters_constant field}" to changing letters
+        add "%Text {{ ptr @read.{type}.{number}.{i}, i64 {size_of_text field}, i64 0 }}" to changing values
+    list = "@read.{type}.{number}.items = private unnamed_addr constant [{count of fields} x %Text] [{joined from values with ", "}]"
+    whole = "@read.{type}.{number} = private unnamed_addr constant %List {{ ptr @read.{type}.{number}.items, i64 {count of fields}, i64 0 }}"
+    return "{joined from letters with "\n"}\n{list}\n{whole}"
+
+# Reads the fields from one on up to another one into the thing at %value. It goes on at
+# "fine" or at "failure", with "mark" before both, and so are all of its names.
+to read_fields mark: Text about type: Int from first: Int to end: Int by is_new: Text with changing letters: List of Text in machine: Machine to changing writer: Writer
+    size = end - first
+    names: List of Text = []
+    for i in first to end - 1
+        add copy of machine.types.entries[type].fields[i].name to changing names
+    known = names_of_fields names about type by mark
+    add give known to changing letters
+    m = "%{mark}"
+    call = json_call "i64" about "opens" with "i8 zeroext 123, i1 zeroext {m}.has_room" in changing writer
+    declare "zeroext i1 @flowt_has_room()" in changing writer
+    put "  {m}.given = alloca [{size + 1} x i1]\n  store [{size + 1} x i1] zeroinitializer, ptr {m}.given" to changing writer
+    put "  {m}.has_room = call zeroext i1 @flowt_has_room()\n  {m}.opened = {call}" to changing writer
+    put "  switch i64 {m}.opened, label %{mark}.failure [ i64 0, label %{mark}.look i64 1, label %{mark}.missing ]\n{mark}.look:" to changing writer
+    call = json_call "i64" about "next_field" with "ptr @read.{type}.{mark}" in changing writer
+    cases: List of Text = []
+    for i in 0 to size - 1
+        add "i64 {i}, label %{mark}.field{i}" to changing cases
+    put "  {m}.field = {call}\n  {m}.stops = icmp slt i64 {m}.field, 0\n  br i1 {m}.stops, label %{mark}.failure, label %{mark}.choose\n{mark}.choose:" to changing writer
+    put "  switch i64 {m}.field, label %{mark}.after [ {joined from cases with " "} ]" to changing writer
+    declare "void @flowt_json_add_step(ptr, ptr)" in changing writer
+    for i in 0 to size - 1
+        f = "{m}.{i}"
+        place = field_place type at (first + i) in machine
+        kept = kept_type of machine.types.entries[type].fields[first + i]
+        put "{mark}.field{i}:\n  {f}.at = getelementptr inbounds {place.type}, ptr %value, i32 0, i32 {place.place}" to changing writer
+        put "  {f}.given.at = getelementptr inbounds [{size + 1} x i1], ptr {m}.given, i64 0, i64 {i}\n  {f}.was = load i1, ptr {f}.given.at" to changing writer
+        put "  {f}.first = xor i1 {f}.was, true\n  {f}.new = and i1 {is_new}, {f}.first\n  store i1 true, ptr {f}.given.at" to changing writer
+        call = read_call kept at "{f}.at" with "{f}.new" in changing writer
+        put "  {f}.failed = {call}\n  br i1 {f}.failed, label %{mark}.wrong{i}, label %{mark}.after\n{mark}.wrong{i}:" to changing writer
+        name = json_name names[i] about type with changing letters
+        put "  call void @flowt_json_add_step(ptr {name}, ptr %now)\n  br label %{mark}.failure" to changing writer
+    call = json_call "i64" about "goes_on" with "i8 zeroext 123" in changing writer
+    put "{mark}.after:\n  {m}.more = {call}\n  switch i64 {m}.more, label %{mark}.failure [ i64 0, label %{mark}.look i64 1, label %{mark}.missing ]" to changing writer
+    # What a new thing has to have, and doesn't.
+    put "{mark}.missing:\n  br i1 {is_new}, label %{mark}.need0, label %{mark}.fine" to changing writer
+    for i in 0 to size - 1
+        f = "{m}.{i}"
+        put "{mark}.need{i}:\n  {f}.need.at = getelementptr inbounds [{size + 1} x i1], ptr {m}.given, i64 0, i64 {i}\n  {f}.there = load i1, ptr {f}.need.at" to changing writer
+        put "  br i1 {f}.there, label %{mark}.need{i + 1}, label %{mark}.lacks{i}\n{mark}.lacks{i}:" to changing writer
+        kept = kept_type of machine.types.entries[type].fields[first + i]
+        kind = kind_of kept in machine.types
+        can_miss = kind is MaybeKind
+        if kind is ApartKind
+            if (inside_of kind.inner in machine.types) is not nothing
+                can_miss = true
+                place = field_place type at (first + i) in machine
+                put "  {f}.none.at = getelementptr inbounds {place.type}, ptr %value, i32 0, i32 {place.place}\n  store ptr @flowt_no_value, ptr {f}.none.at" to changing writer
+        if can_miss
+            put "  br label %{mark}.need{i + 1}" to changing writer
+        else
+            name = json_name names[i] about type with changing letters
+            why = json_name "is missing." about type with changing letters
+            declare "void @flowt_json_doesnt_fit(ptr, ptr)" in changing writer
+            put "  call void @flowt_json_doesnt_fit(ptr %now, ptr {why})\n  call void @flowt_json_add_step(ptr {name}, ptr %now)\n  br label %{mark}.failure" to changing writer
+    put "{mark}.need{size}:\n  br label %{mark}.fine" to changing writer
+
+# A shape without fields is its name, and one with fields is a thing with one field, which
+# has the shape's name. It is made beside the value, which stays as it is until all is right.
+to read_choice type: Int in machine: Machine with changing writer: Writer
+    tag = tag_of type in machine.types
+    name = copy of machine.names[type]
+    letters: List of Text = []
+    names: List of Text = []
+    wanted: List of Text = []
+    cases: List of Text = []
+    for i, shape in machine.types.entries[type].shapes
+        add copy of shape.name to changing names
+        add "i1 {shape.first < shape.end}" to changing wanted
+        add "i64 {i}, label %shape{i}" to changing cases
+    known = names_of_fields names about type by "shapes"
+    add give known to changing letters
+    size = count of names
+    add "@read.{type}.needs.items = private unnamed_addr constant [{size} x i1] [{joined from wanted with ", "}]\n@read.{type}.needs = private unnamed_addr constant %List {{ ptr @read.{type}.needs.items, i64 {size}, i64 0 }}" to changing letters
+    call = json_call "i64" about "next_shape" with "ptr @read.{type}.shapes, ptr @read.{type}.needs, ptr %has_fields" in changing writer
+    put "  %value = alloca {name}\n  %has_fields = alloca i1\n  store i1 false, ptr %has_fields\n  store {name} zeroinitializer, ptr %value\n  %shape = {call}" to changing writer
+    put "  %stops = icmp slt i64 %shape, 0\n  br i1 %stops, label %failure, label %choose\nchoose:" to changing writer
+    tag_value = "%shape"
+    if tag is not "i64"
+        put "  %tag = trunc i64 %shape to {tag}" to changing writer
+        tag_value = "%tag"
+    put "  store {tag} {tag_value}, ptr %value\n  %with = load i1, ptr %has_fields\n  br i1 %with, label %fields, label %store\nfields:" to changing writer
+    put "  switch i64 %shape, label %store [ {joined from cases with " "} ]" to changing writer
+    declare "zeroext i1 @flowt_json_misses_end(ptr, ptr)" in changing writer
+    for i, shape in machine.types.entries[type].shapes
+        put "shape{i}:" to changing writer
+        read_fields "s{i}" about type from shape.first to shape.end by "true" with changing letters in machine to changing writer
+        shape_name = json_name shape.name about type with changing letters
+        put "s{i}.fine:\n  %s{i}.open = call zeroext i1 @flowt_json_misses_end(ptr %page, ptr %now)\n  br i1 %s{i}.open, label %gone, label %store" to changing writer
+        put "s{i}.failure:\n  call void @flowt_json_add_step(ptr {shape_name}, ptr %now)\n  br label %gone" to changing writer
+    put "store:" to changing writer
+    empty_value type at "%a" in machine with changing writer
+    put "  call void @llvm.memcpy.p0.p0.i64(ptr %a, ptr %value, {size_words type in machine}, i1 false)\n  ret i1 false\ngone:" to changing writer
+    empty_value type at "%value" in machine with changing writer
+    put "  br label %failure\nfailure:\n  ret i1 true\n}}\n{joined from letters with "\n"}" to changing writer

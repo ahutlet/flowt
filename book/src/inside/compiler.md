@@ -1,7 +1,7 @@
 # How the compiler works
 
 The compiler is itself [written in Flowt](https://github.com/ahutlet/flowt/tree/main/compiler),
-with about 27,000 lines. It translates a program into the language of LLVM, and `clang` turns
+with about 28,000 lines. It translates a program into the language of LLVM, and `clang` turns
 that into native code. Rust and Swift use the same LLVM.
 
 | Step | Finds out |

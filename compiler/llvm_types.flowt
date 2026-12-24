@@ -37,6 +37,8 @@ public thing Machine
     names: List of Text
     # The constants that are lists of known values, and what is in them.
     tables: Map of Int to List of KnownItem = []
+    # The constants that are texts, and which letters those have.
+    known_texts: Map of Int to Int = []
     # Letters that no program has in its own text. They stand for the position, the count
     # and the reason in an error until the runtime puts those there.
     position_mark: Text

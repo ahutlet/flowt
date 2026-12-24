@@ -23,6 +23,7 @@ enum {
 };
 
 typedef struct Description Description;
+typedef struct Reading Reading;
 
 typedef struct {
     const char *name;
@@ -54,12 +55,15 @@ struct Description {
     FreeItem *free;
     /* Adds a value to a text as JSON. Only for programs that write JSON. */
     void (*write)(Text *text, const void *value);
+    /* Fills a value with what comes next in some JSON, and returns whether that failed. A new
+     * value has only zeros in it. Only for programs that read JSON. */
+    bool (*read)(const Text *page, Reading *now, void *value, bool is_new);
 };
 
 /* Writing. The compiler writes a function for each type. */
 
 /* In library/json_texts.flowt. */
-void flowt_json_text(Text *text, const Text *word);
+void flowt_add_json_text(Text *text, const Text *word);
 
 void flowt_json_write(Text *result, const void *value, int64_t size, const Description *is) {
     (void)size;
@@ -72,12 +76,10 @@ void flowt_json_name(Text *text, Text *shown) {
     if (shown->letters[0] == '"') {
         flowt_text_add_text(text, shown);
     } else {
-        flowt_json_text(text, shown);
+        flowt_add_json_text(text, shown);
     }
     flowt_text_free(shown);
 }
-
-static int64_t shape_called(const Text *name, const Description *is);
 
 static int64_t whole_in(const char *value, const Description *is) {
     bool has_sign = is->what == IS_WHOLE;
@@ -112,327 +114,72 @@ static int64_t shape_of(const char *value, const Description *is) {
     return large;
 }
 
-/* Reading */
+/* Reading. The compiler writes a function for each type, and library/json_reading.flowt
+ * has what those call. */
 
-/* The way to a value, for the reason of a failure: `animals[2].age`. */
-typedef struct JsonStep {
-    const struct JsonStep *outer;
-    /* The name of a field, or NULL for an item with this position. */
-    const char *name;
-    int64_t length;
-    int64_t position;
-} JsonStep;
+/* Where it is in some JSON, and what went wrong, in the order of Reading in that file. */
+struct Reading {
+    int64_t here;
+    int64_t depth;
+    bool is_broken;
+    Text why;
+    Text path;
+    bool has_path;
+};
 
-typedef struct {
-    const char *start;
-    const char *at;
-    const char *end;
-    int depth;
-    Text *reason;
-} Json;
+bool flowt_json_has_rest(const Text *page, Reading *now);
+void flowt_json_reason(const Reading *now, Text *reason);
+void flowt_json_add_step(const Text *name, Reading *now);
+void flowt_json_add_position(int64_t position, Reading *now);
 
-static bool no_such_shape(Json *json, const JsonStep *step, Text *name);
+static Reading start_reading(int64_t here) {
+    Reading now = {.here = here};
+    flowt_text_start(&now.why);
+    flowt_text_start(&now.path);
+    return now;
+}
 
-/* These two return true, as everything that can fail does then. */
-static bool broken(Json *json) {
-    int64_t line = 1;
-    for (const char *at = json->start; at < json->at; at++) {
-        line += *at == '\n';
+/* Says why it failed, if it did. */
+static bool end_reading(Reading *now, bool failed, Text *reason) {
+    if (failed) {
+        flowt_text_start(reason);
+        flowt_json_reason(now, reason);
     }
-    flowt_text_start(json->reason);
-    if (json->at >= json->end) {
-        add_words(json->reason, "This JSON ends too early.");
-        return true;
-    }
-    if (*json->at == '\n' || *json->at == '\r') {
-        add_words(json->reason, "A text in this JSON has no end, on line ");
-        flowt_text_add_whole(json->reason, line, true);
-        add_words(json->reason, ".");
-        return true;
-    }
-    add_words(json->reason, "This isn't right in JSON, on line ");
-    flowt_text_add_whole(json->reason, line, true);
-    add_words(json->reason, ": ");
-    /* As much of the line as says where it is. */
-    int64_t length = 0;
-    while (json->at + length < json->end && json->at[length] != '\n' && length < 40) {
-        int64_t size = letter_size(json->at[length]);
-        length += size;
-    }
-    flowt_text_add_letters(json->reason, json->at, length);
+    flowt_text_free(&now->why);
+    flowt_text_free(&now->path);
+    return failed;
+}
+
+/* Something is there, but it doesn't fit. */
+static bool unfit(Reading *now, const char *why) {
+    now->is_broken = false;
+    flowt_text_free(&now->why);
+    flowt_text_start(&now->why);
+    add_words(&now->why, why);
     return true;
 }
 
-static void add_step(Text *text, const JsonStep *step) {
-    if (step->outer != NULL) {
-        add_step(text, step->outer);
-    }
-    if (step->name == NULL) {
-        flowt_text_add_letters(text, "[", 1);
-        flowt_text_add_whole(text, step->position, true);
-        flowt_text_add_letters(text, "]", 1);
-        return;
-    }
-    if (text->length > 0) {
-        flowt_text_add_letters(text, ".", 1);
-    }
-    flowt_text_add_letters(text, step->name, step->length);
+bool flowt_json_read(Text *reason, void *value, const Text *page, int64_t size,
+                     const Description *is) {
+    (void)size;
+    Reading now = start_reading(0);
+    bool failed = is->read(page, &now, value, false) || flowt_json_has_rest(page, &now);
+    return end_reading(&now, failed, reason);
 }
 
-static bool unfit(Json *json, const JsonStep *step, const char *why) {
-    flowt_text_start(json->reason);
-    if (step == NULL) {
-        add_words(json->reason, "This");
-    } else {
-        add_step(json->reason, step);
+/* The same from a position on, which is where the path leads to. */
+bool flowt_json_read_at(Text *reason, void *value, const Text *path, const Text *page, int64_t at,
+                        int64_t size, const Description *is) {
+    (void)size;
+    Reading now = start_reading(at);
+    bool failed = is->read(page, &now, value, false);
+    if (path->length == 0) {
+        failed = failed || flowt_json_has_rest(page, &now);
+    } else if (failed) {
+        flowt_json_add_step(path, &now);
     }
-    add_words(json->reason, " ");
-    add_words(json->reason, why);
-    return true;
+    return end_reading(&now, failed, reason);
 }
-
-static void skip_space(Json *json) {
-    while (json->at < json->end &&
-           (*json->at == ' ' || *json->at == '\n' || *json->at == '\t' || *json->at == '\r')) {
-        json->at++;
-    }
-}
-
-/* Goes past this sign, if it comes next. */
-static bool takes(Json *json, char sign) {
-    skip_space(json);
-    if (json->at < json->end && *json->at == sign) {
-        json->at++;
-        return true;
-    }
-    return false;
-}
-
-static bool needs(Json *json, char sign) {
-    return !takes(json, sign) && broken(json);
-}
-
-/* What comes next, by its first letter. */
-static char next_sign(Json *json) {
-    skip_space(json);
-    return json->at < json->end ? *json->at : '\0';
-}
-
-static bool has_more(Json *json) {
-    skip_space(json);
-    return json->at < json->end;
-}
-
-static const char *kind_of(char sign) {
-    switch (sign) {
-    case '"': return "a text";
-    case '[': return "a list";
-    case '{': return "a thing with fields";
-    case 't':
-    case 'f': return "true or false";
-    case 'n': return "empty";
-    default: return "a number";
-    }
-}
-
-static bool reads_word(Json *json, const char *word) {
-    size_t length = strlen(word);
-    if ((size_t)(json->end - json->at) < length || memcmp(json->at, word, length) != 0) {
-        return broken(json);
-    }
-    json->at += length;
-    return false;
-}
-
-static bool is_digit_at(const Json *json) {
-    return json->at < json->end && *json->at >= '0' && *json->at <= '9';
-}
-
-static bool read_digits(Json *json) {
-    if (!is_digit_at(json)) {
-        return broken(json);
-    }
-    while (is_digit_at(json)) {
-        json->at++;
-    }
-    return false;
-}
-
-static bool skip_number(Json *json, bool *is_whole) {
-    *is_whole = true;
-    if (json->at < json->end && *json->at == '-') {
-        json->at++;
-    }
-    bool starts_with_zero = json->at < json->end && *json->at == '0';
-    if (starts_with_zero) {
-        json->at++;
-        if (is_digit_at(json)) {
-            return broken(json);
-        }
-    } else if (read_digits(json)) {
-        return true;
-    }
-    if (json->at < json->end && *json->at == '.') {
-        *is_whole = false;
-        json->at++;
-        if (read_digits(json)) {
-            return true;
-        }
-    }
-    if (json->at < json->end && (*json->at == 'e' || *json->at == 'E')) {
-        *is_whole = false;
-        json->at++;
-        if (json->at < json->end && (*json->at == '+' || *json->at == '-')) {
-            json->at++;
-        }
-        return read_digits(json);
-    }
-    return false;
-}
-
-/* Four digits after "\u". */
-static bool read_code(Json *json, uint32_t *code) {
-    *code = 0;
-    for (int digit = 0; digit < 4; digit++) {
-        char letter = json->at < json->end ? *json->at : '\0';
-        uint32_t value;
-        if (letter >= '0' && letter <= '9') {
-            value = (uint32_t)(letter - '0');
-        } else if ((letter | 0x20) >= 'a' && (letter | 0x20) <= 'f') {
-            value = (uint32_t)((letter | 0x20) - 'a' + 10);
-        } else {
-            return broken(json);
-        }
-        *code = *code * 16 + value;
-        json->at++;
-    }
-    return false;
-}
-
-/* A letter that is written as "\u00e9", or as two of these. */
-static bool read_escaped_letter(Json *json, Text *text) {
-    uint32_t code;
-    if (read_code(json, &code)) {
-        return true;
-    }
-    if (code >= 0xD800 && code < 0xDC00 && json->end - json->at >= 2 && json->at[0] == '\\' &&
-        json->at[1] == 'u') {
-        const char *before = json->at;
-        uint32_t second;
-        json->at += 2;
-        if (read_code(json, &second)) {
-            return true;
-        }
-        if (second >= 0xDC00 && second < 0xE000) {
-            code = 0x10000 + ((code - 0xD800) << 10) + (second - 0xDC00);
-        } else {
-            json->at = before;
-        }
-    }
-    /* Half a letter is none. */
-    add_letter(text, code >= 0xD800 && code < 0xE000 ? 0xFFFD : code);
-    return false;
-}
-
-/* Reads a text into a new one. That is freed here if it fails. */
-static bool read_text(Json *json, Text *text) {
-    if (needs(json, '"')) {
-        return true;
-    }
-    flowt_text_start(text);
-    for (;;) {
-        const char *start = json->at;
-        while (json->at < json->end && *json->at != '"' && *json->at != '\\' &&
-               (unsigned char)*json->at >= 0x20) {
-            json->at++;
-        }
-        flowt_text_add_letters(text, start, json->at - start);
-        bool failed = false;
-        if (json->at < json->end && *json->at == '"') {
-            json->at++;
-            return false;
-        }
-        if (json->end - json->at < 2 || *json->at != '\\') {
-            failed = broken(json);
-        } else {
-            static const char written[] = "\"\\/bfnrt";
-            static const char meant[] = "\"\\/\b\f\n\r\t";
-            char letter = json->at[1];
-            const char *found = letter == '\0' ? NULL : strchr(written, letter);
-            if (letter == 'u') {
-                json->at += 2;
-                failed = read_escaped_letter(json, text);
-            } else if (found != NULL) {
-                json->at += 2;
-                flowt_text_add_letters(text, &meant[found - written], 1);
-            } else {
-                failed = broken(json);
-            }
-        }
-        if (failed) {
-            flowt_text_free(text);
-            return true;
-        }
-    }
-}
-
-static bool goes_deeper(Json *json, const JsonStep *step) {
-    json->depth++;
-    bool is_full = (char *)__builtin_frame_address(0) < flowt_stack_limit;
-    return (is_full || json->depth > DEEPEST_JSON) &&
-           unfit(json, step, "has too much inside each other.");
-}
-
-/* Goes past any value, and makes sure that it is right. */
-static bool skip_value(Json *json) {
-    char sign = next_sign(json);
-    bool is_whole;
-    Text text;
-    switch (sign) {
-    case '"':
-        if (read_text(json, &text)) {
-            return true;
-        }
-        flowt_text_free(&text);
-        return false;
-    case 't': return reads_word(json, "true");
-    case 'f': return reads_word(json, "false");
-    case 'n': return reads_word(json, "null");
-    case '[':
-    case '{': {
-        char end = sign == '[' ? ']' : '}';
-        json->at++;
-        if (goes_deeper(json, NULL)) {
-            return true;
-        }
-        if (!takes(json, end)) {
-            do {
-                if (sign == '{') {
-                    if (read_text(json, &text)) {
-                        return true;
-                    }
-                    flowt_text_free(&text);
-                    if (needs(json, ':')) {
-                        return true;
-                    }
-                }
-                if (skip_value(json)) {
-                    return true;
-                }
-            } while (takes(json, ','));
-            if (needs(json, end)) {
-                return true;
-            }
-        }
-        json->depth--;
-        return false;
-    }
-    default: return skip_number(json, &is_whole);
-    }
-}
-
-static bool read_value(Json *json, char *value, const Description *is, bool is_new,
-                       const JsonStep *step);
 
 /* The value is there already, and gets another one. After this it is as empty as
  * memory that is all zeros, which can be freed for every type. */
@@ -473,216 +220,6 @@ static bool can_miss(char *value, const Description *is) {
     return is->what == IS_MAYBE;
 }
 
-static bool wrong_kind(Json *json, const JsonStep *step, const char *wanted) {
-    char sign = next_sign(json);
-    char why[96];
-    if (skip_value(json)) {
-        return true;
-    }
-    snprintf(why, sizeof why, "is %s, and not %s.", kind_of(sign), wanted);
-    return unfit(json, step, why);
-}
-
-static bool read_json_whole(Json *json, char *value, const Description *is, const JsonStep *step) {
-    char sign = next_sign(json);
-    if (sign != '-' && !is_digit_at(json)) {
-        return wrong_kind(json, step, "a number");
-    }
-    const char *start = json->at;
-    bool is_whole;
-    if (skip_number(json, &is_whole)) {
-        return true;
-    }
-    bool is_negative = *start == '-';
-    uint64_t size = 0;
-    bool fits = true;
-    if (is_whole) {
-        for (const char *at = start + is_negative; at < json->at; at++) {
-            uint64_t digit = (uint64_t)(*at - '0');
-            fits = fits && !__builtin_mul_overflow(size, 10, &size) &&
-                   !__builtin_add_overflow(size, digit, &size);
-        }
-    } else {
-        char *written = resize(NULL, json->at - start + 1);
-        memcpy(written, start, (size_t)(json->at - start));
-        written[json->at - start] = '\0';
-        double number = __builtin_fabs(strtod(written, NULL));
-        release(written);
-        /* Beyond that every decimal is a whole number. */
-        fits = number <= (double)(INT64_C(1) << EXACT_BITS);
-        size = fits ? (uint64_t)number : 0;
-        if (fits && (double)size != number) {
-            return unfit(json, step, "isn't a whole number.");
-        }
-    }
-    int bits = (int)is->size * 8;
-    bool has_sign = is->what == IS_WHOLE;
-    uint64_t most = has_sign ? (UINT64_C(1) << (bits - 1)) - 1 : UINT64_MAX >> (64 - bits);
-    if (is_negative && size > 0) {
-        fits = fits && has_sign && size <= most + 1;
-    } else {
-        fits = fits && size <= most;
-    }
-    if (!fits) {
-        return unfit(json, step, "is a number that doesn't fit here.");
-    }
-    uint64_t number = is_negative ? 0 - size : size;
-    /* The smallest bytes come first on every machine that Flowt builds for. */
-    memcpy(value, &number, (size_t)is->size);
-    return false;
-}
-
-static bool read_json_decimal(Json *json, char *value, const Description *is, const JsonStep *step) {
-    char sign = next_sign(json);
-    if (sign != '-' && !is_digit_at(json)) {
-        return wrong_kind(json, step, "a number");
-    }
-    const char *start = json->at;
-    bool is_whole;
-    if (skip_number(json, &is_whole)) {
-        return true;
-    }
-    char *written = resize(NULL, json->at - start + 1);
-    memcpy(written, start, (size_t)(json->at - start));
-    written[json->at - start] = '\0';
-    bool fits;
-    if (is->size == 4) {
-        float number = strtof(written, NULL);
-        fits = __builtin_isfinite(number);
-        memcpy(value, &number, sizeof number);
-    } else {
-        double number = strtod(written, NULL);
-        fits = __builtin_isfinite(number);
-        memcpy(value, &number, sizeof number);
-    }
-    release(written);
-    return !fits && unfit(json, step, "is a number that doesn't fit here.");
-}
-
-static bool read_list(Json *json, char *value, const Description *is, const JsonStep *step) {
-    if (next_sign(json) != '[') {
-        return wrong_kind(json, step, "a list");
-    }
-    json->at++;
-    if (goes_deeper(json, step)) {
-        return true;
-    }
-    empty(value, is);
-    List *list = (List *)value;
-    if (!takes(json, ']')) {
-        do {
-            if (list->count == list->room) {
-                flowt_list_grow(list, is->item->size);
-            }
-            char *item = (char *)list->items + list->count * is->item->size;
-            memset(item, 0, (size_t)is->item->size);
-            JsonStep inner = {.outer = step, .position = list->count};
-            list->count++;
-            if (read_value(json, item, is->item, true, &inner)) {
-                list->count--;
-                return gone(item, is->item);
-            }
-        } while (takes(json, ','));
-        if (needs(json, ']')) {
-            return true;
-        }
-    }
-    json->depth--;
-    return false;
-}
-
-/* The name of an entry, as the type that the map has for them. */
-static bool read_key(Json *json, char *key, const Description *is, JsonStep *step) {
-    Text name;
-    if (read_text(json, &name)) {
-        return true;
-    }
-    if (is->what == IS_TEXT) {
-        memcpy(key, &name, sizeof name);
-        return false;
-    }
-    if (is->what == IS_CHOICE) {
-        int64_t shape = shape_called(&name, is);
-        if (shape < is->shape_count && is->shapes[shape].fields == 0) {
-            memset(key, 0, (size_t)is->size);
-            memcpy(key, &shape, (size_t)is->detail);
-            flowt_text_free(&name);
-            return false;
-        }
-        /* One with fields is JSON in a text. */
-        if (shape == is->shape_count && (name.length == 0 || name.letters[0] != '{')) {
-            return no_such_shape(json, step->outer, &name);
-        }
-    }
-    /* A number is written in a text here. */
-    Json inner = {name.letters, name.letters, name.letters + name.length, 0, json->reason};
-    bool failed = read_value(&inner, key, is, true, step);
-    if (!failed && inner.at < inner.end) {
-        failed = unfit(json, step, "has a name that doesn't fit here.");
-    }
-    flowt_text_free(&name);
-    return failed;
-}
-
-static bool read_map(Json *json, char *value, const Description *is, const JsonStep *step) {
-    bool is_set = is->what == IS_SET;
-    char start = is_set ? '[' : '{';
-    char end = is_set ? ']' : '}';
-    if (next_sign(json) != start) {
-        return wrong_kind(json, step, is_set ? "a list" : "a thing with fields");
-    }
-    json->at++;
-    if (goes_deeper(json, step)) {
-        return true;
-    }
-    empty(value, is);
-    if (takes(json, end)) {
-        json->depth--;
-        return false;
-    }
-    Map *map = (Map *)value;
-    int64_t value_size = is_set ? 0 : is->value->size;
-    char *key = resize(NULL, is->item->size + value_size + 1);
-    /* Both start where a pointer could be, whatever they are. */
-    char *held = is_set ? NULL : resize(NULL, value_size);
-    bool failed = false;
-    int64_t position = 0;
-    do {
-        memset(key, 0, (size_t)is->item->size);
-        JsonStep inner = {.outer = step, .position = position++};
-        if (is_set) {
-            failed = read_value(json, key, is->item, true, &inner);
-            if (!failed) {
-                flowt_set_add(map, key, is->kind);
-                continue;
-            }
-        } else {
-            memset(held, 0, (size_t)value_size);
-            failed = read_key(json, key, is->item, &inner) || needs(json, ':');
-            if (!failed && is->item->what == IS_TEXT) {
-                inner.name = ((const Text *)key)->letters;
-                inner.length = ((const Text *)key)->length;
-            }
-            failed = failed || read_value(json, held, is->value, true, &inner);
-            if (!failed) {
-                flowt_map_store(map, key, held, is->kind);
-            } else if (is->value->free != NULL) {
-                is->value->free(held);
-            }
-        }
-        if (is->item->free != NULL) {
-            is->item->free(key);
-        }
-    } while (!failed && takes(json, ','));
-    release(key);
-    release(held);
-    if (failed || needs(json, end)) {
-        return true;
-    }
-    json->depth--;
-    return false;
-}
-
 /* Whether two names are the same but for capital letters and what is between the
  * words. Other languages write firstName or first-name for first_name. */
 static bool is_same_name(const char *name, int64_t length, const char *other,
@@ -710,57 +247,6 @@ static bool is_same_name(const char *name, int64_t length, const char *other,
     }
 }
 
-static bool read_fields(Json *json, char *value, const FieldDescription *fields, int64_t count,
-                        bool is_new, const JsonStep *step) {
-    if (next_sign(json) != '{') {
-        return wrong_kind(json, step, "a thing with fields");
-    }
-    json->at++;
-    if (goes_deeper(json, step)) {
-        return true;
-    }
-    bool *given = (bool *)resize(NULL, count + 1);
-    memset(given, 0, (size_t)count + 1);
-    bool failed = false;
-    if (!takes(json, '}')) {
-        do {
-            Text name;
-            if (read_text(json, &name)) {
-                failed = true;
-                break;
-            }
-            int64_t field = 0;
-            while (field < count && !is_same_name(fields[field].name, fields[field].length,
-                                                  name.letters, name.length)) {
-                field++;
-            }
-            flowt_text_free(&name);
-            if (needs(json, ':')) {
-                failed = true;
-            } else if (field == count) {
-                failed = skip_value(json);
-            } else {
-                const FieldDescription *found = &fields[field];
-                JsonStep inner = {.outer = step, .name = found->name, .length = found->length};
-                failed = read_value(json, value + found->at, found->is, is_new && !given[field],
-                                    &inner);
-                given[field] = true;
-            }
-        } while (!failed && takes(json, ','));
-        failed = failed || needs(json, '}');
-    }
-    for (int64_t field = 0; !failed && is_new && field < count; field++) {
-        if (!given[field] && !can_miss(value + fields[field].at, fields[field].is)) {
-            JsonStep inner = {
-                .outer = step, .name = fields[field].name, .length = fields[field].length};
-            failed = unfit(json, &inner, "is missing.");
-        }
-    }
-    release(given);
-    json->depth--;
-    return failed;
-}
-
 /* The number of the shape with this name. If there is none it is one too many. */
 static int64_t shape_called(const Text *name, const Description *is) {
     int64_t at = 0;
@@ -771,136 +257,50 @@ static int64_t shape_called(const Text *name, const Description *is) {
     return at;
 }
 
-/* Says that no shape has this name, and frees the name. */
-static bool no_such_shape(Json *json, const JsonStep *step, Text *name) {
-    flowt_text_start(json->reason);
-    if (step != NULL) {
-        add_step(json->reason, step);
-        add_words(json->reason, " can't be ");
-    } else {
-        add_words(json->reason, "This can't be ");
+/* Reads JSON that is in a text of its own. What went wrong there went wrong here. Nothing may
+ * come after it, or `end` says where it ended. */
+static bool read_inside(const Text *page, Reading *now, void *value, const Description *is,
+                        bool is_new, int64_t *end) {
+    Reading inner = start_reading(0);
+    bool failed = is->read(page, &inner, value, is_new);
+    if (end != NULL) {
+        *end = inner.here;
+    } else if (!failed) {
+        failed = flowt_json_has_rest(page, &inner);
     }
-    flowt_json_text(json->reason, name);
-    add_words(json->reason, ".");
-    flowt_text_free(name);
-    return true;
-}
-
-static bool read_choice(Json *json, char *value, const Description *is, const JsonStep *step) {
-    char sign = next_sign(json);
-    if (sign != '"' && sign != '{') {
-        return wrong_kind(json, step, "one of several names");
-    }
-    bool has_fields = sign == '{';
-    if (has_fields) {
-        json->at++;
-    }
-    Text name;
-    if (read_text(json, &name)) {
-        return true;
-    }
-    int64_t at = shape_called(&name, is);
-    if (at == is->shape_count) {
-        return no_such_shape(json, step, &name);
-    }
-    flowt_text_free(&name);
-    const ShapeDescription *shape = &is->shapes[at];
-    if (!has_fields && shape->fields > 0) {
-        return unfit(json, step, "needs fields after its name.");
-    }
-    char *made = resize(NULL, is->size);
-    memset(made, 0, (size_t)is->size);
-    memcpy(made, &at, (size_t)is->detail);
-    JsonStep inner = {.outer = step, .name = shape->name, .length = shape->length};
-    bool failed = has_fields && (needs(json, ':') ||
-                                 read_fields(json, made, is->fields + shape->first_field,
-                                             shape->fields, true, &inner) ||
-                                 needs(json, '}'));
-    if (failed) {
-        gone(made, is);
-    } else {
-        empty(value, is);
-        memcpy(value, made, (size_t)is->size);
-    }
-    release(made);
+    flowt_text_free(&now->why);
+    flowt_text_free(&now->path);
+    now->why = inner.why;
+    now->path = inner.path;
+    now->has_path = inner.has_path;
+    now->is_broken = inner.is_broken;
     return failed;
 }
 
-/* Reads what comes next into a value of this type. A new one has only zeros in
- * it. If this fails, the value may have changed, but can be freed. */
-static bool read_value(Json *json, char *value, const Description *is, bool is_new,
-                       const JsonStep *step) {
-    switch (is->what) {
-    case IS_WHOLE:
-    case IS_POSITIVE: return read_json_whole(json, value, is, step);
-    case IS_DECIMAL: return read_json_decimal(json, value, is, step);
-    case IS_BOOL: {
-        char sign = next_sign(json);
-        if (sign != 't' && sign != 'f') {
-            return wrong_kind(json, step, "true or false");
+/* The name of an entry, as the type that the map has for them, if that isn't a text. It is
+ * freed here. */
+bool flowt_json_key(Reading *now, Text *name, void *key, const Description *is,
+                    int64_t position) {
+    bool failed = false;
+    int64_t shape = is->what == IS_CHOICE ? shape_called(name, is) : 0;
+    if (is->what == IS_CHOICE && shape < is->shape_count && is->shapes[shape].fields == 0) {
+        memcpy(key, &shape, (size_t)is->detail);
+    } else if (is->what == IS_CHOICE && shape == is->shape_count &&
+               (name->length == 0 || name->letters[0] != '{')) {
+        failed = unfit(now, "can't be ");
+        flowt_add_json_text(&now->why, name);
+        add_words(&now->why, ".");
+    } else {
+        /* A number, or a shape with fields, is JSON in a text. */
+        int64_t end;
+        failed = read_inside(name, now, key, is, true, &end);
+        if (!failed && end < name->length) {
+            failed = unfit(now, "has a name that doesn't fit here.");
         }
-        *value = sign == 't';
-        return reads_word(json, sign == 't' ? "true" : "false");
-    }
-    case IS_TEXT: {
-        if (next_sign(json) != '"') {
-            return wrong_kind(json, step, "a text");
+        if (failed) {
+            flowt_json_add_position(position, now);
         }
-        Text text;
-        if (read_text(json, &text)) {
-            return true;
-        }
-        empty(value, is);
-        memcpy(value, &text, sizeof text);
-        return false;
     }
-    case IS_LIST: return read_list(json, value, is, step);
-    case IS_MAP:
-    case IS_SET: return read_map(json, value, is, step);
-    case IS_MAYBE:
-        if (next_sign(json) == 'n') {
-            empty(value, is);
-            return reads_word(json, "null");
-        }
-        if (!*(const bool *)value) {
-            memset(value, 0, (size_t)is->size);
-            *(bool *)value = true;
-            return read_value(json, value + is->detail, is->item, true, step) && gone(value, is);
-        }
-        return read_value(json, value + is->detail, is->item, is_new, step);
-    case IS_THING: return read_fields(json, value, is->fields, is->field_count, is_new, step);
-    case IS_CHOICE: return read_choice(json, value, is, step);
-    case IS_APART: {
-        char *inner = apart(value, is, &is_new);
-        return read_value(json, inner, is->item, is_new, step);
-    }
-    default: return unfit(json, step, "is something that JSON can't have.");
-    }
-}
-
-static Json json_in(const Text *page, Text *reason) {
-    return (Json){page->letters, page->letters, page->letters + page->length, 0, reason};
-}
-
-
-bool flowt_json_read(Text *reason, void *value, const Text *page, int64_t size,
-                     const Description *is) {
-    (void)size;
-    Json json = json_in(page, reason);
-    return read_value(&json, (char *)value, is, false, NULL) ||
-           (has_more(&json) && broken(&json));
-}
-
-/* The same from a position on, which is where the path leads to. */
-bool flowt_json_read_at(Text *reason, void *value, const Text *path, const Text *page, int64_t at,
-                        int64_t size, const Description *is) {
-    (void)size;
-    Json json = json_in(page, reason);
-    json.at += at;
-    if (path->length == 0) {
-        return read_value(&json, (char *)value, is, false, NULL) ||
-               (has_more(&json) && broken(&json));
-    }
-    JsonStep step = {.name = path->letters, .length = path->length};
-    return read_value(&json, (char *)value, is, false, &step);
+    flowt_text_free(name);
+    return failed;
 }

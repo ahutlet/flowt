@@ -1,0 +1,280 @@
+# Going through JSON byte by byte, for finding something in it and for reading it into things.
+# Programs use json.flowt.
+
+use text
+
+# Going through JSON. "here" is the position of the next byte in it.
+
+public constant quote: UInt8 = 34
+public constant comma: UInt8 = 44
+public constant colon: UInt8 = 58
+constant backslash: UInt8 = 92
+public constant open_list: UInt8 = 91
+public constant close_list: UInt8 = 93
+public constant open_thing: UInt8 = 123
+public constant close_thing: UInt8 = 125
+
+# In place of half a letter.
+constant replacement = "�"
+
+# How many lists and things can be inside each other.
+public constant deepest = 10000
+
+# Why the JSON isn't right, from what is at this position.
+public to broken bytes: List of UInt8 at here: Int in page: Text returns Text
+    if here >= count of bytes, return "This JSON ends too early."
+    line = 1
+    for i in 0 to here - 1
+        if bytes[i] is 10, line = line + 1
+    if bytes[here] is 10 or bytes[here] is 13
+        return "A text in this JSON has no end, on line {line}."
+    # As much of the line as says where it is.
+    end = here
+    while end < count of bytes
+        if bytes[end] is 10 or end >= here + 40, break
+        end = end + 1
+    # Not in the middle of a letter.
+    while end < count of bytes
+        if bytes[end] < 128 or bytes[end] > 191, break
+        end = end + 1
+    return "This isn't right in JSON, on line {line}: {cut page from here to end}"
+
+public to skip_space changing here: Int in bytes: List of UInt8
+    while here < count of bytes
+        byte = bytes[here]
+        if byte is not 32 and byte is not 10 and byte is not 9 and byte is not 13
+            return
+        here = here + 1
+
+# The next byte that isn't a space, or 0 at the end.
+public to next_sign changing here: Int in bytes: List of UInt8 returns UInt8
+    skip_space changing here in bytes
+    if here < count of bytes, return bytes[here]
+    return 0
+
+# Goes past this sign, if it comes next.
+public to takes sign: UInt8 at changing here: Int in bytes: List of UInt8 returns Bool
+    next = next_sign changing here in bytes
+    if next is not sign, return false
+    here = here + 1
+    return true
+
+public to is_digit_at here: Int in bytes: List of UInt8 returns Bool
+    if here >= count of bytes, return false
+    return bytes[here] >= 48 and bytes[here] <= 57
+
+# Where the digits from here on end, or -1 if there are none.
+to digits_end here: Int in bytes: List of UInt8 returns Int
+    end = here
+    while is_digit_at end in bytes
+        end = end + 1
+    if end is here, return -1
+    return end
+
+# Goes past a number, a word or a text, and returns whether it was right. If it wasn't,
+# "here" is where it went wrong.
+public to skip_number changing here: Int in bytes: List of UInt8 returns Bool
+    if here < count of bytes
+        if bytes[here] is 45, here = here + 1
+    if here < count of bytes and is_digit_at here in bytes
+        if bytes[here] is 48
+            here = here + 1
+            if is_digit_at here in bytes, return false
+        else
+            here = digits_end here in bytes
+    else
+        return false
+    if here < count of bytes
+        if bytes[here] is 46
+            here = here + 1
+            if not (is_digit_at here in bytes), return false
+            here = digits_end here in bytes
+    if here < count of bytes
+        if bytes[here] is 69 or bytes[here] is 101
+            here = here + 1
+            if here < count of bytes
+                if bytes[here] is 43 or bytes[here] is 45, here = here + 1
+            if not (is_digit_at here in bytes), return false
+            here = digits_end here in bytes
+    return true
+
+public to skip_word word: Text at changing here: Int in bytes: List of UInt8 returns Bool
+    letters = text_bytes of word
+    for i, letter in letters
+        if here + i >= count of bytes, return false
+        if bytes[here + i] is not letter, return false
+    here = here + count of letters
+    return true
+
+# What four digits from 0 to f mean, or -1.
+to code_at here: Int in bytes: List of UInt8 returns Int
+    code = 0
+    for i in here to here + 3
+        if i >= count of bytes, return -1
+        byte = Int of bytes[i]
+        digit = -1
+        if byte >= 48 and byte <= 57, digit = byte - 48
+        if byte >= 65 and byte <= 70, digit = byte - 55
+        if byte >= 97 and byte <= 102, digit = byte - 87
+        if digit < 0, return -1
+        code = code * 16 + digit
+    return code
+
+# Where the first one of four digits is that isn't one.
+to wrong_digit here: Int in bytes: List of UInt8 returns Int
+    for i in here to here + 3
+        if i >= count of bytes, return i
+        byte = bytes[i]
+        is_fine = (byte >= 48 and byte <= 57) or (byte >= 65 and byte <= 70) or (byte >= 97 and byte <= 102)
+        if not is_fine, return i
+    return here + 4
+
+public to skip_text changing here: Int in bytes: List of UInt8 returns Bool
+    here = here + 1
+    while here < count of bytes
+        byte = bytes[here]
+        if byte is quote
+            here = here + 1
+            return true
+        if byte < 32, return false
+        if byte is not backslash
+            here = here + 1
+            continue
+        if here + 1 >= count of bytes, return false
+        next = bytes[here + 1]
+        if next is 117
+            wrong = wrong_digit (here + 2) in bytes
+            if wrong < here + 6
+                here = wrong
+                return false
+            here = here + 6
+        else if Int of next is in [34, 92, 47, 98, 102, 110, 114, 116]
+            here = here + 2
+        else
+            return false
+    return false
+
+# The text that starts here, which skip_text went past already.
+public to text_from_json start: Int to end: Int in bytes: List of UInt8 about page: Text returns Text
+    word = ""
+    piece = start + 1
+    here = start + 1
+    while here < end - 1
+        if bytes[here] is not backslash
+            here = here + 1
+            continue
+        word = "{word}{cut page from piece to here}"
+        next = bytes[here + 1]
+        here = here + 2
+        if next is 117
+            code = code_at here in bytes
+            here = here + 4
+            if code >= 55296 and code < 56320 and here + 5 < end
+                # Two of them can be one letter.
+                if bytes[here] is backslash and bytes[here + 1] is 117
+                    second = code_at (here + 2) in bytes
+                    if second >= 56320 and second < 57344
+                        code = 65536 + (code - 55296) * 1024 + second - 56320
+                        here = here + 6
+            # Half a letter is none.
+            word = "{word}{letter from code otherwise replacement}"
+        else
+            word = "{word}{meant_by next}"
+        piece = here
+    if piece is start + 1, return cut page from piece to (end - 1)
+    return "{word}{cut page from piece to (end - 1)}"
+
+to meant_by byte: UInt8 returns Text
+    if byte is 110, return "\n"
+    if byte is 116, return "\t"
+    if byte is 114, return "\r"
+    if byte is 98, return letter from 8 otherwise ""
+    if byte is 102, return letter from 12 otherwise ""
+    return letter from (Int of byte) otherwise ""
+
+# Goes past any value, and makes sure that it is right. What is inside of what is in a list
+# here, because what comes from outside could go on further than there is room for calls.
+public to skip_value changing here: Int in bytes: List of UInt8 about page: Text returns nothing or fails
+    open: List of UInt8 = []
+    while true
+        sign = next_sign changing here in bytes
+        if sign is open_list or sign is open_thing
+            here = here + 1
+            # The one that ends it comes two later in the alphabet of signs.
+            add sign + 2 to changing open
+            if count of open > deepest
+                fail "This has too much inside each other."
+            is_empty = takes (sign + 2) at changing here in bytes
+            if not is_empty
+                if sign is open_thing
+                    skip_name changing here in bytes about page otherwise fail
+                continue
+            gone = remove at (count of open - 1) from changing open
+        else
+            is_right = skip_single changing here in bytes by sign
+            if not is_right, fail broken bytes at here in page
+        # What comes after a value: another one, or the end of what it is in.
+        while true
+            if count of open is 0, return
+            close = open[count of open - 1]
+            has_more = takes comma at changing here in bytes
+            if has_more
+                if close is close_thing
+                    skip_name changing here in bytes about page otherwise fail
+                break
+            is_end = takes close at changing here in bytes
+            if not is_end, fail broken bytes at here in page
+            gone = remove at (count of open - 1) from changing open
+
+to skip_single changing here: Int in bytes: List of UInt8 by sign: UInt8 returns Bool
+    if sign is quote
+        is_right = skip_text changing here in bytes
+    else if sign is 116
+        is_right = skip_word "true" at changing here in bytes
+    else if sign is 102
+        is_right = skip_word "false" at changing here in bytes
+    else if sign is 110
+        is_right = skip_word "null" at changing here in bytes
+    else
+        is_right = skip_number changing here in bytes
+    return is_right
+
+# "name":
+to skip_name changing here: Int in bytes: List of UInt8 about page: Text returns nothing or fails
+    sign = next_sign changing here in bytes
+    if sign is not quote, fail broken bytes at here in page
+    is_right = skip_text changing here in bytes
+    if not is_right, fail broken bytes at here in page
+    has_colon = takes colon at changing here in bytes
+    if not has_colon, fail broken bytes at here in page
+
+# The same, and gives the name.
+public to read_name changing here: Int in bytes: List of UInt8 about page: Text returns Text or fails
+    skip_space changing here in bytes
+    start = here
+    sign = next_sign changing here in bytes
+    if sign is not quote, fail broken bytes at here in page
+    is_right = skip_text changing here in bytes
+    if not is_right, fail broken bytes at here in page
+    name = text_from_json start to here in bytes about page
+    has_colon = takes colon at changing here in bytes
+    if not has_colon, fail broken bytes at here in page
+    return name
+
+# Whether there is nothing after the value.
+public to check_whole bytes: List of UInt8 about page: Text returns nothing or fails
+    here = 0
+    skip_value changing here in bytes about page otherwise fail
+    sign = next_sign changing here in bytes
+    if here < count of bytes, fail broken bytes at here in page
+
+public to kind_of sign: UInt8 returns Text
+    if sign is quote, return "a text"
+    if sign is open_list, return "a list"
+    if sign is open_thing, return "a thing with fields"
+    if sign is 116 or sign is 102, return "true or false"
+    if sign is 110, return "empty"
+    return "a number"
+
+to cut word: Text from start: Int to end: Int returns Text
+    foreign flowt_text_cut

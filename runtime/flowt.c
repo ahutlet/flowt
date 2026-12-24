@@ -523,14 +523,14 @@ void flowt_text_add_whole(Text *text, int64_t value, bool has_sign) {
 /* Adds a decimal with so many digits after the point, or with as many as it needs for a
  * number below zero. This is in library/decimals.flowt, and the compiler gives it to every
  * program. */
-void flowt_decimal(Text *text, double value, bool small, int64_t places);
+void flowt_add_decimal(Text *text, double value, bool small, int64_t places);
 
 void flowt_text_add_decimal(Text *text, double value, bool small) {
-    flowt_decimal(text, value, small, -1);
+    flowt_add_decimal(text, value, small, -1);
 }
 
 void flowt_text_add_rounded(Text *text, double value, bool small, int64_t places) {
-    flowt_decimal(text, value, small, places);
+    flowt_add_decimal(text, value, small, places);
 }
 
 void flowt_text_add_bool(Text *text, bool value) {
@@ -555,7 +555,7 @@ void flowt_text_free(Text *text) {
 void flowt_print_rounded(double value, bool small, int64_t places) {
     Text text;
     flowt_text_start(&text);
-    flowt_decimal(&text, value, small, places);
+    flowt_add_decimal(&text, value, small, places);
     write_out(text.letters, text.length);
     flowt_text_free(&text);
 }
@@ -663,6 +663,11 @@ static void *list_memory(void *items, int64_t room, int64_t size) {
 /* Memory for a new list with at least one item. */
 void *flowt_list_memory(int64_t count, int64_t size) {
     return list_memory(NULL, count, size);
+}
+
+/* Whether a function can go on calling itself. */
+bool flowt_has_room(void) {
+    return (char *)__builtin_frame_address(0) >= flowt_stack_limit;
 }
 
 /* The items are lists or things too, which can go on inside each other. Stop

@@ -48,7 +48,7 @@ One command [installs Flowt](/start/install) and another one starts the game.
 ## Status
 
 Flowt is experimental. It can already carry large programs: its own compiler is written in
-Flowt, with about 27,000 lines. The language can still change between releases until version
+Flowt, with about 28,000 lines. The language can still change between releases until version
 1.0, and [Changes](/reference/changes) says what is different in each one.
 
 It runs on Linux and on Macs, and on Windows inside WSL. If something is hard to read, please

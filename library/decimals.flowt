@@ -6,7 +6,7 @@
 
 # Adds a number to the end of a text. With "places" of zero or more it has so many digits
 # after the point, and otherwise as many as it needs.
-to add_decimal changing line: Text by number: Float with is_small: Bool at places: Int
+public to add_decimal changing line: Text by number: Float with is_small: Bool at places: Int
     bits = bits_of number
     fraction = shared_bits bits with 4503599627370495
     exponent = Int of (shared_bits (moved_down bits by 52) with 2047)

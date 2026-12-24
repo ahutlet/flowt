@@ -29,6 +29,8 @@ public thing World
     runs_tests: Bool = false
     # Whether this makes a library for C programs.
     is_library: Bool = false
+    # The parts of the library that this builds for the runtime.
+    for_runtime: List of Text = []
     # Where the body of each function is in the program.
     bodies: Map of Int to Int = []
     # The usual values of fields, by the name of the field.
@@ -238,9 +240,7 @@ public to check_program world: World returns CheckResult
     exports: List of Int = []
     if world.is_library, exports = find_exports with world in changing checker
     make_carers with world in changing checker
-    for_runtime: Map of Text to Int = []
-    for_runtime["flowt_decimal"] = library_function "add_decimal" in "decimals" about [text_type, float_type, bool_type, int_type] with world by changing checker
-    for_runtime["flowt_json_text"] = library_function "add_json_text" in "json_texts" about [text_type, text_type] with world by changing checker
+    for_runtime = functions_for_runtime world by changing checker
     called = count of checker.instances
     check_uncalled with world in changing checker
     check_constants_clash with world in changing checker
@@ -251,17 +251,21 @@ public to check_program world: World returns CheckResult
     program = TypedProgram(main: give main, functions: give functions, called: called, constants: give constants, exports: give exports, for_runtime: give for_runtime)
     return CheckResult(program: give program, types: give checker.types, errors: give checker.errors)
 
-# A function that the compiler itself needs from the library, for these types.
-to library_function name: Text in part: Text about types: List of Int with world: World by changing checker: Checker returns Int or nothing
-    for file, source in world.sources.files
-        if not source.is_library or source.path is not part, continue
-        number = header_number of name in world.headers from file
-        if number is nothing, return nothing
-        if world.headers.list[number].function is not CallsDefined
-            return nothing
-        instance = instance_of world.headers.list[number].function.number about types at nothing with world in changing checker
-        return instance
-    return nothing
+# The public functions in the parts of the library that the runtime calls.
+to functions_for_runtime world: World by changing checker: Checker returns Map of Text to Int
+    found: Map of Text to Int = []
+    for id, number in world.headers.defined
+        span = world.headers.list[number].span
+        if span is nothing or not world.headers.list[number].is_public, continue
+        if not world.sources.files[span.file].is_library, continue
+        if not (world.sources.files[span.file].path is in world.for_runtime)
+            continue
+        types: List of Int = []
+        for type in checker.signatures[id].parameters
+            add (type otherwise unknown_type) to changing types
+        instance = instance_of id about types at nothing with world in changing checker
+        found["flowt_{world.headers.list[number].name}"] = instance
+    return found
 
 to checked_top from start: Span with world: World in changing checker: Checker returns CheckedBlock
     if world.runs_tests

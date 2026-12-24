@@ -34,14 +34,13 @@ public thing Purpose
     is_library: Bool = false
     # Whether this makes a program that does its tests, and nothing else.
     runs_tests: Bool = false
-    # Whether this is the part of the runtime that is written in Flowt.
-    is_runtime: Bool = false
+    # The parts of the library that are built for the runtime, if this isn't a program.
+    for_runtime: List of Text = []
 
 # Checks the program in this file. The loader already has the file.
 public to check_file file: Int from take loader: Loader about purpose: Purpose returns Checked
-    if purpose.is_runtime
-        for name in runtime_parts
-            ignored = load_part name in changing loader
+    for name in purpose.for_runtime
+        ignored = load_part name in changing loader
     program = load_program from file with purpose.is_library in changing loader
     c_files = copy of loader.c_files
     if count of loader.mistakes > 0
@@ -49,6 +48,7 @@ public to check_file file: Int from take loader: Loader about purpose: Purpose r
         return Checked(meaning: nothing, sources: give loader.reader.sources, mistakes: give mistakes)
     world = new_world give loader about give program in file
     world.is_library = purpose.is_library
+    world.for_runtime = copy of purpose.for_runtime
     tests: List of TestPlace = []
     for line in world.program.tests
         if line.kind is TestLine

@@ -1,0 +1,339 @@
+# Reading JSON into things and lists. For each type the compiler writes a function that goes
+# through its parts, and those call what is here. All of these return whether it failed, or
+# say it with a number below zero. This is a part of the runtime for programs with JSON, and
+# its public functions are what that calls, with "flowt_" before their names.
+
+use json_scan
+use text
+
+# Where it is, and what went wrong.
+public thing Reading
+    here: Int
+    depth: Int
+    # Whether the text isn't JSON at all. Otherwise something in it doesn't fit, and the
+    # path says what that is. Each function puts its own step before it on the way out.
+    is_broken: Bool
+    why: Text
+    path: Text
+    # A name can be empty too.
+    has_path: Bool
+
+to breaks changing now: Reading in page: Text returns Bool
+    now.is_broken = true
+    now.why = broken (text_bytes of page) at now.here in page
+    return true
+
+# When something is there, but not what is needed.
+to is_other_kind page: Text by changing now: Reading about wanted: Text returns Bool
+    bytes = text_bytes of page
+    sign = next_sign changing now.here in bytes
+    skip_value changing now.here in bytes about page otherwise
+        now.is_broken = true
+        now.why = copy of problem
+        return true
+    now.why = "is {kind_of sign}, and not {wanted}."
+    return true
+
+public to json_doesnt_fit changing now: Reading about why: Text
+    now.why = copy of why
+
+# Puts the name of a field before the path, or the position of an item.
+public to json_add_step name: Text to changing now: Reading
+    if not now.has_path or starts now.path with "["
+        now.path = "{name}{now.path}"
+    else
+        now.path = "{name}.{now.path}"
+    now.has_path = true
+
+public to json_add_position place: Int to changing now: Reading
+    json_add_step "[{place}]" to changing now
+
+# The whole reason, for the person who sees it.
+public to json_reason now: Reading into changing reason: Text
+    if now.is_broken
+        reason = copy of now.why
+    else if not now.has_path
+        reason = "This {now.why}"
+    else
+        reason = "{now.path} {now.why}"
+
+# Whether something comes after the value. Nothing may.
+public to json_has_rest page: Text by changing now: Reading returns Bool
+    sign = next_sign changing now.here in (text_bytes of page)
+    if now.here >= length_in_bytes page, return false
+    return breaks changing now in page
+
+to length_in_bytes page: Text returns Int
+    return count of (text_bytes of page)
+
+# Single values
+
+# Puts the bits of a whole number into "number". It can have so many bits.
+public to json_whole page: Text by changing now: Reading about bits: Int with has_sign: Bool into changing number: Int returns Bool
+    bytes = text_bytes of page
+    sign = next_sign changing now.here in bytes
+    if sign is not 45 and not (is_digit_at now.here in bytes)
+        return is_other_kind page by changing now about "a number"
+    start = now.here
+    is_right = skip_number changing now.here in bytes
+    if not is_right, return breaks changing now in page
+    is_below = bytes[start] is 45
+    first = start
+    if is_below, first = first + 1
+    size: UInt64 = 0
+    fits = true
+    is_whole = true
+    for i in first to now.here - 1
+        byte = bytes[i]
+        if byte < 48 or byte > 57
+            is_whole = false
+            break
+        digit = UInt64 of (byte - 48)
+        if size > (18446744073709551615 - digit) // 10, fits = false
+        if fits, size = size * 10 + digit
+    if not is_whole
+        # Such as 1e3 or 2.0. Beyond this every decimal is a whole number.
+        decimal = Float from (cut page from first to now.here) otherwise 1.0 / 0.0
+        fits = decimal <= 9007199254740992.0
+        size = 0
+        if fits, size = UInt64 of (Int of decimal)
+        if fits and Float of size is not decimal
+            now.why = "isn't a whole number."
+            return true
+    most = largest_of bits with has_sign
+    if is_below and size > 0
+        if not has_sign or size > most + 1, fits = false
+    else if size > most
+        fits = false
+    if not fits
+        now.why = "is a number that doesn't fit here."
+        return true
+    if is_below, size = below_zero 0 with size
+    number = whole_from size
+    return false
+
+to largest_of bits: Int with has_sign: Bool returns UInt64
+    if has_sign
+        if bits is 8, return 127
+        if bits is 16, return 32767
+        if bits is 32, return 2147483647
+        return 9223372036854775807
+    if bits is 8, return 255
+    if bits is 16, return 65535
+    if bits is 32, return 4294967295
+    return 18446744073709551615
+
+to below_zero zero: UInt64 with size: UInt64 returns UInt64
+    foreign flowt_bits_difference
+
+to whole_from bits: UInt64 returns Int
+    foreign flowt_bits_same
+
+public to json_decimal page: Text by changing now: Reading with is_small: Bool into changing number: Float returns Bool
+    bytes = text_bytes of page
+    sign = next_sign changing now.here in bytes
+    if sign is not 45 and not (is_digit_at now.here in bytes)
+        return is_other_kind page by changing now about "a number"
+    start = now.here
+    is_right = skip_number changing now.here in bytes
+    if not is_right, return breaks changing now in page
+    written = cut page from start to now.here
+    if is_small
+        small = Float32 from written otherwise
+            now.why = "is a number that doesn't fit here."
+            return true
+        number = Float of small
+        return false
+    number = Float from written otherwise
+        now.why = "is a number that doesn't fit here."
+        return true
+    return false
+
+public to json_truth page: Text by changing now: Reading into changing answer: Bool returns Bool
+    bytes = text_bytes of page
+    sign = next_sign changing now.here in bytes
+    if sign is not 116 and sign is not 102
+        return is_other_kind page by changing now about "true or false"
+    answer = sign is 116
+    word = "false"
+    if answer, word = "true"
+    is_right = skip_word word at changing now.here in bytes
+    if is_right, return false
+    return breaks changing now in page
+
+public to json_word page: Text by changing now: Reading into changing word: Text returns Bool
+    bytes = text_bytes of page
+    sign = next_sign changing now.here in bytes
+    if sign is not quote
+        return is_other_kind page by changing now about "a text"
+    start = now.here
+    is_right = skip_text changing now.here in bytes
+    if not is_right, return breaks changing now in page
+    word = text_from_json start to now.here in bytes about page
+    return false
+
+# 1 if it is null, 0 if something else is there, and -1 if it failed.
+public to json_null page: Text by changing now: Reading returns Int
+    bytes = text_bytes of page
+    sign = next_sign changing now.here in bytes
+    if sign is not 110, return 0
+    is_right = skip_word "null" at changing now.here in bytes
+    if is_right, return 1
+    ignored = breaks changing now in page
+    return -1
+
+# Lists and things
+
+# Goes into a list or a thing. 1 if nothing is in it, which goes past its end too, 0 if
+# something is, and -1 if it failed.
+public to json_opens page: Text by changing now: Reading about sign: UInt8 with has_room: Bool returns Int
+    bytes = text_bytes of page
+    first = next_sign changing now.here in bytes
+    if first is not sign
+        ignored = is_other_kind page by changing now about (kind_of sign)
+        return -1
+    now.here = now.here + 1
+    now.depth = now.depth + 1
+    if now.depth > deepest or not has_room
+        now.why = "has too much inside each other."
+        return -1
+    is_empty = takes (sign + 2) at changing now.here in bytes
+    if not is_empty, return 0
+    now.depth = now.depth - 1
+    return 1
+
+# What comes after an item or a field: 0 if there is another one, 1 at the end, and -1 if it
+# failed.
+public to json_goes_on page: Text by changing now: Reading about sign: UInt8 returns Int
+    bytes = text_bytes of page
+    has_more = takes comma at changing now.here in bytes
+    if has_more, return 0
+    is_end = takes (sign + 2) at changing now.here in bytes
+    if is_end
+        now.depth = now.depth - 1
+        return 1
+    ignored = breaks changing now in page
+    return -1
+
+# The name of an entry in a map, and the colon after it.
+public to json_entry_name page: Text by changing now: Reading into changing name: Text returns Bool
+    name = read_name changing now.here in (text_bytes of page) about page otherwise
+        now.is_broken = true
+        now.why = copy of problem
+        return true
+    return false
+
+# Which field comes next, by its position in the names. For one that isn't there it is as
+# many as there are names, and then its value is skipped. -1 if it failed.
+public to json_next_field page: Text by changing now: Reading in names: List of Text returns Int
+    bytes = text_bytes of page
+    sign = next_sign changing now.here in bytes
+    start = now.here
+    is_right = sign is quote
+    if is_right, is_right = skip_text changing now.here in bytes
+    end = now.here
+    if is_right, is_right = takes colon at changing now.here in bytes
+    if not is_right
+        ignored = breaks changing now in page
+        return -1
+    # Nearly always it is written the same way, and then nobody needs it as a text.
+    for i, known in names
+        if is_piece known in bytes from (start + 1) to (end - 1), return i
+    name = text_from_json start to end in bytes about page
+    place = place_in names about name
+    if place < count of names, return place
+    skip_value changing now.here in bytes about page otherwise
+        now.is_broken = true
+        now.why = copy of problem
+        return -1
+    return place
+
+# Whether these bytes are this text.
+to is_piece known: Text in bytes: List of UInt8 from start: Int to end: Int returns Bool
+    letters = text_bytes of known
+    if count of letters is not end - start, return false
+    for i, letter in letters
+        if bytes[start + i] is not letter, return false
+    return true
+
+to place_in names: List of Text about name: Text returns Int
+    for i, known in names
+        if known is name, return i
+    for i, known in names
+        if is_same_name known with name, return i
+    return count of names
+
+# Whether two names are the same but for capital letters and what is between the words. Other
+# languages write firstName or first-name for first_name.
+to is_same_name name: Text with other: Text returns Bool
+    a = text_bytes of name
+    b = text_bytes of other
+    i = 0
+    k = 0
+    while true
+        while i < count of a and is_between a[i]
+            i = i + 1
+        while k < count of b and is_between b[k]
+            k = k + 1
+        if i is count of a or k is count of b
+            return i is count of a and k is count of b
+        if small_byte a[i] is not small_byte b[k], return false
+        i = i + 1
+        k = k + 1
+
+to is_between byte: UInt8 returns Bool
+    return byte is 95 or byte is 45 or byte is 32
+
+to small_byte byte: UInt8 returns UInt8
+    if byte >= 65 and byte <= 90, return byte + 32
+    return byte
+
+# Choices
+
+# Which shape comes next, by its position in the names, or -1 if it failed. "has_fields" says
+# whether they follow. The shapes that need some are in the second list.
+public to json_next_shape page: Text by changing now: Reading in names: List of Text with needs_fields: List of Bool into changing has_fields: Bool returns Int
+    bytes = text_bytes of page
+    sign = next_sign changing now.here in bytes
+    if sign is not quote and sign is not open_thing
+        ignored = is_other_kind page by changing now about "one of several names"
+        return -1
+    has_fields = sign is open_thing
+    if has_fields, now.here = now.here + 1
+    first = next_sign changing now.here in bytes
+    start = now.here
+    if first is not quote
+        ignored = breaks changing now in page
+        return -1
+    is_right = skip_text changing now.here in bytes
+    if not is_right
+        ignored = breaks changing now in page
+        return -1
+    name = text_from_json start to now.here in bytes about page
+    place = place_in names about name
+    if place is count of names
+        shown = ""
+        add_json_text changing shown by name
+        now.why = "can't be {shown}."
+        return -1
+    if needs_fields[place] and not has_fields
+        now.why = "needs fields after its name."
+        return -1
+    if has_fields
+        has_colon = takes colon at changing now.here in bytes
+        if not has_colon
+            ignored = breaks changing now in page
+            return -1
+    return place
+
+# The end of a shape with fields.
+public to json_misses_end page: Text by changing now: Reading returns Bool
+    is_end = takes close_thing at changing now.here in (text_bytes of page)
+    if is_end, return false
+    return breaks changing now in page
+
+to add_json_text changing line: Text by word: Text
+    foreign flowt_add_json_text
+
+to cut word: Text from start: Int to end: Int returns Text
+    foreign flowt_text_cut

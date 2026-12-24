@@ -74,7 +74,12 @@ to build_in folder: Text about page: Text from program: LowProgram at output: Te
     kept = setting "FLOWT_BUILT_RUNTIMES" otherwise ""
     keeps_all = kept is not "" or options.sanitizer is Unwatched
     if kept is "", kept = cache_folder
-    part = flowt_part in kept about folder with tools otherwise fail
+    always = flowt_part runtime_parts in kept about folder with tools otherwise fail
+    part = quoted always
+    reads_json = calls_runtime program with "flowt_json_" or calls_runtime program with "flowt_database_"
+    if reads_json
+        json_part = flowt_part json_parts in kept about folder with tools otherwise fail
+        part = "{part} {quoted json_part}"
     built_path = copy of runtime_path
     if keeps_all and not is_library and kept is not ""
         built_path = kept_runtime runtime_text in kept at runtime_path about folder with tools by options otherwise copy of runtime_path
@@ -99,13 +104,17 @@ to build_in folder: Text about page: Text from program: LowProgram at output: Te
         words = "{words} {quoted name}"
     words = "{words}{sanitizer_words options.sanitizer}"
     messages = "{folder}/messages"
-    status = run_clang "{quoted built_path} {quoted part} {words}" about messages with tools
+    status = run_clang "{quoted built_path} {part} {words}" about messages with tools
     if status is not 0 and kept is not ""
         # What was kept may come from another computer that shares its folder with this one.
-        new_part = flowt_part in "" about folder with tools otherwise fail
-        status = run_clang "{quoted runtime_path} {quoted new_part} {words}" about messages with tools
+        new_always = flowt_part runtime_parts in "" about folder with tools otherwise fail
+        new_part = quoted new_always
+        if reads_json
+            json_part = flowt_part json_parts in "" about folder with tools otherwise fail
+            new_part = "{new_part} {quoted json_part}"
+        status = run_clang "{quoted runtime_path} {new_part} {words}" about messages with tools
         if status is 0
-            ignored = run "rm -f {quoted part}"
+            ignored = run "rm -f {part}"
             if built_path is not runtime_path
                 ignored = run "rm -f {quoted built_path}"
     if status is 0, return
@@ -137,17 +146,21 @@ to kept_runtime page: Text in kept: Text at path: Text about folder: Text with t
 
 # Where the part of the runtime is that is written in Flowt, built. Only an update of Flowt
 # or of clang changes it. Without a place to keep it, it is built for this program alone.
-to flowt_part in kept: Text about folder: Text with tools: Tools returns Text or fails
+to flowt_part parts: List of Text in kept: Text about folder: Text with tools: Tools returns Text or fails
     source = ""
-    for name in runtime_parts
+    # What the parts themselves use counts too.
+    names = copy of parts
+    for name in ["json_scan", "numbers", "text"]
+        add copy of name to changing names
+    for name in names
         page = contents of "{tools.library}/{name}.flowt" otherwise fail
         source = "{source}{page}"
     object = "{kept}/flowt-{number_of "{clang_mark} {compiler_mark} {source}"}.o"
     if kept is not "" and is_file at object, return object
-    page = runtime_part from tools.library otherwise fail
-    code = "{folder}/part.ll"
+    page = runtime_part parts from tools.library otherwise fail
+    code = "{folder}/part_{parts[0]}.ll"
     save page to code otherwise fail
-    beside = "{folder}/part.o"
+    beside = "{folder}/part_{parts[0]}.o"
     messages = "{folder}/messages"
     if (run "clang -Wno-override-module -O2 -fPIC -c {quoted code} -o {quoted beside} 2> {quoted messages}") is not 0
         fail "clang couldn't build the part of the runtime that is written in Flowt.\n{contents of messages otherwise ""}"

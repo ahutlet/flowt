@@ -413,15 +413,15 @@ static const char *kind_of_column(int kind) {
     }
 }
 
-static bool wrong_column(Json *json, const JsonStep *step, int kind, const char *wanted) {
+static bool wrong_column(Reading *now, int kind, const char *wanted) {
     char why[96];
     snprintf(why, sizeof why, "is %s, and not %s.", kind_of_column(kind), wanted);
-    return unfit(json, step, why);
+    return unfit(now, why);
 }
 
 /* A value is there already, and gets the one of this column. */
-static bool read_column(Json *json, sqlite3_stmt *query, int column, char *value,
-                        const Description *is, const JsonStep *step) {
+static bool read_column(Reading *now, sqlite3_stmt *query, int column, char *value,
+                        const Description *is) {
     int kind = sqlite3_column_type(query, column);
     bool is_number = kind == SQL_WHOLE || kind == SQL_DECIMAL;
     switch (is->what) {
@@ -433,19 +433,19 @@ static bool read_column(Json *json, sqlite3_stmt *query, int column, char *value
         if (!*(const bool *)value) {
             memset(value, 0, (size_t)is->size);
             *(bool *)value = true;
-            return read_column(json, query, column, value + is->detail, is->item, step) &&
+            return read_column(now, query, column, value + is->detail, is->item) &&
                    gone(value, is);
         }
-        return read_column(json, query, column, value + is->detail, is->item, step);
+        return read_column(now, query, column, value + is->detail, is->item);
     case IS_APART: {
         bool is_new;
-        return read_column(json, query, column, apart(value, is, &is_new), is->item, step);
+        return read_column(now, query, column, apart(value, is, &is_new), is->item);
     }
     case IS_BOOL: {
         int64_t number = is_number ? sqlite3_column_int64(query, column) : 2;
         if (kind != SQL_WHOLE || number < 0 || number > 1) {
-            return is_number ? unfit(json, step, "is a number that isn't 0 or 1.")
-                             : wrong_column(json, step, kind, "true or false");
+            return is_number ? unfit(now, "is a number that isn't 0 or 1.")
+                             : wrong_column(now, kind, "true or false");
         }
         *(bool *)value = number == 1;
         return false;
@@ -453,17 +453,17 @@ static bool read_column(Json *json, sqlite3_stmt *query, int column, char *value
     case IS_WHOLE:
     case IS_POSITIVE: {
         if (!is_number) {
-            return wrong_column(json, step, kind, "a number");
+            return wrong_column(now, kind, "a number");
         }
         int64_t number = sqlite3_column_int64(query, column);
         if (kind == SQL_DECIMAL) {
             double decimal = sqlite3_column_double(query, column);
             double most = (double)(INT64_C(1) << EXACT_BITS);
             if (!(decimal >= -most && decimal <= most)) {
-                return unfit(json, step, "is a number that doesn't fit here.");
+                return unfit(now, "is a number that doesn't fit here.");
             }
             if ((double)number != decimal) {
-                return unfit(json, step, "isn't a whole number.");
+                return unfit(now, "isn't a whole number.");
             }
         }
         int bits = (int)is->size * 8;
@@ -472,7 +472,7 @@ static bool read_column(Json *json, sqlite3_stmt *query, int column, char *value
                         : bits == 64 || (number >= -(INT64_C(1) << (bits - 1)) &&
                                          number < INT64_C(1) << (bits - 1));
         if (!fits) {
-            return unfit(json, step, "is a number that doesn't fit here.");
+            return unfit(now, "is a number that doesn't fit here.");
         }
         /* The smallest bytes come first on every machine that Flowt builds for. */
         memcpy(value, &number, (size_t)is->size);
@@ -480,7 +480,7 @@ static bool read_column(Json *json, sqlite3_stmt *query, int column, char *value
     }
     case IS_DECIMAL: {
         if (!is_number) {
-            return wrong_column(json, step, kind, "a number");
+            return wrong_column(now, kind, "a number");
         }
         double number = sqlite3_column_double(query, column);
         float small = (float)number;
@@ -498,7 +498,7 @@ static bool read_column(Json *json, sqlite3_stmt *query, int column, char *value
         return false;
     }
     if (kind != SQL_TEXT || is_bytes(is)) {
-        return wrong_column(json, step, kind,
+        return wrong_column(now, kind,
                             is->what == IS_TEXT ? "a text"
                             : is_bytes(is)      ? "a list of bytes"
                                                 : "a text with JSON");
@@ -506,7 +506,7 @@ static bool read_column(Json *json, sqlite3_stmt *query, int column, char *value
     const char *letters = (const char *)sqlite3_column_text(query, column);
     int64_t length = sqlite3_column_bytes(query, column);
     if (letters == NULL || !is_text(letters, length)) {
-        return unfit(json, step, "isn't text in UTF-8.");
+        return unfit(now, "isn't text in UTF-8.");
     }
     if (is->what == IS_TEXT) {
         empty(value, is);
@@ -520,14 +520,11 @@ static bool read_column(Json *json, sqlite3_stmt *query, int column, char *value
         /* The name of a shape, without quotes. */
         Text name;
         flowt_text_start(&name);
-        flowt_json_text(&name, &page);
-        Json inner = {name.letters, name.letters, name.letters + name.length, 0, json->reason};
-        failed = read_value(&inner, value, is, false, step);
+        flowt_add_json_text(&name, &page);
+        failed = read_inside(&name, now, value, is, false, NULL);
         flowt_text_free(&name);
     } else {
-        Json inner = {page.letters, page.letters, page.letters + page.length, 0, json->reason};
-        failed = read_value(&inner, value, is, false, step) ||
-                 (has_more(&inner) && broken(&inner));
+        failed = read_inside(&page, now, value, is, false, NULL);
     }
     flowt_text_free(&page);
     return failed;
@@ -535,13 +532,13 @@ static bool read_column(Json *json, sqlite3_stmt *query, int column, char *value
 
 /* A row goes into a thing or a map by the names of its columns, and into
  * anything else with its first column. */
-static bool read_row(Json *json, sqlite3_stmt *query, char *value, const Description *is,
-                     bool is_new, const JsonStep *step) {
+static bool read_row(Reading *now, sqlite3_stmt *query, char *value, const Description *is,
+                     bool is_new) {
     int columns = sqlite3_column_count(query);
     if (is->what == IS_THING) {
         for (int64_t at = 0; at < is->field_count; at++) {
             const FieldDescription *field = &is->fields[at];
-            JsonStep inner = {.outer = step, .name = field->name, .length = field->length};
+            const Text field_name = {field->name, field->length, LETTERS_IN_PROGRAM};
             int column = 0;
             while (column < columns) {
                 const char *name = sqlite3_column_name(query, column);
@@ -552,11 +549,14 @@ static bool read_row(Json *json, sqlite3_stmt *query, char *value, const Descrip
                 column++;
             }
             if (column < columns) {
-                if (read_column(json, query, column, value + field->at, field->is, &inner)) {
+                if (read_column(now, query, column, value + field->at, field->is)) {
+                    flowt_json_add_step(&field_name, now);
                     return true;
                 }
             } else if (is_new && !can_miss(value + field->at, field->is)) {
-                return unfit(json, &inner, "has no column.");
+                unfit(now, "has no column.");
+                flowt_json_add_step(&field_name, now);
+                return true;
             }
         }
         return false;
@@ -566,18 +566,20 @@ static bool read_row(Json *json, sqlite3_stmt *query, char *value, const Descrip
         for (int column = 0; column < columns; column++) {
             const char *name = sqlite3_column_name(query, column);
             name = name == NULL ? "" : name;
-            JsonStep inner = {.outer = step, .name = name, .length = (int64_t)strlen(name)};
             Text key;
             copy_outside(&key, name, (int64_t)strlen(name));
             char *held = resize(NULL, is->value->size);
             memset(held, 0, (size_t)is->value->size);
-            bool failed = read_column(json, query, column, held, is->value, &inner);
+            bool failed = read_column(now, query, column, held, is->value);
             if (!failed) {
                 flowt_map_store((Map *)value, &key, held, is->kind);
             } else if (is->value->free != NULL) {
                 is->value->free(held);
             }
             release(held);
+            if (failed) {
+                flowt_json_add_step(&key, now);
+            }
             flowt_text_free(&key);
             if (failed) {
                 return true;
@@ -585,14 +587,13 @@ static bool read_row(Json *json, sqlite3_stmt *query, char *value, const Descrip
         }
         return false;
     }
-    return read_column(json, query, 0, value, is, step);
+    return read_column(now, query, 0, value, is);
 }
 
 /* Reads what the query gives into a value: a list gets all rows, and anything
  * else the first one. */
-static bool read_all_rows(sqlite3 *file, sqlite3_stmt *query, char *value, const Description *is,
-                          Text *reason) {
-    Json json = {"", "", "", 0, reason};
+static bool read_rows(sqlite3 *file, sqlite3_stmt *query, char *value, const Description *is,
+                      Reading *now, Text *reason) {
     int status = sqlite3_step(query);
     if (is->what == IS_LIST && !is_bytes(is)) {
         List *list = (List *)value;
@@ -603,10 +604,10 @@ static bool read_all_rows(sqlite3 *file, sqlite3_stmt *query, char *value, const
             }
             char *item = (char *)list->items + list->count * is->item->size;
             memset(item, 0, (size_t)is->item->size);
-            JsonStep step = {.position = list->count};
             list->count++;
-            if (read_row(&json, query, item, is->item, true, &step)) {
+            if (read_row(now, query, item, is->item, true)) {
                 list->count--;
+                flowt_json_add_position(list->count, now);
                 return gone(item, is->item);
             }
         }
@@ -628,10 +629,19 @@ static bool read_all_rows(sqlite3 *file, sqlite3_stmt *query, char *value, const
             memset(value, 0, (size_t)is->size);
         }
         *(bool *)value = true;
-        return read_row(&json, query, value + is->detail, is->item, is_new, NULL) &&
+        return read_row(now, query, value + is->detail, is->item, is_new) &&
                (!is_new || gone(value, is));
     }
-    return read_row(&json, query, value, is, false, NULL);
+    return read_row(now, query, value, is, false);
+}
+
+/* The reason comes from the database, or from a value that doesn't fit. */
+static bool read_all_rows(sqlite3 *file, sqlite3_stmt *query, char *value, const Description *is,
+                          Text *reason) {
+    Reading now = start_reading(0);
+    bool failed = read_rows(file, query, value, is, &now, reason);
+    bool is_ours = failed && now.why.length > 0;
+    return end_reading(&now, is_ours, reason) || failed;
 }
 
 /* Running */

@@ -160,7 +160,7 @@ to compile_file request: Request with library: Text returns Int or fails
             runtime = runtime_for machine.program about false from "{library}/../runtime" otherwise fail
             save runtime to request.paths[2] otherwise fail
         if count of request.paths is 4
-            part = runtime_part from library otherwise fail
+            part = runtime_part runtime_parts from library otherwise fail
             save part to request.paths[3] otherwise fail
         return 0
     if request.command is "run"

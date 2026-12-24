@@ -1,18 +1,22 @@
-# The part of the runtime that is written in Flowt, as text for LLVM. It is the same for every
-# program, so it is built once and kept.
+# The parts of the runtime that are written in Flowt, as text for LLVM. They are the same for
+# every program, so they are built once and kept.
 
 use "check.flowt"
 use "compile.flowt"
+use "llvm.flowt"
 use "llvm_types.flowt"
 use "load.flowt"
 use "source.flowt"
 
-public to runtime_part from library: Text returns Text or fails
+public to runtime_part parts: List of Text from library: Text returns Text or fails
     loader = new_loader from library otherwise fail
     # A program without a line of its own.
     file = add_file (new_file from "runtime" with "") to changing loader.reader.sources
-    checked = check_file file from give loader about Purpose(is_runtime: true)
+    checked = check_file file from give loader about Purpose(for_runtime: copy of parts)
     if count of checked.mistakes > 0
         fail "There is a mistake in Flowt's own library.\n{mistake_page checked.mistakes in checked.sources with false}"
     machine = machine_for give checked about Options(path: "runtime", is_runtime: true) otherwise fail
+    # Nothing starts a part of the runtime, so its constants have to be known already.
+    if does_something machine
+        fail "A constant in Flowt's own runtime isn't known before it runs."
     return llvm_text_of machine

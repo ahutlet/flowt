@@ -1,6 +1,6 @@
 # A text the way JSON writes it. The runtime and the compiler use this by themselves.
 
-to add_json_text changing line: Text by word: Text
+public to add_json_text changing line: Text by word: Text
     line = "{line}\""
     # What comes before the next letter that can't stay as it is goes in as one piece.
     start = 0
