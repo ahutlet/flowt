@@ -1,0 +1,57 @@
+# Reading decimals: the nearest number there is, and the reasons for those that can't be read.
+use bits
+use text
+
+# The first two are exactly in the middle between two numbers, and the even one wins. The next
+# two are a little more and a little less than that.
+hard = [
+    "9007199254740993",
+    "9007199254740995.0",
+    "9007199254740993.00000000000000000000000000000000000001",
+    "9007199254740992.99999999999999999999999999999999999999",
+    "1e23",
+    "8.5e-324",
+    "2.4703282292062327e-324",
+    "2.4703282292062328e-324",
+    "2.2250738585072011e-308",
+    "2.2250738585072014e-308",
+    "1.7976931348623157e308",
+    "1.7976931348623158079e308",
+    "1.7976931348623158080e308",
+    "0.1",
+    "-0",
+    "-0.0e5",
+    "0e999999999999999999999999",
+    "1e-999999999999999999999999",
+    "-1e999999999999999999999999",
+    "0000000000000000000000000000001.50",
+    "16777217",
+    "16777219.0000001",
+    "3.4028235677973366e38",
+    "3.4028235677973365e38",
+    "7.006492321624085e-46",
+    "7.006492321624086e-46",
+]
+for line in hard
+    print line
+    print "    {wide line}"
+    print "    {small line}"
+
+# As many digits as somebody likes to send.
+zeros = repeated "0" by 5000
+print wide "0.{zeros}1e5001"
+print wide "1{zeros}e-5000"
+print wide "9007199254740993.{zeros}1"
+print wide "9007199254740993.{zeros}"
+
+for line in ["", "-", ".", "+1", "1.", ".5", "-.5", "1.e5", ".e5", "1e", "1e+", "1e5.0", "1.2.3", "--1", " 1", "1 ", "1,5", "0x10", "nan", "infinity", "é", "a \"b\"\n"]
+    print wide line
+print small "1x"
+
+to wide line: Text returns Text
+    number = Float from line otherwise return problem
+    return "{number} {bits_of_decimal number}"
+
+to small line: Text returns Text
+    number = Float32 from line otherwise return problem
+    return "{number} {bits_of_decimal (Float of number)}"

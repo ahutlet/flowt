@@ -1,5 +1,6 @@
-//! Compares how Flowt prints decimals with Rust's own shortest form, and how it
-//! rounds them with rounding those digits by hand.
+//! Compares how Flowt prints decimals with Rust's own shortest form, how it
+//! rounds them with rounding those digits by hand, and how it reads them with how
+//! Rust does.
 
 use std::fs;
 use std::path::Path;
@@ -212,6 +213,128 @@ fn decimals_print_and_round_correctly() {
         "{} of {} are wrong, such as:\n{}",
         wrong.len(),
         values.len(),
+        wrong[..wrong.len().min(10)].join("\n")
+    );
+}
+
+/// Reads each line, and prints the bits that both kinds of number get.
+const READER: &str = r#"use bits
+use files
+use text
+
+page = contents of "input" otherwise fail
+for line in lines of page
+    print "{wide_bits line} {small_bits line}"
+
+to wide_bits line: Text returns Text
+    number = Float from line otherwise return "large"
+    return "{bits_of_decimal number}"
+
+to small_bits line: Text returns Text
+    number = Float32 from line otherwise return "large"
+    return "{bits_of_decimal (Float of number)}"
+"#;
+
+/// All digits of the number in the middle between two others that aren't below
+/// zero. No computer number has room for that one.
+fn middle(low: f64, high: f64) -> String {
+    let digits = |value: f64| format!("{value:0>1500.1100}").into_bytes();
+    let (low, high) = (digits(low), digits(high));
+    let mut sum = vec![0; low.len() + 1];
+    let mut carried = 0;
+    for at in (0..low.len()).rev().filter(|at| low[*at] != b'.') {
+        let digit = low[at] - b'0' + high[at] - b'0' + carried;
+        sum[at] = digit % 10;
+        carried = digit / 10;
+    }
+    // Half of that, from the front.
+    let mut left = 0;
+    let mut half = String::new();
+    for (at, digit) in sum.iter().enumerate() {
+        if low.get(at) == Some(&b'.') {
+            half.push('.');
+            continue;
+        }
+        let whole = left * 10 + digit;
+        half.push((b'0' + whole / 2) as char);
+        left = whole % 2;
+    }
+    half
+}
+
+/// Numbers as people and programs write them, and the hardest ones to read.
+fn written_numbers() -> Vec<String> {
+    let mut random = random();
+    let mut lines = Vec::new();
+    for power in -345..312 {
+        lines.push(format!("1e{power}"));
+        lines.push(format!("9.999999999999999999999e{power}"));
+    }
+    for _ in 0..20_000 {
+        lines.push(f64::from_bits(random()).to_string());
+        lines.push(format!("{:e}", f64::from_bits(random())));
+        lines.push(format!("{:e}", f32::from_bits(random() as u32)));
+        lines.push(format!("{}.{}", random() % 10_000, random() % 10_000));
+        let power = (random() % 700) as i64 - 370;
+        lines.push(format!("{}{}e{power}", random(), random() % 1000));
+    }
+    for turn in 0..3_000 {
+        // The middle, and a little to both sides of it.
+        let middle = if turn % 2 == 0 {
+            let bits = (random() % (0x7fe_u64 << 52)) >> (random() % 3 * 12);
+            middle(f64::from_bits(bits), f64::from_bits(bits + 1))
+        } else {
+            let bits = ((random() % (0xfe << 23)) >> (random() % 3 * 8)) as u32;
+            middle(f32::from_bits(bits).into(), f32::from_bits(bits + 1).into())
+        };
+        lines.push(format!("{middle}1"));
+        let last = middle.rfind(|digit| digit != '0' && digit != '.').unwrap();
+        let digit = middle.as_bytes()[last] - 1;
+        lines.push(format!("{}{}9", &middle[..last], digit as char));
+        lines.push(middle);
+    }
+    lines.retain(|line| !line.contains("inf") && !line.contains("NaN"));
+    lines
+}
+
+#[test]
+fn decimals_are_read_correctly() {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("read_decimals");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("reader.flowt"), READER).unwrap();
+    let built = Command::new(flowt_tests::flowt())
+        .args(["build", "reader.flowt"])
+        .current_dir(&folder)
+        .status()
+        .unwrap();
+    assert!(built.success());
+
+    let lines = written_numbers();
+    fs::write(folder.join("input"), lines.join("\n")).unwrap();
+    let output = Command::new(folder.join("reader"))
+        .current_dir(&folder)
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let printed = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(printed.lines().count(), lines.len());
+    let mut wrong = Vec::new();
+    for (line, read) in lines.iter().zip(printed.lines()) {
+        let shown = |value: f64| match value.is_infinite() {
+            true => "large".to_string(),
+            false => value.to_bits().to_string(),
+        };
+        let wide = shown(line.parse().unwrap());
+        let small = shown(line.parse::<f32>().unwrap().into());
+        if read != format!("{wide} {small}") {
+            wrong.push(format!("{line} is {read}, and should be {wide} {small}"));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} of {} are wrong, such as:\n{}",
+        wrong.len(),
+        lines.len(),
         wrong[..wrong.len().min(10)].join("\n")
     );
 }

@@ -9,17 +9,17 @@ C, and becomes a part of the programs that need it. It is only here for a reason
 | `parallel.c` | loops with `parallel` | starts threads, and moves values between them |
 | `library.c` | files and the clock | asks the operating system, one function for each question. Its answers look different on each system. What to do with them is in Flowt |
 | | input | what came in and wasn't read yet has to stay somewhere between two calls |
-| | making a text, and reading decimals | asks for memory, and the system reads decimals to the last digit |
+| | making a text | asks for memory |
 | | where random numbers go on | has to stay somewhere between two calls |
 | `json.c` | the start and the end of reading JSON | hands the memory of a program to the function that the compiler writes for its type |
 | `network.c` | `use network` | talks to the operating system, with a thread for each visitor |
 | `database.c` | `use database` | talks to [SQLite](sqlite), which is in C too |
 | `foreign.c` | programs that call C, or are called from it | turns texts into those of C and back |
 
-Showing decimals, most of JSON and the rules of HTTP were here too, and are in
-`library/decimals.flowt`, `library/json_texts.flowt`, `library/json_reading.flowt` and
-`library/web_rules.flowt` now. The compiler builds those once and gives them to every
-program that needs them.
+Decimals, most of JSON and the rules of HTTP were here too, and are in
+`library/decimals.flowt`, `library/decimal_reading.flowt`, `library/json_texts.flowt`,
+`library/json_reading.flowt` and `library/web_rules.flowt` now. The compiler builds those
+once and gives them to every program that needs them.
 
 The goal is that none of this is needed any more. Flowt learns to do these things one after
 the other, and then that part moves to `library/`. Section 15 of the [spec](../SPEC.md)

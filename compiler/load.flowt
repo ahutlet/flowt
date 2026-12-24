@@ -40,14 +40,15 @@ public thing Loader
     unsaved: Map of Text to Text = []
 
 # The parts of the library that the runtime calls. Those for every program can only use what is
-# in runtime/flowt.c. The others are for programs that
-# read JSON, or use the network.
+# in runtime/flowt.c. The others are for programs that read decimals or JSON, or use the
+# network.
 public constant runtime_parts = ["decimals", "json_texts"]
+public constant number_parts = ["decimal_reading"]
 public constant json_parts = ["json_reading"]
 public constant web_parts = ["web_rules"]
 
 # No program can use these itself.
-constant hidden_parts = ["decimals", "json_texts", "json_reading", "json_scan", "web_rules"]
+constant hidden_parts = ["decimals", "decimal_reading", "powers_of_ten", "json_texts", "json_reading", "json_scan", "web_rules"]
 
 constant part_names = ["bits", "database", "files", "input", "json", "lists", "memory", "network", "random", "text", "time"]
 

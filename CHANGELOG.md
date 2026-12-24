@@ -4,6 +4,8 @@
 
 - Showing long decimals is about six times as fast. The function that does it is written in
   Flowt, and is the first part of the runtime that is.
+- `Float from "2.5"` is written in Flowt too, and three to four times as fast for ordinary
+  numbers.
 - Sorting is about twice as fast, and shuffling is in Flowt too. Looking for an
   item in a list, and comparing lists, takes up to six times less.
 - JSON is written and read by functions that the compiler makes for each type. If JSON has

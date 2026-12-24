@@ -75,8 +75,11 @@ to build_in folder: Text about page: Text from program: LowProgram at output: Te
     keeps_all = kept is not "" or options.sanitizer is Unwatched
     if kept is "", kept = cache_folder
     groups = [copy of runtime_parts]
-    if calls_runtime program with "flowt_json_" or calls_runtime program with "flowt_database_"
-        add copy of json_parts to changing groups
+    reads_json = calls_runtime program with "flowt_json_" or calls_runtime program with "flowt_database_"
+    if reads_json, add copy of json_parts to changing groups
+    # JSON has decimals too.
+    if reads_json or calls_runtime program with "flowt_read_float"
+        add copy of number_parts to changing groups
     if calls_runtime program with "flowt_net_"
         add copy of web_parts to changing groups
     part = flowt_parts groups in kept about folder with tools otherwise fail

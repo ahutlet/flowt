@@ -146,6 +146,9 @@ to write_message code: Text at name: Text about message: Text by hidden: Text in
 to write_for_runtime name: Text about number: Int in machine: Machine with changing writer: Writer
     function = copy of machine.program.functions[number]
     values: List of Text = []
+    # Where the result and the reason go, if it can fail.
+    for i in 0 to count of function.result_slots - 1
+        add "ptr %r{i}" to changing values
     for i, parameter in function.parameters
         type = function.slots[parameter.slot].type
         if is_single type in machine.types and parameter.mode is not Change
