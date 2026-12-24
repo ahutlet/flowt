@@ -15,11 +15,11 @@ The file isn't UTF-8 text.
 A symbol Flowt doesn't use.
 
 ```text
-E0101 plus_equals.flowt line 5
-    total++
-         ^^
-Flowt doesn't use ++ here.
-Fix: write "total = total + 1".
+E0101 habits_in_text.flowt line 9
+    print "{!size}"
+            ^
+Flowt doesn't use ! here.
+Fix: write "not".
 ```
 
 ### E0102
