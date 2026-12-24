@@ -44,6 +44,7 @@ rm chess
 flowt skills
 grep -q "^name: flowt$" "$HOME/.claude/skills/flowt/SKILL.md"
 cmp docs/guide.md "$HOME/.agents/skills/flowt/guide.md"
+cmp docs/library.md "$HOME/.agents/skills/flowt/library.md"
 
 # Again, over examples that someone changed.
 echo "# My own line" >> examples/thermostat.flowt

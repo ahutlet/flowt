@@ -101,9 +101,11 @@ fn every_example_in_the_book_works() {
 #[test]
 fn the_skill_has_the_same_guide() {
     let read = |path: &str| fs::read_to_string(root().join(path)).unwrap();
-    assert_eq!(
-        read("skills/flowt/guide.md"),
-        read("docs/guide.md"),
-        "run: cp docs/guide.md skills/flowt/guide.md"
-    );
+    for page in ["guide.md", "library.md"] {
+        assert_eq!(
+            read(&format!("skills/flowt/{page}")),
+            read(&format!("docs/{page}")),
+            "run: cp docs/{page} skills/flowt/{page}"
+        );
+    }
 }

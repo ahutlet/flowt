@@ -13,7 +13,7 @@ mkdir -p "$out" "$work/flowt/bin" "$work/flowt/docs"
 cp "$program" "$work/flowt/bin/flowt"
 chmod 755 "$work/flowt/bin/flowt"
 cp LICENSE "$work/flowt/LICENSE"
-cp docs/start.md docs/guide.md docs/reading_test.md SPEC.md "$work/flowt/docs/"
+cp docs/start.md docs/guide.md docs/library.md docs/reading_test.md SPEC.md "$work/flowt/docs/"
 # Only what is in the repository, and not what was built beside it.
 git ls-files examples | while read -r file; do
     mkdir -p "$work/flowt/$(dirname "$file")"

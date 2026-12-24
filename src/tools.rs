@@ -105,6 +105,7 @@ const SKILLS: [(&str, &[(&str, &str)]); 2] = [
         &[
             ("SKILL.md", include_str!("../skills/flowt/SKILL.md")),
             ("guide.md", include_str!("../skills/flowt/guide.md")),
+            ("library.md", include_str!("../skills/flowt/library.md")),
         ],
     ),
     (

@@ -112,8 +112,8 @@ Flowt is meant to be written by agents, so [50 small tasks](agents) measure how
 well that goes. With only a short [guide](docs/guide.md) and `flowt fix`, Claude
 Haiku solved all 50 in Flowt, 47 of them at the first try. That took 3,590
 tokens a task, and about half of them are the guide. C took 1,031 and Python
-353, but the model already knows those. That was before 0.2.0, and the guide has
-grown by a quarter since then.
+353, but the model already knows those. That was before 0.2.0, with a guide of
+about the same length as today.
 
 The other half is a person reading it. Whether that works, only people who
 don't program can say: [ten questions](docs/reading_test.md) to try.

@@ -74,6 +74,7 @@ export default defineConfig({
           { text: "Skills for your agent", link: "/agents/skills" },
           { text: "Working together", link: "/agents/together" },
           { text: "The guide for agents", link: "/agents/guide" },
+          { text: "More of the library", link: "/agents/library" },
           { text: "How well agents do", link: "/agents/results" },
         ],
       },

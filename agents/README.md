@@ -10,8 +10,9 @@ error, up to five times.
 Tokens are everything the model read and wrote until the program was right, the
 guide and the retries included. Measured with Claude Haiku 5.5, one run for each
 language, Flowt on 2026-12-23 and the others the day before. The guide had about
-1,900 tokens then. With tests, JSON, dates and the network it has 2,400 now, and
-nobody has measured with that one yet:
+1,900 tokens then. It has 2,050 now, and nobody has measured with that one yet.
+What these tasks don't need, such as dates and databases, is on a
+[second page](../docs/library.md):
 
 | Language | Solved | At the first try | Tokens per task | Of them written |
 |---|---|---|---|---|

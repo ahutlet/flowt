@@ -9,6 +9,9 @@
 - `fail "Say which file to read."` outside a function ends the program with only that
   sentence. Before, it also showed the code of the error and the line. `otherwise fail`
   still does, and so does `--json`.
+- The guide for agents is shorter. Dates, JSON, databases and the network are
+  on a [second page](https://ahutlet.github.io/flowt/agents/library), for programs that
+  need them. `flowt skills` installs both.
 
 ## 0.3.2
 

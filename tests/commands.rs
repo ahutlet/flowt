@@ -729,13 +729,14 @@ fn skills_go_where_agents_look() {
     let folder = folder("skills");
     let output = flowt(&["skills", "."], &folder);
     assert!(output.status.success(), "{}", text(&output.stderr));
-    let guide = fs::read_to_string(root().join("docs/guide.md")).unwrap();
     for agent in [".claude", ".agents"] {
         let skills = folder.join(agent).join("skills");
-        assert_eq!(
-            fs::read_to_string(skills.join("flowt/guide.md")).unwrap(),
-            guide
-        );
+        for page in ["guide.md", "library.md"] {
+            assert_eq!(
+                fs::read_to_string(skills.join("flowt").join(page)).unwrap(),
+                fs::read_to_string(root().join("docs").join(page)).unwrap()
+            );
+        }
         for name in ["flowt", "flowt-explain"] {
             let skill = fs::read_to_string(skills.join(name).join("SKILL.md")).unwrap();
             assert!(skill.starts_with(&format!("---\nname: {name}\ndescription: ")));
