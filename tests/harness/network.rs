@@ -111,8 +111,18 @@ impl Site {
 
 impl Drop for Site {
     fn drop(&mut self) {
+        // Whether the server had ended by itself says most about what went wrong.
+        let ended = self.child.try_wait();
         let _ = self.child.kill();
         let _ = self.child.wait();
+        if std::thread::panicking() {
+            let [output, errors] = (self.written.each_mut()).map(|part| part.take());
+            let read = |part: Option<std::thread::JoinHandle<String>>| {
+                part.and_then(|part| part.join().ok()).unwrap_or_default()
+            };
+            eprintln!("the server before it was stopped: {ended:?}");
+            eprintln!("it wrote:\n{}\nand:\n{}", read(output), read(errors));
+        }
     }
 }
 

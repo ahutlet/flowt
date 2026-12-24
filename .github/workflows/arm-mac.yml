@@ -6,6 +6,10 @@ on:
   schedule:
     - cron: "23 7 * * 0"
   workflow_dispatch:
+    inputs:
+      often:
+        description: "One group of tests to run thirty times, such as network, in place of all of them once"
+        default: ""
 
 permissions:
   contents: read
@@ -23,4 +27,15 @@ jobs:
       - name: Versions
         run: clang --version && rustc --version
       - run: ./build.sh
-      - run: ./test.sh
+      - if: ${{ !inputs.often }}
+        run: ./test.sh
+      - if: ${{ inputs.often }}
+        env:
+          OFTEN: ${{ inputs.often }}
+        run: |
+          failed=0
+          for round in $(seq 30); do
+            ./test.sh --test "$OFTEN" > round.txt 2>&1 || { failed=$((failed + 1)); cat round.txt; }
+          done
+          echo "$failed of 30 rounds failed"
+          test "$failed" = 0
