@@ -2,35 +2,36 @@
 
 # Fails if the text isn't a whole number, or if that is too large.
 public to Int from line: Text returns Int or fails
-    bits = bits_in line about "Int" from 9223372036854775808 to 9223372036854775807 otherwise fail
-    return whole_from bits
+    number = number_in line about "Int" from 9223372036854775808 to 9223372036854775807 otherwise fail
+    return value_of number
 
 public to Int8 from line: Text returns Int8 or fails
-    bits = bits_in line about "Int8" from 128 to 127 otherwise fail
-    return Int8 of (whole_from bits)
+    number = number_in line about "Int8" from 128 to 127 otherwise fail
+    return Int8 of (value_of number)
 
 public to Int16 from line: Text returns Int16 or fails
-    bits = bits_in line about "Int16" from 32768 to 32767 otherwise fail
-    return Int16 of (whole_from bits)
+    number = number_in line about "Int16" from 32768 to 32767 otherwise fail
+    return Int16 of (value_of number)
 
 public to Int32 from line: Text returns Int32 or fails
-    bits = bits_in line about "Int32" from 2147483648 to 2147483647 otherwise fail
-    return Int32 of (whole_from bits)
+    number = number_in line about "Int32" from 2147483648 to 2147483647 otherwise fail
+    return Int32 of (value_of number)
 
 public to UInt8 from line: Text returns UInt8 or fails
-    bits = bits_in line about "UInt8" from 0 to 255 otherwise fail
-    return UInt8 of bits
+    number = number_in line about "UInt8" from 0 to 255 otherwise fail
+    return UInt8 of number.size
 
 public to UInt16 from line: Text returns UInt16 or fails
-    bits = bits_in line about "UInt16" from 0 to 65535 otherwise fail
-    return UInt16 of bits
+    number = number_in line about "UInt16" from 0 to 65535 otherwise fail
+    return UInt16 of number.size
 
 public to UInt32 from line: Text returns UInt32 or fails
-    bits = bits_in line about "UInt32" from 0 to 4294967295 otherwise fail
-    return UInt32 of bits
+    number = number_in line about "UInt32" from 0 to 4294967295 otherwise fail
+    return UInt32 of number.size
 
 public to UInt64 from line: Text returns UInt64 or fails
-    return bits_in line about "UInt64" from 0 to 18446744073709551615 otherwise fail
+    number = number_in line about "UInt64" from 0 to 18446744073709551615 otherwise fail
+    return number.size
 
 # Fails if the text isn't a number.
 public to Float from line: Text returns Float or fails
@@ -39,12 +40,18 @@ public to Float from line: Text returns Float or fails
 public to Float32 from line: Text returns Float32 or fails
     foreign flowt_read_float32
 
-# The bits of a whole number. The lowest one that fits is given without its minus.
-to bits_in line: Text about type: Text from lowest: UInt64 to highest: UInt64 returns UInt64 or fails
+# A whole number without its minus, and whether it had one.
+thing Written
+    size: UInt64
+    is_below_zero: Bool
+
+# The lowest one that fits is given without its minus.
+to number_in line: Text about type: Text from lowest: UInt64 to highest: UInt64 returns Written or fails
     bytes = bytes_of line
+    is_below_zero = count of bytes > 0 and bytes[0] is 45
     start = 0
     most = highest
-    if count of bytes > 0 and bytes[0] is 45
+    if is_below_zero
         start = 1
         most = lowest
     if count of bytes is start, fail "{quoted line} isn't a whole number."
@@ -58,11 +65,16 @@ to bits_in line: Text about type: Text from lowest: UInt64 to highest: UInt64 re
         if size > (18446744073709551615 - digit) // 10, fits = false
         if fits, size = size * 10 + digit
     if fits and size <= most
-        if start is 1, return below_zero 0 with size
-        return size
+        return Written(size: size, is_below_zero: is_below_zero)
     if lowest is 0
         fail "{quoted line} doesn't fit in a {type}. A {type} goes from 0 to {highest}."
     fail "{quoted line} doesn't fit in an {type}. An {type} goes from -{lowest} to {highest}."
+
+to value_of number: Written returns Int
+    if not number.is_below_zero, return Int of number.size
+    # The lowest Int has no number above zero that is as large.
+    if number.size is 0, return 0
+    return -(Int of (number.size - 1)) - 1
 
 # The way it is written in a program.
 to quoted line: Text returns Text
@@ -74,9 +86,3 @@ to bytes_of word: Text returns List of UInt8
 
 to cut word: Text from start: Int to end: Int returns Text
     foreign flowt_text_cut
-
-to below_zero zero: UInt64 with size: UInt64 returns UInt64
-    foreign flowt_bits_difference
-
-to whole_from bits: UInt64 returns Int
-    foreign flowt_bits_same
