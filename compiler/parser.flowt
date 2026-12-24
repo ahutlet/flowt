@@ -1709,7 +1709,14 @@ to explain_brackets about name: Text in changing reader: Reader
     number = header_number of name in reader.headers from reader.file
     if number is not nothing
         if count of reader.headers.list[number].parameters > 0
-            note (unfinished reader.headers.list[number] at start about 0) in changing reader
+            report = unfinished reader.headers.list[number] at start about 0
+            # "double(2)", as other languages have it.
+            first = copy of reader.headers.list[number].parameters[0]
+            if count of reader.headers.list[number].parameters is 1 and first.mode is Look and first.connector is not nothing
+                report.fix = "write \"{first.connector}\" before the (."
+                end = Span(file: start.file, start: start.end, end: start.end)
+                report.edits = [WriteEdit(span: end, words: " {first.connector} ")]
+            note give report in changing reader
             return
     note (unknown_name name at start in reader.headers with reader.sources) in changing reader
 
@@ -1941,7 +1948,7 @@ to read_position with unknown: Span or nothing in changing reader: Reader return
     else if is_symbol "," in reader
         note Report(code: "E0111", span: span, message: "Only one position goes between [ and ].", fix: "give each position its own brackets: \"grid[0][1]\".") in changing reader
     else if is_symbol ":" in reader
-        note Report(code: "E0111", span: span, message: "Flowt can't take several items at once with a colon.", fix: "go through the positions with \"for\".") in changing reader
+        note Report(code: "E0111", span: span, message: "Flowt can't take several items at once with a colon.", fix: "write \"items of list from 0 to 1\", which has both of these positions. It needs \"use lists\".") in changing reader
     else
         note Report(code: "E0111", span: span, message: "] should come here, not {source_of span in reader.sources}.") in changing reader
     fail "reported"

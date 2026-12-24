@@ -29,7 +29,7 @@ to half of n: Int returns Int
 to shout of words: Text returns Text
     return "{words}!"
 
-print half of size
+print half of (size)
 print shout of "hey"
 found = ages["Ann"]
 if found is not nothing, print found

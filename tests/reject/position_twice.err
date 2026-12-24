@@ -11,7 +11,7 @@ E0111 tests/reject/position_twice.flowt line 8
     print grid[0:1]
                 ^
 Flowt can't take several items at once with a colon.
-Fix: go through the positions with "for".
+Fix: write "items of list from 0 to 1", which has both of these positions. It needs "use lists".
 E0111 tests/reject/position_twice.flowt line 9
     print grid[1
               ^

@@ -26,7 +26,7 @@ to half of n: int -> Int
     return n // 2
 to shout of words: String -> str
     return "{words}!"
-print half of size
+print half(size)
 print shout of "hey"
 found = ages["Ann"]
 if found, print found
