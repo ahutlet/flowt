@@ -325,77 +325,6 @@ static void add_letter(Text *text, uint32_t letter) {
     flowt_text_add_letters(text, bytes, size);
 }
 
-/* Changes every letter that is in the table, which is in order. */
-static void change_letters(Text *result, const Text *word, const Letters *table, int64_t rows,
-                           bool capital) {
-    flowt_text_start(result);
-    char first = capital ? 'a' : 'A';
-    int64_t size;
-    for (int64_t at = 0; at < word->length; at += size) {
-        const char *letters = word->letters + at;
-        size = letter_size(*letters);
-        if (size == 1) {
-            char letter = *letters;
-            letter = letter >= first && letter < first + 26 ? letter ^ 0x20 : letter;
-            flowt_text_add_letters(result, &letter, 1);
-            continue;
-        }
-        uint32_t letter = letter_at(letters);
-        if (capital && letter == 0xDF) {
-            /* The German sharp s becomes two letters. */
-            flowt_text_add_letters(result, "SS", 2);
-            continue;
-        }
-        int64_t low = 0;
-        int64_t high = rows;
-        while (low < high) {
-            int64_t middle = (low + high) / 2;
-            if (table[middle].last < letter) {
-                low = middle + 1;
-            } else {
-                high = middle;
-            }
-        }
-        const Letters *row = table + low;
-        if (low < rows && letter >= row->first && (letter - row->first) % row->step == 0) {
-            letter = (uint32_t)((int32_t)letter + row->change);
-        }
-        add_letter(result, letter);
-    }
-}
-
-void flowt_text_uppercase(Text *result, const Text *word) {
-    change_letters(result, word, to_capital, sizeof to_capital / sizeof *to_capital, true);
-}
-
-void flowt_text_lowercase(Text *result, const Text *word) {
-    change_letters(result, word, to_small, sizeof to_small / sizeof *to_small, false);
-}
-
-/* Whether this is one letter of an alphabet. */
-bool flowt_text_is_letter(const Text *word) {
-    if (word->length == 0 || letter_size(*word->letters) != word->length) {
-        return false;
-    }
-    uint32_t letter = letter_at(word->letters);
-    if (letter < 0x80) {
-        return (letter | 0x20) >= 'a' && (letter | 0x20) <= 'z';
-    }
-    size_t low = 0;
-    size_t high = sizeof alphabets / sizeof *alphabets;
-    while (low < high) {
-        size_t middle = (low + high) / 2;
-        if (letter < alphabets[middle].first) {
-            high = middle;
-        } else if (letter > alphabets[middle].last) {
-            low = middle + 1;
-        } else {
-            return true;
-        }
-    }
-    return false;
-}
-
 /* The number that Unicode gives the first letter, or -1 without one. */
 int64_t flowt_text_unicode(const Text *word) {
     return word->length == 0 ? -1 : (int64_t)letter_at(word->letters);
@@ -1058,15 +987,6 @@ void flowt_program_folder(Text *result) {
 
 /* Time */
 
-typedef struct {
-    int64_t year;
-    int64_t month;
-    int64_t day;
-    int64_t hour;
-    int64_t minute;
-    int64_t second;
-} Time;
-
 enum { ONE_DAY = 24 * 60 * 60, KNOWN_DAYS = 512 };
 
 /* How far the clock here was ahead of the one in Greenwich, in seconds. */
@@ -1078,7 +998,7 @@ static int64_t find_offset(int64_t seconds) {
 
 /* The same, but the system isn't asked again for a day whose clocks didn't change.
  * It lets only one thread ask at a time, so a parallel loop would wait for that. */
-static int64_t clock_offset(int64_t seconds) {
+int64_t flowt_clock_ahead(int64_t seconds) {
     typedef struct {
         int64_t day; /* one more than its number, so that 0 is none */
         int64_t offset;
@@ -1093,51 +1013,6 @@ static int64_t clock_offset(int64_t seconds) {
         *found = (Known){day + 1, start, changes};
     }
     return found->changes ? find_offset(seconds) : found->offset;
-}
-
-/* What the clock here shows so many seconds after 1970 began. */
-void flowt_time_at(Time *result, int64_t number) {
-    /* Beyond that a year has more than six digits, and some systems give up. */
-    int64_t most = INT64_C(30000000000000);
-    int64_t seconds = number > most ? most : number < -most ? -most : number;
-    seconds += clock_offset(seconds);
-    int64_t day = seconds / ONE_DAY - (seconds % ONE_DAY < 0);
-    int64_t left = seconds - day * ONE_DAY;
-    /* The calendar repeats after 400 years. Its years start in March here, so that
-     * the day that only some years have comes last. */
-    enum { DAYS_BEFORE_1970 = 719468, DAYS_IN_400_YEARS = 146097 };
-    day += DAYS_BEFORE_1970;
-    int64_t turn = day / DAYS_IN_400_YEARS - (day % DAYS_IN_400_YEARS < 0);
-    int64_t of_turn = day - turn * DAYS_IN_400_YEARS;
-    int64_t year = (of_turn - of_turn / 1460 + of_turn / 36524 - of_turn / 146096) / 365;
-    int64_t of_year = of_turn - (365 * year + year / 4 - year / 100);
-    int64_t month = (5 * of_year + 2) / 153;
-    *result = (Time){
-        .year = year + turn * 400 + (month >= 10),
-        .month = month < 10 ? month + 3 : month - 9,
-        .day = of_year - (153 * month + 2) / 5 + 1,
-        .hour = left / 3600,
-        .minute = left / 60 % 60,
-        .second = left % 60,
-    };
-}
-
-void flowt_now(Time *result) {
-    flowt_time_at(result, (int64_t)time(NULL));
-}
-
-/* The other way around, for the seconds that this time would be in Greenwich.
- * An hour that a clock shows twice in the autumn is the first of the two, and
- * one that it leaves out in the spring counts on from the one before. */
-int64_t flowt_clock_seconds(int64_t there) {
-    int64_t before = clock_offset(there - ONE_DAY);
-    int64_t after = clock_offset(there + ONE_DAY);
-    int64_t early = there - before;
-    if (before == after || clock_offset(early) == before) {
-        return early;
-    }
-    int64_t late = there - after;
-    return clock_offset(late) == after ? late : early;
 }
 
 int64_t flowt_seconds_since_1970(void) {

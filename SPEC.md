@@ -469,7 +469,7 @@ Written in Flowt, in `compiler/`. Until 0.4.0 it was in Rust. The stages are lex
 - Emit textual LLVM IR and pass it to `clang`. Don't bind to the LLVM libraries yet.
 - Borrowed parameters should carry `readonly` and `changing` ones `noalias`, but only where the ownership checker guarantees it. A wrong attribute is a miscompile.
 - The library is written in Flowt, in files that come with the compiler. What needs the system, or would be slow in Flowt, is a function in C behind it, which knows how Flowt keeps its values.
-- The runtime is about 7,000 lines of C that come with the compiler, and are built by the same `clang` as the program. Everything that stops a program goes through one function in it, which a system without an OS can replace.
+- The runtime is nearly 7,000 lines of C that come with the compiler, and are built by the same `clang` as the program. What is in C has a reason to be, which stands in `runtime/README.md`. Everything that stops a program goes through one function in it, which a system without an OS can replace.
 
 Commands:
 

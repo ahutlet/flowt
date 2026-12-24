@@ -215,9 +215,9 @@ Each stage has its own files and its own data:
 | Language server for editors | `language_server.flowt` |
 | `flowt test` | `check_tests.flowt`, `testing.flowt` |
 
-The library is in `library/`. Of its 123 functions 59 are written in Flowt. Behind
-the others, and under every program, are about 7,000 lines of C in `runtime/`: memory,
-lists, maps, threads, files, the network, JSON and the like.
+The library is in `library/`. Of its 123 functions 65 are written in Flowt. Behind
+the others, and under every program, are nearly 7,000 lines of C. Each of them has a
+[reason](runtime) to be in C.
 
 ## Tests
 

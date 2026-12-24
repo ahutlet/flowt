@@ -1,0 +1,25 @@
+# Every letter that Unicode has, in capital and in small letters.
+use text
+
+letters = 0
+to_capital = 0
+to_small = 0
+capital_sum = 0
+small_sum = 0
+for number in 0 to 1114111
+    c = letter from number otherwise continue
+    if is_letter c, letters = letters + 1
+    capital = uppercase of c
+    small = lowercase of c
+    if capital is not c, to_capital = to_capital + 1
+    if small is not c, to_small = to_small + 1
+    capital_sum = (capital_sum * 31 + unicode of capital) % 1000000007
+    small_sum = (small_sum * 31 + unicode of small) % 1000000007
+print "{letters} letters, {to_capital} have a capital one and {to_small} a small one"
+print "{capital_sum} {small_sum}"
+
+print uppercase of "Straße, ǆ, é and 日本"
+print lowercase of "ÀÉ İ ΑΣ, Hello and 日本"
+print uppercase of ""
+for c in ["", "ab", "éa", "aé", "7", "[", "`", "{{", "@", "z", "Z"]
+    print "{c}: {is_letter c}"

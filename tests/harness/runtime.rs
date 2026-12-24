@@ -209,7 +209,6 @@ fn the_library_builds_without_warnings() {
     let runtime = flowt_tests::root().join("runtime");
     let parts = [
         "flowt.c",
-        "letters.c",
         "library.c",
         "json.c",
         "database.c",

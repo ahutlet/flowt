@@ -46,13 +46,15 @@ Write the tests for a feature first, including programs that must be rejected.
 - Keep the reserved words reserved.
 - The compiler can only use what the starter knows. For something new in the
   language: add it, build, and only then use it in `compiler/`. After that
-  `./build.sh --renew` makes a new starter. Do that rarely, it is 1.6 MB.
+  `./build.sh --renew` makes a new starter. Do that rarely, it is 1.7 MB.
 - A new error code goes into `compiler/codes.txt` too.
 - The only Rust is `tests/harness`, the tool that runs the tests, and
   `editors/zed`, because Zed wants its extensions in it.
 - Library functions go in `library/`, in Flowt. Only what needs the system or
   would be slow goes in `runtime/library.c`. They never stop the program: they
   fail with a reason, or give something sensible.
+- C needs a reason, which stands in `runtime/README.md`. "Slow" counts only if it
+  was measured.
 - When a shortcut would block something in section 15, stop and ask.
 
 ## Working rules

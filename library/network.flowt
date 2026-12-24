@@ -73,7 +73,16 @@ public to escaped of words: Text returns Text
 # Text for a part of an address, such as a name after a "?". Signs that mean
 # something there become "%3F" and the like.
 public to encoded of words: Text returns Text
-    foreign flowt_net_encoded
+    digits = letters of "0123456789ABCDEF"
+    line = ""
+    for c in words
+        is_plain = (is_letter c and unicode of c < 128) or is_digit c or c is in ["-", ".", "_", "~"]
+        if is_plain
+            line = "{line}{c}"
+        else
+            for byte in text_bytes of c
+                line = "{line}%{digits[byte // 16]}{digits[byte % 16]}"
+    return line
 
 # The fields of a form that was sent, by their names.
 public to form of request: Request returns Map of Text to Text
@@ -353,9 +362,31 @@ to kind_of path: Text returns Text
 to show_lines_directly
     foreign flowt_net_show_lines
 
-# Letters that an address writes as "%20", and "+" for a space in forms.
+# "%C3%A9" becomes a letter, and "+" a space. What isn't text then stays as it was.
 to decoded word: Text returns Text
-    foreign flowt_net_decoded
+    bytes = text_bytes of word
+    new: List of UInt8 = []
+    place = 0
+    while place < count of bytes
+        byte = bytes[place]
+        # 37 is "%", 43 is "+", and 32 is a space.
+        if byte is 43, byte = 32
+        if byte is 37 and place + 2 < count of bytes
+            high = hex_value of bytes[place + 1]
+            low = hex_value of bytes[place + 2]
+            if high < 16 and low < 16
+                byte = high * 16 + low
+                place = place + 2
+        add byte to changing new
+        place = place + 1
+    return text_from new otherwise copy of word
+
+# What a digit from 0 to 9 or a to f counts, or 16 if it isn't one.
+to hex_value of byte: UInt8 returns UInt8
+    if byte >= 48 and byte <= 57, return byte - 48
+    if byte >= 65 and byte <= 70, return byte - 55
+    if byte >= 97 and byte <= 102, return byte - 87
+    return 16
 
 to word_at place: Int in line: Text returns Text
     parts = parts of line by " "

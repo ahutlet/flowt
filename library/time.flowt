@@ -2,6 +2,8 @@
 
 use text
 
+constant day_seconds = 86400
+
 public thing Time
     year: Int
     month: Int
@@ -12,7 +14,7 @@ public thing Time
 
 # The time on the clock where the program runs.
 public to now returns Time
-    foreign flowt_now
+    return time_at seconds_since_1970
 
 # Such as "2026-12-23".
 public to date of time: Time returns Text
@@ -114,7 +116,15 @@ public to seconds_at time: Time returns Int
 
 # The other way around.
 public to time_at seconds: Int returns Time
-    foreign flowt_time_at
+    here = copy of seconds
+    # Beyond that a year has more than six digits, and some systems give up.
+    most = 30000000000000
+    if here > most, here = most
+    if here < -most, here = -most
+    here = here + clock_ahead here
+    left = rest_of here by day_seconds
+    clock = Time(year: 0, month: 0, day: 0, hour: left // 3600, minute: left // 60 % 60, second: left % 60)
+    return on_day (parts_of here by day_seconds) at clock
 
 public to seconds_since_1970 returns Int
     foreign flowt_seconds_since_1970
@@ -193,8 +203,21 @@ to sensible number: Int returns Int
     if number < -most, return -most
     return number
 
+# How many seconds the clock here was ahead of the one in Greenwich at that time.
+to clock_ahead seconds: Int returns Int
+    foreign flowt_clock_ahead
+
+# The seconds since 1970, from what they would be if this were the time in Greenwich.
+# An hour that a clock shows twice in the autumn is the first of the two, and one that
+# it leaves out in the spring counts on from the one before.
 to clock_seconds there: Int returns Int
-    foreign flowt_clock_seconds
+    before = clock_ahead (there - day_seconds)
+    after = clock_ahead (there + day_seconds)
+    early = there - before
+    if before is after or clock_ahead early is before, return early
+    late = there - after
+    if clock_ahead late is after, return late
+    return early
 
 # Whether the letters from here on have digits where the pattern has zeros, and
 # the same marks.

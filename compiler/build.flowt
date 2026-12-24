@@ -40,9 +40,7 @@ public to runtime_for program: LowProgram about is_library: Bool from folder: Te
     if program.gives_functions, page = "{page}#define FLOWT_GIVES_FUNCTIONS\n"
     if has_rounds, page = "{page}#define FLOWT_PARALLEL\n"
     parts = ["flowt"]
-    if uses_library
-        add "letters" to changing parts
-        add "library" to changing parts
+    if uses_library, add "library" to changing parts
     if uses_json, add "json" to changing parts
     if uses_database, add "database" to changing parts
     if has_rounds, add "parallel" to changing parts

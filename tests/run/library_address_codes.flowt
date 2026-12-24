@@ -1,0 +1,10 @@
+# What stands in an address or a form for letters that mean something there.
+use network
+use text
+
+print encoded of "a b&c=d/é日~-_.%+\n"
+print encoded of ""
+page = "a=%C3%A9&b=x+y&c=%&d=%4&e=%zz&f=%ff&g=%41%4a%4A&h=100%&i=%00z&j=é%20ü&k=%C3&l=%F0%9F%98%80&%41b=1&m=%2B+%25&n=%g1&o=%1g"
+request = Request(method: "POST", path: "/", query: [], headers: [], body: give page)
+for name, value in form of request
+    print "{name}: {value} {text_bytes of value}"
