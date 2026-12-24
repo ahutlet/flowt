@@ -1320,6 +1320,18 @@ Making this needs the usual value of parts again, so it would never end.
 Fix: give parts another usual value, such as an empty list, or none.
 ```
 
+### E0276
+
+How a thing is copied and freed.
+
+```text
+E0276 care_lines.flowt line 8
+        copied by copy_twice
+        ^^^^^^
+This thing says "copied by" already.
+Fix: leave one of them out.
+```
+
 ## Who owns a value
 
 ### E0301

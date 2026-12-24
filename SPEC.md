@@ -1,4 +1,4 @@
-# Flowt language spec, v0.31
+# Flowt language spec, v0.32
 
 Files end in `.flowt`.
 
@@ -536,7 +536,7 @@ What is under every program is still in C: about 6,300 lines, each with a reason
 
 1. **Bytes of a text without a copy.** Done: `text_bytes of word` looks at the text itself while nobody changes one of the two. **Single bits.** Done (section 27).
 2. **Text and numbers.** Done: cutting and finding text, and reading whole numbers. To do: reading and showing decimals.
-3. **Memory.** Done: asking for it, giving it back, and moving values in and out, only under `unsafe` (section 28). A list written with it is as fast as the one in C. To do: a thing that says how it is copied and freed, so that a mistake with it is an error too.
+3. **Memory.** Done: asking for it, giving it back, and moving values in and out, only under `unsafe` (section 28). A list written with it is as fast as the one in C, and a thing says how it is copied and freed.
 4. **What stays between two calls,** for a runtime only: what was read and isn't used yet, the start of random numbers, and what each thread has of its own.
 5. **Lists, maps, sets and texts** on top of these, then sorting, JSON, and what frees them.
 6. **The system:** threads and what waits for them, the network, input, and stopping with an error. Its functions differ between systems, so Flowt has to know for which one it builds.
@@ -1336,6 +1336,8 @@ thing Row of any Item
     room: Memory of Item
     size: Int = 0
     places: Int = 0
+    copied by copy_row
+    freed by free_row
 
 to push take item: any Item into changing row: Row of Item
     unsafe
@@ -1350,13 +1352,27 @@ to item_at place: Int in row: Row of any Item returns Item or nothing
     unsafe
         return copy_at place in row.room
 
+to copy_row old: Row of any Item returns Row of Item
+    new: Row of Item = Row(room: Memory())
+    for i in 0 to old.size - 1
+        unsafe
+            push (copy_at i in old.room) into changing new
+    return new
+
+to free_row changing old: Row of any Item
+    unsafe
+        for i in 0 to old.size - 1
+            gone = taken from old.room at i
+        resize changing old.room to 0
+
 numbers: Row of Int = Row(room: Memory())
 push 7 into changing numbers
 push 9 into changing numbers
+others = copy of numbers
+push 11 into changing others
 print item_at 1 in numbers otherwise 0  # 9
 print item_at 2 in numbers otherwise 0  # 0
-unsafe
-    resize changing numbers.room to 0
+print item_at 2 in others otherwise 0   # 11
 ```
 
 | Function | Does |
@@ -1369,6 +1385,8 @@ unsafe
 | `move_items in room from 3 to 4 by 10` | moves 10 values to other places, also if those overlap |
 
 - Flowt can't check any of this: whether there is room at a place, whether something is in it, or whether the memory went back to the system already. So these can only be called under `unsafe` (section 23), and belong into a small file with safe functions around them. `FLOWT_SANITIZE=1 flowt run file` finds most mistakes.
-- Nothing in it is freed by itself. Take out every value, and then resize it to 0.
+- **`copied by` and `freed by`** come after the fields of a thing, each with the name of a function in the same program. Flowt calls the first for `copy of row`, and the second when nobody needs the row any more, also if it is inside of a list or another thing. After that it frees the other fields as usual.
+- A thing with a `Memory` in it has to say both, because Flowt doesn't know what is in there. Any other thing can. The functions look like the two in the example: one returns a new thing, the other gets the old one as `changing`, and neither can fail.
+- So the function that frees takes out every value, and then resizes the memory to 0. Nothing in it is freed by itself.
 - `put` doesn't free what was in the place before, and after `taken` there is nothing in it.
-- A copy of a `Memory` is the same memory, like a copy of a `Handle`. So a thing with one in it shouldn't be copied. That a thing can say how it is copied and freed comes next.
+- A copy of a `Memory` alone is the same memory, like a copy of a `Handle`.

@@ -1,0 +1,44 @@
+# error: E0276 line 9
+# error: E0276 line 13
+# error: E0276 line 17
+# error: E0276 line 18
+# error: E0276 line 22
+# Both have to be there, for every type, and they can't fail.
+thing Half
+    size: Int
+    copied by copy_half
+
+thing Other
+    size: Int
+    freed by free_other
+
+thing Row of any Item
+    items: List of Item
+    copied by copy_row
+    freed by free_row
+
+thing Failing
+    size: Int
+    copied by copy_failing
+    freed by free_failing
+
+to copy_half old: Half returns Half
+    return Half(size: old.size)
+
+to free_other changing old: Other
+    old.size = 0
+
+# This only works for one type.
+to copy_row old: Row of Int returns Row of Int
+    return Row(items: copy of old.items)
+
+# This can only look.
+to free_row old: Row of any Item
+    print count of old.items
+
+to copy_failing old: Failing returns Failing or fails
+    if old.size < 0, fail "No."
+    return Failing(size: old.size)
+
+to free_failing changing old: Failing
+    old.size = 0

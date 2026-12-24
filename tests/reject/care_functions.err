@@ -1,0 +1,25 @@
+E0276 tests/reject/care_functions.flowt line 9
+        copied by copy_half
+                  ^^^^^^^^^
+Half says how it is copied, but not how it is freed.
+Fix: write "freed by" under it too, with the name of a function that gets "changing" and a Half.
+E0276 tests/reject/care_functions.flowt line 13
+        freed by free_other
+                 ^^^^^^^^^^
+Other says how it is freed, but not how it is copied.
+Fix: write "copied by" under it too, with the name of a function that returns a new Other.
+E0276 tests/reject/care_functions.flowt line 17
+        copied by copy_row
+                  ^^^^^^^^
+There is no function copy_row that can copy a Row.
+Fix: write one whose first line is "to copy_row old: Row of any Item returns Row of Item".
+E0276 tests/reject/care_functions.flowt line 18
+        freed by free_row
+                 ^^^^^^^^
+There is no function free_row that can free a Row.
+Fix: write one whose first line is "to free_row changing old: Row of any Item".
+E0276 tests/reject/care_functions.flowt line 22
+        copied by copy_failing
+                  ^^^^^^^^^^^^
+There is no function copy_failing that can copy a Failing.
+Fix: write one whose first line is "to copy_failing old: Failing returns Failing".

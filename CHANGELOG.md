@@ -6,6 +6,7 @@
   `shared_bits of a with b`.
 - `use memory` gives a program memory that it looks after itself, only under `unsafe`. A
   list written with it is as fast as the built-in one.
+- A thing can say how it is copied and freed: `copied by copy_row` and `freed by free_row`.
 - `text_bytes of word` makes no copy while nobody changes the bytes or the text. Going
   through the bytes of a text is nearly as fast as in C.
 - More of the library is written in Flowt: files, dates, and capital and small letters.

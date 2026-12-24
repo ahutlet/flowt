@@ -5,6 +5,20 @@ thing Row of any Item
     room: Memory of Item
     size: Int = 0
     places: Int = 0
+    copied by copy_row
+    freed by free_row
+
+to copy_row row: Row of any Item returns Row of Item
+    new: Row of Item = Row(room: Memory())
+    for i in 0 to row.size - 1
+        push (item_at i in row) into changing new
+    return new
+
+to free_row changing row: Row of any Item
+    unsafe
+        for i in 0 to row.size - 1
+            gone = taken from row.room at i
+        resize changing row.room to 0
 
 to push take item: any Item into changing row: Row of Item
     unsafe
@@ -32,13 +46,6 @@ to insert take item: any Item into changing row: Row of Item at place: Int
         move_items in row.room from place to (place + 1) by (row.size - 1 - place)
         put give item into row.room at place
 
-to clear changing row: Row of any Item
-    while row.size > 0
-        gone = pop from changing row
-    unsafe
-        resize changing row.room to 0
-    row.places = 0
-
 thing Hen
     name: Text
     eggs: List of Int
@@ -53,7 +60,6 @@ while numbers.size > 0
     total = total + number
 print total
 print pop from changing numbers otherwise -1
-clear changing numbers
 
 names: Row of Text = Row(room: Memory())
 for i in 1 to 20
@@ -64,7 +70,6 @@ for i in 0 to names.size - 1
     print item_at i in names
 last = pop from changing names otherwise "?"
 print last
-clear changing names
 
 hens: Row of Hen = Row(room: Memory())
 push Hen(name: "Ada {1}", eggs: [1, 2]) into changing hens
@@ -73,17 +78,48 @@ hen = item_at 0 in hens
 add 3 to changing hen.eggs
 print hen
 print item_at 0 in hens
-clear changing hens
 
 small: Row of UInt8 = Row(room: Memory())
 for i in 1 to 300
     push (UInt8 of (i % 256)) into changing small
 print "{item_at 255 in small} {item_at 299 in small} {small.size}"
-clear changing small
 
 maybe: Row of (Text or nothing) = Row(room: Memory())
 push nothing into changing maybe
 push "there {1}" into changing maybe
 print item_at 0 in maybe otherwise "nothing"
 print item_at 1 in maybe otherwise "nothing"
-clear changing maybe
+
+# A copy has memory of its own, also inside of other things.
+thing Shelf
+    label: Text
+    rows: List of Row of Text = []
+
+first: Row of Text = Row(room: Memory())
+push "one {1}" into changing first
+second = copy of first
+push "two {2}" into changing second
+print "{first.size} {second.size} {item_at 0 in first} {item_at 1 in second}"
+shelf = Shelf(label: "left {1}")
+add copy of first to changing shelf.rows
+add give second to changing shelf.rows
+other = copy of shelf
+push "three {3}" into changing shelf.rows[0]
+print "{shelf.rows[0].size} {other.rows[0].size} {other.rows[1].size}"
+# What was stored before goes, and so does what a function keeps.
+first = Row(room: Memory())
+push "new {1}" into changing first
+print item_at 0 in first
+
+to sizes_of take row: Row of any Item returns Int
+    return row.size
+
+print sizes_of give first
+deep: Row of Row of Int = Row(room: Memory())
+for i in 1 to 3
+    inner: Row of Int = Row(room: Memory())
+    for k in 1 to i
+        push k * 10 into changing inner
+    push give inner into changing deep
+copied = copy of deep
+print item_at 2 in (item_at 2 in copied)

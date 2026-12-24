@@ -332,6 +332,14 @@ to write_helper what: Action about type: Int in machine: Machine with changing w
             Hashes or Orders, put "  %result = {call}\n  ret i64 %result\n}}" to changing writer
             else, put "  {call}\n  ret void\n}}" to changing writer
         return
+    copier = machine.types.entries[type].copier
+    freer = machine.types.entries[type].freer
+    if what is Copies and copier is not nothing
+        put "  call void {function_name (copier + 1) in machine}(ptr %a, ptr %b)\n  ret void\n}}" to changing writer
+        return
+    # The function looks after what the fields don't show. They are freed after it.
+    if what is Frees and freer is not nothing
+        put "  call void {function_name (freer + 1) in machine}(ptr %a)" to changing writer
     write_parts what about type from 0 to (count of machine.types.entries[type].fields) in machine with changing writer
 
 # The rest of a helper for a choice. It finds out the shape, and leaves the rest to a helper

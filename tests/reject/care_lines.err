@@ -1,0 +1,15 @@
+E0276 tests/reject/care_lines.flowt line 8
+        copied by copy_twice
+        ^^^^^^
+This thing says "copied by" already.
+Fix: leave one of them out.
+E0276 tests/reject/care_lines.flowt line 12
+        freed by
+              ^^
+After "freed by" comes the name of a function.
+Fix: write it like "copied by copy_row" or "freed by free_row".
+E0276 tests/reject/care_lines.flowt line 17
+            freed by free_round
+                     ^^^^^^^^^^
+Only a thing can say how it is copied and freed, and this is a shape of a choice.
+Fix: put what needs that in a thing, and that thing in the shape.

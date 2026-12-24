@@ -127,6 +127,7 @@ E0272  A function in C that is described in two ways.
 E0273  A check that something fails, when it never can.
 E0274  A field whose usual value isn't known before the program runs.
 E0275  A usual value that needs itself.
+E0276  How a thing is copied and freed.
 
 ## Ownership.
 E0301  Using a value after giving it away.

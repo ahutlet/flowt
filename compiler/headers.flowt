@@ -55,6 +55,12 @@ public thing Definition
     fields: List of FieldLine = []
     # Only a choice has these.
     shapes: List of ShapeLine = []
+    care: Care = Care()
+
+# "copied by copy_row" and "freed by free_row": the functions that do this for a thing.
+public thing Care
+    copied_by: Named or nothing = nothing
+    freed_by: Named or nothing = nothing
 
 public thing FieldLine
     name: Named
@@ -912,9 +918,10 @@ to read_thing from start: Int in changing reader: Reader
     if reader.tokens[here].kind is NewLine, here = here + 1
     reader.place = here
     fields: List of FieldLine = []
+    care = Care()
     if reader.tokens[here].kind is Indent
         reader.place = here + 1
-        fields = read_fields in changing reader
+        fields = read_fields into changing care in changing reader
     else if found is not nothing and count of reader.reports is errors
         add Report(code: "E0127", span: found.name.span, message: "{found.name.text} has no fields: nothing is indented under it.", fix: "write each field on its own line under it, like \"temp: Float\".") to changing reader.reports
     if found is nothing, return
@@ -928,7 +935,7 @@ to read_thing from start: Int in changing reader: Reader
     number = count of reader.headers.things
     file = reader.file
     reader.headers.scopes[file].things[thing_line.name.text] = number
-    add Definition(is_public: is_public, name: give thing_line.name, any: give thing_line.any, fields: give fields) to changing reader.headers.things
+    add Definition(is_public: is_public, name: give thing_line.name, any: give thing_line.any, fields: give fields, care: give care) to changing reader.headers.things
 
 # Whether a thing, a choice or a shape can have this name.
 to check_type_name name: Named about what: Text in changing reader: Reader returns Bool
@@ -988,7 +995,12 @@ to read_choice from start: Int in changing reader: Reader
         fields: List of FieldLine = []
         if reader.tokens[here].kind is Indent
             reader.place = here + 1
-            fields = read_fields in changing reader
+            care = Care()
+            fields = read_fields into changing care in changing reader
+            first = give care.copied_by
+            if first is nothing, first = give care.freed_by
+            if first is not nothing
+                note Report(code: "E0276", span: first.span, message: "Only a thing can say how it is copied and freed, and this is a shape of a choice.", fix: "put what needs that in a thing, and that thing in the shape.") in changing reader
         if shape is nothing, continue
         known = count of reader.reports
         add_shape give shape with give fields to changing choice_line in changing reader
@@ -1124,7 +1136,7 @@ to thing_error with message: Text by fix: Text in changing reader: Reader
     note Report(code: "E0127", span: here_or_before reader, message: copy of message, fix: copy of fix) in changing reader
 
 # The lines under a thing, up to and including the last one's end.
-to read_fields in changing reader: Reader returns List of FieldLine
+to read_fields into changing care: Care in changing reader: Reader returns List of FieldLine
     fields: List of FieldLine = []
     depth = 0
     is_explained = false
@@ -1142,7 +1154,10 @@ to read_fields in changing reader: Reader returns List of FieldLine
                 is_explained = true
                 thing_error with "This line is indented deeper than the field above it." by "line it up with the other fields." in changing reader
         else
-            if depth is 0
+            if depth is 0 and says_care reader
+                read_care into changing care in changing reader otherwise
+                    is_explained = true
+            else if depth is 0
                 field = read_field in changing reader otherwise nothing
                 is_explained = field is nothing
                 if field is not nothing
@@ -1151,6 +1166,34 @@ to read_fields in changing reader: Reader returns List of FieldLine
             skip_to_line_end in changing reader
             here = reader.place
             if reader.tokens[here].kind is NewLine, reader.place = here + 1
+
+to says_care reader: Reader returns Bool
+    name = name_at reader.place in reader
+    return (name is "copied" or name is "freed") and (word_at (reader.place + 1) in reader) is "by"
+
+# "copied by copy_row", or "freed by free_row"
+to read_care into changing care: Care in changing reader: Reader returns nothing or fails
+    what = name_at reader.place in reader
+    start = span_here reader
+    reader.place = reader.place + 2
+    text = name_at reader.place in reader
+    if text is ""
+        note Report(code: "E0276", span: here_or_before reader, message: "After \"{what} by\" comes the name of a function.", fix: "write it like \"copied by copy_row\" or \"freed by free_row\".") in changing reader
+        fail "reported"
+    name = Named(text: give text, span: span_here reader)
+    reader.place = reader.place + 1
+    if not (is_line_end_here reader)
+        note Report(code: "E0276", span: span_here reader, message: "Only the name of a function comes after \"{what} by\".", fix: "write what the function does where it is defined.") in changing reader
+        fail "reported"
+    known = copy of care.freed_by
+    if what is "copied", known = copy of care.copied_by
+    if known is not nothing
+        note Report(code: "E0276", span: start, message: "This thing says \"{what} by\" already.", fix: "leave one of them out.") in changing reader
+        fail "reported"
+    if what is "copied"
+        care.copied_by = give name
+    else
+        care.freed_by = give name
 
 to check_twice name: Named in fields: List of FieldLine with changing reader: Reader
     for other in fields

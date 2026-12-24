@@ -1,0 +1,20 @@
+# error: E0276 line 7
+# error: E0276 line 11
+# error: E0276 line 16
+# A copy of these would share its memory with the first one.
+use memory
+
+thing Row of any Item
+    room: Memory of Item
+    size: Int = 0
+
+choice Place
+    Empty
+    Full
+        row: Row of Int
+
+thing Shelf
+    label: Text
+    rooms: List of Memory of Text
+
+print 1

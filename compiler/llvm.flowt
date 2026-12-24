@@ -217,11 +217,6 @@ to trap_when condition: Text at go_on: Text with changing writer: Writer
 
 # Functions
 
-# The name of a function. The runtime calls the first one.
-to function_name number: Int in machine: Machine returns Text
-    if number is 0, return "@flowt_{machine.program.functions[number].name}"
-    return "@f{number}.{machine.program.functions[number].name}"
-
 # What a function says about its own result.
 to result_words type: Int in machine: Machine returns Text
     extended = extension type in machine.types

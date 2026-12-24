@@ -1,0 +1,17 @@
+# error: E0276 line 8
+# error: E0276 line 12
+# error: E0276 line 17
+# How a thing is copied and freed is said once, with the name of a function.
+thing Twice
+    size: Int
+    copied by copy_twice
+    copied by copy_twice
+
+thing Unfinished
+    size: Int
+    freed by
+
+choice Shape
+    Round
+        size: Int
+        freed by free_round

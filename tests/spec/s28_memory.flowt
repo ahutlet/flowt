@@ -4,6 +4,8 @@ thing Row of any Item
     room: Memory of Item
     size: Int = 0
     places: Int = 0
+    copied by copy_row
+    freed by free_row
 
 to push take item: any Item into changing row: Row of Item
     unsafe
@@ -18,10 +20,24 @@ to item_at place: Int in row: Row of any Item returns Item or nothing
     unsafe
         return copy_at place in row.room
 
+to copy_row old: Row of any Item returns Row of Item
+    new: Row of Item = Row(room: Memory())
+    for i in 0 to old.size - 1
+        unsafe
+            push (copy_at i in old.room) into changing new
+    return new
+
+to free_row changing old: Row of any Item
+    unsafe
+        for i in 0 to old.size - 1
+            gone = taken from old.room at i
+        resize changing old.room to 0
+
 numbers: Row of Int = Row(room: Memory())
 push 7 into changing numbers
 push 9 into changing numbers
+others = copy of numbers
+push 11 into changing others
 print item_at 1 in numbers otherwise 0  # 9
 print item_at 2 in numbers otherwise 0  # 0
-unsafe
-    resize changing numbers.room to 0
+print item_at 2 in others otherwise 0   # 11

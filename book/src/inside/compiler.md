@@ -1,7 +1,7 @@
 # How the compiler works
 
 The compiler is [written in Flowt](https://github.com/ahutlet/flowt/tree/main/compiler)
-itself, with about 26,000 lines. It turns a Flowt program into
+itself, with about 27,000 lines. It turns a Flowt program into
 the language of LLVM, and `clang` makes a program for your computer out of that. C and Rust
 get their speed from the same LLVM.
 

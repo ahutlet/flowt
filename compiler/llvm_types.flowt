@@ -220,6 +220,11 @@ public to field_place type: Int at field: Int in machine: Machine returns FieldP
     first = machine.types.entries[type].shapes[shape].first
     return FieldPlace(type: "{name}.{shape}", place: field - first + 1)
 
+# The name of a function. The runtime calls the first one.
+public to function_name number: Int in machine: Machine returns Text
+    if number is 0, return "@flowt_{machine.program.functions[number].name}"
+    return "@f{number}.{machine.program.functions[number].name}"
+
 # How many bytes one item of this type takes in a list, for LLVM to work out.
 public to size_words type: Int in machine: Machine returns Text
     return "i64 ptrtoint (ptr getelementptr ({machine.names[type]}, ptr null, i64 1) to i64)"

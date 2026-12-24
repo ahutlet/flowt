@@ -67,7 +67,7 @@ that is enough for:
 
 <p align="center"><img src="docs/chess.png" width="720" alt="A chess game in the browser, with what the engine thinks of each side"></p>
 
-The largest program in Flowt is [its own compiler](compiler), with about 26,000
+The largest program in Flowt is [its own compiler](compiler), with about 27,000
 lines. It builds itself.
 
 | Milestone | Adds | |

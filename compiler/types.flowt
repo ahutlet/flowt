@@ -88,6 +88,9 @@ public thing TypeEntry
     function: Signature or nothing = nothing
     # Whether it holds memory that has to be freed.
     owns: Bool = false
+    # The functions of the program that copy and free it, if it says so.
+    copier: Int or nothing = nothing
+    freer: Int or nothing = nothing
     # How many lists are inside each other.
     depth: Int = 0
 

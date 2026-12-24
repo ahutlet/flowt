@@ -164,6 +164,174 @@ public to make_thing number: Int about types: List of Int at span: Span with wor
         ignored = finish_thing new.type to changing path with world in changing checker
     return new.type
 
+# Copying and freeing
+
+# Whether a type holds memory that no thing inside it takes care of.
+to holds_memory type: Int with world: World in checker: Checker returns Bool
+    waiting = [type]
+    seen: Set of Int = []
+    while count of waiting > 0
+        next = remove at (count of waiting - 1) from changing waiting
+        if next is in seen, continue
+        add next to changing seen
+        kind = kind_of next in checker.types
+        match kind
+            ListKind, add kind.item to changing waiting
+            SetKind, add kind.item to changing waiting
+            MaybeKind, add kind.inner to changing waiting
+            MapKind, add kind.value to changing waiting
+            ThingKind or ChoiceKind
+                number = definition_of next in checker
+                if number is nothing, continue
+                if is_memory number in world, return true
+                if world.headers.things[number].care.freed_by is not nothing
+                    continue
+                for field in checker.types.entries[next].fields
+                    add field.type to changing waiting
+            else, continue
+    return false
+
+# Whether this is "Memory" of the library.
+to is_memory number: Int in world: World returns Bool
+    if world.headers.things[number].name.text is not "Memory", return false
+    file = world.headers.things[number].name.span.file
+    return world.sources.files[file].is_library and world.sources.files[file].path is "memory"
+
+to definition_of type: Int in checker: Checker returns Int or nothing
+    made = made_from type in checker.types
+    if made is not nothing, return made.definition
+    for number, plain in checker.plain_things
+        if plain is type, return number
+    return nothing
+
+# Every thing with memory of its own has to say how it is copied and freed, and with
+# functions that can do that.
+public to check_care with world: World in changing checker: Checker
+    for i, definition in world.headers.things
+        type = plain_thing i in checker
+        if count of definition.any > 0
+            type = checker.any_things[i] otherwise unknown_type
+        copied_by = copy of definition.care.copied_by
+        freed_by = copy of definition.care.freed_by
+        name = copy of definition.name.text
+        if copied_by is nothing and freed_by is nothing
+            if type is unknown_type or is_memory i in world, continue
+            if holds_memory type with world in checker
+                fix = "write \"copied by\" and \"freed by\" under its fields, each with the name of a function that does it."
+                if count of definition.shapes > 0
+                    fix = "put the memory in a thing that says how it is copied and freed, and that thing in the shape."
+                add_error Report(code: "E0276", span: definition.name.span, message: "{name} has memory that Flowt can't copy or free by itself.", fix: give fix) in changing checker
+        else if copied_by is nothing
+            if freed_by is not nothing
+                add_error Report(code: "E0276", span: freed_by.span, message: "{name} says how it is freed, but not how it is copied.", fix: "write \"copied by\" under it too, with the name of a function that returns a new {name}.") in changing checker
+        else if freed_by is nothing
+            add_error Report(code: "E0276", span: copied_by.span, message: "{name} says how it is copied, but not how it is freed.", fix: "write \"freed by\" under it too, with the name of a function that gets \"changing\" and a {name}.") in changing checker
+        else
+            check_carer copied_by about i with true in world by changing checker
+            check_carer freed_by about i with false in world by changing checker
+
+to check_carer function: Named about thing_number: Int with copies: Bool in world: World by changing checker: Checker
+    thing_name = copy of world.headers.things[thing_number].name.text
+    written = copy of thing_name
+    result = copy of thing_name
+    for i, part in world.headers.things[thing_number].any
+        written = "{written} {part.word} any {part.name.text}"
+        result = "{result} {part.word} {part.name.text}"
+    example = "to {function.text} changing old: {written}"
+    if copies, example = "to {function.text} old: {written} returns {result}"
+    number = header_number of function.text in world.headers from function.span.file
+    fits = false
+    if number is not nothing
+        fits = world.headers.list[number].function is CallsDefined and not world.headers.list[number].can_fail
+        fits = fits and count of world.headers.list[number].parameters is 1 and world.headers.list[number].span is not nothing
+        if fits
+            mode = world.headers.list[number].parameters[0].mode
+            fits = (copies and mode is Look) or (not copies and mode is Change)
+            names: List of Text or nothing = nothing
+            type = copy of world.headers.list[number].parameters[0].written_type
+            if type is not nothing
+                names = names_for_whole type about thing_number with true in world
+            if names is nothing, fits = false
+            back = copy of world.headers.list[number].written_result
+            if back is nothing
+                if copies, fits = false
+            else
+                back_names = names_for_whole back about thing_number with false in world
+                if not copies or back_names is nothing or back_names is not names
+                    fits = false
+    if fits, return
+    what = "free"
+    if copies, what = "copy"
+    add_error Report(code: "E0276", span: function.span, message: "There is no function {function.text} that can {what} a {thing_name}.", fix: "write one whose first line is \"{example}\".") in changing checker
+
+# The names for any types in a written type, if that is this thing for any types, such as
+# "Row of any Item". In a result they stand without "any".
+to names_for_whole type: WrittenType about number: Int with says_any: Bool in world: World returns List of Text or nothing
+    names: List of Text = []
+    if type.kind is NamedType
+        if type.kind.name is not world.headers.things[number].name.text
+            return nothing
+        if count of world.headers.things[number].any > 0, return nothing
+        return names
+    if type.kind is not MadeType, return nothing
+    if type.kind.name is not world.headers.things[number].name.text
+        return nothing
+    for part in type.kind.parts
+        if part.part.kind is AnyType
+            if not says_any, return nothing
+            add copy of part.part.kind.name to changing names
+        else if part.part.kind is NamedType
+            if says_any, return nothing
+            add copy of part.part.kind.name to changing names
+        else
+            return nothing
+    return names
+
+# Makes the functions that copy and free things, for every type that the program has.
+public to make_carers with world: World in changing checker: Checker
+    has_some = false
+    for definition in world.headers.things
+        if definition.care.freed_by is not nothing, has_some = true
+    if not has_some or count of checker.errors > 0, return
+    type = 0
+    # Each of them can need another type, which comes at the end.
+    while type < count of checker.types.entries
+        now = type
+        type = type + 1
+        if checker.types.entries[now].kind is not ThingKind, continue
+        number = definition_of now in checker
+        if number is nothing or is_open_type now in checker.types, continue
+        copied_by = copy of world.headers.things[number].care.copied_by
+        freed_by = copy of world.headers.things[number].care.freed_by
+        if copied_by is nothing or freed_by is nothing, continue
+        copier = carer copied_by about now with world in changing checker
+        checker.types.entries[now].copier = copier
+        freer = carer freed_by about now with world in changing checker
+        checker.types.entries[now].freer = freer
+
+to carer function: Named about type: Int with world: World in changing checker: Checker returns Int or nothing
+    number = header_number of function.text in world.headers from function.span.file
+    if number is nothing, return nothing
+    if world.headers.list[number].function is not CallsDefined, return nothing
+    id = world.headers.list[number].function.number
+    instance = instance_of id about [type] at nothing with world in changing checker
+    return instance
+
+# Whether a type is for any type, as in the first line of a function.
+to is_open_type type: Int in types: Types returns Bool
+    kind = kind_of type in types
+    if kind is AnyKind or kind is UnknownKind, return true
+    if kind is ListKind, return is_open_type kind.item in types
+    if kind is SetKind, return is_open_type kind.item in types
+    if kind is MaybeKind, return is_open_type kind.inner in types
+    if kind is MapKind
+        return is_open_type kind.key in types or is_open_type kind.value in types
+    made = made_from type in types
+    if made is nothing, return false
+    for part in made.types
+        if is_open_type part in types, return true
+    return false
+
 # What the names after "any" stand for in this thing.
 to names_for_any of number: Int to type: Int with world: World in checker: Checker returns Map of Text to Int
     names: Map of Text to Int = []
@@ -311,6 +479,9 @@ to finish_fields type: Int about number: Int to take fields: List of TypeField b
             size = largest of [size, own]
         size = size + 8
     set_fields of type to give fields in changing checker.types
+    # What such a thing frees isn't in its fields.
+    if world.headers.things[number].care.freed_by is not nothing
+        checker.types.entries[type].owns = true
     if size <= largest_thing, return size
     add_error Report(code: "E0245", span: world.headers.things[number].name.span, message: "{name_of_type type in checker.types} holds {(size + 1023) // 1024} KB directly, and a thing can hold up to {largest_thing // 1024} KB.", fix: "put some of it in a list, which doesn't count towards this.") in changing checker
     # Things that contain this one don't need the same error.

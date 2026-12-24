@@ -224,6 +224,7 @@ public to check_program world: World returns CheckResult
     constants: List of Int = []
     lines = read_constants into changing constants with world in changing checker
     check_usual_values with world in changing checker
+    check_care with world in changing checker
     checker.waiting = []
     start = Span(file: world.file, start: 0, end: 0)
     checked = checked_top from start with world in changing checker
@@ -236,6 +237,7 @@ public to check_program world: World returns CheckResult
     main = Body(name: nothing, name_text: "main", result: nothing_type, locals: give frame.locals, block: TypedBlock(id: checked.block.id, statements: give lines), constants: give frame.constants)
     exports: List of Int = []
     if world.is_library, exports = find_exports with world in changing checker
+    make_carers with world in changing checker
     called = count of checker.instances
     check_uncalled with world in changing checker
     check_constants_clash with world in changing checker

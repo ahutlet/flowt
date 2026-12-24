@@ -1,0 +1,15 @@
+E0276 tests/reject/memory_without_care.flowt line 7
+    thing Row of any Item
+          ^^^
+Row has memory that Flowt can't copy or free by itself.
+Fix: write "copied by" and "freed by" under its fields, each with the name of a function that does it.
+E0276 tests/reject/memory_without_care.flowt line 11
+    choice Place
+           ^^^^^
+Place has memory that Flowt can't copy or free by itself.
+Fix: put the memory in a thing that says how it is copied and freed, and that thing in the shape.
+E0276 tests/reject/memory_without_care.flowt line 16
+    thing Shelf
+          ^^^^^
+Shelf has memory that Flowt can't copy or free by itself.
+Fix: write "copied by" and "freed by" under its fields, each with the name of a function that does it.
