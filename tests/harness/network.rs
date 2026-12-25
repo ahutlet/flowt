@@ -1649,6 +1649,19 @@ fn a_site_that_should_end_waits_only_so_long() {
     }
 }
 
+/// Somebody who comes in and says nothing yet. A Mac lets only 128 wait at its door and turns
+/// the others away, so they come again.
+fn sit_down(site: &Site) -> TcpStream {
+    let start = Instant::now();
+    loop {
+        if let Ok(stream) = TcpStream::connect(("127.0.0.1", site.port)) {
+            return stream;
+        }
+        assert!(start.elapsed() < Duration::from_secs(20), "nobody opens");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 /// Nobody can keep the others out by taking all the places.
 fn sit_there(test: &str, sanitizer: Option<&str>) {
     allow_files(4096, 4096);
@@ -1658,13 +1671,15 @@ fn sit_there(test: &str, sanitizer: Option<&str>) {
         .unwrap();
     let mut sitting = Vec::new();
     for at in 0..700 {
-        let mut stream = site.connect();
+        let mut stream = sit_down(&site);
         if at % 2 == 0 {
             // It has started, and never goes on.
             let _ = stream.write_all(b"GET / HT");
         }
         sitting.push(stream);
     }
+    // The last ones are still at the door.
+    std::thread::sleep(Duration::from_secs(1));
     for _ in 0..20 {
         assert_eq!(body(&site.get("/")), "hello");
     }
@@ -1672,6 +1687,7 @@ fn sit_there(test: &str, sanitizer: Option<&str>) {
     let answer = read_answer(&mut BufReader::new(busy)).1;
     assert_eq!(answer, "ready");
     // The ones who came first had to go.
+    let _ = sitting[0].set_read_timeout(Some(Duration::from_secs(20)));
     assert!(sitting[0].read(&mut [0; 8]).unwrap_or(0) == 0);
     drop(sitting);
     let (_, errors) = site.stop();
@@ -1708,7 +1724,8 @@ fn a_site_with_few_places_works_too() {
     // SAFETY: this only sets a limit between starting the program and running it.
     unsafe { command.pre_exec(few) };
     let site = Site::start_command(command, port);
-    let sitting: Vec<TcpStream> = (0..300).map(|_| site.connect()).collect();
+    let sitting: Vec<TcpStream> = (0..300).map(|_| sit_down(&site)).collect();
+    std::thread::sleep(Duration::from_secs(1));
     for _ in 0..5 {
         let start = Instant::now();
         assert_eq!(body(&site.get("/")), "hello");

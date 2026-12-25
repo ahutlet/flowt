@@ -322,7 +322,7 @@ thing Link
     next: List of Link
 
 chain = Link(next: [])
-for n in 1 to 4000
+for n in 1 to 8000
     chain = Link(next: [copy of chain])
 print \"done\"
 ";

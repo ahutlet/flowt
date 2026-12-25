@@ -80,9 +80,13 @@ typedef struct {
     pthread_cond_t has_request;
     Connection *first;
     Connection *last;
-    /* All visitors, the newest one first. Those who leave don't count any more. */
+    /* All visitors, the newest one first. Those who leave don't count any more, but have their
+     * socket for a moment longer. */
     Connection *newest;
     int connections;
+    int leaving;
+    /* How many of them can be here at once. */
+    int places;
     /* Whether the program was told to end. */
     bool ends;
     pthread_cond_t has_left;
@@ -310,10 +314,12 @@ static void leave(Server *server, Connection *connection) {
     /* From now on nobody else touches its socket. */
     pthread_mutex_lock(&server->lock);
     server->connections -= !connection->leaves;
+    server->leaving += !connection->leaves;
     connection->leaves = true;
     pthread_mutex_unlock(&server->lock);
     close(connection->socket);
     pthread_mutex_lock(&server->lock);
+    server->leaving--;
     if (connection->older != NULL) {
         connection->older->newer = connection->newer;
     }
@@ -428,6 +434,7 @@ static bool make_room(Server *server) {
     }
     found->leaves = true;
     server->connections--;
+    server->leaving++;
     shutdown(found->socket, SHUT_RDWR);
     return true;
 }
@@ -446,7 +453,7 @@ static void welcome(Server *server, int socket, const struct sockaddr_storage *f
         pthread_cond_init(&connection->wake, NULL);
         *visit = (Visit){server, connection};
         pthread_mutex_lock(&server->lock);
-        has_room = server->connections < MOST_CONNECTIONS || make_room(server);
+        has_room = server->connections < server->places || make_room(server);
         if (has_room) {
             server->connections++;
             connection->older = server->newest;
@@ -496,18 +503,43 @@ static void hear_the_end(int signal) {
     errno = before;
 }
 
-/* Many systems let a program have only 256 or 1024 files open, and it can ask for more. */
-static void allow_connections(void) {
+/* How many visitors there is room for. Many systems let a program have only 256 or 1024 files
+ * open, and it can ask for more. If that isn't enough, some stay free for its own files: a Mac
+ * throws a visitor out when there is none left, and doesn't let them wait. */
+static int count_places(void) {
     struct rlimit limit;
     rlim_t wanted = 2 * MOST_CONNECTIONS + 1024;
-    if (getrlimit(RLIMIT_NOFILE, &limit) == 0 && limit.rlim_cur < wanted) {
-        limit.rlim_cur = limit.rlim_max < wanted ? limit.rlim_max : wanted;
-        setrlimit(RLIMIT_NOFILE, &limit);
+    if (getrlimit(RLIMIT_NOFILE, &limit) != 0) {
+        return MOST_CONNECTIONS;
     }
+    if (limit.rlim_cur < wanted) {
+        rlim_t before = limit.rlim_cur;
+        limit.rlim_cur = limit.rlim_max < wanted ? limit.rlim_max : wanted;
+        if (setrlimit(RLIMIT_NOFILE, &limit) != 0) {
+            limit.rlim_cur = before;
+        }
+    }
+    if (limit.rlim_cur >= wanted) {
+        return MOST_CONNECTIONS;
+    }
+    int places = (int)limit.rlim_cur / 2;
+    return places < 1 ? 1 : places < MOST_CONNECTIONS ? places : MOST_CONNECTIONS;
+}
+
+/* Before the next visitor comes in, those who leave have to be gone, up to a few. */
+static void wait_for_places(Server *server) {
+    struct timespec limit;
+    clock_gettime(CLOCK_REALTIME, &limit);
+    limit.tv_sec += 1;
+    pthread_mutex_lock(&server->lock);
+    int waited = 0;
+    while (server->leaving > server->places / 4 && waited != ETIMEDOUT) {
+        waited = pthread_cond_timedwait(&server->has_left, &server->lock, &limit);
+    }
+    pthread_mutex_unlock(&server->lock);
 }
 
 static void listen_for_the_end(void) {
-    allow_connections();
     if (pipe(end_pipe) != 0) {
         end_pipe[0] = -1;
         return;
@@ -580,6 +612,7 @@ static void *accept_visitors(void *given) {
             if (polled[at].revents == 0) {
                 continue;
             }
+            wait_for_places(server);
             struct sockaddr_storage from = {0};
             socklen_t size = sizeof from;
             int socket = accept(server->sockets[at], (struct sockaddr *)&from, &size);
@@ -649,6 +682,7 @@ bool flowt_net_listen(int64_t *result, Text *reason, const Text *address) {
     pthread_cond_init(&server->has_left, NULL);
     static pthread_once_t once = PTHREAD_ONCE_INIT;
     pthread_once(&once, listen_for_the_end);
+    server->places = count_places();
     int error = 0;
     for (struct addrinfo *at = found; at != NULL && server->count < MOST_ADDRESSES;
          at = at->ai_next) {
@@ -663,7 +697,7 @@ bool flowt_net_listen(int64_t *result, Text *reason, const Text *address) {
         if (at->ai_family == AF_INET6) {
             setsockopt(new, IPPROTO_IPV6, IPV6_V6ONLY, &yes, sizeof yes);
         }
-        if (bind(new, at->ai_addr, at->ai_addrlen) != 0 || listen(new, 128) != 0) {
+        if (bind(new, at->ai_addr, at->ai_addrlen) != 0 || listen(new, 1024) != 0) {
             /* Not every computer has every kind of address, but a port that
              * someone else uses is an error. */
             error = error == EADDRINUSE ? error : errno;

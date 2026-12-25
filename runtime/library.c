@@ -624,7 +624,11 @@ int64_t flowt_system_program(const Text *name, const List *words, const Text *in
         posix_spawn_file_actions_adddup2(&steps, from_output[1], 1);
         posix_spawn_file_actions_adddup2(&steps, from_errors[1], 2);
         if (folder->length > 0) {
+            /* Macs have one without "_np" since 2025, and the older ones only have this. */
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
             error = posix_spawn_file_actions_addchdir_np(&steps, place);
+#pragma clang diagnostic pop
         }
         posix_spawnattr_t settings;
         posix_spawnattr_init(&settings);

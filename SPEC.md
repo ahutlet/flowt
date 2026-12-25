@@ -1092,7 +1092,7 @@ serve at "localhost:8080" by respond otherwise fail
 - `file` is the path of a file to send, and `file_page` uses it. It goes out bit by bit, so it can be large. A browser can ask for a part of it, which films need, and when it already has the file it only learns that it is still the same.
 - `request.visitor` is the address that a request comes from, such as `203.0.113.7`. If a program nearby is in front of this one and says in `X-Forwarded-For` who asks, it is that address. Everybody in one house can have the same one.
 - `"localhost:8080"` is only for this computer. `"0.0.0.0:8080"` is for everyone who can reach it.
-- There is room for 512 visitors at once. When it is full, whoever waits longest without a request makes room, first in the house that has the most places. So nobody can keep the others out by only sitting there.
+- There is room for 512 visitors at once, or for fewer where the system doesn't let a program have so many connections. When it is full, whoever waits longest without a request makes room, first in the house that has the most places. So nobody can keep the others out by only sitting there.
 - **When the system tells the program to end,** such as after Ctrl+C or `docker stop`, nobody new comes in. Those who are being answered still get that, for up to 8 seconds. Then `serve` ends, and the program goes on with the line after it.
 - A slow visitor never holds up the others. A request can be up to 16 MB. If what it brings isn't text, `body` is empty and `bytes` has it.
 - For uploads, the form on the page needs `method="post" enctype="multipart/form-data"`. The visitor chooses the name and the kind of a file, so both can be a lie. The name never has a folder in it.
