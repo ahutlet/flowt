@@ -537,7 +537,12 @@ to lower_line line: TypedLine with unit: Unit in changing lowering: Lowering
         DoFail, lower_failure line.kind.reason about Failed at line.span by line.kind.id with unit in changing lowering
         DoFinish, lower_failure line.kind.reason about Finished at line.span by line.kind.id with unit in changing lowering
         DoUntrue, lower_failure line.kind.reason about Untrue at line.span by line.kind.id with unit in changing lowering
-        DoCall, lower_whole_call line.kind.call with unit in changing lowering
+        DoCall
+            lower_whole_call line.kind.call with unit in changing lowering
+            if line.kind.ends
+                end_block NeverEnds in changing lowering
+                next = new_block in changing lowering
+                lowering.current = next
 
 # Whether this is a condition with several parts.
 to is_answer value: Typed returns Bool

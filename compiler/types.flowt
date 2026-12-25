@@ -423,6 +423,14 @@ public to written_type_names returns List of Text
         if name >= "A" and name < "a", add copy of name to changing names
     return names
 
+# "List of UInt8", which is what is in a file or goes over the network.
+public to is_bytes type: Int in types: Types returns Bool
+    kind = kind_of type in types
+    if kind is not ListKind, return false
+    item = kind_of kind.item in types
+    if item is not WholeKind, return false
+    return bits_of kind.item in types is 8 and not item.is_signed
+
 public to is_whole type: Int in types: Types returns Bool
     return types.entries[type].kind is WholeKind
 

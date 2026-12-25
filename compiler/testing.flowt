@@ -17,6 +17,9 @@ use "tools.flowt"
 # Building needs much memory, so only this many programs are built at once.
 constant builds = 4
 
+# How a test ends that "end_program" ended with 0, as in runtime/library.c.
+constant ended_early = 250
+
 # How long a test can take, in seconds.
 constant time_limit = 60
 
@@ -117,7 +120,8 @@ to turn_for path: Text at program: Text about is_single: Bool with settings: Tes
         turn.trouble = "{trimmed of problem}\n"
         return turn
     for i, test_place in tests
-        if is_single or test_place.path is path
+        # The tests of Flowt itself are nothing that somebody has to look at.
+        if (is_single and not test_place.is_of_flowt) or test_place.path is path
             add i to changing turn.numbers
             add copy of test_place to changing turn.tests
     return turn
@@ -198,6 +202,8 @@ to trouble_in turn: Turn at number: Int in folder: Text with settings: TestSetti
     else if trouble is ""
         if ending.signal > 0
             trouble = plain_sentence "The system stopped it, with signal {ending.signal}." with settings.is_json
+        else if ending.status is ended_early
+            trouble = plain_sentence "\"end_program\" ended it before its last line." with settings.is_json
         else
             trouble = plain_sentence "It ended with the status {ending.status}." with settings.is_json
     printed = contents of printed_path otherwise ""

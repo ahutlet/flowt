@@ -1,0 +1,30 @@
+# Each part of a program that runs at the same time gets the number of its own new row.
+use database
+
+farm = open_database at ":memory:" otherwise fail
+barn = open_database at ":memory:" otherwise fail
+run_sql "create table hens (id integer primary key, number int)" in farm otherwise fail
+run_sql "create table cows (id integer primary key, number int)" in barn otherwise fail
+print last_id in farm
+
+rights: List of Bool = []
+parallel for n in 1 to 2000
+    run_sql_with n by "insert into hens (number) values (?)" in farm otherwise continue
+    id = last_id in farm
+    number = 0
+    read_rows_with id by "select number from hens where id = ?" in farm into changing number otherwise continue
+    add (number is n) to changing rights
+    # In SQL too.
+    read_rows "select number from hens where id = last_insert_rowid()" in farm into changing number otherwise continue
+    add (number is n) to changing rights
+right = 0
+for one in rights
+    if one, right = right + 1
+print right
+
+# Each database has its own.
+run_sql "insert into hens (id, number) values (5000, 1)" in farm otherwise fail
+run_sql "insert into cows (id, number) values (7, 1)" in barn otherwise fail
+print "{last_id in farm} {last_id in barn}"
+run_sql "update hens set number = 3 where id = 5" in farm otherwise fail
+print last_id in farm

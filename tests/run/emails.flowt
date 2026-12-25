@@ -3,7 +3,7 @@ use email
 use text
 
 to shown_page email: Email
-    page = email_page email otherwise
+    page = email_text of email otherwise
         print "failed: {problem}"
         return
     for line in lines of page
@@ -16,7 +16,7 @@ shown_page Email(
     subject: "Your eggs: 🥚 twelve of them, from Bella and Zoë and the others in the barn",
     body: "12 = a dozen. Zoë says hi \nand a very long line that goes on and on, so that it has to be cut in two.\r\n\tend\t",
     html: "<h1>Eggs</h1>",
-    answers: "answers@farm.ca",
+    answers_to: "answers@farm.ca",
     files: [
         Attachment(name: "a \"b\"\nc ü.pdf", kind: "application/pdf", bytes: [0, 255, 10]),
         Attachment(name: "x", kind: "wrong\r\nX: y", bytes: text_bytes of (repeated "corn " by 20)),

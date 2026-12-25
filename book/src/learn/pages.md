@@ -43,17 +43,18 @@ shows with the next visit, without starting the program again.
 | | |
 |---|---|
 | `{{hen.name}}` | a value. `{{price with 2 decimals}}` works as in Flowt |
-| `{{for hen in hens}}` | a part for each item, up to `{{end}}` |
+| `{{for hen in hens}}` | a part for each item, up to `{{end}}`. For a map it is `{{for name, age in ages}}` |
 | `{{if hen.is_sold}}` | a part that is only there sometimes. `{{if not hen.is_sold}}` and `{{if hen.kind is "brown"}}` work too |
 | `{{else}}`, `{{else if ...}}` | what is there if not |
 | `{{include "menu.html"}}` | another file, such as a menu that every page has |
-| `{{json hens}}` | the value for a script |
+| `{{json hens}}` | the value for a script, without quotes around it: `const hens = {{json hens}};` |
 
 ## Nobody can change your page
 
 If a visitor calls a hen `<script>...</script>`, the page shows exactly those letters, and
 nothing runs. You don't have to think of it: every value goes through that, and Flowt knows
-whether it stands in a text, in an address or in a script. Where that isn't enough, you get an
+whether it stands in a text, in an address or in a script. A name in a link, as in
+`href="/hens?name={{name}}"`, can be "Salt & Pepper". Where that isn't enough, you get an
 error that says what to write.
 
 Only `{{html note}}` puts a value into the page as it is. That is for HTML that your program

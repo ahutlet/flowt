@@ -1,0 +1,14 @@
+# Math from Python and JavaScript.
+use input
+use math
+price = 2.567
+max_eggs = 12
+ages = [30.0, 41.0]
+print nearest 0.1 to price
+print pi
+print radians of 90.0
+print median of ages
+print standard_deviation of ages
+print limited price from 0.0 to 1.0
+print common_divisor of max_eggs with 18
+if (not (is_number price)), show_problem "no price"

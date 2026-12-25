@@ -1,0 +1,20 @@
+E0223 tests/reject/text_for_bytes.flowt line 9
+    print fingerprint of "hen"
+                         ^^^^^
+fingerprint needs a List of UInt8 for data, but this is Text.
+Fix: write "text_bytes of "hen"", with "use text" at the top.
+E0223 tests/reject/text_for_bytes.flowt line 11
+    print base64 of name
+                    ^^^^
+base64 needs a List of UInt8 for data, but this is Text.
+Fix: write "text_bytes of name", with "use text" at the top.
+E0223 tests/reject/text_for_bytes.flowt line 14
+    print length of secret
+                    ^^^^^^
+length needs Text for word, but this is a List of UInt8.
+Fix: make a text of these bytes on a line above: "words = text_from secret otherwise fail". That needs "use text".
+E0223 tests/reject/text_for_bytes.flowt line 16
+    print length of bytes
+                    ^^^^^
+length needs Text for word, but this is a List of UInt8.
+Fix: make a text of these bytes on a line above: "words = text_from bytes otherwise fail". That needs "use text".

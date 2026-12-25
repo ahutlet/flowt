@@ -1,0 +1,16 @@
+# error: E0223 line 9
+# error: E0223 line 11
+# error: E0223 line 14
+# error: E0223 line 16
+# Bytes are needed and a text is there, and the other way around.
+use codes
+use text
+
+print fingerprint of "hen"
+name = "Zoë"
+print base64 of name
+key = secret_key otherwise fail
+secret = locked (text_bytes of name) with key otherwise fail
+print length of secret
+bytes = from_hex "68656e" otherwise fail
+print length of bytes

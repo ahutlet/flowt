@@ -25,6 +25,35 @@ Three things in it matter for every site:
 
 `docker stop` ends it well: whoever is being answered still gets that.
 
+## Work beside the site
+
+A site works on 16 answers at the same time. What takes long, such as sending emails, goes
+beside it, in the same program:
+
+```flowt
+use network
+use shared
+use time
+
+to respond to request: Request with eggs: Shared of Int returns Response
+    return plain_page of "{now_in eggs} eggs so far" with 200
+
+to lay changing eggs: Int with more: Int
+    eggs = eggs + more
+
+eggs = shared_of 0
+is_open = shared_of true
+parallel for part in ["site", "hens"]
+    if part is "site"
+        serve_sharing eggs at "localhost:8080" by respond otherwise continue
+        set is_open to false
+    while part is "hens" and now_in is_open
+        change eggs with 1 by lay
+        pause_seconds 1.0
+```
+
+One round of the loop is the site, and the other one does the work until the site ends.
+
 ## With https://
 
 A site that everyone can use needs `https://`. Put a program in front of it that does this,

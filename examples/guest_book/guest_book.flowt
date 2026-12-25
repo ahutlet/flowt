@@ -106,7 +106,7 @@ to page_of name: Text with value: any Value returns Response
     return web_page of page
 
 settings = Settings()
-read_options arguments into changing settings otherwise fail
+read_options arguments into changing settings otherwise fail problem
 secret = setting "GUEST_BOOK_PASSWORD" otherwise fail "Set GUEST_BOOK_PASSWORD first. The owner signs in with it."
 password = password_hash of secret otherwise fail
 make_folder at settings.data otherwise fail

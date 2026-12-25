@@ -164,6 +164,21 @@ public to form of request: Request returns Map of Text to Text
         fields[part.field] = text_from part.bytes otherwise ""
     return fields
 
+# Everything that was sent for one field, for a form where several can be ticked. "form" only has
+# the last one.
+public to values_for field: Text in request: Request returns List of Text
+    values: List of Text = []
+    mark = form_mark request
+    if mark is nothing
+        for piece in parts of request.body by "&"
+            for name, value in fields_in piece
+                if name is field, add copy of value to changing values
+        return values
+    for part in form_parts of request by mark
+        if part.is_file or part.field is not field, continue
+        add (text_from part.bytes otherwise "") to changing values
+    return values
+
 # The files that came with a form. Its page needs
 # `<form method="post" enctype="multipart/form-data">`.
 public to uploads of request: Request returns List of Upload
@@ -217,7 +232,8 @@ public to cookies of request: Request returns Map of Text to Text
 # others don't notice.
 public to serve at address: Text by answer: (function of Request returns Response) returns nothing or fails
     server = opened at address otherwise fail
-    parallel for worker in 1 to 16
+    workers = answers_at_once
+    parallel for worker in 1 to workers
         show_lines_directly
         while true
             incoming = next_request of server
@@ -232,7 +248,8 @@ public to serve_sharing shared: any Shared at address: Text by answer: (function
     server = opened at address otherwise fail
     # C can only point at something that has a place, like an item of a list.
     whole = [copy of shared]
-    parallel for worker in 1 to 16
+    workers = answers_at_once
+    parallel for worker in 1 to workers
         show_lines_directly
         while true
             incoming = next_request of server
@@ -256,6 +273,13 @@ public to serve_with changing state: any State at address: Text by answer: (func
             send_response done.response to incoming
             state = give done.state
     end_server server
+
+# How many answers can be worked on at the same time: 16, or what the setting FLOWT_THREADS says.
+# The loop that comes next has threads of its own for them, also beside other work.
+to answers_at_once returns Int
+    with_own_threads
+    wanted = Int from (setting_of "FLOWT_THREADS" otherwise "") otherwise 16
+    return smallest of [largest of [wanted, 1], 256]
 
 # Asking
 
@@ -525,6 +549,12 @@ to kind_of path: Text returns Text
         "zip": "application/zip",
     ]
     return copy of kinds[ending] otherwise "application/octet-stream"
+
+to with_own_threads
+    foreign flowt_net_own_threads
+
+to setting_of name: Text returns Text or nothing
+    foreign flowt_setting
 
 to show_lines_directly
     foreign flowt_net_show_lines

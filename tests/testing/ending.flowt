@@ -1,0 +1,17 @@
+# Tests that end the program, for tests/harness/testing.rs. "codes" has a test of Flowt's own,
+# which nobody wants to see here.
+use codes
+use input
+use text
+
+to finish_with status: Int returns Int
+    end_program with status
+
+test "it ends well"
+    check finish_with 0 is 0
+
+test "it ends with a status"
+    check finish_with 3 is 3
+
+test "it doesn't end"
+    check length of (fingerprint of (text_bytes of "hen")) is 64

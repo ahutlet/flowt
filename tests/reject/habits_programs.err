@@ -1,0 +1,10 @@
+E0218 tests/reject/habits_programs.flowt line 4
+    import sys
+    ^^^^^^
+There is no function called import.
+Fix: write "use input". These lines come first.
+E0121 tests/reject/habits_programs.flowt line 7
+    sys.exit(1)
+        ^^^^
+Functions aren't called with a dot. A dot only reads a field.
+Fix: write "end_program with 1".

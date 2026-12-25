@@ -43,9 +43,13 @@ bo
 | `<age: digits>` | digits, as many as there are |
 | `<name: letters>` | letters of any alphabet |
 | `<name: word>` | letters, digits and `_` |
+| `<price: number>` | a number, such as `12`, `-5` or `2.50` |
 | `<rest: any>` | anything, also nothing |
 
-A space stands for one or more spaces. `<>` takes something without a name for it.
+A space stands for one or more spaces. `<>` takes something without a name for it. At the end
+of a pattern for `all_like`, `<name>` goes on to the next space.
+
+A slip in a pattern, such as `<age: digit>`, is an error before the program runs.
 
 Other languages have regular expressions for this. They can do more, but few people can read
 `(\\d{4})-(\\d{2})-(\\d{2})`. In Flowt that is `<year: digits>-<month: digits>-<day: digits>`.

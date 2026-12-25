@@ -59,6 +59,36 @@ fn json_covers_a_program_that_stops() {
     assert!(error.ends_with("\"fix\":null}\n"), "{error}");
 }
 
+/// A program that ends by itself says too if its output was lost, and a file that gets too
+/// large for the limits of the system is a failure as others are.
+#[cfg(target_os = "linux")]
+#[test]
+fn lost_output_and_too_large_files_are_noticed() {
+    let folder = folder("lost_output");
+    let page = "use input\n\nprint \"three hens\"\nend_program with 0\n";
+    fs::write(folder.join("lost.flowt"), page).unwrap();
+    let page = "use files\nuse text\n\nsave (repeated \"hen \" by 1000000) to \"large.txt\" otherwise\n    print problem\n";
+    fs::write(folder.join("large.flowt"), page).unwrap();
+    for name in ["lost", "large"] {
+        let built = flowt(&["build", &format!("{name}.flowt")], &folder);
+        assert_eq!(text(&built.stderr), "");
+    }
+    let run = |script: &str| {
+        Command::new("sh")
+            .args(["-c", script])
+            .current_dir(&folder)
+            .output()
+            .unwrap()
+    };
+    let lost = run("./lost > /dev/full");
+    assert_eq!(lost.status.code(), Some(2));
+    assert!(text(&lost.stderr).starts_with("E0904 "));
+    let large = run("ulimit -f 100; ./large");
+    assert_eq!(large.status.code(), Some(0));
+    assert!(text(&large.stdout).starts_with("large.txt couldn't be written: "));
+    assert!(!folder.join("large.txt").exists());
+}
+
 /// What went wrong goes out beside the output, and others see how a program ended.
 #[test]
 fn a_program_can_say_how_it_ends() {
@@ -369,6 +399,18 @@ hour_after "2026-03-08 01:30"
 hour_after "2026-11-01 01:30"
 hour_after "2026-11-01 00:30"
 print clock of (in_days 1 from (time_from "2026-03-07 12:00" otherwise now))
+
+# In the night when clocks go back, this comes twice, an hour apart.
+start = time_from "2026-11-01T05:30:00Z" otherwise fail
+later = time_from "2026-11-01T06:30:00Z" otherwise fail
+print "{clock of start} {clock of later} {start is later} {later.is_repeated}"
+print "{world_time of start} {world_time of later} {seconds_from start to later}"
+print "{seconds_at later} {world_time of (in_days 1 from later)} {(in_days 1 from later).is_repeated}"
+wrong = 0
+for i in 0 to 20000
+    seconds = i * 86399 // 4 + 1600000000
+    if seconds_at (time_at seconds) is not seconds, wrong = wrong + 1
+print wrong
 "#;
     fs::write(folder.join("summer.flowt"), source).unwrap();
     let output = Command::new(flowt_tests::flowt())
@@ -388,6 +430,10 @@ print clock of (in_days 1 from (time_from "2026-03-07 12:00" otherwise now))
 01:30:00
 01:30:00
 12:00:00
+01:30:00 01:30:00 false true
+2026-11-01T05:30:00Z 2026-11-01T06:30:00Z 3600
+1793514600 2026-11-02T06:30:00Z false
+0
 ";
     assert_eq!(text(&output.stdout), expected);
 }

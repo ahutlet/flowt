@@ -17,7 +17,7 @@ use "system.flowt"
 use "testing.flowt"
 use "tools.flowt"
 
-constant version = "0.6.1"
+constant version = "0.7.0"
 
 # The folder with the library, which is next to the compiler or above it.
 to library_folder returns Text
@@ -105,7 +105,7 @@ to do_command of words: List of Text returns Int or fails
         fail "Flowt needs its folders library and runtime beside it, and they aren't at {library}. Installing Flowt again brings them back."
     size = count of request.paths
     if request.command is "--help" or request.command is "help"
-        say usage
+        say "{usage}\n"
         return 0
     if request.command is "--version"
         say "flowt {version}\n"

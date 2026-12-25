@@ -1,0 +1,36 @@
+E0121 tests/reject/call_slips.flowt line 19
+    place = temporary_folder of "x" otherwise fail
+                             ^^
+temporary_folder takes no value, so nothing belongs after it.
+Fix: leave this out.
+E0121 tests/reject/call_slips.flowt line 20
+    settings = read_options arguments otherwise fail
+                                      ^^^^^^^^^
+read_options is written "read_options _ into changing _", so "into" should come here.
+E0121 tests/reject/call_slips.flowt line 21
+    print rounded of 2.5 to 2
+                         ^^
+rounded is written "rounded of _", so "to" doesn't belong here.
+E0121 tests/reject/call_slips.flowt line 22
+    print base64 [1, 2]
+                 ^
+base64 is written "base64 of _", so "of" should come here.
+E0121 tests/reject/call_slips.flowt line 23
+    page = json_page ["eggs": 3]
+                     ^
+json_page is written "json_page of _", so "of" should come here.
+E0218 tests/reject/call_slips.flowt line 24
+    print list[length of word]
+               ^^^^^^
+There is no function called length.
+Fix: write "use text" at the top of the file. That part of the library has length.
+E0128 tests/reject/call_slips.flowt line 25
+    answer = Response("hi", 200)
+                      ^^^^
+Each value needs the name of its field when making Response.
+Fix: write it like "Response()".
+E0111 tests/reject/call_slips.flowt line 29
+    ages: Map of Text to Int = [:]
+                                ^
+An empty map is written like an empty list.
+Fix: write "[]". Its type says that it is a map: "ages: Map of Text to Int = []".

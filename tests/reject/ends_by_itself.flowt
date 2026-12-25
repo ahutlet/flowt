@@ -1,0 +1,13 @@
+# error: E0119 line 9
+# error: E0119 line 13
+# Nothing comes after the end of the program.
+use input
+
+to finish returns Int
+    show_problem "That is all."
+    end_program with 3
+    return 1
+
+print finish
+end_program with 0
+print "never"

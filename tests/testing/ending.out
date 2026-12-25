@@ -1,0 +1,12 @@
+ending.flowt
+  FAILED  it ends well
+  FAILED  it ends with a status
+  passed  it doesn't end
+
+ending.flowt line 10, "it ends well"
+"end_program" ended it before its last line.
+
+ending.flowt line 13, "it ends with a status"
+It ended with the status 3.
+
+2 of 3 tests failed.

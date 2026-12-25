@@ -24,7 +24,7 @@ If all went well, the server has the email. If not, the reason says why:
 
 ```sh
 smtp.farm.ca:587 doesn't take this name and password.
-smtp.farm.ca:587 didn't take the email: RCPT failed: 550.
+smtp.farm.ca:587 doesn't take emails for hen@example.com: 550 There is nobody with that name.
 ```
 
 An email only goes out over a safe connection, so nobody on the way can read the password.
@@ -46,6 +46,11 @@ email = Email(
 )
 ```
 
-`hidden` has receivers that the others don't see, and `answers` is the address for an answer.
+`hidden` has receivers that the others don't see, and `answers_to` is the address for an answer.
 Email programs that can't show the HTML show the text. The HTML can come from a file with
 [page_from](/learn/pages).
+
+## From a site
+
+An email takes about a second, and a visitor shouldn't wait for it. So a site puts its emails
+into a table of its database, and sends them [beside the site](/learn/online).

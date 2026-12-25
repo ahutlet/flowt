@@ -13,6 +13,9 @@
 #include <netinet/tcp.h>
 #include <poll.h>
 #include <pthread.h>
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
 #include <signal.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -28,6 +31,10 @@ enum {
     /* For the answers that are on their way when the program should end. Docker waits for
      * ten seconds before it ends one the hard way. */
     SECONDS_TO_END = 8,
+    /* For those who are still sending their request then, and for those who only have to get
+     * the rest of their answer. */
+    SECONDS_TO_SEND = 4,
+    SECONDS_TO_GET = 6,
     /* Bytes of a body in each second. */
     SLOWEST_BODY = 16 << 10,
     CONNECTION_STACK = 256 << 10,
@@ -203,22 +210,27 @@ static bool has_header(const Bytes *headers, const char *name) {
 
 /* Serving */
 
-static void refuse_request(int socket, const char *status) {
-    char answer[256];
-    int length = snprintf(answer, sizeof answer,
-                          "HTTP/1.1 %s\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", status);
-    send_all(socket, answer, (size_t)length);
-    /* What is still coming would otherwise throw the answer away. */
-    shutdown(socket, SHUT_WR);
-    char rest[4096];
-    for (int at = 0; at < 64 && recv(socket, rest, sizeof rest, 0) > 0; at++) {
-    }
-}
-
 static double now_in_seconds(void) {
     struct timespec now;
     clock_gettime(CLOCK_MONOTONIC, &now);
     return (double)now.tv_sec + (double)now.tv_nsec / 1e9;
+}
+
+/* The words are for whoever looks at it in a browser. */
+static void refuse_request(int socket, const char *status, const char *words) {
+    char answer[512];
+    int length = snprintf(answer, sizeof answer,
+                          "HTTP/1.1 %s\r\nContent-Type: text/plain; charset=utf-8\r\n"
+                          "Content-Length: %zu\r\nConnection: close\r\n\r\n%s",
+                          status, strlen(words), words);
+    send_all(socket, answer, (size_t)length);
+    /* What is still coming would otherwise throw the answer away, so it is read and forgotten
+     * for a while. A browser shows the answer after it has sent everything. */
+    shutdown(socket, SHUT_WR);
+    char rest[16 << 10];
+    double end = now_in_seconds() + SECONDS_TO_WAIT;
+    while (now_in_seconds() < end && recv(socket, rest, sizeof rest, 0) > 0) {
+    }
 }
 
 /* Reads one whole request. Refuses what this server can't deal with, and those
@@ -230,11 +242,12 @@ static bool read_request(Connection *connection) {
     double start = input->length > 0 ? now_in_seconds() : 0;
     while ((head = find_head(input)) == 0) {
         if (start != 0 && now_in_seconds() - start > SECONDS_TO_WAIT) {
-            refuse_request(socket, "408 Request Timeout");
+            refuse_request(socket, "408 Request Timeout", "This took too long to arrive.\n");
             return false;
         }
         if (input->length > MOST_HEAD) {
-            refuse_request(socket, "431 Request Header Fields Too Large");
+            refuse_request(socket, "431 Request Header Fields Too Large",
+                           "The head of this request is too large.\n");
             return false;
         }
         if (!receive(socket, input)) {
@@ -247,9 +260,14 @@ static bool read_request(Connection *connection) {
     MessageHead about = {0};
     flowt_web_request(&first, MOST_BODY, &about);
     if (about.refusal != 0) {
-        refuse_request(socket, about.refusal == 411   ? "411 Length Required"
-                               : about.refusal == 413 ? "413 Content Too Large"
-                                                      : "400 Bad Request");
+        if (about.refusal == 413) {
+            refuse_request(socket, "413 Content Too Large",
+                           "This is too large. Up to 16 MB can be sent at once.\n");
+        } else if (about.refusal == 411) {
+            refuse_request(socket, "411 Length Required", "This has to say how long it is.\n");
+        } else {
+            refuse_request(socket, "400 Bad Request", "This isn't a request that can be read.\n");
+        }
         return false;
     }
     int64_t body = about.body;
@@ -262,7 +280,7 @@ static bool read_request(Connection *connection) {
     start = now_in_seconds();
     while (input->length < end) {
         if (now_in_seconds() - start > limit) {
-            refuse_request(socket, "408 Request Timeout");
+            refuse_request(socket, "408 Request Timeout", "This took too long to arrive.\n");
             return false;
         }
         if (!receive(socket, input)) {
@@ -271,7 +289,7 @@ static bool read_request(Connection *connection) {
     }
     /* What comes after it can be a picture. */
     if (!is_text(input->letters, (int64_t)head)) {
-        refuse_request(socket, "400 Bad Request");
+        refuse_request(socket, "400 Bad Request", "This isn't a request that can be read.\n");
         return false;
     }
     connection->head = head;
@@ -581,6 +599,17 @@ static void listen_for_the_end(void) {
     }
 }
 
+/* Until all visitors have left, or for so many seconds. This needs the lock. */
+static void wait_for_all(Server *server, int seconds) {
+    struct timespec limit;
+    clock_gettime(CLOCK_REALTIME, &limit);
+    limit.tv_sec += seconds;
+    int waited = 0;
+    while (server->newest != NULL && waited != ETIMEDOUT) {
+        waited = pthread_cond_timedwait(&server->has_left, &server->lock, &limit);
+    }
+}
+
 /* Nobody new comes in, those who only sit there leave, and the others get their answers. */
 static void end_visits(Server *server) {
     for (int at = 0; at < server->count; at++) {
@@ -595,13 +624,21 @@ static void end_visits(Server *server) {
         }
     }
     pthread_cond_broadcast(&server->has_request);
-    struct timespec limit;
-    clock_gettime(CLOCK_REALTIME, &limit);
-    limit.tv_sec += SECONDS_TO_END;
-    int waited = 0;
-    while (server->newest != NULL && waited != ETIMEDOUT) {
-        waited = pthread_cond_timedwait(&server->has_left, &server->lock, &limit);
+    /* A visitor alone can't keep the program from ending as it should. Only an answer that the
+     * program is still working on can. */
+    wait_for_all(server, SECONDS_TO_SEND);
+    for (Connection *at = server->newest; at != NULL; at = at->older) {
+        if (!at->leaves && __atomic_load_n(&at->waits_since, __ATOMIC_SEQ_CST) != 0) {
+            shutdown(at->socket, SHUT_RD);
+        }
     }
+    wait_for_all(server, SECONDS_TO_GET - SECONDS_TO_SEND);
+    for (Connection *at = server->newest; at != NULL; at = at->older) {
+        if (!at->leaves && at->answered) {
+            shutdown(at->socket, SHUT_RDWR);
+        }
+    }
+    wait_for_all(server, SECONDS_TO_END - SECONDS_TO_GET);
     bool is_over = server->newest == NULL;
     pthread_mutex_unlock(&server->lock);
     if (!is_over) {
@@ -694,6 +731,11 @@ bool flowt_net_listen(int64_t *result, Text *reason, const Text *address) {
     if (found == NULL) {
         return true;
     }
+#ifdef __GLIBC__
+    /* Large pieces, such as uploads, go back to the system right away. Otherwise each thread
+     * would keep some for good. */
+    mallopt(M_MMAP_THRESHOLD, 1 << 20);
+#endif
     Server *server = (Server *)resize(NULL, sizeof *server);
     *server = (Server){.count = 0};
     pthread_mutex_init(&server->lock, NULL);
@@ -979,6 +1021,12 @@ bool flowt_net_reply_file(int64_t visit_number, int64_t status, const Text *head
 
 /* From now on the lines of this thread are shown right away. Its loop never
  * ends, so they would never have their turn. */
+void flowt_net_own_threads(void) {
+#ifdef FLOWT_PARALLEL
+    has_own_threads = true;
+#endif
+}
+
 void flowt_net_show_lines(void) {
 #ifdef FLOWT_PARALLEL
     shows_lines = true;
@@ -1171,6 +1219,9 @@ enum {
     CURL_WORDS = 10010,
     CURL_WORDS_ROOM = 256,
     CURL_EVERYTHING = 3,
+    CURL_TALKS = 41,
+    CURL_TALK = 20094,
+    CURL_TALK_TO = 10095,
 };
 
 static struct {
@@ -1436,7 +1487,40 @@ static size_t give_page(char *to, size_t size, size_t count, void *given) {
     return length;
 }
 
-static bool refuse_mail(int error, const char *host, const char *words, Text *reason) {
+/* What was said last between this program and the server: for whom the email should be, if
+ * that was it, and why the server refused something. */
+typedef struct {
+    char receiver[320];
+    char refusal[512];
+} Talk;
+
+static void copy_words(char *to, size_t room, const char *from, size_t length) {
+    length = length < room ? length : room - 1;
+    memcpy(to, from, length);
+    to[length] = '\0';
+}
+
+static int hear_talk(void *request, int kind, char *words, size_t length, void *given) {
+    (void)request;
+    Talk *talk = given;
+    enum { FROM_SERVER = 1, TO_SERVER = 2 };
+    static const char start[] = "RCPT TO:<";
+    const size_t size = sizeof start - 1;
+    if (kind == TO_SERVER) {
+        bool names_one = length > size && memcmp(words, start, size) == 0;
+        copy_words(talk->receiver, sizeof talk->receiver, words + size,
+                   names_one ? strcspn(words + size, ">\r") : 0);
+    } else if (kind == FROM_SERVER && length > 3 && (words[0] == '4' || words[0] == '5')) {
+        while (length > 0 && strchr("\r\n. ", words[length - 1]) != NULL) {
+            length--;
+        }
+        copy_words(talk->refusal, sizeof talk->refusal, words, length);
+    }
+    return 0;
+}
+
+static bool refuse_mail(int error, const char *host, const char *words, const Talk *talk,
+                        Text *reason) {
     switch (error) {
     case 6: return refuse(reason, "Nothing on the network is called ", host, ".");
     case 7: return refuse(reason, "", host, " doesn't answer.");
@@ -1450,11 +1534,18 @@ static bool refuse_mail(int error, const char *host, const char *words, Text *re
                       " has no safe connection, so the email wasn't sent. It would go over the "
                       "network for all to read.");
     case 67: return refuse(reason, "", host, " doesn't take this name and password.");
+    case 77: return refuse(reason, "", "The file with certificates", " can't be read.");
     default: break;
     }
     flowt_text_start(reason);
     add_words(reason, host);
-    add_words(reason, " didn't take the email");
+    if (*talk->refusal != '\0' && *talk->receiver != '\0') {
+        add_words(reason, " doesn't take emails for ");
+        add_words(reason, talk->receiver);
+    } else {
+        add_words(reason, " didn't take the email");
+    }
+    words = *talk->refusal != '\0' ? talk->refusal : words;
     if (*words != '\0' && is_text(words, (int64_t)strlen(words))) {
         add_words(reason, ": ");
         add_words(reason, words);
@@ -1514,6 +1605,7 @@ bool flowt_net_mail(Text *reason, const Text *page, const Text *sender, const Te
     char *user = string_of(name);
     char *secret = string_of(password);
     char words[CURL_WORDS_ROOM] = "";
+    Talk talk = {0};
     Page given = {page->letters, (size_t)page->length};
     curl.set(request, CURL_URL, address.letters);
     curl.set(request, CURL_PROTOCOLS, (long)CURL_ONLY_MAIL);
@@ -1538,10 +1630,13 @@ bool flowt_net_mail(Text *reason, const Text *page, const Text *sender, const Te
     curl.set(request, CURL_READ_FROM, &given);
     curl.set(request, CURL_UPLOAD_LENGTH, (int64_t)page->length);
     curl.set(request, CURL_WORDS, words);
+    curl.set(request, CURL_TALKS, 1L);
+    curl.set(request, CURL_TALK, hear_talk);
+    curl.set(request, CURL_TALK_TO, &talk);
     int error = curl.perform(request);
     curl.free(request);
     curl.free_headers(list);
-    bool failed = error != 0 && refuse_mail(error, host, words, reason);
+    bool failed = error != 0 && refuse_mail(error, host, words, &talk, reason);
     free(address.letters);
     release(secret);
     release(user);

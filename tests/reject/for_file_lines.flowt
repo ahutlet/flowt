@@ -1,0 +1,7 @@
+# error: E0241 line 6
+# The lines of a file come one after the other, and not as a list.
+use files
+
+lines = file_lines of "a" otherwise fail
+for line in lines
+    print line

@@ -1,6 +1,7 @@
 # A site that ends when it is told to, for tests/harness/network.rs.
 use input
 use network
+use text
 use time
 
 to respond to request: Request returns Response
@@ -9,6 +10,7 @@ to respond to request: Request returns Response
     if request.path is "/takes_a_second"
         pause_seconds 1.0
         return plain_page of "ready" with 200
+    if request.path is "/large", return plain_page of (repeated "hen " by 5000000) with 200
     if request.path is "/forever", pause_seconds 60.0
     return plain_page of "hello" with 200
 

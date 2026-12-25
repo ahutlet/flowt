@@ -8,4 +8,4 @@ print found["path"] otherwise ""        # /hens
 for mail in all_like "<user: word>@<site>.<end: letters>" in "Write to zoe@farm.ca or bo@barn.org."
     print mail["user"] otherwise ""     # zoe, then bo
 
-if is_like "hen-<: digits>.jpg" with "hen-007.jpg", print "A picture of a hen."
+if is_like "hen-<: digits>.jpg" in "hen-007.jpg", print "A picture of a hen."

@@ -1,0 +1,21 @@
+# Section 22.
+use network
+use shared
+use time
+
+to respond to request: Request with eggs: Shared of Int returns Response
+    return plain_page of "{now_in eggs} eggs so far" with 200
+
+to lay changing eggs: Int with more: Int
+    eggs = eggs + more
+
+eggs = shared_of 0
+is_open = shared_of true
+parallel for part in ["site", "hens"]
+    if part is "site"
+        serve_sharing eggs at "localhost:8080" by respond otherwise continue
+        set is_open to false
+    while part is "hens" and now_in is_open
+        change eggs with 1 by lay
+        pause_seconds 0.1
+print "There were {now_in eggs} eggs."

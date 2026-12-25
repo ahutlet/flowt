@@ -1,0 +1,25 @@
+E0277 tests/reject/pattern_slips.flowt line 10
+    print is_like "hen-<: digit>.jpg" in line
+                  ^^^^^^^^^^^^^^^^^^^
+"digit" isn't something that a pattern knows, so this would only fit a text with "<: digit>" in it.
+Fix: write one of these after the colon: digits, number, letters, word or any.
+E0277 tests/reject/pattern_slips.flowt line 11
+    print is_like "hen-<number: int>.jpg" in line
+                  ^^^^^^^^^^^^^^^^^^^^^^^
+"int" isn't something that a pattern knows, so this would only fit a text with "<number: int>" in it.
+Fix: write one of these after the colon: digits, number, letters, word or any.
+E0277 tests/reject/pattern_slips.flowt line 12
+    print fields_like "<first name> <last name>" in "Zoe Hill" otherwise fail "It looks different."
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^
+A name in a pattern has only letters, digits and _, so this would only fit a text with "<first name>" in it.
+Fix: write it like "<first_name>".
+E0277 tests/reject/pattern_slips.flowt line 13
+    print all_like "<first-name: word>," in "Zoe,Bo"
+                   ^^^^^^^^^^^^^^^^^^^^^
+A name in a pattern has only letters, digits and _, so this would only fit a text with "<first-name: word>" in it.
+Fix: write it like "<first_name: word>".
+E0277 tests/reject/pattern_slips.flowt line 14
+    print fields_like "<a>-<b>-<a>" in line otherwise fail "It looks different."
+                      ^^^^^^^^^^^^^
+"a" is in this pattern twice, and only the last one would count.
+Fix: give one of them another name, or none: "<>" or "<: digits>".

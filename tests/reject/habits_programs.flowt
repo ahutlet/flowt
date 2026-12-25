@@ -1,0 +1,7 @@
+# error: E0218 line 4
+# error: E0121 line 7
+# What a program gets from outside, and how it ends, the way other languages write it.
+import sys
+
+print sys.argv
+sys.exit(1)

@@ -1,0 +1,27 @@
+# Every part of the library can stand beside every other one. Two of them had a function with
+# the same name once, and then no program could use both.
+use bits
+use codes
+use database
+use email
+use files
+use input
+use json
+use lists
+use logins
+use math
+use memory
+use network
+use options
+use pages
+use patterns
+use programs
+use random
+use shared
+use tables
+use text
+use time
+
+print rounded of 2.5
+print sorted of [2, 1]
+print filled_page "{{{{x}}}}" with ["x": "1 < 2"] otherwise fail

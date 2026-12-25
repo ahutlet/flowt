@@ -241,6 +241,9 @@ to bare_method word: Text from source: Text returns Text or nothing
         return "remove at (count of {own} - 1) from changing {source}"
     if word is in ["is_empty", "isempty", "empty"], return "count of {own} is 0"
     if word is in ["tostring", "to_string", "str"], return as_text source
+    # "price.round()"
+    if (math_pattern word) is not nothing
+        return call_words word with [copy of source]
     return nothing
 
 # The same with one value between the brackets.
@@ -280,7 +283,12 @@ to call_words name: Text with parts: List of Text returns Text or nothing
         if word is in ["len", "length", "size"], return "count of {one}"
         if word is in ["str", "string", "tostring", "to_string", "repr"]
             return as_text parts[0]
-        if word is "sqrt", return "root of {one}"
+        if word is in ["sqrt", "square_root"], return "root of {one}"
+        if word is in ["trunc", "truncate", "truncated"], return "Int of {one}"
+        if word is "log10", return "logarithm of {one} by 10.0"
+        if word is "log2", return "logarithm of {one} by 2.0"
+        if word is in ["isnan", "is_nan"], return "not (is_number {one})"
+        if word is "isfinite", return "is_number {one}"
         math = math_word word
         if math is not nothing, return "{math} of {one}"
         if word is in ["min", "minimum"], return "smallest of {one}"
@@ -295,9 +303,19 @@ to call_words name: Text with parts: List of Text returns Text or nothing
             return "largest of [{parts[0]}, {parts[1]}]"
         if word is "pow"
             return "power of {single parts[0]} by {single parts[1]}"
+        if word is "gcd"
+            return "common_divisor of {single parts[0]} with {single parts[1]}"
+        if word is "log"
+            return "logarithm of {single parts[0]} by {single parts[1]}"
+        # "round(price, 2)"
+        if word is "round" and parts[1] is in ["1", "2", "3", "4", "5", "6", "7", "8", "9"]
+            places = Int from parts[1] otherwise 1
+            return "nearest 0.{repeated "0" by (places - 1)}1 to {single parts[0]}"
         # Elsewhere the height comes first.
         if word is "atan2"
             return "angle to {single parts[1]} by {single parts[0]}"
+    if count of parts is 3 and word is "clamp"
+        return "limited {single parts[0]} from {single parts[1]} to {single parts[2]}"
     return nothing
 
 # The part of the library that does what this one does in another language.
@@ -318,7 +336,9 @@ public to part_meant_by name: Text returns Text or nothing
         return "network"
     if word is in ["sqlite3", "sqlite", "sql"], return "database"
     if word is in ["datetime", "date", "dates", "calendar"], return "time"
-    if word is in ["pathlib", "shutil", "fs", "path", "folders"], return "files"
+    if word is in ["pathlib", "shutil", "fs", "path", "folders", "os"]
+        return "files"
+    if word is in ["sys", "env", "stdin", "readline"], return "input"
     if word is in ["cmath", "statistics"], return "math"
     if word is in ["string", "strings", "str"], return "text"
     if word is in ["mutex", "sync", "atomic", "lock"], return "shared"
@@ -329,17 +349,41 @@ public to part_meant_by name: Text returns Text or nothing
 public to math_word name: Text returns Text or nothing
     names = [
         "acos": "arccosine",
+        "arccos": "arccosine",
+        "arcsin": "arcsine",
+        "arctan": "arctangent",
         "asin": "arcsine",
         "atan": "arctangent",
         "ceil": "rounded_up",
+        "ceiling": "rounded_up",
         "cos": "cosine",
         "exp": "exponential",
         "fabs": "absolute",
         "floor": "rounded_down",
+        "ln": "natural_logarithm",
         "log": "natural_logarithm",
+        "pstdev": "standard_deviation",
         "round": "rounded",
         "sin": "sine",
+        "std": "standard_deviation",
+        "stdev": "standard_deviation",
         "tan": "tangent",
+    ]
+    return copy of names[name]
+
+# The whole call, for those that need more than one value or another one.
+public to math_pattern name: Text returns Text or nothing
+    word = math_word name
+    if word is not nothing, return "{word} of x"
+    names = [
+        "atan2": "angle to x by y",
+        "clamp": "limited x from 0 to 10",
+        "gcd": "common_divisor of a with b",
+        "is_nan": "not (is_number x)",
+        "isfinite": "is_number x",
+        "isnan": "not (is_number x)",
+        "log10": "logarithm of x by 10.0",
+        "log2": "logarithm of x by 2.0",
     ]
     return copy of names[name]
 
@@ -402,11 +446,26 @@ public to explain_method name: Named about value: Span in reader: Reader returns
         # "for name, age in ages.items()". With one name it would be a pair.
         if name.text is "items" and count of given.parts is 0 and has_two_names value in reader
             words = copy of source
-        if source is "math", words = call_words name.text with given.parts
+        if is_foreign_part source in reader
+            known = header_number of name.text in reader.headers from reader.file
+            words = call_words name.text with given.parts
+            if known is not nothing
+                if count of given.parts is count of reader.headers.list[known].parameters
+                    words = called reader.headers.list[known] with given.parts
+            else if words is nothing and (part_with name.text in reader.sources) is not nothing
+                return unknown_name name.text at name.span in reader.headers with reader.sources
         if source is "console" and name.text is in ["log", "info", "error", "warn", "debug"]
             shown = together given.parts
             if count of given.parts is 1, shown = copy of given.parts[0]
-            if shown is not nothing, words = "print {shown}"
+            shows = "print"
+            if name.text is in ["error", "warn"], shows = "show_problem"
+            if shown is not nothing, words = "{shows} {shown}"
+        if source is in ["sys", "process", "os", "System"] and name.text is in ["exit", "_exit"]
+            status = "0"
+            if count of given.parts is 1, status = single given.parts[0]
+            words = "end_program with {status}"
+        if source is in ["os", "System"] and name.text is in ["getenv", "Getenv"] and count of given.parts is 1
+            words = "setting {single given.parts[0]}"
         if words is not nothing
             whole = Span(file: value.file, start: value.start, end: given.end)
             return Report(code: "E0121", span: name.span, message: give message, fix: "write \"{words}\".", edits: [replacing whole with words in reader.sources])
@@ -437,6 +496,14 @@ public to explain_method name: Named about value: Span in reader: Reader returns
                 add (replacing whole with words in reader.sources) to changing edits
         return Report(code: "E0121", span: name.span, message: give message, fix: give fix, edits: give edits)
     return Report(code: "E0121", span: name.span, message: give message, fix: give fix)
+
+# Whether this is what other languages call a part of their library, as in "math.floor(x)" and
+# "statistics.median(ages)", and no value here.
+to is_foreign_part source: Text in reader: Reader returns Bool
+    if source is in reader.stored, return false
+    if source is in ["math", "np", "numpy"] or has_part source in reader.sources
+        return true
+    return (part_meant_by source) is not nothing
 
 # A change that puts these words in the place of others, with ( ) if they need it.
 to replacing whole: Span with words: Text in sources: Sources returns Edit
@@ -492,11 +559,16 @@ public to explain_math reader: Reader returns Report
     name = name_at (reader.place + 2) in reader
     given = given_at (reader.place + 3) in reader with false
     message = "Flowt has no Math."
+    if (type_at (reader.place + 2) in reader) is "PI"
+        whole = join of start to (span_at (reader.place + 2) in reader)
+        return Report(code: "E0110", span: start, message: give message, fix: "write \"pi\", with \"use math\" at the top.", edits: [WriteEdit(span: whole, words: "pi")])
     if given is not nothing
         words = call_words name with given.parts
         if words is not nothing
             whole = Span(file: start.file, start: start.start, end: given.end)
             return Report(code: "E0110", span: start, message: give message, fix: "write \"{words}\".", edits: [replacing whole with words in reader.sources])
+    if name is "abs"
+        return Report(code: "E0110", span: start, message: give message, fix: "write \"use math\" at the top and \"absolute of x\" here, or \"distance from 0 to n\" for whole numbers.")
     return Report(code: "E0110", span: start, message: give message, fix: "write the calculation itself, or a function of your own.")
 
 # Whether a name has a value from a line around this one, going out to where its function
@@ -568,6 +640,15 @@ public to named_values of thing_line: Definition at open: Int in reader: Reader 
     named: List of Text = []
     for i, part in given.parts
         if starts part with "{thing_line.fields[i].name.text}:", return nothing
+        # A value of another kind says that the order isn't meant.
+        kind = copy of thing_line.fields[i].written_type.kind
+        first_sign = part of part from 0 to 0
+        if kind is NamedType
+            wants_number = kind.name is in ["Int", "Float", "UInt8"]
+            if wants_number and first_sign is "\"", return nothing
+            if kind.name is "Text" and is_digit first_sign, return nothing
+        else if first_sign is "\"" or is_digit first_sign
+            return nothing
         add "{thing_line.fields[i].name.text}: {part}" to changing named
     first = span_at open in reader
     return WriteEdit(span: Span(file: first.file, start: first.start, end: given.end), words: "({joined from named with ", "})")

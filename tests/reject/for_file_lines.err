@@ -1,0 +1,5 @@
+E0241 tests/reject/for_file_lines.flowt line 6
+    for line in lines
+                ^^^^^
+"for" goes through a list, a map, a set, a text or a range, but this is a FileLines.
+Fix: write "while true" here, and as the first line under it "line = next_from changing lines otherwise break".

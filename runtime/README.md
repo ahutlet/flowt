@@ -13,7 +13,7 @@ C, and becomes a part of the programs that need it. It is only here for a reason
 | | making a text | asks for memory |
 | | starting other programs, and secret numbers | only the system can do that |
 | | where random numbers go on | has to stay somewhere between two calls |
-| `json.c` | the start and the end of reading JSON | hands the memory of a program to the function that the compiler writes for its type |
+| `json.c` | the start and the end of reading JSON, and what the fields of a thing can hold | hands the memory of a program to the function that the compiler writes for its type, and reads what that wrote down about types |
 | `network.c` | `use network` and `use email` | talks to the operating system, with a thread for each visitor, and to libcurl for safe connections |
 | `database.c` | `use database` | talks to [SQLite](sqlite), which is in C too |
 | `foreign.c` | programs that call C, or are called from it | turns texts into those of C and back |

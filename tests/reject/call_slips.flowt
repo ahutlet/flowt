@@ -1,0 +1,29 @@
+# error: E0121 line 19
+# error: E0121 line 20
+# error: E0121 line 21
+# error: E0121 line 22
+# error: E0121 line 23
+# error: E0218 line 24
+# error: E0128 line 25
+# error: E0111 line 29
+# A word that a call doesn't have, a second half that is missing, and too much.
+use codes
+use files
+use input
+use math
+use network
+use options
+
+list = [1, 2]
+word = "a"
+place = temporary_folder of "x" otherwise fail
+settings = read_options arguments otherwise fail
+print rounded of 2.5 to 2
+print base64 [1, 2]
+page = json_page ["eggs": 3]
+print list[length of word]
+answer = Response("hi", 200)
+lines = file_lines of "a" otherwise fail
+for line in lines
+    print line
+ages: Map of Text to Int = [:]

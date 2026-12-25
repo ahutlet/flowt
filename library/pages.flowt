@@ -1,6 +1,7 @@
 # Web pages from templates: files with HTML and places such as {{hen.name}}, which get the
 # values of the program. What goes in there can't change the page, whoever wrote it.
 
+use decimals
 use files
 use json
 use json_scan
@@ -9,19 +10,33 @@ use text
 
 # A page from a template in a file. The value is a thing or a map, and {{name}} in the template
 # is its field with that name. What stands between {{for hen in hens}} and {{end}} is there for
-# each of them, and {{if is_open}}, {{else}} and {{end}} choose. {{include "menu.html"}} is
+# each of them, with {{for name, age in ages}} for a map, and {{if is_open}}, {{else}} and {{end}} choose. {{include "menu.html"}} is
 # another file from the same folder.
 public to page_from path: Text with value: any Value returns Text or fails
     page = contents of path otherwise fail
     cutter = Cutter(name: file_name of path, folder: folder_of path)
     cut_template page in changing cutter otherwise fail
-    return page_of cutter with (json_of value) otherwise fail
+    return page_with value of cutter otherwise fail
 
 # The same with the template itself in place of a file.
-public to filled template: Text with value: any Value returns Text or fails
+public to filled_page template: Text with value: any Value returns Text or fails
     cutter = Cutter(name: "The template", folder: ".")
     cut_template template in changing cutter otherwise fail
-    return page_of cutter with (json_of value) otherwise fail
+    # In a text in Flowt, "{{" is only one brace.
+    if "{{{{" is not in template
+        for name in names_at "" in (json_of value) otherwise []
+            if "{{{name}}}" is in template
+                fail "The template has {{{name}}} where {{{{{name}}}}} is needed. In a text in Flowt, that is written \"{{{{{{{{{name}}}}}}}}}\"."
+    return page_with value of cutter otherwise fail
+
+# In a map, such as what "form of request" gives, a name that isn't there is nothing. A thing
+# has all of its fields, so there it is a mistake.
+to page_with value: any Value of cutter: Cutter returns Text or fails
+    json = json_of value
+    page = page_of cutter with json by false otherwise
+        if not (starts "{value}" with "["), fail problem
+        return page_of cutter with json by true otherwise fail
+    return page
 
 # Templates
 
@@ -64,8 +79,10 @@ choice Way
     InText
     # A quote around a value of a tag, such as class="{{kind}}".
     InTag
-    # At the start of an address, such as href="{{link}}".
+    # At the start of an address, such as href="{{link}}", and further on in it.
     InAddress
+    InPath
+    InQuery
     InStyle
     # JSON between <script> and </script>, or in a value such as data-hens="{{json hens}}".
     InScript
@@ -94,6 +111,19 @@ thing Spot
     # The quote around the value, and whether some of the value is there already.
     quote_sign: UInt8 = 0
     has_started: Bool = false
+    # Whether a "?" or a "#" is in the value.
+    has_question: Bool = false
+    # Where in a script this is: 0 between the texts, the quote around a text, "/" for a
+    # pattern, "*" for a remark, or 10 for one that ends with its line.
+    part: UInt8 = 0
+    is_escaped: Bool = false
+    # Whether [ ] in a pattern are open, where a "/" doesn't end it.
+    in_list: Bool = false
+    # The last sign that isn't a space, and the word that it ends.
+    last: UInt8 = 0
+    word: Text = ""
+    # The open { of the code. It is a "$" if that was in a text such as `${name}`.
+    open: List of UInt8 = []
 
 # A template while it is cut into pieces.
 thing Cutter
@@ -109,6 +139,7 @@ thing Cutter
     # Where a "for" or an "if" without an end started, and its last part.
     starts: List of Int = []
     lasts: List of Int = []
+    lines: List of Text = []
     depth: Int = 0
     now: Spot = Spot()
     # The same where each "for" or "if" without an end started, and at the end of the parts
@@ -139,7 +170,7 @@ to cut_template page: Text in changing cutter: Cutter returns nothing or fails
             follow (text_bytes of plain) in changing cutter
             add_piece Plain(text: give plain) in changing cutter
     if count of cutter.starts > before
-        fail "{cutter.name}: There is a \"for\" or an \"if\" without its {{{{end}}}}."
+        fail "{cutter.lines[count of cutter.lines - 1]}: This \"for\" or \"if\" has no {{{{end}}}}."
 
 # Looks where in the HTML this text ends.
 to follow bytes: List of UInt8 in changing cutter: Cutter
@@ -187,6 +218,7 @@ to step_over i: Int in bytes: List of UInt8 with changing spot: Spot
                 spot.mode = TagValue
                 spot.quote_sign = byte
                 spot.has_started = false
+                spot.has_question = false
             else if spot.after_equal or byte is 47
                 # A value without quotes, or the end of a tag like <br/>.
                 spot.after_equal = false
@@ -204,10 +236,13 @@ to step_over i: Int in bytes: List of UInt8 with changing spot: Spot
                 spot.after_equal = false
             else if not is_space
                 spot.has_started = true
+                if byte is 63 or byte is 35, spot.has_question = true
         Script
             if byte is 60 and is_at "/script" in bytes from (i + 1)
                 spot.mode = TagName
                 spot.tag = ""
+            else
+                step_in_script i in bytes with changing spot
         Style
             if byte is 60 and is_at "/style" in bytes from (i + 1)
                 spot.mode = TagName
@@ -217,9 +252,92 @@ to step_over i: Int in bytes: List of UInt8 with changing spot: Spot
                 if bytes[i - 1] is 45 and bytes[i - 2] is 45
                     spot.mode = Outside
 
+# Follows a script far enough to know whether a place is in a text, a pattern or a remark.
+to step_in_script i: Int in bytes: List of UInt8 with changing spot: Spot
+    byte = bytes[i]
+    after: UInt8 = 0
+    if i + 1 < count of bytes, after = bytes[i + 1]
+    before: UInt8 = 0
+    if i > 0, before = bytes[i - 1]
+    if spot.part is 10
+        if byte is 10, spot.part = 0
+        return
+    if spot.part is 42
+        if byte is 47 and before is 42, spot.part = 0
+        return
+    if spot.part is not 0
+        if spot.is_escaped
+            spot.is_escaped = false
+        else if byte is 92
+            spot.is_escaped = true
+        else if byte is 10 and spot.part is not 96
+            # Only a text between ` can go on.
+            spot.part = 0
+        else if spot.part is 96 and byte is 36 and after is 123
+            spot.part = 0
+            spot.last = 36
+        else if spot.part is 47 and (byte is 91 or byte is 93)
+            spot.in_list = byte is 91
+        else if byte is spot.part and not spot.in_list
+            spot.part = 0
+            spot.last = byte
+            spot.word = ""
+        return
+    if byte is 32 or byte is 9 or byte is 10 or byte is 13, return
+    is_word = byte is 95 or byte is 36 or is_letter_byte byte or (byte >= 48 and byte <= 57)
+    if byte is 47 and after is 47
+        spot.part = 10
+        return
+    if byte is 47 and after is 42
+        spot.part = 42
+        return
+    if byte is 34 or byte is 39 or byte is 96
+        spot.part = byte
+        spot.is_escaped = false
+        spot.in_list = false
+        return
+    if byte is 47 and starts_pattern spot
+        spot.part = 47
+        spot.is_escaped = false
+        spot.in_list = false
+        return
+    if byte is 123
+        if spot.last is 36 and before is 36
+            add 36 to changing spot.open
+        else
+            add byte to changing spot.open
+    if byte is 125 and count of spot.open > 0
+        opened = remove at (count of spot.open - 1) from changing spot.open
+        if opened is 36
+            spot.part = 96
+            spot.is_escaped = false
+            return
+    if is_word
+        goes_on = i > 0 and (before is 95 or is_letter_byte before or (before >= 48 and before <= 57))
+        if not goes_on, spot.word = ""
+        spot.word = "{spot.word}{letter from (Int of byte) otherwise ""}"
+    else
+        spot.word = ""
+    spot.last = byte
+
+to is_letter_byte byte: UInt8 returns Bool
+    return (byte >= 97 and byte <= 122) or (byte >= 65 and byte <= 90)
+
+# Whether a "/" here starts a pattern. After a value it divides.
+to starts_pattern spot: Spot returns Bool
+    if spot.word is in ["return", "typeof", "case", "in", "of", "delete", "void", "throw", "new", "else", "do"]
+        return true
+    if spot.word is not "", return false
+    return not (Int of spot.last is in [41, 93, 125, 34, 39, 96, 47])
+
 to leave_tag changing spot: Spot
     spot.mode = Outside
-    if spot.tag is "script", spot.mode = Script
+    if spot.tag is "script"
+        spot.mode = Script
+        spot.part = 0
+        spot.last = 0
+        spot.word = ""
+        spot.open = []
     if spot.tag is "style", spot.mode = Style
 
 # What is sure at a place that two ways lead to. It fails if they are different places.
@@ -230,12 +348,19 @@ to joined_spot one: Spot with other: Spot at line: Text returns Spot or fails
     if one.mode is TagName and one.tag is not other.tag, same = false
     # What is a script or a style is decided by the tag.
     if one.mode is Tag and one.tag is not other.tag, same = false
+    if one.mode is Script
+        if one.part is not other.part or one.open is not other.open
+            same = false
     if not same
         fail "{line}: This ends in another place of the HTML than it starts, such as in a tag. A tag has to be in one part as a whole."
     spot = copy of one
     if one.field is not other.field, spot.field = "?"
     spot.is_over = one.is_over and other.is_over
     spot.has_started = one.has_started and other.has_started
+    spot.has_question = one.has_question and other.has_question
+    if one.last is not other.last or one.word is not other.word
+        spot.last = 0
+        spot.word = ""
     return spot
 
 # Whether this word, in small letters, is there.
@@ -308,8 +433,8 @@ to cut_value inside: Text in changing cutter: Cutter returns nothing or fails
     decimals = -1
     if count of words is 4 and words[1] is "with"
         decimals = Int from words[2] otherwise -1
-        if decimals < 0 or decimals > 4
-            fail "{here}: A number can have 0 to 4 decimals here."
+        if decimals < 0 or decimals > 20
+            fail "{here}: A number can have 0 to 20 decimals."
         words = [copy of words[0]]
     if count of words is not 1
         fail "{here}: {{{{{inside}}}}} isn't clear. A value is written like {{{{hen.name}}}}."
@@ -332,18 +457,32 @@ to cut_value inside: Text in changing cutter: Cutter returns nothing or fails
             else if field is "style"
                 way = InStyle
             else if field is in ["href", "src", "action", "formaction", "data", "poster", "cite", "background", "ping", "xlink:href"]
-                if not cutter.now.has_started, way = InAddress
+                way = InAddress
+                if cutter.now.has_question
+                    way = InQuery
+                else if cutter.now.has_started
+                    way = InPath
             cutter.now.has_started = true
         Style, way = InStyle
         Script
             if asked is not "json"
                 fail "{here}: In a script a value is written like {{{{json {words[0]}}}}}, so that it can't become a part of the script."
+            # The JSON of a text has its own quotes, so there it would end the text.
+            in_quotes = cutter.now.part is not 0 or Int of cutter.now.last is in [34, 39, 96]
+            if in_quotes
+                fail "{here}: {{{{json {words[0]}}}}} can't stand in a text, a pattern or a remark of a script. It brings its own quotes: const it = {{{{json {words[0]}}}}};"
+            cutter.now.last = 41
+            cutter.now.word = ""
             way = InScript
     if asked is "html" and way is not AsItIs
         fail "{here}: {{{{html ...}}}} is only for between the tags of a page."
     if asked is "json" and way is not InScript and way is not JsonInTag
         fail "{here}: {{{{json ...}}}} is only for scripts, and for a value of a tag."
-    add_piece Shown(path: copy of words[0], way: way, decimals: decimals, line: give here) in changing cutter
+    add_piece Shown(path: path_in words[0], way: way, decimals: decimals, line: give here) in changing cutter
+
+# "hens[0].name" is written like "hens.0.name" too.
+to path_in word: Text returns Text
+    return replace "]" with "" in (replace "[" with "." in word)
 
 to add_piece take piece: Piece in changing cutter: Cutter
     add give piece to changing cutter.pieces
@@ -353,6 +492,7 @@ to add_piece take piece: Piece in changing cutter: Cutter
 to start_part take piece: Piece in changing cutter: Cutter
     here = count of cutter.pieces
     add_piece give piece in changing cutter
+    add (where cutter) to changing cutter.lines
     add here to changing cutter.starts
     add here to changing cutter.lasts
     add copy of cutter.now to changing cutter.begins
@@ -369,6 +509,8 @@ to end_part changing cutter: Cutter returns nothing or fails
     cutter.overs[top] = give spot
 
 to next_part take piece: Piece in changing cutter: Cutter returns nothing or fails
+    if cutter.pieces[cutter.lasts[count of cutter.lasts - 1]] is Other
+        fail "{where cutter}: There is an {{{{else}}}} before this one, and nothing can come after that but {{{{end}}}}."
     end_part changing cutter otherwise fail
     here = count of cutter.pieces
     add_piece give piece in changing cutter
@@ -392,10 +534,11 @@ to end_parts changing cutter: Cutter returns nothing or fails
     add_piece End in changing cutter
     last = remove at top from changing cutter.lasts
     start = remove at top from changing cutter.starts
+    remove at top from changing cutter.lines
     cutter.next[last] = here
     cutter.ends[start] = here
 
-# "for hen in hens" or "for i, hen in hens".
+# "for hen in hens", "for i, hen in hens", or "for name, age in ages" for a map.
 to cut_for inside: Text at here: Text returns Piece or fails
     words = words of (replace "," with " " in inside)
     remove at 0 from changing words
@@ -403,7 +546,7 @@ to cut_for inside: Text at here: Text returns Piece or fails
     if count of words is 4, position = remove at 0 from changing words
     if count of words is not 3 or words[count of words - 2] is not "in"
         fail "{here}: \"for\" is written like {{{{for hen in hens}}}}."
-    return Repeat(position: give position, name: copy of words[0], path: copy of words[2], line: copy of here)
+    return Repeat(position: give position, name: copy of words[0], path: path_in words[2], line: copy of here)
 
 # "is_open", "not is_open", "kind is "cow"" or "count is not 3".
 to cut_if inside: Text at here: Text returns Condition or fails
@@ -422,7 +565,7 @@ to cut_if inside: Text at here: Text returns Condition or fails
         wanted = json_at "" in wanted otherwise fail "{here}: What comes after \"is\" has to be a text in quotes, a number, true or false."
     if count of words is not 1
         fail "{here}: \"if\" is written like {{{{if is_open}}}}, {{{{if not is_open}}}} or {{{{if kind is \"cow\"}}}}."
-    return Condition(path: copy of words[0], is_not: is_not, wanted: give wanted, line: copy of here)
+    return Condition(path: path_in words[0], is_not: is_not, wanted: give wanted, line: copy of here)
 
 # Filling
 
@@ -431,9 +574,11 @@ thing Filler
     names: List of Text = []
     places: List of Int = []
     page: Text = ""
+    # Whether the whole value is a map.
+    is_map: Bool
 
-to page_of cutter: Cutter with json: Text returns Text or fails
-    filler = Filler()
+to page_of cutter: Cutter with json: Text by is_map: Bool returns Text or fails
+    filler = Filler(is_map: is_map)
     fill_parts of cutter from 0 to (count of cutter.pieces) with json in changing filler otherwise fail
     return filler.page
 
@@ -501,19 +646,36 @@ to fill_repeat start: Int in cutter: Cutter with json: Text in changing filler: 
     line = copy of cutter.pieces[start].line
     here = place_of path in bytes about json with filler at line otherwise fail
     next = cutter.next[start]
+    if here is missing
+        if cutter.pieces[next] is Other
+            fill_parts of cutter from (next + 1) to cutter.next[next] with json in changing filler otherwise fail
+        return
+    if here < 0
+        fail "{line}: \"for\" goes through a list or a map, and {path} is a number."
     sign = next_sign changing here in bytes
-    if sign is not open_list
-        fail "{line}: \"for\" goes through a list, and {path} is {kind_of sign}."
+    is_map = sign is open_thing
+    if sign is not open_list and not is_map
+        fail "{line}: \"for\" goes through a list or a map, and {path} is {kind_of sign}."
+    if is_map and position is ""
+        fail "{line}: {path} is a map, so \"for\" needs two names: {{{{for key, {name} in {path}}}}}."
+    closing = close_list
+    if is_map, closing = close_thing
     here = here + 1
     number = 0
-    is_done = takes close_list at changing here in bytes
+    is_done = takes closing at changing here in bytes
     while not is_done
         skip_space changing here in bytes
+        # A position is no place in the JSON, so it is kept as a number below zero. The key of
+        # a map is one.
+        known = -1 - number
+        if is_map
+            known = here
+            ignored = read_name changing here in bytes about json otherwise fail
+            skip_space changing here in bytes
         add copy of name to changing filler.names
         add here to changing filler.places
-        # A position is no place in the JSON, so it is kept as a number below zero.
         add copy of position to changing filler.names
-        add (-1 - number) to changing filler.places
+        add known to changing filler.places
         fill_parts of cutter from (start + 1) to next with json in changing filler otherwise fail
         for i in 1 to 2
             remove at (count of filler.names - 1) from changing filler.names
@@ -521,7 +683,7 @@ to fill_repeat start: Int in cutter: Cutter with json: Text in changing filler: 
         skip_value changing here in bytes about json otherwise fail
         number = number + 1
         has_more = takes comma at changing here in bytes
-        if not has_more, is_done = takes close_list at changing here in bytes
+        if not has_more, is_done = takes closing at changing here in bytes
         if not has_more and not is_done, fail broken bytes at here in json
     if number is 0
         if cutter.pieces[next] is Other
@@ -550,6 +712,10 @@ to place_of path: Text in bytes: List of UInt8 about json: Text with filler: Fil
             here = found
         else if sign is open_thing
             found = field_place steps[i] in bytes from here about json otherwise fail
+            if found is missing and steps[i] is "count"
+                names = names_at "" in (value_at here in bytes about json) otherwise fail
+                found = -1 - count of names
+            if found is missing and i is 0 and filler.is_map, return missing
             if found is missing
                 names = names_at "" in (value_at here in bytes about json) otherwise fail
                 there = "There is nothing in it."
@@ -605,6 +771,7 @@ constant missing = -9223372036854775807
 
 # The JSON of the value at a place, or of the number that the place is.
 to value_at place: Int in bytes: List of UInt8 about json: Text returns Text
+    if place is missing, return "null"
     if place < 0, return "{-1 - place}"
     end = place
     skip_value changing end in bytes about json otherwise return ""
@@ -625,23 +792,23 @@ to shown_value place: Int in bytes: List of UInt8 about json: Text by way: Way w
     if value is "null", value = ""
     if decimals >= 0
         number = Float from value otherwise fail "is no number, so it has no decimals."
-        value = with_decimals number by decimals
+        value = ""
+        add_decimal changing value by number with false at decimals
     match way
         InAddress, return escaped of (safe_address value)
+        InPath, return replace "%2F" with "/" in (encoded of value)
+        InQuery, return encoded of value
         InStyle, return safe_style value
         AsItIs, return value
         else, return escaped of value
 
-to with_decimals number: Float by decimals: Int returns Text
-    if decimals is 0, return "{number with 0 decimals}"
-    if decimals is 1, return "{number with 1 decimal}"
-    if decimals is 2, return "{number with 2 decimals}"
-    if decimals is 3, return "{number with 3 decimals}"
-    return "{number with 4 decimals}"
-
 # An address can also be a script, as in "javascript:". Others than these become "#".
 to safe_address address: Text returns Text
     word = lowercase of (trimmed of address)
+    # Pictures that the program made itself.
+    for kind in ["png", "jpeg", "gif", "webp"]
+        if starts word with "data:image/{kind};base64,"
+            return trimmed of address
     for start in ["https://", "http://", "mailto:", "tel:", "/", "#", "?"]
         if starts word with start, return trimmed of address
     # Without a colon before the first "/" it is a page of this site.
@@ -652,6 +819,11 @@ to safe_address address: Text returns Text
 
 # Colours and sizes. What could be more than that in a style is left out.
 to safe_style value: Text returns Text
+    # "rgb(1, 2, 3)" and the like, but no other function.
+    small = lowercase of value
+    for kind in ["rgb", "rgba", "hsl", "hsla"]
+        if starts small with "{kind}(" and ends small with ")"
+            return "{kind}({safe_style (rest of value from (length of kind))})"
     line = ""
     for letter in value
         is_fine = is_letter letter or is_digit letter or letter is in [" ", "#", ".", "%", ",", "-"]

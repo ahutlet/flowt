@@ -408,6 +408,9 @@ to lonely_fix about name: Text with world: World in checker: Checker returns Tex
     # What other languages call it.
     if name is in nothing_elsewhere
         return "write \"nothing\" for what isn't there."
+    if name is in ["nan", "inf", "infinity"], return copy of about_no_number
+    if name is in ["argv", "sys", "process"]
+        return "write \"use input\" at the top. Then \"arguments\" is what was written after the program's name, \"setting \"HOME\"\" is a value from outside, and \"end_program with 1\" ends it."
     if name is "empty"
         return "write \"count of numbers is 0\" for a list, or \"line is \"\"\" for a text."
     names: List of Text = []
@@ -590,7 +593,9 @@ to check_statement statement: Statement with world: World in changing checker: C
             return leaving_with give line
         CallLine
             line = check_call_line statement.kind.call with world in changing checker
-            return CheckedLine(kind: give line)
+            ends = false
+            if line is DoCall, ends = line.ends
+            return CheckedLine(kind: give line, leaves: ends)
         TestLine
             line = check_test statement.kind.number at span to statement.kind.body with world in changing checker
             return line_with give line
@@ -806,6 +811,9 @@ to not_a_list name: Named about value: Typed with world: World in changing check
     report = Report(code: "E0241", span: value.span, message: "\"for\" goes through a list, a map, a set, a text or a range, but this is {described value.type in checker.types}.")
     if is_whole value.type in checker.types
         report.fix = "write \"for {name.text} in 1 to {source_of value.span in world.sources}\"."
+    if name_of_type value.type in checker.types is "FileLines"
+        source = source_of value.span in world.sources
+        report.fix = "write \"while true\" here, and as the first line under it \"{name.text} = next_from changing {source} otherwise break\"."
     add_error give report in changing checker
 
 thing HeldValue

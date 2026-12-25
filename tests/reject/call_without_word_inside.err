@@ -1,0 +1,28 @@
+E0121 tests/reject/call_without_word_inside.flowt line 16
+    print "{rounded size}"
+                    ^^^^
+rounded is written "rounded of _", so "of" should come here.
+E0121 tests/reject/call_without_word_inside.flowt line 17
+    print "{count [1, 2]}"
+                  ^
+count is written "count of _", so "of" should come here.
+E0121 tests/reject/call_without_word_inside.flowt line 18
+    print "{uppercase "hen"}"
+                      ^^^^^
+uppercase is written "uppercase of _", so "of" should come here.
+E0121 tests/reject/call_without_word_inside.flowt line 19
+    print "{greet "Sam"}"
+                  ^^^^^
+greet is written "greet with _", so "with" should come here.
+E0121 tests/reject/call_without_word_inside.flowt line 20
+    print "{greet of "Sam"}"
+                  ^^
+greet is written "greet with _", so "with" should come here.
+E0121 tests/reject/call_without_word_inside.flowt line 21
+    sizes = [rounded 2.6, 3]
+                     ^^^
+rounded is written "rounded of _", so "of" should come here.
+E0121 tests/reject/call_without_word_inside.flowt line 22
+    print "{power size 2.0}"
+                  ^^^^
+power is written "power of _ by _", so "of" should come here.

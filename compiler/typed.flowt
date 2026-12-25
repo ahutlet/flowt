@@ -162,6 +162,8 @@ public choice TypedLineKind
     # A call to a function whose result isn't needed, with any "otherwise".
     DoCall
         call: Typed
+        # For "end_program", after which nothing goes on.
+        ends: Bool
 
 public thing TypedBranch
     condition: Typed

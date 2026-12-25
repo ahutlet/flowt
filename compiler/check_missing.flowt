@@ -405,4 +405,4 @@ public to check_otherwise_line written: Expression with world: World in changing
             changes = call_changes_something written.kind.value with world
             if not changes or typed.kind.instead is TypedInsteadValue
                 unused_result span with changes in changing checker
-    return DoCall(call: give typed)
+    return DoCall(call: give typed, ends: false)

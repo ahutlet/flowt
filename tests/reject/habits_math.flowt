@@ -1,0 +1,39 @@
+# error: E0218 line 23
+# error: E0110 line 24
+# error: E0110 line 25
+# error: E0146 line 26
+# error: E0121 line 27
+# error: E0121 line 28
+# error: E0218 line 29
+# error: E0218 line 30
+# error: E0218 line 31
+# error: E0218 line 32
+# error: E0121 line 33
+# error: E0218 line 34
+# error: E0111 line 35
+# error: E0110 line 37
+# error: E0110 line 38
+# error: E0110 line 39
+# Math the way other languages write it.
+use math
+
+x = 2.5
+n = 3
+ages = [1.0, 2.0]
+print round(x, 2)
+print Math.abs(x)
+print Math.PI
+print rounded_down of n / 2
+print statistics.median(ages)
+print math.radians(90.0)
+print clamp(x, 0.0, 1.0)
+print gcd(12, 18)
+if isnan(x), print "no"
+print log2 of x
+print x.floor()
+print abs(n)
+print smallest of 3 with 5
+if x is nan, print "no"
+y = NaN
+MAX_EGGS = 3
+print MAX_EGGS

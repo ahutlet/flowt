@@ -309,7 +309,7 @@ public to read_constants into changing kept: List of Int with world: World in ch
     for number in 0 to count of world.program.constants - 1
         name = copy of world.program.constants[number].name
         first = constant_for name.text at name.span with world in checker
-        if first is not nothing
+        if first is not nothing and not (gives_way first.span.file to name.span.file in world.sources)
             add_error Report(code: "E0263", span: name.span, message: "There is already a constant called {name.text}, on {place_from first.span to name.span in world.sources}.", fix: "give this one another name.") in changing checker
             continue
         written: Int or nothing = nothing
@@ -459,7 +459,7 @@ to is_constant_elsewhere name: Text from file: Int with world: World returns Boo
 to constant_for name: Text at span: Span with world: World in checker: Checker returns KnownConstant or nothing
     own = checker.constants[ConstantKey(file: span.file, name: copy of name)]
     if own is not nothing, return own
-    for used in world.headers.scopes[span.file].uses
+    for used in library_last of world.headers.scopes[span.file].uses in world.sources
         other = checker.constants[ConstantKey(file: used.file, name: copy of name)]
         if other is not nothing
             if other.is_public, return other
@@ -473,8 +473,11 @@ public to check_constants_clash with world: World in changing checker: Checker
             for key, known in checker.constants
                 if not known.is_public or key.file is not used.file, continue
                 first = seen[key.name]
+                if first is not nothing
+                    if gives_way used.file to first in world.sources, continue
                 seen[key.name] = used.file
                 if first is nothing or used.span is nothing, continue
+                if gives_way first to used.file in world.sources, continue
                 add Report(code: "E0263", span: used.span, message: "{path_of first in world.sources} and {path_of used.file in world.sources} both have a constant called {key.name}, so it isn't clear which one is meant.", fix: "rename one of them, or use only one of the files.") to changing checker.errors
 
 # The value of a constant, if there is one with this name.
@@ -508,6 +511,7 @@ public to constant_value name: Text at span: Span with world: World in changing 
 public to check_not_constant name: Text at span: Span with world: World in changing checker: Checker returns Bool
     known = constant_for name at span with world in checker
     if known is nothing, return true
+    if gives_way known.span.file to span.file in world.sources, return true
     add_error Report(code: "E0263", span: span, message: "{name} is a constant, from {place_from known.span to span in world.sources}, so it always keeps its value.", fix: "use another name here.") in changing checker
     return false
 
@@ -515,6 +519,7 @@ public to check_not_constant name: Text at span: Span with world: World in chang
 public to constant_changes name: Text at span: Span with world: World in changing checker: Checker returns Bool
     known = constant_for name at span with world in checker
     if known is nothing, return false
+    if gives_way known.span.file to span.file in world.sources, return false
     fix = "change a copy: \"new_{name} = copy of {name}\"."
     if known.place is nothing, fix = "store the new value in another name."
     add_error Report(code: "E0263", span: span, message: "{name} is a constant, so it can't change.", fix: give fix) in changing checker

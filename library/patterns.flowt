@@ -1,201 +1,419 @@
 # Finding things in a text by how it looks, such as "<year>-<month>-<day>". The pattern looks
 # like the text itself, with names in < > where something changes.
 
+use bits
+use lists
 use text
 
 # What stands at the names of a pattern if the whole text looks like it, or nothing. For
 # "2026-12-24" and "<year>-<month>-<day>" that is ["year": "2026", "month": "12", "day": "24"].
 #
 # A name takes as few letters as it can, and at least one. After a colon it can say more:
-# <age: digits>, <word: letters>, <word: word> for letters, digits and "_", <rest: any> for
-# anything, also nothing. <> takes some letters without giving them, and a space in the pattern
-# stands for one or more spaces and tabs. A "<" that starts no such name is only that.
+# <age: digits>, <price: number> for one such as -5 or 2.50, <word: letters>, <word: word> for
+# letters, digits and "_", <rest: any> for anything, also nothing. <> takes some letters
+# without giving them, and a space in the pattern stands for one or more spaces and tabs. A "<"
+# that starts no such name is only that.
 public to fields_like pattern: Text in line: Text returns Map of Text to Text or nothing
     pieces = pieces_of pattern
-    finder = new_finder line with pieces
-    end = way_through pieces from 0 to 0 with true in changing finder
-    if end < 0, return nothing
-    return fields_from finder with pieces
+    ends = ends_of pieces in line
+    if count of ends is 0, return nothing
+    return fields_at 0 in line by pieces with ends
 
 # Whether the whole text looks like the pattern.
-public to is_like pattern: Text with line: Text returns Bool
-    pieces = pieces_of pattern
-    finder = new_finder line with pieces
-    end = way_through pieces from 0 to 0 with true in changing finder
-    return end >= 0
+public to is_like pattern: Text in line: Text returns Bool
+    return count of (ends_of (pieces_of pattern) in line) > 0
 
 # The same for everything in a text that looks like the pattern, one after the other. What a
-# name takes ends with its line.
+# name takes ends with its line. A name at the end of the pattern has nothing after it that
+# could end it, so <site> goes on to the next space there, and <rest: any> to the end of the line.
 public to all_like pattern: Text in page: Text returns List of Map of Text to Text
     pieces = pieces_of pattern
-    found: List of Map of Text to Text = []
+    last = count of pieces - 1
+    if last >= 0
+        if pieces[last].kind is Some, pieces[last].kind = UpToSpace
+        if pieces[last].kind is AnyAtAll, pieces[last].kind = UpToEnd
+    list: List of Map of Text to Text = []
     for line in lines of page
-        finder = new_finder line with pieces
+        finder = finder_for line by pieces with false
         place = 0
         while place < count of finder.signs
-            end = way_through pieces from 0 to place with false in changing finder
-            if end > place
-                add (fields_from finder with pieces) to changing found
-                place = end
-            else
-                place = place + 1
-    return found
+            next = place + 1
+            if finder.ways[place] is 1
+                ends = ends_from place by pieces with finder
+                if ends[count of pieces] > place
+                    next = ends[count of pieces]
+                    add (fields_at place in line by pieces with ends) to changing list
+            place = next
+    return list
 
 # Parts
 
 choice Kind
     # These letters.
-    Words
+    Plain
     Spaces
     Some
+    AnyAtAll
     Digits
     Letters
     WordSigns
-    AnyAtAll
+    Number
+    UpToSpace
+    UpToEnd
 
 thing Piece
     kind: Kind
     # The name, or nothing in it.
     name: Text = ""
-    signs: List of Text = []
+    bytes: List of UInt8 = []
+
+# What a byte of a text can be, as one number. The bytes after the first one of a letter have
+# "inside" too, because nothing can start or end there.
+constant digit: UInt64 = 1
+constant letter_sign: UInt64 = 2
+constant low_line: UInt64 = 4
+constant space: UInt64 = 8
+constant point: UInt64 = 16
+constant other: UInt64 = 32
+constant minus: UInt64 = 64
+constant inside: UInt64 = 128
 
 thing Finder
-    signs: List of Text
-    # Where each piece starts, and the last one ends.
-    starts: List of Int = []
-    # For each piece, from where up to where there is no way from it to the end. With that,
-    # nothing is tried twice, and even a long text takes no time.
-    dead_from: List of Int = []
-    dead_to: List of Int = []
+    signs: List of UInt8
+    # For each piece, and for the end after the last one, a 1 for each place in the text from
+    # where the rest of the pattern fits. It is worked out from the end to the start, so even
+    # for a long text nothing is tried twice.
+    ways: List of UInt8
 
-to new_finder line: Text with pieces: List of Piece returns Finder
-    finder = Finder(signs: letters of line)
-    for piece in pieces
-        add -1 to changing finder.dead_from
-        add -1 to changing finder.dead_to
-    return finder
+# A way through a text that goes straight on and turns back where it has to. That is quicker for
+# most texts, and could take very long for others, so it gives up when no steps are left.
+thing Walk
+    signs: List of UInt8
+    # Where each piece ends, and the last place again.
+    ends: List of Int
+    steps: Int
+
+# What each byte of a text is.
+to signs_of line: Text returns List of UInt8
+    bytes = text_bytes of line
+    signs: List of UInt8 = []
+    for i, byte in bytes
+        sign: UInt64 = 0
+        if byte >= 128
+            sign = inside
+            # The first one of a letter says how it goes on.
+            if byte >= 192
+                sign = other
+                end = i + 1
+                while end < count of bytes
+                    if bytes[end] < 128 or bytes[end] >= 192, break
+                    end = end + 1
+                if is_letter (cut line from i to end), sign = letter_sign
+            else if i > 0
+                sign = inside + (UInt64 of signs[i - 1]) % inside
+        else if (byte >= 97 and byte <= 122) or (byte >= 65 and byte <= 90)
+            sign = letter_sign
+        else if byte >= 48 and byte <= 57
+            sign = digit
+        else if byte is 95
+            sign = low_line
+        else if byte is 32 or byte is 9
+            sign = space
+        else if byte is 46
+            sign = point
+        else if byte is 45
+            sign = minus
+        else
+            sign = other
+        add (UInt8 of sign) to changing signs
+    return signs
 
 to pieces_of pattern: Text returns List of Piece
     pieces: List of Piece = []
-    plain: List of Text = []
-    signs = letters of pattern
+    plain: List of UInt8 = []
+    bytes = text_bytes of pattern
+    signs = signs_of pattern
     here = 0
-    while here < count of signs
-        sign = copy of signs[here]
+    while here < count of bytes
         end = here
-        if sign is "<", end = name_end signs from (here + 1)
+        if bytes[here] is 60
+            end = name_end pattern by bytes with signs from (here + 1)
         is_name = end > here
-        if (is_name or sign is " ") and count of plain > 0
-            add Piece(kind: Words, signs: give plain) to changing pieces
+        if (is_name or bytes[here] is 32) and count of plain > 0
+            add Piece(kind: Plain, bytes: give plain) to changing pieces
             plain = []
         if is_name
-            inside = joined from (part_of signs from (here + 1) to (end - 1)) with ""
-            add (named_piece inside) to changing pieces
+            add (named_piece (cut pattern from (here + 1) to end)) to changing pieces
             here = end + 1
             continue
-        if sign is " "
-            while here + 1 < count of signs
-                if signs[here + 1] is not " ", break
+        if bytes[here] is 32
+            while here + 1 < count of bytes
+                if bytes[here + 1] is not 32, break
                 here = here + 1
             add Piece(kind: Spaces) to changing pieces
         else
-            add give sign to changing plain
+            add bytes[here] to changing plain
         here = here + 1
     if count of plain > 0
-        add Piece(kind: Words, signs: give plain) to changing pieces
+        add Piece(kind: Plain, bytes: give plain) to changing pieces
     return pieces
 
 # Where the ">" is that ends a name, or -1 if this is none: "age", "age: digits", ": digits"
 # or nothing at all.
-to name_end signs: List of Text from start: Int returns Int
-    here = start
-    word = ""
-    while here < count of signs
-        sign = copy of signs[here]
-        if sign is ">"
-            halves = parts of word by ":"
-            if count of halves > 2, return -1
-            if count of halves is 2
-                if (kind_named (trimmed of halves[1])) is nothing, return -1
+to name_end pattern: Text by bytes: List of UInt8 with signs: List of UInt8 from start: Int returns Int
+    colon = -1
+    for here in start to count of bytes - 1
+        if bytes[here] is 62
+            if colon >= 0
+                kind = trimmed of (cut pattern from (colon + 1) to here)
+                if (kind_named kind) is nothing, return -1
             return here
-        is_fine = is_letter sign or is_digit sign or sign is "_" or sign is ":" or (sign is " " and ":" is in word)
-        if not is_fine, return -1
-        word = "{word}{sign}"
-        here = here + 1
+        if bytes[here] is 58 and colon < 0
+            colon = here
+        else if signs[here] >= 16 and signs[here] < 128
+            return -1
+        else if bytes[here] is 9 or (bytes[here] is 32 and colon < 0)
+            return -1
     return -1
 
 to kind_named word: Text returns Kind or nothing
     if word is "digits", return Digits
+    if word is "number", return Number
     if word is "letters", return Letters
     if word is "word", return WordSigns
     if word is "any", return AnyAtAll
     return nothing
 
-to part_of signs: List of Text from first: Int to last: Int returns List of Text
-    some: List of Text = []
-    for i in first to last
-        add copy of signs[i] to changing some
-    return some
-
 # "age: digits", with or without a name.
-to named_piece inside: Text returns Piece
-    halves = parts of inside by ":"
+to named_piece words: Text returns Piece
+    halves = parts of words by ":"
     kind = Some
     if count of halves is 2
         kind = kind_named (trimmed of halves[1]) otherwise Some
     return Piece(kind: kind, name: trimmed of halves[0])
 
-# Goes from this place through the pieces from this one on, and gives where they end, or -1.
-to way_through pieces: List of Piece from number: Int to place: Int with needs_all: Bool in changing finder: Finder returns Int
-    size = count of finder.signs
-    while count of finder.starts > number
-        remove at (count of finder.starts - 1) from changing finder.starts
-    add place to changing finder.starts
-    if number is count of pieces
-        if needs_all and place < size, return -1
-        return place
-    if place >= finder.dead_from[number] and place < finder.dead_to[number]
-        return -1
-    least = 1
-    if pieces[number].kind is AnyAtAll, least = 0
-    if pieces[number].kind is Words
-        least = count of pieces[number].signs
-        if place + least > size, return -1
-        for i, sign in pieces[number].signs
-            if finder.signs[place + i] is not sign, return -1
-        return way_through pieces from (number + 1) to (place + least) with needs_all in changing finder
-    end = place
-    # Digits, letters and spaces take all there are.
-    takes_all = pieces[number].kind is not Some and pieces[number].kind is not AnyAtAll
-    while end < size
-        if not (fits_kind finder.signs[end] with pieces[number].kind), break
-        if end - place >= least and not takes_all
-            found = way_through pieces from (number + 1) to end with needs_all in changing finder
-            if found >= 0, return found
-        end = end + 1
-    furthest = end
-    while end - place >= least
-        found = way_through pieces from (number + 1) to end with needs_all in changing finder
-        if found >= 0, return found
-        end = end - 1
-        if not takes_all, break
-    # Whatever starts later in there has fewer ways to go on, and all of them were tried.
-    if not takes_all, furthest = size + 1
-    finder.dead_from[number] = place
-    finder.dead_to[number] = furthest
-    return -1
-
-to fits_kind sign: Text with kind: Kind returns Bool
+# Which signs a piece takes that takes all there are, or 0 for the others.
+to signs_for kind: Kind returns UInt64
     match kind
-        Digits, return is_digit sign
-        Letters, return is_letter sign
-        WordSigns, return is_letter sign or is_digit sign or sign is "_"
-        Spaces, return sign is " " or sign is "\t"
-        else, return true
+        Digits or Number, return digit
+        Letters, return letter_sign
+        WordSigns, return digit + letter_sign + low_line
+        Spaces, return space
+        UpToSpace, return digit + letter_sign + low_line + point + other + minus
+        else, return 0
 
-to fields_from finder: Finder with pieces: List of Piece returns Map of Text to Text
+to finder_for line: Text by pieces: List of Piece with needs_all: Bool returns Finder
+    signs = signs_of line
+    bytes = text_bytes of line
+    size = count of bytes
+    zero: UInt8 = 0
+    finder = Finder(signs: give signs, ways: filled with zero by ((count of pieces + 1) * (size + 1)))
+    # After the last piece, any place is fine, or only the end.
+    last = count of pieces * (size + 1)
+    finder.ways[last + size] = 1
+    if not needs_all
+        for place in 0 to size - 1
+            if finder.signs[place] < 128, finder.ways[last + place] = 1
+    for i in 1 to count of pieces
+        here = last - i * (size + 1)
+        piece = copy of pieces[count of pieces - i]
+        match piece.kind
+            Plain, mark_plain piece.bytes in bytes at here by changing finder
+            Some, mark_some 1 at here by changing finder
+            AnyAtAll, mark_some 0 at here by changing finder
+            UpToEnd, mark_all at here by changing finder
+            Number, mark_numbers bytes at here by changing finder
+            else, mark_run (signs_for piece.kind) at here by changing finder
+    return finder
+
+# The places where these bytes stand, and the rest fits after them.
+to mark_plain wanted: List of UInt8 in bytes: List of UInt8 at here: Int by changing finder: Finder
+    size = count of bytes
+    next = here + size + 1
+    first = wanted[0]
+    for place in 0 to size - count of wanted
+        if bytes[place] is not first, continue
+        if finder.ways[next + place + count of wanted] is 0, continue
+        fits = true
+        for i, byte in wanted
+            if bytes[place + i] is not byte
+                fits = false
+                break
+        if fits, finder.ways[here + place] = 1
+
+# The places after which, so many bytes later or more, the rest fits.
+to mark_some least: Int at here: Int by changing finder: Finder
+    size = count of finder.signs
+    next = here + size + 1
+    seen = false
+    if least is 0
+        seen = finder.ways[next + size] is 1
+        if seen, finder.ways[here + size] = 1
+    for back in 1 to size
+        place = size - back
+        if finder.ways[next + place + least] is 1, seen = true
+        if seen and finder.signs[place] < 128, finder.ways[here + place] = 1
+
+# Every place, for the last piece that goes on to the end.
+to mark_all at here: Int by changing finder: Finder
+    size = count of finder.signs
+    finder.ways[here + size] = 1
+    for place in 0 to size - 1
+        if finder.signs[place] < 128, finder.ways[here + place] = 1
+
+# The places with signs of this kind, among which there is a later one where the rest fits.
+to mark_run kinds: UInt64 at here: Int by changing finder: Finder
+    size = count of finder.signs
+    next = here + size + 1
+    seen = false
+    for back in 1 to size
+        place = size - back
+        sign = UInt64 of finder.signs[place]
+        if shared_bits of sign with kinds is 0
+            seen = false
+            continue
+        if finder.ways[next + place + 1] is 1, seen = true
+        if seen and sign < inside, finder.ways[here + place] = 1
+
+# The same for numbers such as 12, -5 and 2.50.
+to mark_numbers bytes: List of UInt8 at here: Int by changing finder: Finder
+    size = count of bytes
+    next = here + size + 1
+    # Whether the rest fits in or after the digits from here on, and after a point behind them.
+    seen = false
+    was_digit = false
+    after_point = false
+    for back in 1 to size
+        place = size - back
+        on_digit = finder.signs[place] is 1
+        if on_digit
+            if finder.ways[next + place + 1] is 1, seen = true
+            if seen or after_point, finder.ways[here + place] = 1
+        else
+            if bytes[place] is 45 and was_digit and (seen or after_point)
+                finder.ways[here + place] = 1
+            after_point = bytes[place] is 46 and was_digit and seen
+            seen = false
+        was_digit = on_digit
+
+# Where each piece ends if the whole text looks like the pattern, and the last place once more.
+# It is empty if it doesn't.
+to ends_of pieces: List of Piece in line: Text returns List of Int
+    bytes = text_bytes of line
+    size = count of bytes
+    walk = Walk(signs: signs_of line, ends: filled with size by (count of pieces + 1), steps: 20 * size + 200)
+    fits = goes_on from 0 to 0 by pieces in bytes with changing walk
+    if fits, return walk.ends
+    if walk.steps > 0, return []
+    finder = finder_for line by pieces with true
+    if finder.ways[0] is 0, return []
+    return ends_from 0 by pieces with finder
+
+# Whether the pieces from this one on fit from this place to the end.
+to goes_on from number: Int to start: Int by pieces: List of Piece in bytes: List of UInt8 with changing walk: Walk returns Bool
+    size = count of bytes
+    if number is count of pieces, return start is size
+    if pieces[number].kind is Plain
+        end = start + count of pieces[number].bytes
+        if end > size, return false
+        for i, byte in pieces[number].bytes
+            if bytes[start + i] is not byte, return false
+        walk.ends[number] = end
+        fits = goes_on from (number + 1) to end by pieces in bytes with changing walk
+        return fits
+    if pieces[number].kind is Some or pieces[number].kind is AnyAtAll
+        first = start
+        if pieces[number].kind is Some, first = start + 1
+        # The letter that has to come after it, if there is one.
+        next: UInt8 = 0
+        if number + 1 < count of pieces
+            if pieces[number + 1].kind is Plain
+                next = pieces[number + 1].bytes[0]
+        else
+            # The last one takes the rest.
+            if first > size, return false
+            return true
+        for end in first to size
+            walk.steps = walk.steps - 1
+            if walk.steps <= 0, return false
+            if end < size
+                if walk.signs[end] >= 128 or (next is not 0 and bytes[end] is not next)
+                    continue
+            walk.ends[number] = end
+            fits = goes_on from (number + 1) to end by pieces in bytes with changing walk
+            if fits, return true
+        return false
+    end = run_end pieces[number].kind from start with walk.signs
+    # From the last place back to the first one.
+    while end > start
+        walk.steps = walk.steps - 1
+        if walk.steps <= 0, return false
+        if can_end pieces[number].kind from start to end with walk.signs
+            walk.ends[number] = end
+            fits = goes_on from (number + 1) to end by pieces in bytes with changing walk
+            if fits, return true
+        end = end - 1
+    return false
+
+# Where the signs of this kind end that start here.
+to run_end kind: Kind from start: Int with signs: List of UInt8 returns Int
+    kinds = signs_for kind
+    here = start
+    points = 0
+    if kind is Number and start < count of signs
+        if signs[start] is 64, here = start + 1
+    while here < count of signs
+        sign = UInt64 of signs[here]
+        if shared_bits of sign with kinds is 0
+            # The point of a number, with a digit before and after it.
+            if kind is not Number or sign is not point or points > 0, break
+            if here is start or here + 1 >= count of signs, break
+            if signs[here - 1] is not 1 or signs[here + 1] is not 1, break
+            points = 1
+        here = here + 1
+    return here
+
+# Whether it can also end here, before the end of those signs.
+to can_end kind: Kind from start: Int to end: Int with signs: List of UInt8 returns Bool
+    if end < count of signs
+        if signs[end] >= 128, return false
+    if kind is Number, return signs[end - 1] is 1
+    return true
+
+to fields_at start: Int in line: Text by pieces: List of Piece with ends: List of Int returns Map of Text to Text
     fields: Map of Text to Text = []
+    place = start
     for i, piece in pieces
         if piece.name is not ""
-            fields[piece.name] = joined from (part_of finder.signs from finder.starts[i] to (finder.starts[i + 1] - 1)) with ""
+            fields[piece.name] = cut line from place to ends[i]
+        place = ends[i]
     return fields
+
+# The same as "ends_of", from a place where the pattern fits.
+to ends_from start: Int by pieces: List of Piece with finder: Finder returns List of Int
+    ends: List of Int = []
+    place = start
+    for i, piece in pieces
+        place = end_of piece from place with finder at ((i + 1) * (count of finder.signs + 1))
+        add place to changing ends
+    add place to changing ends
+    return ends
+
+# Where a piece ends that starts here: as soon as it can, or as late as it can.
+to end_of piece: Piece from start: Int with finder: Finder at next: Int returns Int
+    size = count of finder.signs
+    if piece.kind is Plain, return start + count of piece.bytes
+    if piece.kind is UpToEnd, return size
+    if piece.kind is Some or piece.kind is AnyAtAll
+        end = start
+        if piece.kind is Some, end = start + 1
+        while finder.ways[next + end] is 0
+            end = end + 1
+        return end
+    end = run_end piece.kind from start with finder.signs
+    while finder.ways[next + end] is 0 or not (can_end piece.kind from start to end with finder.signs)
+        end = end - 1
+    return end
+
+to cut word: Text from start: Int to end: Int returns Text
+    foreign flowt_text_cut

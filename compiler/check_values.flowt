@@ -628,6 +628,14 @@ to no_such_field field: Named to type: Int from first: Int to end: Int by what: 
     suggest_name field.text from names to changing report
     return capitalized give report
 
+# Whether this is a "Shared of" something, from the library. What it is made of is nothing to look
+# at, and "now_in" gives what is in it.
+to is_shared type: Int with world: World in checker: Checker returns Bool
+    made = copy of checker.types.entries[type].made
+    if made is nothing, return false
+    name = copy of world.headers.things[made.definition].name
+    return name.text is "Shared" and world.sources.files[name.span.file].is_library
+
 public to suggest_name name: Text from names: List of Text to changing report: Report
     similar = similar_to name in names
     if similar is not nothing
@@ -652,6 +660,9 @@ to field_value name: Named from inner: Expression at span: Span with world: Worl
                     return narrowed Typed(kind: TypedFieldOf(inner: give typed, field: i), type: field_type, span: span) in checker
             what = with_article type in checker.types
             report = no_such_field name to type from 0 to (count of checker.types.entries[type].fields) by what in checker
+            if is_shared type with world in checker
+                source = source_of typed.span in world.sources
+                report.fix = "write \"(now_in {source}).{name.text}\" to look at it. Only a function can change it: \"change {source} with ... by ...\"."
             add_error give report in changing checker
             return unknown_value at span
         else
@@ -761,6 +772,9 @@ to put_pieces value: Expression into changing pieces: List of TypedPiece with wo
     if value.kind is not WrittenText
         typed = typed_value value with world in changing checker
         typed = something give typed with world in changing checker
+        if is_shared typed.type with world in checker
+            source = source_of typed.span in world.sources
+            add_error Report(code: "E0278", span: typed.span, message: "{source} is shared, and this would show how and not what is in it.", fix: "write \"now_in {source}\".", edits: [WriteEdit(span: typed.span, words: "now_in {source}")]) in changing checker
         add TypedValue(value: give typed) to changing pieces
         return
     for piece in value.kind.pieces
@@ -991,6 +1005,8 @@ public to check_compare take left: Typed with take right: Typed by compare: Comp
                 wrong = second.type
                 wrong_span = second.span
             report = Report(code: "E0208", span: wrong_span, message: "{compare_words of compare} compares two numbers or two texts, but this is {described wrong in checker.types}.")
+            if is_shared wrong with world in checker
+                report.fix = "write \"(now_in {source_of wrong_span in world.sources})\" to look at it."
             if checker.types.entries[wrong].kind is AnyKind
                 report.fix = "write \"needs {name_of_type wrong in checker.types} to compare\" at the end of the first line of this function."
             add_error give report in changing checker
@@ -1011,11 +1027,20 @@ public to error_with_conversion take report: Report about holds: Int by value: T
     add_error give report in changing checker
 
 public to conversion_fix holds: Int about value: Typed with world: World in checker: Checker returns Text or nothing
+    # A text and its bytes.
+    if is_bytes holds in checker.types and value.type is text_type
+        return "write \"text_bytes of {as_argument value.span in world.sources}\", with \"use text\" at the top."
+    if holds is text_type and is_bytes value.type in checker.types
+        return "make a text of these bytes on a line above: \"words = text_from {as_argument value.span in world.sources} otherwise fail\". That needs \"use text\"."
     if not (is_number holds in checker.types) or not (is_number value.type in checker.types)
         return nothing
     if is_whole holds in checker.types and is_decimal value.type in checker.types
         return nothing
-    return "write \"{name_of_type holds in checker.types} of {as_argument value.span in world.sources}\"."
+    source = as_argument value.span in world.sources
+    # In "rounded_down of eggs / 2", the call only gets the eggs.
+    if (letters_near value.span in world.sources).after is in ["/", "*", "+", "-"]
+        return "put ( ) around the math if the function should get all of it, such as \"({source} / 2)\", or write \"{name_of_type holds in checker.types} of {source}\"."
+    return "write \"{name_of_type holds in checker.types} of {source}\"."
 
 # The source of a position as a value of a call, which has to be an Int.
 to as_position position: Typed with world: World in checker: Checker returns Text

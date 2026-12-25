@@ -48,6 +48,7 @@ E0142  Calling C outside of `unsafe`, or an `unsafe` that is written wrongly or 
 E0143  A `foreign` block that is written wrongly.
 E0144  A `test` or a `check` that is written wrongly, or in the wrong place.
 E0145  A function that calls itself with the same values, with math after that.
+E0146  Math after rounding, which is done with the rounded number.
 E0199  Part of Flowt, but not built yet.
 
 ## Names and types.
@@ -128,6 +129,8 @@ E0273  A check that something fails, when it never can.
 E0274  A field whose usual value isn't known before the program runs.
 E0275  A usual value that needs itself.
 E0276  How a thing is copied and freed.
+E0277  A slip in a pattern, so that it wouldn't fit what it should.
+E0278  Showing a shared value in place of what is in it.
 
 ## Ownership.
 E0301  Using a value after giving it away.

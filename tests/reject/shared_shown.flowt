@@ -1,0 +1,21 @@
+# error: E0265 line 12
+# error: E0278 line 17
+# error: E0278 line 18
+# error: E0233 line 19
+# error: E0208 line 20
+# What is in a shared value comes from "now_in", and not from the value itself.
+use shared
+
+thing Farm
+    eggs: Int
+
+to look at visits: Shared
+    print 1
+
+farm = shared_of Farm(eggs: 3)
+visits = shared_of 0
+print visits
+print "Visitors: {visits}"
+print farm.eggs
+if visits > 3, print 1
+print (now_in farm).eggs + now_in visits

@@ -1,0 +1,20 @@
+E0146 tests/reject/rounding_first.flowt line 10
+    print rounded of price * 100.0
+          ^^^^^^^^^^^^^^^^^^^^^^^^
+This rounds first, and only then does the math after it.
+Fix: write "rounded of (price * 100.0)", or "(rounded of price) * 100.0" if that is meant.
+E0146 tests/reject/rounding_first.flowt line 11
+    print nearest 0.05 to price * 1.13
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+This rounds first, and only then does the math after it.
+Fix: write "nearest 0.05 to (price * 1.13)", or "(nearest 0.05 to price) * 1.13" if that is meant.
+E0146 tests/reject/rounding_first.flowt line 12
+    print rounded_up of eggs / 12.0
+          ^^^^^^^^^^^^^^^^^^^^^^^^^
+This rounds first, and only then does the math after it.
+Fix: write "rounded_up of (eggs / 12.0)", or "(rounded_up of eggs) / 12.0" if that is meant.
+E0146 tests/reject/rounding_first.flowt line 13
+    print 2.0 * nearest 0.05 to price / 3.0
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+This rounds first, and only then does the math after it.
+Fix: write "nearest 0.05 to (price / 3.0)", or "(nearest 0.05 to price) / 3.0" if that is meant.

@@ -71,6 +71,44 @@ void flowt_json_write(Text *result, const void *value, int64_t size, const Descr
     is->write(result, value);
 }
 
+static const Description *inside_of(const Description *is, bool *is_maybe) {
+    while (is->what == IS_MAYBE || is->what == IS_APART) {
+        *is_maybe |= is->what == IS_MAYBE;
+        is = is->item;
+    }
+    return is;
+}
+
+/* What the fields of a thing can hold, for library/options.flowt. Each has a line with its
+ * name, whether it can be nothing, its kind and that of its items as in the list above, and
+ * the shapes of a choice. */
+void flowt_json_fields(Text *result, const void *value, int64_t size, const Description *is) {
+    (void)value;
+    (void)size;
+    flowt_text_start(result);
+    for (int64_t at = 0; is->what == IS_THING && at < is->field_count; at++) {
+        const FieldDescription *field = &is->fields[at];
+        bool is_maybe = false;
+        const Description *holds = inside_of(field->is, &is_maybe);
+        bool is_list = holds->what == IS_LIST;
+        const Description *item = is_list ? inside_of(holds->item, &is_maybe) : holds;
+        char numbers[64];
+        snprintf(numbers, sizeof numbers, " %d %d %d", is_maybe, (int)holds->what,
+                 (int)item->what);
+        flowt_text_add_letters(result, field->name, field->length);
+        flowt_text_add_letters(result, numbers, (int64_t)strlen(numbers));
+        for (int64_t which = 0; item->what == IS_CHOICE && which < item->shape_count; which++) {
+            const ShapeDescription *shape = &item->shapes[which];
+            /* One with values of its own can't be written as a word. */
+            if (shape->fields == 0) {
+                flowt_text_add_letters(result, " ", 1);
+                flowt_text_add_letters(result, shape->name, shape->length);
+            }
+        }
+        flowt_text_add_letters(result, "\n", 1);
+    }
+}
+
 /* The name of an entry in a map is always a text. What isn't one becomes one. */
 void flowt_json_name(Text *text, Text *shown) {
     if (shown->letters[0] == '"') {

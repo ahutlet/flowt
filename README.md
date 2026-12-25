@@ -214,8 +214,8 @@ Each stage has its own files and its own data:
 | `flowt test` | `check_tests.flowt`, `testing.flowt` |
 | `flowt add` | `add.flowt`, `fetch_library.flowt`, `library_list.flowt` |
 
-The library is in `library/`. Of its 231 functions 211 are written in Flowt. Behind
-the others, and under every program, are about 5,400 lines of C. Each of them has a
+The library is in `library/`. Of its 238 functions 214 are written in Flowt. Behind
+the others, and under every program, are about 5,700 lines of C. Each of them has a
 [reason](runtime) to be in C.
 
 Until version 0.4.0 the compiler was written in Rust. That version is in the

@@ -11,6 +11,8 @@ public thing Time
     hour: Int
     minute: Int
     second: Int
+    # When clocks go back in autumn they show an hour twice. This says that it is the second one.
+    is_repeated: Bool = false
 
 # The time on the clock where the program runs.
 public to now returns Time
@@ -30,6 +32,7 @@ public to world_time of time: Time returns Text
     seconds = seconds_at time
     there = on_day (parts_of seconds by day_seconds) at time
     left = rest_of seconds by day_seconds
+    there.is_repeated = false
     there.hour = left // 3600
     there.minute = left // 60 % 60
     there.second = left % 60
@@ -50,7 +53,7 @@ public to month_name of time: Time returns Text
 # "+02:00" at its end, becomes the time on the clock here.
 public to time_from written: Text returns Time or fails
     word = trimmed of written
-    refused = "{word} isn't a date. It has to look like 2026-12-24 or 2026-12-24 18:30."
+    refused = "\"{word}\" isn't a date. It has to look like 2026-12-24 or 2026-12-24 18:30."
     letters = letters of word
     if not (looks_like "0000-00-00" at 0 in letters), fail refused
     time = Time(
@@ -61,8 +64,10 @@ public to time_from written: Text returns Time or fails
         minute: 0,
         second: 0,
     )
-    if time.month < 1 or time.month > 12 or time.day < 1, fail refused
-    if time.day > (days_in time.month in time.year), fail refused
+    if time.month < 1 or time.month > 12
+        fail "\"{word}\" isn't a date, because there is no month {time.month}."
+    if time.day < 1 or time.day > (days_in time.month in time.year)
+        fail "\"{word}\" isn't a date, because {month_name of time} {time.year} has {days_in time.month in time.year} days."
     if count of letters is 10, return time
 
     if not (letters[10] is in ["T", "t", " "]), fail refused
@@ -78,7 +83,8 @@ public to time_from written: Text returns Time or fails
             place = place + 1
             while place < count of letters and is_digit letters[place]
                 place = place + 1
-    if time.hour > 23 or time.minute > 59 or time.second > 59, fail refused
+    if time.hour > 23 or time.minute > 59 or time.second > 59
+        fail "\"{word}\" isn't a time, because a clock goes from 00:00:00 to 23:59:59."
     if place is count of letters, return time
 
     # What comes now says how far that clock is ahead of the one in Greenwich.
@@ -106,12 +112,16 @@ public to seconds_from first: Time to second: Time returns Int
 
 # So many days later, or before for a number below zero, at the same time of day.
 public to in_days count: Int from start: Time returns Time
-    return on_day (day_number of start + sensible count) at start
+    if count is 0, return copy of start
+    time = on_day (day_number of start + sensible count) at start
+    time.is_repeated = false
+    return time
 
 # On the same day of the month, or on the last one if that month is shorter.
 public to in_months count: Int from start: Time returns Time
     months = sensible start.year * 12 + sensible start.month - 1 + sensible count
     time = copy of start
+    if count is not 0, time.is_repeated = false
     time.year = parts_of months by 12
     time.month = rest_of months by 12 + 1
     last = days_in time.month in time.year
@@ -123,7 +133,14 @@ public to in_seconds count: Int from start: Time returns Time
 
 # A time as one number, to store or to compare: the seconds since 1970 began.
 public to seconds_at time: Time returns Int
-    return clock_seconds (seconds_in time)
+    there = seconds_in time
+    first = clock_seconds there
+    if not time.is_repeated, return first
+    second = there - clock_ahead (there + day_seconds)
+    # If the clocks don't go back then, there is only one.
+    if clock_ahead second is clock_ahead (there + day_seconds) and second > first
+        return second
+    return first
 
 # The other way around.
 public to time_at seconds: Int returns Time
@@ -132,10 +149,13 @@ public to time_at seconds: Int returns Time
     most = 30000000000000
     if here > most, here = most
     if here < -most, here = -most
+    exact = here
     here = here + clock_ahead here
     left = rest_of here by day_seconds
     clock = Time(year: 0, month: 0, day: 0, hour: left // 3600, minute: left // 60 % 60, second: left % 60)
-    return on_day (parts_of here by day_seconds) at clock
+    time = on_day (parts_of here by day_seconds) at clock
+    time.is_repeated = clock_seconds here < exact
+    return time
 
 public to seconds_since_1970 returns Int
     foreign flowt_seconds_since_1970

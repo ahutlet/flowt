@@ -1,0 +1,25 @@
+E0265 tests/reject/shared_shown.flowt line 12
+    to look at visits: Shared
+                       ^^^^^^
+Shared can be for any type, so it has to say for which.
+Fix: write it like "Shared of Int".
+E0278 tests/reject/shared_shown.flowt line 17
+    print visits
+          ^^^^^^
+visits is shared, and this would show how and not what is in it.
+Fix: write "now_in visits".
+E0278 tests/reject/shared_shown.flowt line 18
+    print "Visitors: {visits}"
+                      ^^^^^^
+visits is shared, and this would show how and not what is in it.
+Fix: write "now_in visits".
+E0233 tests/reject/shared_shown.flowt line 19
+    print farm.eggs
+               ^^^^
+A Shared of Farm has no field called eggs.
+Fix: write "(now_in farm).eggs" to look at it. Only a function can change it: "change farm with ... by ...".
+E0208 tests/reject/shared_shown.flowt line 20
+    if visits > 3, print 1
+       ^^^^^^
+> compares two numbers or two texts, but this is a Shared of Int.
+Fix: write "(now_in visits)" to look at it.

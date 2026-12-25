@@ -14,7 +14,7 @@ thing Settings
     words: List of Text = []
 
 settings = Settings()
-read_options arguments into changing settings otherwise fail
+read_options arguments into changing settings otherwise fail problem
 print "Port {settings.port}, folder {settings.folder}"
 ```
 
@@ -35,4 +35,4 @@ $ flowt run site.flowt --prot 9000
 There is no option --prot. There are --port, --folder and --quiet.
 ```
 
-For `--help`, `options_page of Settings()` gives a line for each option.
+For `--help`, `options_text of Settings()` gives a line for each option.

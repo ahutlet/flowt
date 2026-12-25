@@ -13,13 +13,14 @@ use time
 public thing SiteKey
     secret: Text
     # When somebody tried to sign in lately, by where they are and by the name they gave.
-    tries: Shared of Map of Text to List of Int
+    tries: Shared of SignInTries
 
 # Passwords
 
 # What to store in place of a password. Nobody can get the password back from it, and the
 # same password gives something else each time. It fails with more than 4096 bytes.
 public to password_hash of word: Text returns Text or fails
+    if word is "", fail "A password can't be empty."
     if count of (text_bytes of word) > longest_password
         fail "A password can't have more than {longest_password} bytes."
     salt = secret_bytes of 16 otherwise fail
@@ -41,11 +42,13 @@ public to password_fits word: Text to stored: Text returns Bool
 
 # The key of a site from a file, which is made if it isn't there. Only the program should be
 # able to read it, and it doesn't belong into git. Without it, everybody has to sign in again.
+# Who tried passwords lately stays in a file beside it, so a restart doesn't forget that.
 public to site_key at path: Text returns SiteKey or fails
     file = open_file at path to 3
     if file < 0
         page = contents of path otherwise fail
         key = site_key_from (trimmed of page) otherwise fail "{path} has no key for a site in it. To make a new one, delete that file."
+        change key.tries with "{path}.tries" by keep_tries
         return key
     # Nobody else on this computer can read it.
     error = allow file by 384 to -1
@@ -54,9 +57,11 @@ public to site_key at path: Text returns SiteKey or fails
     closed = close_file file
     if error is 0, error = closed
     if error is not 0, fail "{path} couldn't be written: {words_for error}."
-    return new_key of secret
+    key = new_key of secret
+    change key.tries with "{path}.tries" by keep_tries
+    return key
 
-# The key from somewhere else, such as a setting.
+# The key from somewhere else, such as a setting. Then a restart forgets who tried passwords.
 public to site_key_from word: Text returns SiteKey or fails
     if length of word < 32
         fail "A key for a site needs at least 32 letters that nobody can guess."
@@ -66,7 +71,9 @@ public to site_key_from word: Text returns SiteKey or fails
 # time counts as a try. After 10 tries for one name, or 100 for all names, they have to wait
 # until the first ones are 15 minutes old. Those that ended with sign_in don't count.
 public to may_sign_in name: Text from request: Request with key: SiteKey returns Bool
-    return changed key.tries with (new_attempt name from request.visitor) by count_attempt
+    if comes_from_elsewhere request, return false
+    attempt = new_attempt name from request.visitor with key
+    return changed key.tries with attempt by count_attempt
 
 # Remembers who somebody is, for 30 days. The browser gets a cookie that says so, and only
 # this key can make one.
@@ -75,24 +82,25 @@ public to sign_in name: Text in changing response: Response with key: SiteKey
     who = hex of (text_bytes of name)
     value = "{who}.{until}.{proof of who with until by key}"
     add Cookie(name: copy of cookie_name, value: give value, days: days_signed_in) to changing response.cookies
-    change key.tries with (short_name name) by forget_tries
+    change key.tries with (new_attempt name from "" with key) by forget_tries
 
 public to sign_out changing response: Response
     add Cookie(name: copy of cookie_name, value: "", days: 0) to changing response.cookies
 
-# Who sent this request, or nothing if nobody is signed in.
+# Who sent this request, or nothing if nobody is signed in. A form that another site sent in
+# their name counts as sent by nobody.
 public to signed_in_name of request: Request with key: SiteKey returns Text or nothing
     login = login_in request with key
     if login is nothing, return nothing
     return copy of login.name
 
-# Since when. A site can store for each person from when on their logins count, such as
-# since they changed their password, and take an older one for nobody. That signs them out
-# everywhere.
-public to signed_in_since of request: Request with key: SiteKey returns Time or nothing
+# Since when, as the seconds since 1970. A site can store for each person from when on their
+# logins count, such as since they changed their password, and take an older one for nobody.
+# That signs them out everywhere.
+public to signed_in_since of request: Request with key: SiteKey returns Int or nothing
     login = login_in request with key
     if login is nothing, return nothing
-    return time_at login.since
+    return login.since
 
 # Parts
 
@@ -111,14 +119,20 @@ constant most_tries = 5000
 constant usual_work = Work(memory: 19456, passes: 2)
 
 to new_key of secret: Text returns SiteKey
-    tries: Map of Text to List of Int = []
-    return SiteKey(secret: copy of secret, tries: shared_of tries)
+    return SiteKey(secret: copy of secret, tries: shared_of SignInTries())
 
 thing Login
     name: Text
     since: Int
 
+# Whether another site sent this form, also one with nearly the same address. Browsers say so
+# themselves.
+to comes_from_elsewhere request: Request returns Bool
+    if request.method is in ["GET", "HEAD"], return false
+    return (request.headers["sec-fetch-site"] otherwise "") is in ["cross-site", "same-site"]
+
 to login_in request: Request with key: SiteKey returns Login or nothing
+    if comes_from_elsewhere request, return nothing
     kept = cookies of request
     value = copy of kept[cookie_name] otherwise return nothing
     pieces = parts of value by "."
@@ -131,20 +145,35 @@ to login_in request: Request with key: SiteKey returns Login or nothing
     name = text_from bytes otherwise return nothing
     return Login(name: give name, since: until - days_signed_in * 86400)
 
-# Tries
+# SignInTries
 
-# Somebody who wants to sign in: for all their tries, for those with this name, and when.
+# What a site knows of those who tried a password lately. may_sign_in and sign_in take care of it.
+public thing SignInTries
+    # In which seconds, for each place, and for each place with a name.
+    seconds: Map of Text to List of Int = []
+    # From where somebody tried each name last.
+    newest: Map of Text to Text = []
+    # The file where they stay when the program ends, or "". It has a line for each try, and
+    # is written anew when it has too many.
+    path: Text = ""
+    lines: Int = 0
+    most_lines: Int = 0
+
+# Somebody who wants to sign in: where, as whom, and when. Only the key could tell the place
+# and the name from this, because it is written into a file.
 thing Attempt
     place: Text
     name: Text
     second: Int
 
-to new_attempt name: Text from visitor: Text returns Attempt
-    return Attempt(place: house_of visitor, name: short_name name, second: seconds_since_1970)
+to new_attempt name: Text from visitor: Text with key: SiteKey returns Attempt
+    # A name can be long, and is the same in capital letters.
+    who = short_proof "name {lowercase of (trimmed of name)}" by key
+    place = short_proof "place {house_of visitor}" by key
+    return Attempt(place: give place, name: give who, second: seconds_since_1970)
 
-# A name can be long, and is the same in capital letters.
-to short_name name: Text returns Text
-    return fingerprint of (text_bytes of (lowercase of (trimmed of name)))
+to short_proof word: Text by key: SiteKey returns Text
+    return part of (signature of (text_bytes of word) with key.secret) from 0 to 31
 
 # One house has as many addresses of the new kind as it wants, but the first half of them is
 # the same.
@@ -156,54 +185,124 @@ to house_of address: Text returns Text
         add "0" to changing groups
     return joined from (items of groups from 0 to 3) with ":"
 
-to count_attempt changing tries: Map of Text to List of Int with attempt: Attempt returns Bool
-    if count of tries > most_tries
+to count_attempt changing tries: SignInTries with attempt: Attempt returns Bool
+    if count of tries.seconds > most_tries
         forget_old changing tries from attempt.second
     both = "{attempt.place} {attempt.name}"
-    for_name = late_ones (tries[both] otherwise []) from attempt.second
-    for_all = late_ones (tries[attempt.place] otherwise []) from attempt.second
+    for_name = late_ones (tries.seconds[both] otherwise []) from attempt.second
+    for_all = late_ones (tries.seconds[attempt.place] otherwise []) from attempt.second
     if count of for_name >= tries_for_name or count of for_all >= tries_for_all
         return false
-    add attempt.second to changing for_name
-    add attempt.second to changing for_all
-    tries[both] = give for_name
-    tries[attempt.place] = give for_all
+    tries.seconds[both] = give for_name
+    tries.seconds[attempt.place] = give for_all
+    add_try attempt to changing tries
+    write_line "{attempt.second} {both}" in changing tries
     return true
+
+to add_try attempt: Attempt to changing tries: SignInTries
+    tries.newest[attempt.name] = copy of attempt.place
+    for place in ["{attempt.place} {attempt.name}", copy of attempt.place]
+        seconds = copy of tries.seconds[place] otherwise []
+        add attempt.second to changing seconds
+        tries.seconds[place] = give seconds
 
 # Those that still count.
 to late_ones seconds: List of Int from now: Int returns List of Int
     late: List of Int = []
     for second in seconds
-        if second > now - seconds_of_try and second <= now
-            add second to changing late
+        if still_counts second at now, add second to changing late
     return late
 
-to forget_old changing tries: Map of Text to List of Int from now: Int
+to still_counts second: Int at now: Int returns Bool
+    return second > now - seconds_of_try and second <= now
+
+to forget_old changing tries: SignInTries from now: Int
     late: Map of Text to List of Int = []
-    for place, seconds in tries
+    for place, seconds in tries.seconds
         some = late_ones seconds from now
         if count of some > 0, late[place] = give some
     # If nearly all of them are new, the first half goes anyway.
     too_many = count of late - most_tries // 2
-    tries = []
+    tries.seconds = []
     for place, seconds in late
         too_many = too_many - 1
-        if too_many < 0, tries[place] = copy of seconds
+        if too_many < 0, tries.seconds[place] = copy of seconds
+    newest = give tries.newest
+    tries.newest = []
+    for name, place in newest
+        if tries.seconds["{place} {name}"] is not nothing
+            tries.newest[name] = copy of place
 
 # After it was the right password.
-to forget_tries changing tries: Map of Text to List of Int with name: Text
-    done: List of Text = []
-    for place, seconds in tries
-        if ends place with " {name}", add copy of place to changing done
-    for both in done
-        gone = count of (tries[both] otherwise [])
-        tries[both] = nothing
-        place = copy of (parts of both by " ")[0]
-        all = copy of tries[place] otherwise continue
-        while count of all > 0 and gone > 0
-            ignored = remove at (count of all - 1) from changing all
-            gone = gone - 1
-        tries[place] = give all
+to forget_tries changing tries: SignInTries with attempt: Attempt
+    is_known = forget_name changing tries with attempt.name
+    if is_known
+        write_line "{attempt.second} {got_in} {attempt.name}" in changing tries
+
+# Forgets those from where the last one with this name came, because that was the one who got
+# in. Somebody who guesses from another place gets no new tries. Gives whether there was one.
+to forget_name changing tries: SignInTries with name: Text returns Bool
+    place = copy of tries.newest[name] otherwise return false
+    tries.newest[name] = nothing
+    both = "{place} {name}"
+    gone = count of (tries.seconds[both] otherwise [])
+    tries.seconds[both] = nothing
+    all = copy of tries.seconds[place] otherwise return true
+    while count of all > 0 and gone > 0
+        ignored = remove at (count of all - 1) from changing all
+        gone = gone - 1
+    tries.seconds[place] = give all
+    return true
+
+# The tries in a file, for the time after a restart. A line has the second, the place and the
+# name. If the file can't be read or written, the site works all the same.
+
+# In the place of a line, if this name got in.
+constant got_in = "-"
+
+# Takes what is in the file, and writes all that comes from now on into it.
+to keep_tries changing tries: SignInTries with path: Text
+    tries.path = copy of path
+    # Nobody else on this computer can read it.
+    file = open_file at path to 3
+    if file >= 0
+        ignored = allow file by 384 to -1
+        ignored = close_file file
+    else
+        read_tries changing tries
+    write_tries changing tries
+
+to read_tries changing tries: SignInTries
+    now = seconds_since_1970
+    lines = file_lines of tries.path otherwise return
+    while true
+        line = next_from changing lines
+        if line is nothing, break
+        words = parts of line by " "
+        if count of words is not 3, continue
+        second = Int from words[0] otherwise continue
+        if not (still_counts second at now), continue
+        if words[1] is got_in
+            ignored = forget_name changing tries with words[2]
+        else
+            add_try Attempt(place: copy of words[1], name: copy of words[2], second: second) to changing tries
+
+to write_line line: Text in changing tries: SignInTries
+    if tries.path is "", return
+    append "{line}\n" to tries.path otherwise return
+    tries.lines = tries.lines + 1
+    if tries.lines > tries.most_lines, write_tries changing tries
+
+to write_tries changing tries: SignInTries
+    lines: List of Text = []
+    for place, seconds in tries.seconds
+        if " " is not in place, continue
+        for second in seconds
+            add "{second} {place}\n" to changing lines
+    tries.lines = count of lines
+    # So that this isn't done again soon.
+    tries.most_lines = 2 * most_tries + 2 * count of lines
+    save (joined from lines with "") to tries.path otherwise return
 
 to proof of who: Text with until: Int by key: SiteKey returns Text
     return signature of (text_bytes of "signed in {who} {until}") with key.secret

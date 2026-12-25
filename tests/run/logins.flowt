@@ -39,6 +39,7 @@ for stored in [
     print password_fits "hen" to stored
 
 print too_long (repeated "p" by 4097)
+print too_long ""
 print password_fits (repeated "p" by 16000000) to good
 one = password_hash of "hen" otherwise fail
 two = password_hash of "hen" otherwise fail
@@ -78,7 +79,7 @@ print is_a_month
 
 # When that was, for signing somebody out everywhere.
 since = signed_in_since of (request_with value) with key otherwise fail "Nobody is signed in."
-print (seconds_from since to now) < 60
+print seconds_since_1970 - since < 60
 print (signed_in_since of (request_with "") with key) is nothing
 
 sign_out changing response
@@ -106,9 +107,10 @@ print tries_of "Ann" from "2001:db8::9" by 2 with key
 print tries_of "Bob" from "203.0.113.7" by 2 with key
 print tries_of "Ann" from "203.0.113.8" by 9 with key
 print tries_of "Ann" from "203.0.113.7" by 12 with other_key
-# The right password makes room again.
+# The right password makes room again, but not for somebody who guesses from another place.
 sign_in "ANN" in changing response with key
 print tries_of "Ann" from "203.0.113.7" by 12 with key
+print tries_of "Ann" from "203.0.113.8" by 12 with key
 many = 0
 for i in 1 to 150
     many = many + tries_of "name {i}" from "198.51.100.1" by 1 with key

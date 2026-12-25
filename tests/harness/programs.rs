@@ -355,6 +355,7 @@ fn every_spec_example_is_a_test() {
         "shared_counter.flowt",
         "hens_site.flowt",
         "eggs_email.flowt",
+        "beside_site.flowt",
     ] {
         let path = root().join("tests/network").join(program);
         tests.push(fs::read_to_string(path).unwrap());
@@ -371,6 +372,20 @@ fn every_spec_example_is_a_test() {
             example.lines().all(|line| lines.any(|other| other == line))
         });
         assert!(covered, "no test in tests/spec contains:\n{example}");
+    }
+}
+
+/// One program uses every part of the library.
+#[test]
+fn all_parts_are_used_together() {
+    let loader = fs::read_to_string(root().join("compiler/load.flowt")).unwrap();
+    let list = loader
+        .lines()
+        .find(|line| line.starts_with("constant part_names"))
+        .unwrap();
+    let program = fs::read_to_string(root().join("tests/run/all_parts_together.flowt")).unwrap();
+    for part in list.split('"').skip(1).step_by(2) {
+        assert!(program.contains(&format!("use {part}\n")), "{part}");
     }
 }
 

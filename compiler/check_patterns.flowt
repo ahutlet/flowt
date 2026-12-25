@@ -1,0 +1,58 @@
+# Checks a pattern that is written in the program, such as "<year: digits>-<month: digits>".
+# Without this, a small slip in one would only mean that nothing ever fits.
+
+use text
+use "checker.flowt"
+use "errors.flowt"
+use "source.flowt"
+use "tree.flowt"
+
+constant pattern_functions = ["all_like", "fields_like", "is_like"]
+
+# As in library/patterns.flowt.
+constant pattern_kinds = ["digits", "number", "letters", "word", "any"]
+
+# Reports a kind that doesn't exist, a name that is none, and the same name twice.
+public to check_pattern written: Expression into function: Text with world: World in changing checker: Checker
+    if function is not in pattern_functions or written.kind is not WrittenText
+        return
+    names: Set of Text = []
+    for piece in written.kind.pieces
+        if piece is not PieceLetters, continue
+        # What comes after each "<", up to the next ">".
+        for i, after in parts of piece.letters by "<"
+            end = place of ">" in after
+            if i is 0 or end is nothing, continue
+            inside = part of after from 0 to (end - 1)
+            wrong = slip_in inside with names
+            if wrong is not nothing
+                wrong.span = written.span
+                add_error give wrong in changing checker
+                return
+            halves = parts of inside by ":"
+            add (trimmed of halves[0]) to changing names
+
+# What is wrong between "<" and ">", if that looks as if it should be a name.
+to slip_in inside: Text with names: Set of Text returns Report or nothing
+    nowhere = Span(file: 0, start: 0, end: 0)
+    halves = parts of inside by ":"
+    name = trimmed of halves[0]
+    if count of halves > 2, return nothing
+    for letter in name
+        is_fine = is_letter letter or is_digit letter or letter is in ["_", "-", " "]
+        if not is_fine, return nothing
+    if count of halves is 2
+        kind = trimmed of halves[1]
+        for letter in kind
+            if not (is_letter letter or letter is "_"), return nothing
+        if kind is not in pattern_kinds
+            return Report(code: "E0277", span: nowhere, message: "\"{kind}\" isn't something that a pattern knows, so this would only fit a text with \"<{inside}>\" in it.", fix: "write one of these after the colon: digits, number, letters, word or any.")
+    # A "<" with a space after it is only that.
+    if starts name with " " or name is not halves[0] and count of halves is 1
+        return nothing
+    if " " is in name or "-" is in name
+        plain = replace "-" with "_" in (replace " " with "_" in name)
+        return Report(code: "E0277", span: nowhere, message: "A name in a pattern has only letters, digits and _, so this would only fit a text with \"<{inside}>\" in it.", fix: "write it like \"<{replace name with plain in inside}>\".")
+    if name is not "" and name is in names
+        return Report(code: "E0277", span: nowhere, message: "\"{name}\" is in this pattern twice, and only the last one would count.", fix: "give one of them another name, or none: \"<>\" or \"<: digits>\".")
+    return nothing

@@ -47,6 +47,14 @@ fn tests_that_are_wrong_show_both_values() {
     assert_eq!(output.status.code(), Some(1));
 }
 
+/// A test that ends the program hasn't come to its last line. Flowt's own tests aren't shown.
+#[test]
+fn a_test_that_ends_the_program_fails() {
+    let output = flowt("tests/testing", &["test", "ending.flowt"]);
+    compare("ending.out", &shown(&output));
+    assert_eq!(output.status.code(), Some(1));
+}
+
 /// Tests are no part of the program itself.
 #[test]
 fn a_program_runs_without_its_tests() {

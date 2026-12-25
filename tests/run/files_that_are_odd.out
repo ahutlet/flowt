@@ -1,0 +1,18 @@
+["a.txt", "gone"]
+["a", "b.txt"]
+["up"]
+["a.txt", "barn/a", "barn/b.txt"]
+FolderParts(files: ["a.txt", "barn/b.txt"], folders: ["barn"], links: ["barn/a", "barn/up", "gone"], left_out: [])
+true false true false
+["a.txt", "barn/b.txt"] ["barn", "closed"] ["This program isn't allowed to use odd/closed."]
+["This program isn't allowed to use odd/closed."]
+FolderParts(files: [], folders: [], links: [], left_out: ["There is no folder at odd."])
+one
+two
+
+three
+line 1 5000049999 99999 true
+hi 2
+﻿ 1
+[1, 2, 255, 0, 10]
+There is no folder at no.

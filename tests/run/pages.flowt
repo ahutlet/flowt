@@ -28,13 +28,23 @@ add Hen(name: "<script>", kind: "\" onclick=\"x", link: " JavaScript:alert(1)", 
 print page_from "pages/farm.html" with farm otherwise "wrong: {problem}"
 
 to tried template: Text
-    print "{template} -> {filled template with Example() otherwise "wrong: {problem}"}"
+    print "{template} -> {filled_page template with Example() otherwise "wrong: {problem}"}"
+
+thing Nothing
+    none: Map of Text to Text
+    hens: List of Text
 
 thing Example
     x: Text = "a\"'<b>&"
     bad: Text = "javascript:alert(1)"
     good: Text = "https://farm.ca/?a=1&b"
     n: Text = "3"
+    colour: Text = "RGB(1, 2, 3)"
+    evil: Text = "rgb(1) url(//x)"
+    picture: Text = "data:image/png;base64,iVBORw0KGgo="
+    drawing: Text = "data:image/svg+xml;base64,PHN2Zz4="
+    hens: List of Text = ["Bo", "</script>"]
+    ages: Map of Text to Int = ["Ann Lee": 41, "B<o": 3]
 
 # Where a value can stand, and what becomes of it.
 for template in [
@@ -59,7 +69,35 @@ for template in [
     "1 < 2 {{{{x}}}} <br/>{{{{x}}}}",
     "{{{{html x}}}}",
     "{{{{n with 1 decimals}}}}",
+    # In an address, a value can only be one part of it.
+    "<a href=\"/hen?name={{{{x}}}}&more=1\">",
+    "<a href=\"/hens/{{{{good}}}}/edit\">",
+    "<a href=\"{{{{good}}}}?back={{{{good}}}}\">",
+    "<a href=\"/hens{{{{if x}}}}?name={{{{end}}}}{{{{good}}}}\">",
+    "<img src=\"{{{{picture}}}}\"><img src=\"{{{{drawing}}}}\">",
+    "<b style=\"color: {{{{colour}}}}; width: {{{{evil}}}}\">",
+    "{{{{n with 7 decimals}}}}",
+    # Scripts, where a value is between the texts.
+    "<script>f('it\\'s', {{{{json x}}}}, \"'\", {{{{json x}}}})</script>",
+    "<script>// don't\nf({{{{json n}}}}) /* it's */ + {{{{json n}}}}</script>",
+    "<script>a = `it's ${{ {{{{json n}}}} }} and ${{ {{ b: '}}' }}[{{{{json n}}}}] }}`; f({{{{json n}}}})</script>",
+    "<script>a = b / 2 / c; d = /[/'\"]\\//.test('/'); f({{{{json n}}}})</script>",
+    "<script>if (a) return /'/; f({{{{json n}}}})</script>",
+    "<script>{{{{for i, h in hens}}}}{{{{if i}}}}, {{{{end}}}}{{{{json h}}}}{{{{end}}}}</script>",
     # What is refused.
+    "<script>const name = \"{{{{json x}}}}\";</script>",
+    "<script>const name = '{{{{json x}}}}';</script>",
+    "<script>const name = \"Hello {{{{json x}}}}\";</script>",
+    "<script>const name = `Hello {{{{json x}}}}`;</script>",
+    "<script>const name = `Hello ${{a}} {{{{json x}}}}`;</script>",
+    "<script>const name = `${{ `{{{{json x}}}}` }}`;</script>",
+    "<script>// {{{{json x}}}}</script>",
+    "<script>/* {{{{json x}}}} */</script>",
+    "<script>a = /{{{{json x}}}}/;</script>",
+    "<script>a = \"{{{{if x}}}}\"{{{{end}}}}; {{{{json x}}}}</script>",
+    "{{{{if x}}}}1{{{{else}}}}2{{{{else}}}}3{{{{end}}}}",
+    "{{{{if x}}}}\n{{{{if x}}}}\n{{{{end}}}}\n",
+    "{{{{for age in ages}}}}{{{{end}}}}",
     "<p title={{{{x}}}}>",
     "<p {{{{x}}}}>",
     "<{{{{x}}}}>",
@@ -98,6 +136,12 @@ for template in [
     "{{{{include \"pages/round.html\"}}}}",
 ]
     tried template
-print filled "{{{{for i, a in list}}}}{{{{if i}}}}, {{{{end}}}}{{{{for b in a}}}}{{{{i}}}}{{{{b}}}}{{{{end}}}}{{{{end}}}}" with ["list": [[1, 2], [], [3]]] otherwise problem
-print filled "{{{{list.1}}}} {{{{list.5}}}}" with ["list": [1, 2]] otherwise problem
+print filled_page "{{{{for i, a in list}}}}{{{{if i}}}}, {{{{end}}}}{{{{for b in a}}}}{{{{i}}}}{{{{b}}}}{{{{end}}}}{{{{end}}}}" with ["list": [[1, 2], [], [3]]] otherwise problem
+print filled_page "{{{{list.1}}}} {{{{list.5}}}}" with ["list": [1, 2]] otherwise problem
+print filled_page "{{{{ages.count}}}}: {{{{for name, age in ages}}}}{{{{name}}}} is {{{{age with 1 decimal}}}}, {{{{else}}}}nobody{{{{end}}}}" with Example() otherwise problem
+empty: Map of Text to Text = []
+print filled_page "{{{{for a, b in none}}}}{{{{a}}}}{{{{else}}}}nobody{{{{end}}}} {{{{none.count}}}} {{{{hens[1]}}}}" with Nothing(none: give empty, hens: ["Bo", "Zoë"]) otherwise problem
+print filled_page "<h1>{{x}}</h1>" with Example() otherwise problem
+print filled_page "<style>b {{ color: red }}</style>" with Example() otherwise problem
+print filled_page "{{{{a}}}}|{{{{if b}}}}yes{{{{else}}}}no{{{{end}}}}|{{{{for x in c}}}}x{{{{else}}}}none{{{{end}}}}" with ["a": "Bo"] otherwise problem
 print page_from "pages/none.html" with Example() otherwise problem

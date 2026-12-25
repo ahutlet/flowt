@@ -48,39 +48,85 @@ public to save_bytes data: List of UInt8 to path: Text returns nothing or fails
 
 # Adds to the end of a file, and makes it if there is none.
 public to append line: Text to path: Text returns nothing or fails
+    append_bytes (text_bytes of line) to path otherwise fail
+
+# The same for what isn't text. So a file can be larger than the memory.
+public to append_bytes data: List of UInt8 to path: Text returns nothing or fails
     check_path path otherwise fail
     file = open_file at path to adding
     if file < 0, fail refusal_of_new path by -file with "written"
-    error = write line to file
+    error = write_bytes data to file
     closed = close_file file
     if error is 0, error = closed
     if error is not 0, fail refusal_of_new path by error with "written"
 
 # The names are in order, and don't have the folder in them.
 public to files in folder: Text returns List of Text or fails
-    return names_in folder with false otherwise fail
+    return names_in folder with only_files otherwise fail
 
 # The same for the folders in a folder.
 public to folders in folder: Text returns List of Text or fails
-    return names_in folder with true otherwise fail
+    return names_in folder with only_folders otherwise fail
 
 # The names of all files in a folder and in the folders in it, such as "2026/hen.jpg". It
-# doesn't go through links to other folders.
+# has links to files but doesn't go through those to folders, and it fails if it can't read some
+# of it.
 public to all_files in folder: Text returns List of Text or fails
-    found: List of Text = []
+    found = everything in folder otherwise fail
+    if count of found.left_out > 0, fail copy of found.left_out[0]
+    for link in found.links
+        if is_file at "{folder}/{link}"
+            add copy of link to changing found.files
+    sort changing found.files
+    return found.files
+
+# What is in a folder and in the folders in it. All names are without the first folder, and in
+# order.
+public thing FolderParts
+    files: List of Text = []
+    folders: List of Text = []
+    # Links to other places, which are in none of the others.
+    links: List of Text = []
+    # Why something isn't in here, such as a folder that this program may not look into.
+    left_out: List of Text = []
+
+# The same with folders and links, also if some of it can't be read. It only fails if the folder
+# itself can't be.
+public to everything in folder: Text returns FolderParts or fails
+    found = FolderParts()
     waiting = [""]
     while count of waiting > 0
         inside = remove at (count of waiting - 1) from changing waiting
         place = "{folder}/{inside}"
-        if inside is "", place = copy of folder
-        files = names_in place with false otherwise fail
-        for name in files
-            add "{inside}{name}" to changing found
-        folders = names_in place with true otherwise fail
-        for name in folders
-            here = look at "{folder}/{inside}{name}" with false
-            if here.is_folder, add "{inside}{name}/" to changing waiting
-    sort changing found
+        before = "{inside}/"
+        if inside is ""
+            place = copy of folder
+            before = ""
+        names: List of Text = []
+        odd = 0
+        error = add_names of place with every_name to changing names by changing odd
+        if error is not 0 and inside is ""
+            fail refusal_of_folder place by error
+        if error is not 0
+            add (refusal_of_folder place by error) to changing found.left_out
+        if odd is 1
+            add "One name in {place} isn't UTF-8 text." to changing found.left_out
+        if odd > 1
+            add "{odd} names in {place} aren't UTF-8 text." to changing found.left_out
+        for name in names
+            path = "{before}{name}"
+            if name is "." or name is "..", continue
+            here = look at "{folder}/{path}" with false
+            if here.is_link
+                add give path to changing found.links
+            else if here.is_folder
+                add copy of path to changing waiting
+                add give path to changing found.folders
+            else if here.is_file
+                add give path to changing found.files
+    sort changing found.files
+    sort changing found.folders
+    sort changing found.links
     return found
 
 # Whether there is a file here. A pipe with a name is none, because reading it would
@@ -93,6 +139,11 @@ public to is_file at path: Text returns Bool
 public to is_folder at path: Text returns Bool
     found = look at path with true
     return found.is_folder
+
+# Whether this is a link to another place, and not the file or the folder itself.
+public to is_link at path: Text returns Bool
+    found = look at path with false
+    return found.is_link
 
 # In bytes.
 public to file_size of path: Text returns Int or fails
@@ -163,16 +214,40 @@ public to file_part of path: Text from start: Int by most: Int returns List of U
 # The lines of a file, one after the other, for one that is too large to read at once.
 public thing FileLines
     path: Text
+    file: OpenFile
     # Where the next part of it starts, and what was read and not given yet.
     place: Int = 0
     bytes: List of UInt8 = []
     used: Int = 0
+    is_over: Bool = false
     # Why it ended before the end of the file, or nothing in it.
     trouble: Text = ""
 
+# A file that stays open, also if somebody deletes it or puts another one in its place.
+public thing OpenFile
+    number: Int
+    copied by opened_twice
+    freed by let_go
+
+to opened_twice open: OpenFile returns OpenFile
+    return OpenFile(number: same_file open.number)
+
+to let_go changing open: OpenFile
+    if open.number >= 0, ignored = close_file open.number
+
 public to file_lines of path: Text returns FileLines or fails
-    found = look_for_file at path with "read" otherwise fail
-    return FileLines(path: copy of path)
+    found = look at path with true
+    check_path path otherwise fail
+    if found.is_folder, fail refusal of is_a_folder about path with "read"
+    file = open_file at path to reading
+    if file < 0, fail refusal of -file about path with "read"
+    lines = FileLines(path: copy of path, file: OpenFile(number: file))
+    read_more changing lines otherwise fail
+    # Some programs mark a file as UTF-8 with an invisible first letter.
+    if count of lines.bytes >= 3
+        if lines.bytes[0] is 239 and lines.bytes[1] is 187 and lines.bytes[2] is 191
+            lines.used = 3
+    return lines
 
 # The next line without its end, or nothing after the last one. What isn't text in it becomes
 # a question mark in a diamond.
@@ -189,10 +264,12 @@ public to next_from changing lines: FileLines returns Text or nothing
         seen = count of rest
         lines.used = 0
         lines.bytes = give rest
-        before = lines.place
-        read_more changing lines otherwise
-            lines.trouble = copy of problem
-        if lines.place > before, continue
+        before = count of lines.bytes
+        if not lines.is_over
+            read_more changing lines otherwise
+                lines.trouble = copy of problem
+                lines.is_over = true
+        if count of lines.bytes > before, continue
         if seen is 0, return nothing
         line = line_in lines from 0 to (seen - 1)
         lines.bytes = []
@@ -272,24 +349,25 @@ public to make_folder at path: Text returns nothing or fails
 # Parts
 
 to empty_folder path: Text returns nothing or fails
-    for only_folders in [false, true]
-        names = names_in path with only_folders otherwise fail
-        for name in names
-            inside = "{path}/{name}"
-            here = look at inside with false
-            error = 0
-            if here.is_folder
-                empty_folder inside otherwise fail
-                error = delete_empty inside
-            else
-                error = delete_at inside
-            if error is not 0, fail refusal of error about inside with "deleted"
+    names = names_in path with every_name otherwise fail
+    for name in names
+        inside = "{path}/{name}"
+        here = look at inside with false
+        error = 0
+        if here.is_folder
+            empty_folder inside otherwise fail
+            error = delete_empty inside
+        else
+            error = delete_at inside
+        if error is not 0, fail refusal of error about inside with "deleted"
 
 to read_more changing lines: FileLines returns nothing or fails
-    part = file_part of lines.path from lines.place by 262144 otherwise fail
-    lines.place = lines.place + count of part
-    for byte in part
-        add byte to changing lines.bytes
+    # A copy of this may have read something too. A pipe has no places, and only goes on.
+    ignored = go_to lines.place in lines.file.number
+    got = read_into changing lines.bytes from lines.file.number by 262144
+    if got < 0, fail refusal of -got about lines.path with "read"
+    lines.place = lines.place + got
+    if got is 0, lines.is_over = true
 
 to line_in lines: FileLines from first: Int to last: Int returns Text
     end = last
@@ -414,6 +492,11 @@ to refusal_of_new path: Text by error: Int with done: Text returns Text
         return "There is already a file at {path}."
     return refusal of error about path with done
 
+to refusal_of_folder folder: Text by error: Int returns Text
+    if error is not_there, return "There is no folder at {folder}."
+    if error is not_a_folder, return "{folder} is a file, not a folder."
+    return refusal of error about folder with "read"
+
 to check_path path: Text returns nothing or fails
     if path is "", fail "The path is empty."
     zero = letter from 0 otherwise ""
@@ -427,14 +510,18 @@ to look_for_file at path: Text with done: Text returns Found or fails
     if found.error is not 0, fail refusal of found.error about path with done
     return found
 
-to names_in folder: Text with only_folders: Bool returns List of Text or fails
+# Which names of a folder are wanted.
+constant only_files = 0
+constant only_folders = 1
+constant every_name = 2
+
+to names_in folder: Text with kind: Int returns List of Text or fails
     check_path folder otherwise fail
     names: List of Text = []
-    error = add_names of folder with only_folders to changing names
-    if error is not_there, fail "There is no folder at {folder}."
-    if error is not_a_folder, fail "{folder} is a file, not a folder."
-    if error < 0, fail "A name in {folder} isn't UTF-8 text."
-    if error is not 0, fail refusal of error about folder with "read"
+    odd = 0
+    error = add_names of folder with kind to changing names by changing odd
+    if error is not 0, fail refusal_of_folder folder by error
+    if odd > 0, fail "A name in {folder} isn't UTF-8 text."
     wanted: List of Text = []
     for name in names
         # Every folder has these two, for itself and for the one it is in.
@@ -456,6 +543,7 @@ thing Found
     changed: Int
     # Whether this program may change it, and nobody else calls it theirs.
     is_ours: Bool
+    is_link: Bool
 
 # Ways to open a file.
 constant reading = 0
@@ -473,6 +561,10 @@ to open_file at path: Text to way: Int returns Int
 
 to close_file file: Int returns Int
     foreign flowt_system_close
+
+# Another number for the same open file, or an error below zero.
+to same_file file: Int returns Int
+    foreign flowt_system_same
 
 # Adds up to so many bytes, and returns how many came. Zero is the end of the file, and
 # an error is below zero.
@@ -518,7 +610,8 @@ to without_faults data: List of UInt8 returns Text
 to real_path of path: Text returns Text or nothing
     foreign flowt_system_real_path
 
-to add_names of folder: Text with only_folders: Bool to changing names: List of Text returns Int
+# It counts those that aren't UTF-8 text, and leaves them out.
+to add_names of folder: Text with kind: Int to changing names: List of Text by changing odd: Int returns Int
     foreign flowt_system_names
 
 to words_of error: Int returns Text

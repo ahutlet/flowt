@@ -1,0 +1,13 @@
+// Math from Python and JavaScript.
+import math
+price = 2.567
+MAX_EGGS = 12
+ages = [30.0, 41.0]
+print(round(price, 1))
+print(Math.PI)
+print(math.radians(90.0))
+print(statistics.median(ages))
+print(statistics.pstdev(ages))
+print(clamp(price, 0.0, 1.0))
+print(gcd(MAX_EGGS, 18))
+if (isnan(price)) { console.error("no price") }

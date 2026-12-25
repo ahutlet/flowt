@@ -1,0 +1,10 @@
+E0119 tests/reject/ends_by_itself.flowt line 9
+        return 1
+        ^^^^^^^^
+This line can never run, because the "end_program" on line 8 always leaves first.
+Fix: remove it, or move it above line 8.
+E0119 tests/reject/ends_by_itself.flowt line 13
+    print "never"
+    ^^^^^^^^^^^^^
+This line can never run, because the "end_program" on line 12 always leaves first.
+Fix: remove it, or move it above line 12.

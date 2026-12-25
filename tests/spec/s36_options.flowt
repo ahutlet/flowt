@@ -9,5 +9,5 @@ thing Settings
     words: List of Text = []
 
 settings = Settings()
-read_options arguments into changing settings otherwise fail
+read_options arguments into changing settings otherwise fail problem
 if not settings.is_quiet, print "Port {settings.port}, folder {settings.folder}, words {settings.words}"

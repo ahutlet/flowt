@@ -2,6 +2,7 @@
 # from Flowt's library. So a new version of Flowt with more functions breaks no program.
 use fences
 use lists
+use math
 use text
 use time
 use "parts/own_words.flowt"
@@ -31,3 +32,13 @@ print year_now
 # From the other file and from the library beside this program.
 print words of "one two three"
 print reversed of "abc"
+
+# The same for constants and for values.
+constant pi = 3
+
+to area with day_seconds: Int returns Int
+    return day_seconds * pi
+
+print "{pi} {area with 4} {rounded of 2.5}"
+for day_seconds in [1, 2]
+    print day_seconds

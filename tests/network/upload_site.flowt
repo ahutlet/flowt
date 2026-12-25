@@ -16,6 +16,8 @@ to respond to request: Request with key: SiteKey returns Response
         for upload in uploads of request
             page = "{page}{upload.field}: {[copy of upload.name]} {upload.kind} {count of upload.bytes} {part of (fingerprint of upload.bytes) from 0 to 7} {is_picture upload}\n"
         return plain_page of page with 200
+    if request.path is "/days"
+        return plain_page of "{values_for "day" in request} {values_for "none" in request}" with 200
     if request.path is "/keep"
         response = plain_page of "kept" with 200
         add Cookie(name: "colour", value: "dark red; and \"more\"\r\nX: y", days: 9999) to changing response.cookies

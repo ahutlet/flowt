@@ -21,6 +21,7 @@ false
 false
 false
 A password can't have more than 4096 bytes.
+A password can't be empty.
 false
 $argon2id$v=19$m=19456,t=2,p=1 97 false
 true
@@ -49,6 +50,7 @@ A key for a site needs at least 32 letters that nobody can guess.
 2
 9
 10
+0
 10
 100
 10

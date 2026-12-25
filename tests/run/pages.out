@@ -1,7 +1,7 @@
 wrong: farm.html, line 13: hens is a list, and has no 0.
 <!doctype html>
 <title>Hens &amp; &lt;co&gt;</title>
-<nav><a href="/find?near=north &amp; west">north &amp; west</a></nav>
+<nav><a href="/find?near=north%20%26%20west">north &amp; west</a></nav>
 
 
 <h1>Hens &amp; &lt;co&gt;</h1>
@@ -30,11 +30,11 @@ wrong: farm.html, line 13: hens is a list, and has no 0.
 '  {{bad}}'> -> <a HREF
 =
 '  #'>
-<a href="/to?{{bad}}"> -> <a href="/to?javascript:alert(1)">
+<a href="/to?{{bad}}"> -> <a href="/to?javascript%3Aalert%281%29">
 <a {{if x}}title{{else}}href{{end}}="{{bad}}"> -> wrong: The template, line 1: {{bad}} can't stand here, because the name before it isn't always the same.
 <a href="{{if x}}/{{end}}{{bad}}"> -> <a href="/#">
 <a href="{{if x}}/{{else}}{{bad}}{{end}}"> -> <a href="/">
-<a href="{{for c in x}}{{end}}"> -> wrong: The template, line 1: "for" goes through a list, and x is a text.
+<a href="{{for c in x}}{{end}}"> -> wrong: The template, line 1: "for" goes through a list or a map, and x is a text.
 <img src="{{bad}}" alt="{{bad}}"> -> <img src="#" alt="javascript:alert(1)">
 <svg><a xlink:href="{{bad}}"> -> <svg><a xlink:href="#">
 <b style="color: {{x}}"> -> <b style="color: ab">
@@ -45,6 +45,37 @@ wrong: farm.html, line 13: hens is a list, and has no 0.
 1 < 2 {{x}} <br/>{{x}} -> 1 < 2 a&quot;&#39;&lt;b&gt;&amp; <br/>a&quot;&#39;&lt;b&gt;&amp;
 {{html x}} -> a"'<b>&
 {{n with 1 decimals}} -> 3.0
+<a href="/hen?name={{x}}&more=1"> -> <a href="/hen?name=a%22%27%3Cb%3E%26&more=1">
+<a href="/hens/{{good}}/edit"> -> <a href="/hens/https%3A//farm.ca/%3Fa%3D1%26b/edit">
+<a href="{{good}}?back={{good}}"> -> <a href="https://farm.ca/?a=1&amp;b?back=https%3A%2F%2Ffarm.ca%2F%3Fa%3D1%26b">
+<a href="/hens{{if x}}?name={{end}}{{good}}"> -> <a href="/hens?name=https%3A//farm.ca/%3Fa%3D1%26b">
+<img src="{{picture}}"><img src="{{drawing}}"> -> <img src="data:image/png;base64,iVBORw0KGgo="><img src="#">
+<b style="color: {{colour}}; width: {{evil}}"> -> <b style="color: rgb(1, 2, 3); width: rgb(1 urlx)">
+{{n with 7 decimals}} -> 3.0000000
+<script>f('it\'s', {{json x}}, "'", {{json x}})</script> -> <script>f('it\'s', "a\"'\u003cb\u003e\u0026", "'", "a\"'\u003cb\u003e\u0026")</script>
+<script>// don't
+f({{json n}}) /* it's */ + {{json n}}</script> -> <script>// don't
+f("3") /* it's */ + "3"</script>
+<script>a = `it's ${ {{json n}} } and ${ { b: '}' }[{{json n}}] }`; f({{json n}})</script> -> <script>a = `it's ${ "3" } and ${ { b: '}' }["3"] }`; f("3")</script>
+<script>a = b / 2 / c; d = /[/'"]\//.test('/'); f({{json n}})</script> -> <script>a = b / 2 / c; d = /[/'"]\//.test('/'); f("3")</script>
+<script>if (a) return /'/; f({{json n}})</script> -> <script>if (a) return /'/; f("3")</script>
+<script>{{for i, h in hens}}{{if i}}, {{end}}{{json h}}{{end}}</script> -> <script>"Bo", "\u003c/script\u003e"</script>
+<script>const name = "{{json x}}";</script> -> wrong: The template, line 1: {{json x}} can't stand in a text, a pattern or a remark of a script. It brings its own quotes: const it = {{json x}};
+<script>const name = '{{json x}}';</script> -> wrong: The template, line 1: {{json x}} can't stand in a text, a pattern or a remark of a script. It brings its own quotes: const it = {{json x}};
+<script>const name = "Hello {{json x}}";</script> -> wrong: The template, line 1: {{json x}} can't stand in a text, a pattern or a remark of a script. It brings its own quotes: const it = {{json x}};
+<script>const name = `Hello {{json x}}`;</script> -> wrong: The template, line 1: {{json x}} can't stand in a text, a pattern or a remark of a script. It brings its own quotes: const it = {{json x}};
+<script>const name = `Hello ${a} {{json x}}`;</script> -> wrong: The template, line 1: {{json x}} can't stand in a text, a pattern or a remark of a script. It brings its own quotes: const it = {{json x}};
+<script>const name = `${ `{{json x}}` }`;</script> -> wrong: The template, line 1: {{json x}} can't stand in a text, a pattern or a remark of a script. It brings its own quotes: const it = {{json x}};
+<script>// {{json x}}</script> -> wrong: The template, line 1: {{json x}} can't stand in a text, a pattern or a remark of a script. It brings its own quotes: const it = {{json x}};
+<script>/* {{json x}} */</script> -> wrong: The template, line 1: {{json x}} can't stand in a text, a pattern or a remark of a script. It brings its own quotes: const it = {{json x}};
+<script>a = /{{json x}}/;</script> -> wrong: The template, line 1: {{json x}} can't stand in a text, a pattern or a remark of a script. It brings its own quotes: const it = {{json x}};
+<script>a = "{{if x}}"{{end}}; {{json x}}</script> -> wrong: The template, line 1: This ends in another place of the HTML than it starts, such as in a tag. A tag has to be in one part as a whole.
+{{if x}}1{{else}}2{{else}}3{{end}} -> wrong: The template, line 1: There is an {{else}} before this one, and nothing can come after that but {{end}}.
+{{if x}}
+{{if x}}
+{{end}}
+ -> wrong: The template, line 1: This "for" or "if" has no {{end}}.
+{{for age in ages}}{{end}} -> wrong: The template, line 1: ages is a map, so "for" needs two names: {{for key, age in ages}}.
 <p title={{x}}> -> wrong: The template, line 1: {{x}} needs quotes around it here, like class="{{kind}}".
 <p {{x}}> -> wrong: The template, line 1: {{x}} needs quotes around it here, like class="{{kind}}".
 <{{x}}> -> wrong: The template, line 1: {{x}} needs quotes around it here, like class="{{kind}}".
@@ -64,8 +95,8 @@ wrong: farm.html, line 13: hens is a list, and has no 0.
 {{if x}}<script>{{else}}<b>{{end}}{{x}} -> wrong: The template, line 1: This ends in another place of the HTML than it starts, such as in a tag. A tag has to be in one part as a whole.
 <{{if x}}script{{else}}b{{end}}>{{x}} -> wrong: The template, line 1: This ends in another place of the HTML than it starts, such as in a tag. A tag has to be in one part as a whole.
 <a {{if x}}hr{{end}}ef="{{bad}}"> -> wrong: The template, line 1: {{bad}} can't stand here, because the name before it isn't always the same.
-{{for c in x}} -> wrong: The template: There is a "for" or an "if" without its {{end}}.
-{{for c in x}}{{end}} -> wrong: The template, line 1: "for" goes through a list, and x is a text.
+{{for c in x}} -> wrong: The template, line 1: This "for" or "if" has no {{end}}.
+{{for c in x}}{{end}} -> wrong: The template, line 1: "for" goes through a list or a map, and x is a text.
 {{for x}}{{end}} -> wrong: The template, line 1: "for" is written like {{for hen in hens}}.
 {{if x is}}{{end}} -> wrong: The template, line 1: "if" is written like {{if is_open}}, {{if not is_open}} or {{if kind is "cow"}}.
 {{if x is y}}{{end}} -> wrong: The template, line 1: What comes after "is" has to be a text in quotes, a number, true or false.
@@ -78,12 +109,17 @@ wrong: farm.html, line 13: hens is a list, and has no 0.
 {{x y}} -> wrong: The template, line 1: {{x y}} isn't clear. A value is written like {{hen.name}}.
 
 
-{{y}} -> wrong: The template, line 3: The page has no y. It has x, bad, good, n.
+{{y}} -> wrong: The template, line 3: The page has no y. It has x, bad, good, n, colour, evil, picture, drawing, hens, ages.
 {{x.y}} -> wrong: The template, line 1: x is a text, and has no y.
 {{x with 2 decimals}} -> wrong: The template, line 1: x is no number, so it has no decimals.
-{{x with 9 decimals}} -> wrong: The template, line 1: A number can have 0 to 4 decimals here.
+{{x with 9 decimals}} -> wrong: The template, line 1: x is no number, so it has no decimals.
 {{include "pages/none.html"}} -> wrong: The template, line 1: There is no file at ./pages/none.html.
 {{include "pages/round.html"}} -> wrong: round.html, line 2: The files include each other without an end.
 0102, , 23
 The template, line 1: list is a list, and has no 5.
+2: Ann Lee is 41.0, B&lt;o is 3.0, 
+nobody 0 Zoë
+The template has {x} where {{x}} is needed. In a text in Flowt, that is written "{{{{x}}}}".
+<style>b { color: red }</style>
+Bo|no|none
 There is no file at pages/none.html.

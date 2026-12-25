@@ -16,6 +16,7 @@ thing Settings
     mode: Mode = Quick
     tag: List of Text = []
     size: List of Int = [1]
+    prices: Map of Text to Int = []
     words: List of Text = []
 
 to tried line: Text
@@ -50,10 +51,17 @@ for line in [
     "--quiet=maybe",
     "--",
     "--=3",
+    "--no-quiet=true",
+    "--folder --quiet",
+    "--folder=--quiet",
+    "--mode careful",
+    "--mode=QUICK",
+    "--is-quiet",
+    "--prices 3",
 ]
     tried line
 
-print options_page of Settings()
+print options_text of Settings()
 
 thing Small
     name: Text = "hen"
@@ -66,3 +74,19 @@ read_options ["--age", "3"] into changing small otherwise
 read_options ["--name", "a \"b\" \\ {{c"] into changing small otherwise
     print problem
 print small.name
+
+choice Speed
+    VerySlow
+    NotSoFast
+
+thing Trip
+    speeds: List of Speed = []
+    first: Speed or nothing = nothing
+    level: UInt8 = 3
+
+trip = Trip()
+print options_text of trip
+read_options ["--speeds", "very-slow", "--speeds", "NotSoFast", "--first", "veryslow"] into changing trip otherwise fail
+print trip
+read_options ["--level", "300"] into changing trip otherwise
+    print problem

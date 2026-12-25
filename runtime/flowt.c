@@ -8,6 +8,7 @@
  * stops a program goes through flowt_stop.
  */
 
+#include <signal.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -410,6 +411,8 @@ static void find_code(void) {
 int main(int count, char **arguments) {
     flowt_argument_count = count;
     flowt_arguments_given = arguments;
+    /* A file that gets too large is a failure like a full disk, and not the end. */
+    signal(SIGXFSZ, SIG_IGN);
     find_code();
     if (count > 0) {
         leave_no_traces(arguments[0]);

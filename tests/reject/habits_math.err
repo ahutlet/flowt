@@ -1,0 +1,80 @@
+E0218 tests/reject/habits_math.flowt line 23
+    print round(x, 2)
+          ^^^^^
+There is no function called round.
+Fix: write "nearest 0.01 to x".
+E0110 tests/reject/habits_math.flowt line 24
+    print Math.abs(x)
+          ^^^^
+Flowt has no Math.
+Fix: write "use math" at the top and "absolute of x" here, or "distance from 0 to n" for whole numbers.
+E0110 tests/reject/habits_math.flowt line 25
+    print Math.PI
+          ^^^^
+Flowt has no Math.
+Fix: write "pi", with "use math" at the top.
+E0146 tests/reject/habits_math.flowt line 26
+    print rounded_down of n / 2
+          ^^^^^^^^^^^^^^^^^^^^^
+This rounds first, and only then does the math after it.
+Fix: write "rounded_down of (n / 2)", or "(rounded_down of n) / 2" if that is meant.
+E0121 tests/reject/habits_math.flowt line 27
+    print statistics.median(ages)
+                     ^^^^^^
+Functions aren't called with a dot. A dot only reads a field.
+Fix: write "median of ages".
+E0121 tests/reject/habits_math.flowt line 28
+    print math.radians(90.0)
+               ^^^^^^^
+Functions aren't called with a dot. A dot only reads a field.
+Fix: write "radians of 90.0".
+E0218 tests/reject/habits_math.flowt line 29
+    print clamp(x, 0.0, 1.0)
+          ^^^^^
+There is no function called clamp.
+Fix: write "limited x from 0.0 to 1.0".
+E0218 tests/reject/habits_math.flowt line 30
+    print gcd(12, 18)
+          ^^^
+There is no function called gcd.
+Fix: write "common_divisor of 12 with 18".
+E0218 tests/reject/habits_math.flowt line 31
+    if isnan(x), print "no"
+       ^^^^^
+There is no function called isnan.
+Fix: write "not (is_number x)".
+E0218 tests/reject/habits_math.flowt line 32
+    print log2 of x
+          ^^^^
+There is no function called log2.
+Fix: write "logarithm of x by 2.0" here.
+E0121 tests/reject/habits_math.flowt line 33
+    print x.floor()
+            ^^^^^
+Functions aren't called with a dot. A dot only reads a field.
+Fix: write "rounded_down of x".
+E0218 tests/reject/habits_math.flowt line 34
+    print abs(n)
+          ^^^
+There is no function called abs.
+Fix: write "absolute of x" here, or "distance from 0 to n" for whole numbers.
+E0111 tests/reject/habits_math.flowt line 35
+    print smallest of 3 with 5
+                        ^^^^
+smallest looks for one value in a list.
+Fix: put them in one, like "smallest of [3, 5]".
+E0110 tests/reject/habits_math.flowt line 37
+    y = NaN
+        ^^^
+NaN starts with a capital letter, which is for types.
+Fix: to ask whether x is an ordinary number, and not nan or infinity, write "use math" at the top and "is_number x" here.
+E0110 tests/reject/habits_math.flowt line 38
+    MAX_EGGS = 3
+    ^^^^^^^^
+MAX_EGGS starts with a capital letter, which is for types.
+Fix: write max_eggs.
+E0110 tests/reject/habits_math.flowt line 39
+    print MAX_EGGS
+          ^^^^^^^^
+MAX_EGGS starts with a capital letter, which is for types.
+Fix: write max_eggs.

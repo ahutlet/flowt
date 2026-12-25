@@ -1,0 +1,13 @@
+# A word of a function was forgotten, and it has only one value.
+use math
+use text
+
+to greet with name: Text returns Text
+    return "Hi {name}"
+
+size = 2.6
+print rounded of size
+print "{rounded of size} and {uppercase of "hen"}"
+print "{greet with "Sam"}"
+sizes = [rounded of 2.4, 3]
+print sizes

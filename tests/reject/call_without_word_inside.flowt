@@ -1,0 +1,22 @@
+# error: E0121 line 16
+# error: E0121 line 17
+# error: E0121 line 18
+# error: E0121 line 19
+# error: E0121 line 20
+# error: E0121 line 21
+# error: E0121 line 22
+# A forgotten word of a function that is there, between braces and in a list.
+use math
+use text
+
+to greet with name: Text returns Text
+    return "Hi {name}"
+
+size = 2.6
+print "{rounded size}"
+print "{count [1, 2]}"
+print "{uppercase "hen"}"
+print "{greet "Sam"}"
+print "{greet of "Sam"}"
+sizes = [rounded 2.6, 3]
+print "{power size 2.0}"

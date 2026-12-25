@@ -21,6 +21,10 @@ sqlite3_stmt *sqlite3_next_stmt(sqlite3 *file, sqlite3_stmt *query);
 const char *sqlite3_errmsg(sqlite3 *file);
 int sqlite3_get_autocommit(sqlite3 *file);
 int64_t sqlite3_last_insert_rowid(sqlite3 *file);
+int sqlite3_changes(sqlite3 *file);
+int sqlite3_stmt_readonly(sqlite3_stmt *query);
+int sqlite3_total_changes(sqlite3 *file);
+void sqlite3_set_last_insert_rowid(sqlite3 *file, int64_t row);
 int sqlite3_bind_parameter_count(sqlite3_stmt *query);
 const char *sqlite3_bind_parameter_name(sqlite3_stmt *query, int place);
 int sqlite3_bind_null(sqlite3_stmt *query, int place);
@@ -75,6 +79,15 @@ static pthread_mutex_t databases_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t database_is_free = PTHREAD_COND_INITIALIZER;
 static _Thread_local char this_thread;
 
+/* The last row that this thread added, and how many its last SQL changed, for each database. SQLite only knows the last one of
+ * all, which can be from another visitor. */
+static _Thread_local struct {
+    int64_t turn;
+    int64_t row;
+    int64_t changed;
+} last_rows[MOST_DATABASES];
+static _Thread_local bool has_last_rows;
+
 static bool in_answer(void) {
 #ifdef FLOWT_GUARDED
     return way_out != NULL;
@@ -102,7 +115,13 @@ static Database *take_database(const int64_t *given, Text *reason) {
         if (database->user == NULL || database->user == &this_thread) {
             database->user = &this_thread;
             database->uses++;
+            bool is_first = database->uses == 1;
             pthread_mutex_unlock(&databases_lock);
+            if (is_first) {
+                int at = (int)(number % MOST_DATABASES);
+                bool is_known = last_rows[at].turn == database->turn;
+                sqlite3_set_last_insert_rowid(database->file, is_known ? last_rows[at].row : 0);
+            }
             return database;
         }
         if (pthread_cond_timedwait(&database_is_free, &databases_lock, &limit) != 0) {
@@ -115,6 +134,10 @@ static Database *take_database(const int64_t *given, Text *reason) {
 }
 
 static void leave_database(Database *database) {
+    int at = (int)(database - databases);
+    last_rows[at].turn = database->turn;
+    last_rows[at].row = sqlite3_last_insert_rowid(database->file);
+    has_last_rows = true;
     pthread_mutex_lock(&databases_lock);
     database->uses--;
     if (database->uses == 0 && sqlite3_get_autocommit(database->file)) {
@@ -141,6 +164,10 @@ static void end_database(Database *database) {
 /* After an answer to a visitor: closes the databases that it opened, and takes
  * back the changes that it didn't finish. It may have stopped anywhere. */
 static void leave_all_databases(void) {
+    if (has_last_rows) {
+        memset(last_rows, 0, sizeof last_rows);
+        has_last_rows = false;
+    }
     pthread_mutex_lock(&databases_lock);
     for (int at = 0; at < MOST_DATABASES; at++) {
         Database *database = &databases[at];
@@ -225,6 +252,26 @@ void flowt_database_close(const int64_t *number) {
     pthread_mutex_lock(&databases_lock);
     end_database(database);
     pthread_mutex_unlock(&databases_lock);
+}
+
+/* How many rows the last statement changed. The number that SQLite has stays the same if a
+ * statement changes nothing, and only the sum of all shows that. */
+static int64_t new_changes(sqlite3 *file, int *sum) {
+    int before = *sum;
+    *sum = sqlite3_total_changes(file);
+    return *sum == before ? 0 : sqlite3_changes(file);
+}
+
+static void remember_changes(const Database *database, int64_t rows) {
+    last_rows[database - databases].changed = rows;
+}
+
+int64_t flowt_database_changed(const int64_t *number) {
+    if (*number < 0) {
+        return 0;
+    }
+    int at = (int)(*number % MOST_DATABASES);
+    return last_rows[at].turn == *number / MOST_DATABASES ? last_rows[at].changed : 0;
 }
 
 int64_t flowt_database_last(const int64_t *number) {
@@ -697,6 +744,8 @@ bool flowt_database_run(Text *reason, const Text *words, const int64_t *number) 
     const char *at = words->letters;
     const char *end = at + words->length;
     bool failed = false;
+    int sum = sqlite3_total_changes(database->file);
+    int64_t rows = 0;
     while (!failed && at < end) {
         sqlite3_stmt *query;
         const char *rest;
@@ -707,8 +756,10 @@ bool flowt_database_run(Text *reason, const Text *words, const int64_t *number) 
         }
         failed = failed || (query != NULL && run_to_end(database->file, query, reason));
         sqlite3_finalize(query);
+        rows += new_changes(database->file, &sum);
         at = rest;
     }
+    remember_changes(database, failed ? 0 : rows);
     leave_database(database);
     return failed;
 }
@@ -716,7 +767,8 @@ bool flowt_database_run(Text *reason, const Text *words, const int64_t *number) 
 /* One statement with values. With a list of things that is once for each of
  * them, and all of them count or none. */
 static bool run_with(sqlite3 *file, const char *value, const Description *is, const Text *words,
-                     Text *reason) {
+                     int64_t *rows, Text *reason) {
+    int sum = sqlite3_total_changes(file);
     sqlite3_stmt *query = NULL;
     bool failed = only_query(file, words, &query, reason);
     if (!failed && is->what == IS_LIST && has_names(is->item)) {
@@ -728,6 +780,7 @@ static bool run_with(sqlite3 *file, const char *value, const Description *is, co
             const char *item = (const char *)list->items + at * is->item->size;
             failed = put_values(query, item, is->item, reason) || run_to_end(file, query, reason);
             sqlite3_reset(query);
+            *rows += new_changes(file, &sum);
         }
         if (has_begun) {
             /* What was open before all this stays open. */
@@ -741,6 +794,7 @@ static bool run_with(sqlite3 *file, const char *value, const Description *is, co
         failed = put_values(query, value, is, reason) || run_to_end(file, query, reason);
     }
     sqlite3_finalize(query);
+    *rows = failed ? 0 : *rows + new_changes(file, &sum);
     return failed;
 }
 
@@ -751,7 +805,9 @@ bool flowt_database_run_with(Text *reason, const void *value, const Text *words,
     if (database == NULL) {
         return true;
     }
-    bool failed = run_with(database->file, (const char *)value, is, words, reason);
+    int64_t rows = 0;
+    bool failed = run_with(database->file, (const char *)value, is, words, &rows, reason);
+    remember_changes(database, rows);
     leave_database(database);
     return failed;
 }
@@ -773,9 +829,15 @@ static bool read_with(const int64_t *number, const Text *words, const void *valu
     if (!failed && sqlite3_column_count(query) == 0) {
         failed = refuse(reason, "", "This SQL", " gives no rows. run_sql is for that.");
     }
+    int sum = sqlite3_total_changes(database->file);
     failed = failed ||
              read_all_rows(database->file, query, (char *)result, becomes, reason);
+    /* "insert ... returning id" reads and changes. */
+    bool changes = query != NULL && !sqlite3_stmt_readonly(query);
     sqlite3_finalize(query);
+    if (changes) {
+        remember_changes(database, new_changes(database->file, &sum));
+    }
     leave_database(database);
     return failed;
 }

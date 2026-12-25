@@ -144,7 +144,7 @@ public to check_check_fails call: Expression about reason: Expression or nothing
     round: List of TypedLine = []
     said = [TypedLetters(letters: "This doesn't fail.")]
     if type is nothing_type
-        add TypedLine(kind: DoCall(call: give tried), span: call.span) to changing round
+        add TypedLine(kind: DoCall(call: give tried, ends: false), span: call.span) to changing round
     else
         given = kept_value give tried into changing round in changing checker
         said = [TypedLetters(letters: "This doesn't fail. It gives ")]

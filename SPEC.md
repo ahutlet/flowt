@@ -1,4 +1,4 @@
-# Flowt language spec, v0.33
+# Flowt language spec, v0.34
 
 Files end in `.flowt`.
 
@@ -469,7 +469,7 @@ Written in Flowt, in `compiler/`. Until 0.4.0 it was in Rust. The stages are lex
 - Emit textual LLVM IR and pass it to `clang`. Don't bind to the LLVM libraries yet.
 - Borrowed parameters should carry `readonly` and `changing` ones `noalias`, but only where the ownership checker guarantees it. A wrong attribute is a miscompile.
 - The library is written in Flowt, in files that come with the compiler. What needs the system, or would be slow in Flowt, is a function in C behind it, which knows how Flowt keeps its values.
-- The runtime is about 5,400 lines of C that come with the compiler, and are built by the same `clang` as the program. What is in C has a reason to be, which stands in `runtime/README.md`. Everything that stops a program goes through one function in it, which a system without an OS can replace.
+- The runtime is about 5,700 lines of C that come with the compiler, and are built by the same `clang` as the program. What is in C has a reason to be, which stands in `runtime/README.md`. Everything that stops a program goes through one function in it, which a system without an OS can replace.
 
 Commands:
 
@@ -485,7 +485,7 @@ Commands:
 | `flowt lsp` | a language server for editors: mistakes, fixes, formatting, the outline, and what a word means |
 | `flowt skills` | puts skills about Flowt where Claude Code, Codex, Cursor and other agents find them |
 
-**`flowt fix`** is for what an agent forgets and the compiler knows: a `use` line, parentheses around a call inside a call, `copy of` before a text, `give` for what isn't needed any more, a name with a capital letter, or `x += 1`. It also writes what other languages write differently, such as `def`, `len(names)` or `{"Ann": 41}`, if that can only be meant in one way. It tries each change, keeps it only if the error is gone and nothing worse comes of it, and formats the file. The words are then in the program like any others, so whoever reads it still sees them. It says which lines it changed, and shows the errors that are left.
+**`flowt fix`** is for what an agent forgets and the compiler knows: a `use` line, the "of" in `count of hens`, parentheses around a call inside a call, `copy of` before a text, `give` for what isn't needed any more, a name with a capital letter, or `x += 1`. It also writes what other languages write differently, such as `def`, `len(names)` or `{"Ann": 41}`, if that can only be meant in one way. It tries each change, keeps it only if the error is gone and nothing worse comes of it, and formats the file. The words are then in the program like any others, so whoever reads it still sees them. It says which lines it changed, and shows the errors that are left.
 
 It leaves an error alone if that can mean that the author is wrong about what the program does. In many languages `cow = cows[0]` is the same cow under another name, so a copy that nobody asked for would hide a mistake. Whether a function changes what it gets, and what happens when a call fails, are also for the author to know. So copies of things and lists, `changing` (except for `add` and `remove`) and `otherwise` are never written for them.
 
@@ -533,7 +533,7 @@ Not part of milestones 1 to 14. Don't build these early, but don't make choices 
 
 **The runtime in Flowt**
 
-What is under every program is still in C: about 5,400 lines, each with a reason in `runtime/README.md`. The goal is that Flowt can do everything that C is needed for, and then has its own runtime. A part moves when it gives the same answers as the one in C and is about as fast. In this order:
+What is under every program is still in C: about 5,700 lines, each with a reason in `runtime/README.md`. The goal is that Flowt can do everything that C is needed for, and then has its own runtime. A part moves when it gives the same answers as the one in C and is about as fast. In this order:
 
 1. **Bytes of a text without a copy.** Done: `text_bytes of word` looks at the text itself while nobody changes one of the two. **Single bits.** Done (section 27).
 2. **Text and numbers.** Done: cutting and finding text, whether bytes are text, and reading and showing numbers of every kind.
@@ -655,7 +655,7 @@ print "It has {count of (lines of report)} lines."
 - The parts for nearly every program are `files`, `input`, `lists` (sections 20 and 21), `math` (section 35), `random` (section 19), `text` and `time`. For more there are `json` (section 25), `database` (26), `network` (22), `codes`, `logins`, `programs` and `tables` (30 to 33), `shared` (34), `options` (36), `pages` (37), `email` (38) and `patterns` (39). They hold functions, and some also things. A file of one's own can be used too (section 21).
 - A `use` that nothing in the file needs does no harm. Writing the same one twice is an error.
 - Calling a library function without its `use` is an error that says which line to add.
-- If a function or a thing of your own has the name of one that a `use` brings in, yours is meant. So a new version of Flowt with more in its library never breaks a program.
+- If a function, a thing, a constant or a value of your own has the name of one that a `use` brings in, yours is meant. So a new version of Flowt with more in its library never breaks a program.
 
 **Text in the language itself.** Three things don't need a `use`, because every kind of program does them:
 
@@ -699,6 +699,7 @@ age = Int from "42" otherwise 0
 | `repeated "-" by 20` | the same text 20 times |
 | `left_aligned name in 10` | the text with spaces after it, up to 10 letters |
 | `right_aligned name in 10` | the text with spaces before it, up to 10 letters |
+| `text_bytes of word`, `text_from bytes` | a text as its bytes in UTF-8, a `List of UInt8`, and the way back, which fails if they aren't text |
 
 **`files`**
 
@@ -707,9 +708,9 @@ age = Int from "42" otherwise 0
 | `contents of path` | gives all the text in a file, or fails |
 | `save page to path` | makes a file with this text, or replaces what is in it in one step, or fails. Nobody ever sees half a file |
 | `file_bytes of path`, `save_bytes list to path` | the same for files that aren't text. A byte is a number from 0 to 255, and the list is a `List of UInt8` |
-| `append line to path` | adds this text to the end of a file, or fails |
+| `append line to path`, `append_bytes list to path` | adds this text, or these bytes, to the end of a file, or fails |
 | `files in folder`, `folders in folder` | gives the names in a folder, in order, or fails |
-| `is_file at path`, `is_folder at path` | says whether there is one |
+| `is_file at path`, `is_folder at path`, `is_link at path` | says whether there is one |
 | `file_size of path` | gives its size in bytes, or fails |
 | `changed_at path` | when somebody last wrote into it, as a `Time`, or fails |
 | `copy_file from path to path`, `move_file from path to path` | does that, or fails |
@@ -717,15 +718,17 @@ age = Int from "42" otherwise 0
 | `make_folder at path` | makes a folder and the ones it is in, or fails |
 | `delete_folder at path` | deletes a folder with everything in it, or fails. It refuses the home folder and one that the program works in |
 | `all_files in folder` | the names of all files in a folder and in the folders in it, such as `2026/hen.jpg`, or fails |
-| `temporary_folder` | makes a new folder for a while, which nobody else can look into, or fails |
+| `everything in folder` | the same with more about it: its `files`, `folders`, `links`, and what was `left_out` and why |
+| `temporary_folder` | makes a new folder that nobody else can look into, or fails. Delete it with `delete_folder` when it isn't needed any more |
 | `file_name of path`, `folder_of path`, `file_ending of path` | for `photos/hen.JPG`: `hen.JPG`, `photos` and `jpg` |
-| `file_lines of path` | for the lines of a file that is too large to read at once, or fails. `next_from changing lines` gives the next one, or nothing after the last |
+| `file_lines of path` | for the lines of a file that is too large to read at once, or fails. `next_from changing lines` gives the next one, or nothing after the last. It reads pipes too |
 | `file_part of path from 0 by 1000` | some bytes of a large file, or fails |
 | `program_folder` | gives the folder that the program itself is in, for files that belong to it |
 
 - A path is a text, such as `"notes.txt"` or `"photos/2026/hen.jpg"`.
 - Only `save` replaces what is in a file. `copy_file` and `move_file` fail if there is already something at the new place.
-- `contents` fails if what is in the file isn't UTF-8 text.
+- `contents` fails if what is in the file isn't UTF-8 text. `file_lines` puts a sign in the place of such letters. If a file can't be read to its end, its lines end there, and `lines.trouble` says why.
+- `all_files` fails if it can't look into one of the folders. `everything` goes on, and says what is missing. Pipes and devices are in neither, because reading one could wait for ever.
 - With `flowt run`, `program_folder` is the folder of the program's `.flowt` file. For a program made with `flowt build`, it is the folder where that is.
 
 **`input`**
@@ -737,7 +740,7 @@ age = Int from "42" otherwise 0
 | `arguments` | what was written after the program's name, as a list |
 | `setting "FARM_PASSWORD"` | an environment variable, or nothing. Passwords belong there, and never into the code |
 | `show_problem line` | nothing, but shows a line on stderr, apart from what is printed |
-| `end_program with 3` | nothing, and ends the program right there with this status. 0 says that all went well |
+| `end_program with 3` | nothing, and ends the program right there with this status. 0 says that all went well. It can stand under an `otherwise` like `fail` |
 
 - `nothing` means that the input is at its end, so `line = next_line otherwise break` goes through all of it.
 - What the program printed before goes out while it waits for a line, so a person or another program can answer it.
@@ -760,7 +763,7 @@ age = Int from "42" otherwise 0
 | `seconds_running` | how long the program has been running, for measuring |
 | `pause_seconds 0.5` | does nothing for that long |
 
-A `Time` has the fields `year`, `month`, `day`, `hour`, `minute` and `second`.
+A `Time` has the fields `year`, `month`, `day`, `hour`, `minute` and `second`. When clocks go back in autumn they show an hour twice, and in the second one `is_repeated` is true. `time_from "2026-11-01 01:30"` is the first one.
 
 ## 19. Choices and constants
 
@@ -1051,7 +1054,7 @@ print primes[0]                         # 2
 - What rounds print also comes out in their order, and each round has its own random numbers, which only depend on the seed. So a loop gives the same result as every time before, and apart from random numbers also the same as without `parallel`.
 - If rounds stop with an error, the first of them is the one that is shown, after everything that the rounds before it print.
 - `continue` ends a round. `break`, `return` and `fail` would leave the loop, so they are errors. If a round stops the program, all of it stops.
-- A parallel loop inside a round does its own rounds one after the other.
+- A parallel loop inside a round does its own rounds one after the other. Only `serve` has threads of its own there too.
 - There are at least 16 threads, and one for each core if there are more cores. So a loop also helps when its rounds wait for something slow, such as pages from the network. The environment variable `FLOWT_THREADS` can ask for another number.
 
 **`network`** is a part of the library for web pages, and for talking to other programs:
@@ -1075,7 +1078,7 @@ serve at "localhost:8080" by respond otherwise fail
 | `fetch_bytes from "https://..."` | the same for what isn't text, such as a picture. It gives a `List of UInt8` |
 | `send_request "POST" to address with headers with body` | sends a request of any kind. The answer comes as it is, also if the page has moved |
 | `answer_for WebRequest(address: ..., method: "PUT", bytes: ...)` | the same with everything that can be said about a request, also for what isn't text |
-| `form_body of fields` | a map the way a form sends it, such as `name=Bella&age=4`, for the body of a request |
+| `form_body of fields` | a map the way a form sends it, such as `name=Bella&age=4`, for the body of a request. That needs the header `"Content-Type": "application/x-www-form-urlencoded"` |
 | `web_page of html` | a `Response` with a web page. `use pages` makes one from a file (section 37) |
 | `json_page of value` | one with any value as JSON |
 | `plain_page of text with 404` | one with plain text and a status |
@@ -1083,7 +1086,8 @@ serve at "localhost:8080" by respond otherwise fail
 | `file_page of path in folder` | one with a file, such as a picture or a film. It never leaves the folder, whatever the visitor asks for. For a folder it is the `index.html` in it |
 | `escaped of text` | text that can go into a web page, whatever is in it |
 | `encoded of text` | text that can go into a web address, such as `red%20hens` |
-| `form of request` | the fields of a form that was sent |
+| `form of request` | the fields of a form that was sent, by their names |
+| `values_for "day" in request` | everything that was sent for one field, where several can be ticked. `form` has the last one |
 | `uploads of request` | the files that came with a form, each an `Upload` with `field`, `name`, `kind` and `bytes` |
 | `is_picture upload` | whether an upload really is a PNG, JPEG, GIF or WebP, with the right end of its name |
 | `cookies of request` | what the browser kept for this site, by name |
@@ -1093,8 +1097,9 @@ serve at "localhost:8080" by respond otherwise fail
 - `request.visitor` is the address that a request comes from, such as `203.0.113.7`. If a program nearby is in front of this one and says in `X-Forwarded-For` who asks, it is that address. Everybody in one house can have the same one.
 - `"localhost:8080"` is only for this computer. `"0.0.0.0:8080"` is for everyone who can reach it.
 - There is room for 512 visitors at once, or for fewer where the system doesn't let a program have so many connections. When it is full, whoever waits longest without a request makes room, first in the house that has the most places. So nobody can keep the others out by only sitting there.
-- **When the system tells the program to end,** such as after Ctrl+C or `docker stop`, nobody new comes in. Those who are being answered still get that, for up to 8 seconds. Then `serve` ends, and the program goes on with the line after it.
-- A slow visitor never holds up the others. A request can be up to 16 MB. If what it brings isn't text, `body` is empty and `bytes` has it.
+- **When the system tells the program to end,** such as after Ctrl+C or `docker stop`, nobody new comes in. Those who are being answered still get that, and then `serve` ends and the program goes on with the line after it. A visitor who stops in the middle of a request, or doesn't take the answer, is cut off after a few seconds. Only an answer that the program itself is still working on after 8 seconds ends all of it right there. What must not be lost belongs into a file or a database at once, and not after `serve`.
+- A slow visitor never holds up the others. A slow answer takes one of 16 places: so many are worked on at the same time, or as many as the environment variable `FLOWT_THREADS` says. What takes long, such as sending emails, goes beside the site (below).
+- A request can be up to 16 MB. Whoever sends more gets an answer that says so. If what it brings isn't text, `body` is empty and `bytes` has it.
 - For uploads, the form on the page needs `method="post" enctype="multipart/form-data"`. The visitor chooses the name and the kind of a file, so both can be a lie. The name never has a folder in it.
 - `add Cookie(name: "colour", value: "red", days: 365) to changing response.cookies` lets the browser keep something. With `days: 0` it is gone. Scripts can't read a cookie unless it says `scripts_can_read: true`, other sites can't send forms along with it, and if a program in front does `https://`, it never goes out without that.
 - Because `serve_with` gives its answers one after the other, nothing they change needs protection.
@@ -1103,6 +1108,31 @@ serve at "localhost:8080" by respond otherwise fail
 - Two things still end the site: C code that crashes, and an error in a function that C is calling.
 - What several answers of `serve` or `serve_sharing` change together goes into a database, or into a `Shared` value (section 34).
 - `serve` only does `http://`. A site that everyone can use needs a program in front of it that does `https://`.
+- **Other work beside a site** is a second round of a parallel loop:
+
+```flowt
+use network
+use shared
+use time
+
+to respond to request: Request with eggs: Shared of Int returns Response
+    return plain_page of "{now_in eggs} eggs so far" with 200
+
+to lay changing eggs: Int with more: Int
+    eggs = eggs + more
+
+eggs = shared_of 0
+is_open = shared_of true
+parallel for part in ["site", "hens"]
+    if part is "site"
+        serve_sharing eggs at "localhost:8080" by respond otherwise continue
+        set is_open to false
+    while part is "hens" and now_in is_open
+        change eggs with 1 by lay
+        pause_seconds 0.1
+print "There were {now_in eggs} eggs."
+```
+
 - To ask for `https://` addresses, a program uses libcurl, which nearly every system has. It is only needed once the program asks for one. Whoever can't prove that it is the right site is a failure, and there is no way to turn that off. For a certificate that the system doesn't know, the environment variable `FLOWT_CERTIFICATES` names a file with it.
 
 A connection to another program is for everything that isn't a website:
@@ -1191,7 +1221,7 @@ test "fewer than none"
 print price of 6 at 45 otherwise 0
 ```
 
-`flowt test eggs.flowt` does the tests in a file and in the files that it uses, and `flowt test` does all of them in this folder:
+`flowt test eggs.flowt` does the tests in a file and in the files that it uses, and `flowt test` does all of them in this folder. A test has only passed when its last line is done, so one that ends the program hasn't:
 
 ```
 eggs.flowt
@@ -1308,7 +1338,9 @@ for hen in hens
 | `run_sql_with values by words in farm` | the same for one statement, with values from outside |
 | `read_rows words in farm into changing hens` | reads what a `select` gives |
 | `read_rows_with values by words in farm into changing hens` | the same with values from outside |
-| `last_id in farm` | the number of the row that was added last |
+| `last_id in farm` | the number of the row that was added last. Each answer of a site, and each round of a parallel loop, gets its own |
+| `rows_changed in farm` | how many rows the last statement changed, added or deleted |
+| `all_or_nothing in farm with seat by take_seat` | does several changes in a function. If it fails, none of them counts |
 | `close_database farm` | closes it. At the end of a program that happens by itself |
 
 - **Values never go into the SQL itself**, because a name like `'); drop table hens; --` would then be a part of it. In the SQL stands `:name` for the field with that name, of a thing or a map, or `?` for the next value. A single value fills a single `?`, and the items of a list or the fields of a thing fill several, in their order.
@@ -1316,7 +1348,8 @@ for hen in hens
 - When reading, the columns go into the fields with the same names, also `eggs_per_day` and `eggsPerDay`. Columns that the thing doesn't have are left out. A list gets all rows. Anything else gets the first one, and it is a failure if there is none, unless it can be `nothing`. A value that isn't a thing or a map gets the first column.
 - Numbers, texts and `nothing` are what they are in SQL. A `Bool` is 0 or 1, a `List of UInt8` is a blob, and a shape of a choice without fields is its name. Everything else is a text with JSON (section 25).
 - Nothing is guessed, as with JSON: `[2].eggs is a text, and not a number.` If reading fails, the value is as it was before.
-- `run_sql "begin"` and `run_sql "commit"` make several changes one, and `run_sql "rollback"` takes them back. Meanwhile other threads that use the same `Database` wait.
+- `all_or_nothing` is for changes that belong together. The function gets the database and one more value, such as `to take_seat in farm: Database with seat: Seat returns nothing or fails`. Meanwhile other threads that use the same `Database` wait. In SQL that is `begin`, `commit` and `rollback`, and `run_sql` can do these too.
+- A number that is written as a text, such as `["least": "3"]`, stays a text. Where SQL calculates with it, `eggs * 2 > :least` is never true. A thing with an `Int` gives a number.
 - On a site, all answers can share one `Database`, for example with `serve_sharing`. What an answer began and didn't finish is taken back, also if it stopped with an error, and what it opened is closed.
 - Flowt brings SQLite along, and a program with a database has it inside, so it needs nothing from the computer. The first such program on a computer takes about 20 seconds longer to build. The result is kept in `~/.cache/flowt`, or in the folder that the environment variable `FLOWT_CACHE` names.
 
@@ -1518,15 +1551,16 @@ serve_sharing Site(key: give key, password: give password) at "localhost:8080" b
 | `may_sign_in name from request with key` | whether this visitor may try a password now. Each time counts as a try |
 | `sign_in name in changing response with key` | remembers for 30 days who this browser belongs to |
 | `signed_in_name of request with key` | who sent this, or `nothing` |
-| `signed_in_since of request with key` | since when, as a `Time`, or `nothing` |
+| `signed_in_since of request with key` | since when, in seconds since 1970, or `nothing` |
 | `sign_out changing response` | forgets it again |
 
 - **A site never stores a password.** It stores what `password_hash` gives, with Argon2id. Trying one password takes 19 MB of memory and about a twentieth of a second, and that is on purpose.
 - If there is nobody with that name, call `password_fits` with `""` as what is stored. It takes as long, so nobody finds out in that way who has a login.
 - Who is signed in stands in a cookie that only the key of the site can make. Nothing has to be stored for it. Whoever has the key can sign in as anybody, so it doesn't belong into git. With a new key, everybody has to sign in again.
-- Change things only for a `POST`. Other sites can lead a visitor to a page with a link, but can't send a form in their name.
-- **Nobody can try many passwords.** After 10 tries for one name, or 100 for all names, `may_sign_in` says no until the first ones are 15 minutes old. It counts for each address, so others can still sign in, and tries that end with `sign_in` don't count. The program forgets them when it ends. Somebody with very many addresses gets 10 tries with each.
-- **To sign somebody out everywhere,** such as after a new password, store for each person since when their logins count, and take one that is older for nobody: `seconds_at` of what `signed_in_since` gives says which it is.
+- Change things only for a `POST`. Other sites can lead a visitor to a page with a link. If one of them sends a form in their name, `signed_in_name` gives `nothing`: browsers say where a form comes from.
+- `sign_out` makes the browser forget the login. Somebody who copied the cookie before could still use it, so after a stolen login sign out everywhere (below).
+- **Nobody can try many passwords.** After 10 tries for one name, or 100 for all names, `may_sign_in` says no until the first ones are 15 minutes old. It counts for each address, so others can still sign in, and after `sign_in` the tries from there don't count any more. With `site_key at "site.key"` the tries stay in `site.key.tries`, so they still count after a restart. No name or address can be read in there. Somebody with very many addresses gets 10 tries with each.
+- **To sign somebody out everywhere,** such as after a new password, store `seconds_since_1970` for that person, and take a login that is older for nobody: `if (signed_in_since of request with key otherwise 0) < member.logins_count_since`.
 
 ## 32. Other programs
 
@@ -1600,11 +1634,13 @@ serve_sharing (shared_of none) at "localhost:8080" by respond otherwise fail
 | `shared_of value` | makes a `Shared` value, which starts with a copy of this one |
 | `change visits with path by add_visit` | changes it with a function, which gets it as `changing`, and one more value |
 | `changed visits with path by add_visit` | the same, and gives what the function returns |
+| `set visits to value` | puts something else in its place |
 | `now_in visits` | a copy of how it is now |
 
 - A copy of a `Shared` value is still the same one. So it can be in a thing that every answer gets, and it is freed with the last copy.
 - **Only one function at a time changes something shared,** and the others wait. So what it does can't get mixed up, and it should be quick: no waiting for the network in it.
-- If the function stops with an error, nothing has changed. What was changed before an answer stops stays.
+- If the function stops with an error, nothing has changed. What was changed before an answer stops stays. The function can't be one that fails. It can return a `Bool` or `nothing` to say that it changed nothing.
+- `print visits` is an error, because it would show how it is shared. `print now_in visits` shows what is in it.
 - For that, a change in an answer works on a copy, like `serve_with`. Something large belongs into a database.
 - A function that changes something shared can change another shared value, but not the same one again. That stops with an error.
 - It is gone when the program ends. What has to stay belongs into a database or a file.
@@ -1636,12 +1672,13 @@ print degrees of (angle to 1.0 by 1.0)  # 45.0
 | `arcsine of x`, `arccosine of x`, `arctangent of x` | the angle, in radians |
 | `angle to right by up` | the angle of the way to a point, all around |
 | `radians of 180.0`, `degrees of pi` | one from the other |
-| `median of list`, `spread of list` | the one in the middle, and the standard deviation, for a `List of Float` |
+| `median of list`, `standard_deviation of list` | the one in the middle, and how far the numbers usually are from their average, for a `List of Float`. It is for a whole group, as `STDEV.P` in a spreadsheet |
 | `is_number x` | `false` for `nan` and `infinity` |
 
 - `pi` is a constant.
-- **Every one of these comes out the same on every computer.** They are written in Flowt, and at most one step in the last digit away from the exact result, or two for `angle`.
-- None of them stops the program. A number that doesn't fit in an `Int` becomes the largest or the lowest one when it is rounded, and what has no result is `nan`.
+- **Every one of these comes out the same on every computer.** They are written in Flowt, and at most one step in the last digit away from the exact result, two for `angle`, and three for `logarithm` and `standard_deviation`.
+- None of them stops the program. What doesn't fit in an `Int` becomes the largest or the lowest one, and what has no result is `nan`, such as the median of an empty list. `rounded of` something that is `nan` is 0.
+- **Math after rounding needs ( ).** `rounded of price * 100` would round the price alone, and nobody would see it, so it is an error. Write `rounded of (price * 100)`, or `(rounded of price) * 100`.
 - `nearest` takes a price as it is written: 1.005 is a little less than that in every computer, and still becomes 1.01.
 
 ## 36. Options
@@ -1657,18 +1694,18 @@ thing Settings
     words: List of Text = []
 
 settings = Settings()
-read_options arguments into changing settings otherwise fail
+read_options arguments into changing settings otherwise fail problem
 if not settings.is_quiet, print "Port {settings.port}, folder {settings.folder}, words {settings.words}"
 ```
 
 With `flowt run tool.flowt --port 9000 hens.txt`, the port is 9000 and the words are `["hens.txt"]`.
 
 - **Each field is an option with its name:** `port` is `--port`, `output_file` is `--output-file`, and `is_quiet` is `--quiet`. The first value of a field is what counts without the option.
-- The type of the field says what fits. `--port hen` fails with `--port needs a number, and "hen" isn't one.` A `Bool` needs no value, and `--no-quiet` turns it off. A list gets a value each time.
+- The type of the field says what fits. `--port hen` fails with `--port needs a number, and "hen" isn't one.` A `Bool` needs no value, and `--no-quiet` turns it off. A list gets a value each time. A choice such as `VeryFast` is written `very-fast`.
 - `--port 9000` and `--port=9000` are the same. After `--`, nothing is an option any more.
-- What comes without an option goes into a field called `words`. If there is none, that is a failure.
-- If it fails, nothing has changed. The reason names the options that there are.
-- `options_page of Settings()` gives a text with a line for each option, for a program that wants to answer `--help`.
+- What comes without an option goes into the field with the name `words`, a `List of Text`. Without such a field it is a failure.
+- If it fails, nothing has changed. The reason names the options that there are, and `otherwise fail problem` shows only that sentence to whoever started the program.
+- `options_text of Settings()` gives a text with a line for each option, for a program that wants to answer `--help`.
 
 ## 37. Pages
 
@@ -1708,16 +1745,16 @@ serve_sharing farm at "localhost:8080" by respond otherwise fail
 | In the file | Does |
 |---|---|
 | `{{hen.name}}` | shows a value. `{{price with 2 decimals}}` works as in Flowt |
-| `{{for hen in hens}}` ... `{{else}}` ... `{{end}}` | repeats a part for each item, or shows the other one if there is none. `{{for i, hen in hens}}` counts from 0, and `{{hens.count}}` is how many there are |
+| `{{for hen in hens}}` ... `{{else}}` ... `{{end}}` | repeats a part for each item, or shows the other one if there is none. `{{for i, hen in hens}}` counts from 0, `{{for name, age in ages}}` goes through a map, and `{{hens.count}}` is how many there are |
 | `{{if is_open}}` ... `{{else if name is "Bella"}}` ... `{{else}}` ... `{{end}}` | chooses a part. `not` and `is not` work too. `false`, 0, nothing, and an empty text or list count as no |
 | `{{include "menu.html"}}` | puts another file there. Its path starts from the folder of this file |
-| `{{json hens}}` | the value as JSON, for a script or for `data-hens="{{json hens}}"` |
+| `{{json hens}}` | the value as JSON, for a script or for `data-hens="{{json hens}}"`. It brings its own quotes: `const name = {{json name}};` |
 | `{{html note}}` | HTML that the program made itself. Nothing from a visitor belongs here |
 | `{{# a remark}}` | nothing |
 
-- `page_from path with value` takes any thing or map, and `filled template with value` has the template in a text. Both fail with the file, the line and the reason: `hens.html, line 3: hen has no nmae. It has name, kind, eggs.`
-- **What a value says can't change the page.** Marks such as `<` become text. An address such as `javascript:...` becomes `#`, and in a style only colours and sizes are left.
-- Where that wouldn't be enough, it is an error that says what to write: a value in a tag without quotes, in `onclick`, or in a script without `json`.
+- `page_from path with value` takes any thing or map, and `filled_page template with value` has the template in a text, where each `{{` is written `{{{{`. In a map, a name that isn't there is nothing. Both fail with the file, the line and the reason: `hens.html, line 3: hen has no nmae. It has name, kind, eggs.`
+- **What a value says can't change the page.** Marks such as `<` become text. An address such as `javascript:...` becomes `#`, and in a style only colours and sizes are left. Further on in an address, as in `href="/hens?name={{name}}"`, a value is written so that it stays one part of it.
+- Where that wouldn't be enough, it is an error that says what to write: a value in a tag without quotes, in `onclick`, in a script without `json`, or in a text of a script.
 - The file is read each time, so a change shows with the next visit.
 
 ## 38. Emails
@@ -1738,12 +1775,12 @@ send_email email by server otherwise fail
 ```
 
 - The host, the name and the password are those that an email program asks for too. They come from whoever keeps the emails, and nothing on this computer has to be set up.
-- An `Email` can also have `html`, the address for `answers`, `hidden` receivers that the others don't see, and `files`: a list of `Attachment(name: ..., kind: "application/pdf", bytes: ...)`.
-- It fails if the server doesn't answer, doesn't take the name and the password, or doesn't know a receiver. If all went well, the server has the email. Whether it arrives, it can't know yet.
-- **An email only goes out over a safe connection,** and only to a server that can prove who it is. For a server on this computer, such as one for trying things, neither is needed.
+- An `Email` can also have `html`, the address where `answers_to` it go, `hidden` receivers that the others don't see, and `files`: a list of `Attachment(name: ..., kind: "application/pdf", bytes: ...)`.
+- It fails if the server doesn't answer, doesn't take the name and the password, or doesn't know a receiver, and says what the server said. Then nobody got the email. If all went well, the server has the email. Whether it arrives, it can't know yet.
+- **An email only goes out over a safe connection,** and only to a server that can prove who it is. A server with 465 at its end is safe from the first word on, and one with another number from the second one. Only for `localhost`, `127.0.0.1` and `[::1]`, such as a server for trying things, neither is needed.
 - What a visitor typed can go into every field: a line break in a subject or an address doesn't add another receiver.
-- `email_page email` is the text that goes over the network, for a program that sends it in another way.
-- Like `https://`, this uses libcurl. One email takes about a second, so a site that sends many needs something in between, such as a table of emails that another program goes through.
+- `email_text of email` is the text that goes over the network, for a program that sends it in another way.
+- Like `https://`, this uses libcurl. One email takes about a second, and longer if the server is slow. So a site puts its emails into a table of the database, and sends them beside the site (section 22).
 
 ## 39. Patterns
 
@@ -1759,25 +1796,27 @@ print found["path"] otherwise ""        # /hens
 for mail in all_like "<user: word>@<site>.<end: letters>" in "Write to zoe@farm.ca or bo@barn.org."
     print mail["user"] otherwise ""     # zoe, then bo
 
-if is_like "hen-<: digits>.jpg" with "hen-007.jpg", print "A picture of a hen."
+if is_like "hen-<: digits>.jpg" in "hen-007.jpg", print "A picture of a hen."
 ```
 
 | Function | Gives |
 |---|---|
 | `fields_like pattern in line` | what stands at the names, as a map, if the whole text looks like the pattern. Otherwise `nothing` |
-| `is_like pattern with line` | whether it does |
-| `all_like pattern in page` | the same map for each place in a text that looks like it, one after the other. It never goes over the end of a line |
+| `is_like pattern in line` | whether it does |
+| `all_like pattern in page` | the same map for each place in a text that looks like it, one after the other. It never goes over the end of a line. A `<name>` at the end of the pattern goes on to the next space, and `<rest: any>` to the end of the line |
 
 | In a pattern | Stands for |
 |---|---|
 | `<name>` | one letter or more of any kind, but as few as it can |
 | `<age: digits>`, `<name: letters>` | digits from 0 to 9, or letters of any alphabet, as many as there are |
+| `<price: number>` | a number such as `12`, `-5` or `2.50` |
 | `<name: word>` | letters, digits and `_` |
 | `<rest: any>` | anything, also nothing |
 | `<>`, `<: digits>` | the same without a name, so it isn't in the map |
 | a space | one or more spaces and tabs |
 | everything else | itself |
 
+- A name has letters, digits and `_`, and is there only once. If a pattern is written in the program, a slip such as `<age: digit>` or `<first name>` is an error when it is built. In any other pattern, a `<` that starts no name is only that sign.
 - Every value is a text. `Int from (found["age"] otherwise "")` makes a number of it.
 - Capital and small letters are different. `lowercase of line` first makes them the same.
 - A pattern never takes long, whatever the text is. So it can also look at what strangers send.

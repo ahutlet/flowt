@@ -1,0 +1,25 @@
+E0121 tests/reject/habits_programs_more.flowt line 9
+    console.error("no")
+            ^^^^^
+Functions aren't called with a dot. A dot only reads a field.
+Fix: write "show_problem "no"".
+E0121 tests/reject/habits_programs_more.flowt line 10
+    print os.getenv("HOME") otherwise ""
+             ^^^^^^
+Functions aren't called with a dot. A dot only reads a field.
+Fix: write "setting "HOME"".
+E0121 tests/reject/habits_programs_more.flowt line 11
+    process.exit()
+            ^^^^
+Functions aren't called with a dot. A dot only reads a field.
+Fix: write "end_program with 0".
+E0218 tests/reject/habits_programs_more.flowt line 12
+    exit(1)
+    ^^^^
+There is no function called exit.
+Fix: write "use input" at the top and "end_program with 1" here.
+E0218 tests/reject/habits_programs_more.flowt line 13
+    eprintln("no")
+    ^^^^^^^^
+There is no function called eprintln.
+Fix: write "use input" at the top and "show_problem" here.

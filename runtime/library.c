@@ -139,6 +139,7 @@ typedef struct {
     int64_t group;
     int64_t changed;
     bool is_ours;
+    bool is_link;
 } Found;
 
 /* What is at a path. If that is a link, this is about the place that it leads to, or
@@ -160,6 +161,7 @@ void flowt_system_look(Found *result, const Text *path, bool follow) {
         /* Nobody else owns it, it has no second name, and this program may change it. */
         result->is_ours =
             about.st_uid == geteuid() && about.st_nlink == 1 && access(name, W_OK) == 0;
+        result->is_link = S_ISLNK(about.st_mode);
     }
 }
 
@@ -183,6 +185,11 @@ int64_t flowt_system_open(const Text *path, int64_t way) {
         file = open(name, ways_to_open[way] | O_CLOEXEC, 0666);
     } while (file < 0 && errno == EINTR);
     return file < 0 ? -errno : file;
+}
+
+int64_t flowt_system_same(int64_t file) {
+    int same = fcntl((int)file, F_DUPFD_CLOEXEC, 0);
+    return same < 0 ? -errno : same;
 }
 
 int64_t flowt_system_close(int64_t file) {
@@ -293,9 +300,12 @@ void flowt_system_real_path(MaybeText *result, const Text *path) {
     free(real);
 }
 
-/* Adds the names of the files in a folder, or of the folders. A link that leads nowhere
- * counts as a file. A name that isn't text is an error below zero. */
-int64_t flowt_system_names(const Text *path, bool folders, List *names) {
+/* As in library/files.flowt. */
+enum { ONLY_FILES, ONLY_FOLDERS, EVERY_NAME };
+
+/* Adds the names of the files in a folder, of the folders, or all of them, and counts those
+ * that aren't text. */
+int64_t flowt_system_names(const Text *path, int64_t kind, List *names, int64_t *odd) {
     char name[PATH_MAX + 1];
     int64_t error = system_path(name, path);
     DIR *folder = error == 0 ? opendir(name) : NULL;
@@ -303,21 +313,25 @@ int64_t flowt_system_names(const Text *path, bool folders, List *names) {
         return error != 0 ? error : errno;
     }
     struct dirent *entry;
-    while (error == 0 && (errno = 0, entry = readdir(folder)) != NULL) {
-        struct stat about;
-        bool is_folder =
-            fstatat(dirfd(folder), entry->d_name, &about, 0) == 0 && S_ISDIR(about.st_mode);
-        int64_t length = (int64_t)strlen(entry->d_name);
-        if (is_folder != folders) {
+    while ((errno = 0, entry = readdir(folder)) != NULL) {
+        /* A link that leads nowhere counts as a file. */
+        struct stat about = {.st_mode = S_IFREG};
+        if (kind != EVERY_NAME && fstatat(dirfd(folder), entry->d_name, &about, 0) != 0) {
+            about.st_mode = S_IFREG;
+        }
+        /* Reading a pipe or a device could wait for ever, so those are no files. */
+        if ((kind == ONLY_FOLDERS && !S_ISDIR(about.st_mode)) ||
+            (kind == ONLY_FILES && !S_ISREG(about.st_mode))) {
             continue;
         }
+        int64_t length = (int64_t)strlen(entry->d_name);
         if (is_text(entry->d_name, length)) {
             add_to_list(names, entry->d_name, length);
         } else {
-            error = -1;
+            ++*odd;
         }
     }
-    error = error == 0 ? errno : error;
+    error = errno;
     closedir(folder);
     return error;
 }
@@ -402,10 +416,17 @@ void flowt_show_problem(const Text *line) {
     funlockfile(stderr);
 }
 
+/* As in compiler/testing.flowt. */
+enum { ENDED_IN_TEST = 250 };
+
 /* Ends the program here. Others see the status: 0 says that all went well. */
 void flowt_end_program(int64_t status) {
-    fflush(stdout);
-    exit(status >= 0 && status <= 255 ? (int)status : 1);
+    if (fflush(stdout) != 0) {
+        flowt_stop(flowt_output_message, flowt_output_message_length);
+    }
+    int said = status >= 0 && status <= 255 ? (int)status : 1;
+    /* A test that ends the program hasn't come to its last line. */
+    exit(said == 0 && getenv("FLOWT_TEST_NUMBER") != NULL ? ENDED_IN_TEST : said);
 }
 
 /* Whether "flowt test" started this program for the test with this number. It
@@ -632,8 +653,14 @@ int64_t flowt_system_program(const Text *name, const List *words, const Text *in
         }
         posix_spawnattr_t settings;
         posix_spawnattr_init(&settings);
+        /* What this program doesn't listen to is only its own business. */
+        sigset_t usual;
+        sigemptyset(&usual);
+        sigaddset(&usual, SIGXFSZ);
+        posix_spawnattr_setsigdefault(&settings, &usual);
+        posix_spawnattr_setflags(&settings, POSIX_SPAWN_SETSIGDEF);
 #ifdef __APPLE__
-        posix_spawnattr_setflags(&settings, POSIX_SPAWN_CLOEXEC_DEFAULT);
+        posix_spawnattr_setflags(&settings, POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF);
 #endif
         if (error == 0) {
             error = posix_spawnp(&program, strings[0], &steps, &settings, strings, environ);

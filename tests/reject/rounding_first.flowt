@@ -1,0 +1,19 @@
+# error: E0146 line 10
+# error: E0146 line 11
+# error: E0146 line 12
+# error: E0146 line 13
+# Math after a call that rounds, where nobody sees which comes first.
+use math
+
+price = 2.47
+eggs = 30.0
+print rounded of price * 100.0
+print nearest 0.05 to price * 1.13
+print rounded_up of eggs / 12.0
+print 2.0 * nearest 0.05 to price / 3.0
+# These say it, or it makes no difference.
+print (rounded of price) * 100
+print rounded of (price * 100.0)
+print rounded of (price * 100.0) * 2
+print rounded of price + 1
+print 100 * rounded of price

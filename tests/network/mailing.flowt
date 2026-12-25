@@ -17,13 +17,19 @@ email = Email(
     hidden: ["secret@example.com"],
 )
 tried email by server
-email.receivers = ["no@example.com"]
+email.receivers = ["henry@example.com", "no@example.com", "bo@example.com"]
 tried email by server
 email.receivers = ["henry@example.com"]
 tried email by MailServer(host: copy of arguments[0], name: "farm", password: "wrong")
 
+email.body = "Buy corn!"
+tried email by server
+email.body = "Hi"
+email.receivers = ["Bo <3 <bo@example.com>"]
+tried email by server
+
 # None of these gets as far as the server.
-for address in ["henry", "a@b@c", "a b@c", "a@c\nRCPT TO:<x@y>", "<a@c", "", "zoë@farm.ca", "a@c>, <b@c"]
+for address in ["henry", "a@b@c", "a b@c", "a@c\nRCPT TO:<x@y>", "<a@c", "", "zoë@farm.ca", "a@c>, b@c", "Bo <b@c> x"]
     email.receivers = [copy of address]
     tried email by server
 email.receivers = []

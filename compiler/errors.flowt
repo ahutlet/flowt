@@ -39,8 +39,15 @@ public to capital of words: Text returns Text
     if words is "", return ""
     return "{uppercase of (part of words from 0 to 0)}{rest of words from 1}"
 
+# What to write in place of "nan", which other languages have a name for.
+public constant about_no_number = "to ask whether x is an ordinary number, and not nan or infinity, write \"use math\" at the top and \"is_number x\" here."
+
+# The same words with a small letter first. MAX_EGGS, as other languages write a constant,
+# is max_eggs.
 public to small of words: Text returns Text
     if words is "", return ""
+    if length of words > 1 and words is uppercase of words
+        return lowercase of words
     return "{lowercase of (part of words from 0 to 0)}{rest of words from 1}"
 
 constant hex_digits = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f"]

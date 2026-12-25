@@ -24,10 +24,32 @@ true
 false
 [["user": "zoe", "site": "farm", "end": "ca"], ["user": "bo", "site": "barn", "end": "org"], ["user": "ann", "site": "field", "end": "net"]]
 [["n": "1"], ["n": "22"], ["n": "3"]]
+[["user": "zoe", "site": "farm.ca"], ["user": "bo", "site": "barn.org"], ["user": "ann", "site": "🐔.é"]]
+[["name": "Bella"], ["name": "Bo"]]
+[["rest": " Bella "], ["rest": ""]]
+[["x": "a"], ["x": "bc"]]
+[["x": "a b"], ["x": "c"]]
+[]
+<price: number> | 2.50: ["price": "2.50"]
+<x: number> to <y: number> | -5 to 12: ["x": "-5", "y": "12"]
+<x: number> | 2.: no
+<x: number> | .5: no
+<x: number> | --5: no
+<x: number> | [5: no
+<x: number>.<y: number> | 1.2.3: ["x": "1.2", "y": "3"]
+<x: number><y> | -12.5: ["x": "-12", "y": ".5"]
+<a>-<n: number> | a--5: ["a": "a", "n": "-5"]
+[["n": "1.5"], ["n": "-2"], ["n": "3"], ["n": "4.25"], ["n": "6"]]
+<größe: number> <Straße: letters>é | 7 Éléé: ["größe": "7", "Straße": "Élé"]
+<a>é | éé: ["a": "é"]
 false
 20000
 false
 0
 0
+0
+false
+false
+false
 0
 true

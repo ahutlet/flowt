@@ -66,9 +66,9 @@ Finding things in a text by how it looks. [Patterns](/learn/patterns) shows how.
 
 | Call | Gives | |
 |---|---|---|
-| `fields_like pattern in line` | Map of Text to Text or nothing | What stands at the names of a pattern if the whole text looks like it, or nothing. For "2026-12-24" and "&lt;year>-&lt;month>-&lt;day>" that is ["year": "2026", "month": "12", "day": "24"].  A name takes as few letters as it can, and at least one. After a colon it can say more: &lt;age: digits>, &lt;word: letters>, &lt;word: word> for letters, digits and "_", &lt;rest: any> for anything, also nothing. &lt;> takes some letters without giving them, and a space in the pattern stands for one or more spaces and tabs. A "&lt;" that starts no such name is only that. |
-| `is_like pattern with line` | Bool | Whether the whole text looks like the pattern. |
-| `all_like pattern in page` | List of Map of Text to Text | The same for everything in a text that looks like the pattern, one after the other. What a name takes ends with its line. |
+| `fields_like pattern in line` | Map of Text to Text or nothing | What stands at the names of a pattern if the whole text looks like it, or nothing. For "2026-12-24" and "&lt;year>-&lt;month>-&lt;day>" that is ["year": "2026", "month": "12", "day": "24"].  A name takes as few letters as it can, and at least one. After a colon it can say more: &lt;age: digits>, &lt;price: number> for one such as -5 or 2.50, &lt;word: letters>, &lt;word: word> for letters, digits and "_", &lt;rest: any> for anything, also nothing. &lt;> takes some letters without giving them, and a space in the pattern stands for one or more spaces and tabs. A "&lt;" that starts no such name is only that. |
+| `is_like pattern in line` | Bool | Whether the whole text looks like the pattern. |
+| `all_like pattern in page` | List of Map of Text to Text | The same for everything in a text that looks like the pattern, one after the other. What a name takes ends with its line. A name at the end of the pattern has nothing after it that could end it, so &lt;site> goes on to the next space there, and &lt;rest: any> to the end of the line. |
 
 ## files
 
@@ -82,11 +82,14 @@ Files and folders. A path is a text, such as `"photos/2026/hen.jpg"`.
 | `file_bytes of path` | List of UInt8 or fails | What is in a file that isn't text, such as a picture. Each byte is a number from 0 to 255. |
 | `save_bytes data to path` | or fails |  |
 | `append line to path` | or fails | Adds to the end of a file, and makes it if there is none. |
+| `append_bytes data to path` | or fails | The same for what isn't text. So a file can be larger than the memory. |
 | `files in folder` | List of Text or fails | The names are in order, and don't have the folder in them. |
 | `folders in folder` | List of Text or fails | The same for the folders in a folder. |
-| `all_files in folder` | List of Text or fails | The names of all files in a folder and in the folders in it, such as "2026/hen.jpg". It doesn't go through links to other folders. |
+| `all_files in folder` | List of Text or fails | The names of all files in a folder and in the folders in it, such as "2026/hen.jpg". It has links to files but doesn't go through those to folders, and it fails if it can't read some of it. |
+| `everything in folder` | FolderParts or fails | The same with folders and links, also if some of it can't be read. It only fails if the folder itself can't be. |
 | `is_file at path` | Bool | Whether there is a file here. A pipe with a name is none, because reading it would wait for somebody who writes. |
 | `is_folder at path` | Bool | Whether there is a folder here. |
+| `is_link at path` | Bool | Whether this is a link to another place, and not the file or the folder itself. |
 | `file_size of path` | Int or fails | In bytes. |
 | `changed_at path` | Time or fails | When somebody last wrote into the file. |
 | `copy_file from old to new` | or fails | These two never replace anything. |
@@ -102,7 +105,11 @@ Files and folders. A path is a text, such as `"photos/2026/hen.jpg"`.
 | `temporary_folder` | Text or fails | A new, empty folder where the system keeps what is only needed for a while. Nobody else can look into it. Delete it with delete_folder when it isn't needed any more. |
 | `make_folder at path` | or fails | Also makes the folders it is in. It is fine if the folder is already there. |
 
-A **`FileLines`** has `path: Text`, `place: Int = 0`, `bytes: List of UInt8 = []`, `used: Int = 0`, `trouble: Text = ""`. The lines of a file, one after the other, for one that is too large to read at once.
+A **`FolderParts`** has `files: List of Text = []`, `folders: List of Text = []`, `links: List of Text = []`, `left_out: List of Text = []`. What is in a folder and in the folders in it. All names are without the first folder, and in order.
+
+A **`FileLines`** has `path: Text`, `file: OpenFile`, `place: Int = 0`, `bytes: List of UInt8 = []`, `used: Int = 0`, `is_over: Bool = false`, `trouble: Text = ""`. The lines of a file, one after the other, for one that is too large to read at once.
+
+A **`OpenFile`** has `number: Int`, `copied by opened_twice`, `freed by let_go`. A file that stays open, also if somebody deletes it or puts another one in its place.
 
 ## database
 
@@ -116,7 +123,9 @@ Databases in a file, with SQLite. [Databases](/learn/database) shows how.
 | `run_sql_with values by words in database` | or fails | The same with values from outside, which never belong into the SQL itself. A ":name" in the SQL gets the field with that name, and each "?" the next value. With a list of things it does that for each of them, and if one fails, none of them counts. |
 | `read_rows words in database into changing result` | or fails | Reads what a "select" gives. A list gets all rows, and a thing or a number the first one. The columns go into the fields with the same names. If it fails, nothing changes. |
 | `read_rows_with values by words in database into changing result` | or fails | The same for a "select" with values from outside, as in run_sql_with. |
-| `last_id in database` | Int | The number of the row that was added last. |
+| `last_id in database` | Int | The number of the row that was added last. An answer to a visitor, or a round of a parallel loop, only sees its own. |
+| `rows_changed in database` | Int | How many rows the last SQL changed, added or deleted. It is 0 if there was none that fits, such as after "update hens set eggs = 3 where id = 99". |
+| `all_or_nothing in database with value by step` | or fails | Several changes that belong together, such as taking a seat and paying for it: all of them count, or none if the function fails. Meanwhile the others who use this database wait. |
 
 A **`Database`** has `number: Int`. An open database. Copies of it are still the same one.
 
@@ -143,14 +152,14 @@ Rounding, powers, logarithms and angles. [Math](/learn/math) shows how.
 | `rounded_down of number` | Int | The next whole number below it, or itself: 2.7 becomes 2, and -2.7 becomes -3. |
 | `rounded_up of number` | Int | The next whole number above it, or itself: 2.1 becomes 3. |
 | `nearest step to number` | Float | The nearest number with such steps: "nearest 0.05 to 2.47" is 2.45, and "nearest 100.0 to 1234.0" is 1200. A half goes away from zero. |
-| `distance from one to other` | Int | How far it is from one number to another, whichever is larger. |
+| `distance from one to other` | Int | How far it is from one number to another, whichever is larger. What doesn't fit in an Int becomes the largest one. |
 | `remainder of number by size` | Int | What is left after dividing, always from 0 up to the second number. "%" gives less than zero for a number below zero. It is 0 for a second number that isn't above zero. |
 | `common_divisor of one with other` | Int | The largest number that divides both, such as 6 for 12 and 18. |
 | `absolute of number` | Float | The number without its minus. |
 | `limited value from low to high` | Value | The value itself, or the end that it is beyond. |
 | `is_number number` | Bool | Whether it is an ordinary number. "root of -1" is nan, which is none, and neither is infinity. |
-| `median of numbers` | Float | The one in the middle after sorting, or halfway between the two in the middle. It is 0 for an empty list. |
-| `spread of numbers` | Float | How far the numbers are from their average, as the standard deviation: the root of the average of the squares. It is 0 for an empty list. |
+| `median of numbers` | Float | The one in the middle after sorting, or halfway between the two in the middle. It is nan for an empty list, and if one of them is nan. |
+| `standard_deviation of numbers` | Float | How far the numbers usually are from their average: the root of the average of the squares. It is for all of a group and not for a sample of it, as STDEV.P in a spreadsheet, and nan for an empty list. |
 | `power of base by exponent` | Float | A number to a power, such as 9.0 for "power of 3.0 by 2.0". The power can also be 0.5 or below zero. A number below zero with a power that isn't whole gives nan. |
 | `exponential of number` | Float | The number e, which is about 2.718, to a power. That is how something grows that grows by a part of itself all the time. |
 | `natural_logarithm of number` | Float | To which power the number e has to go for this number. It is nan for a number below zero. |
@@ -189,7 +198,7 @@ The clock, dates, and waiting.
 | `seconds_running` | Float | How long the program has been running. It never goes back. |
 | `pause_seconds seconds` |  | Does nothing for this long, such as 0.5 for half a second. |
 
-A **`Time`** has `year: Int`, `month: Int`, `day: Int`, `hour: Int`, `minute: Int`, `second: Int`. 
+A **`Time`** has `year: Int`, `month: Int`, `day: Int`, `hour: Int`, `minute: Int`, `second: Int`, `is_repeated: Bool = false`. 
 
 ## json
 
@@ -239,7 +248,7 @@ The options of a program that is used in a terminal. [Options](/learn/options) s
 | Call | Gives | |
 |---|---|---|
 | `read_options words into changing settings` | or fails | Each field of the thing is an option with its name: "port" is --port, "output_file" is --output-file, and "is_quiet" is --quiet. The first values of the fields are what counts without an option. A list gets a value each time, and what comes without an option goes into a field called "words", which is a list too. If it fails, nothing changes. |
-| `options_page of settings` | Text | What a program can say after --help: a line for each option, with what counts without it. |
+| `options_text of settings` | Text | What a program can say after --help: a line for each option, with what counts without it. |
 
 ## pages
 
@@ -247,8 +256,8 @@ Web pages from files with HTML. [Pages](/learn/pages) shows how.
 
 | Call | Gives | |
 |---|---|---|
-| `page_from path with value` | Text or fails | A page from a template in a file. The value is a thing or a map, and <code v-pre>{{name}}</code> in the template is its field with that name. What stands between <code v-pre>{{for hen in hens}}</code> and <code v-pre>{{end}}</code> is there for each of them, and <code v-pre>{{if is_open}}</code>, <code v-pre>{{else}}</code> and <code v-pre>{{end}}</code> choose. <code v-pre>{{include "menu.html"}}</code> is another file from the same folder. |
-| `filled template with value` | Text or fails | The same with the template itself in place of a file. |
+| `page_from path with value` | Text or fails | A page from a template in a file. The value is a thing or a map, and <code v-pre>{{name}}</code> in the template is its field with that name. What stands between <code v-pre>{{for hen in hens}}</code> and <code v-pre>{{end}}</code> is there for each of them, with <code v-pre>{{for name, age in ages}}</code> for a map, and <code v-pre>{{if is_open}}</code>, <code v-pre>{{else}}</code> and <code v-pre>{{end}}</code> choose. <code v-pre>{{include "menu.html"}}</code> is another file from the same folder. |
+| `filled_page template with value` | Text or fails | The same with the template itself in place of a file. |
 
 ## shared
 
@@ -259,6 +268,7 @@ What several answers or rounds of a loop change together.
 | `shared_of state` | Shared of State |  |
 | `change shared with value by step` |  | Changes it with a function of the program, which gets what is shared as "changing", and one more value: "change visits with request.path by add_visit". The others wait meanwhile, so the function should be quick. If it stops with an error, nothing has changed. |
 | `changed shared with value by step` | Result | The same, and gives what the function returns. |
+| `set shared to value` |  | Puts something else in its place: "set is_open to false". |
 | `now_in shared` | State | A copy of how it is now. To look at one thing in something large, "changed" is quicker. |
 
 A **`Shared of any State`** has `state: Memory of State`, `numbers: Memory of Int`, `copied by same_shared`, `freed by leave_shared`. A value that several can change, one after the other. A copy of this is the same value, and not another one.
@@ -271,15 +281,17 @@ Passwords, and who is signed in on a site. [Logins](/learn/logins) shows how.
 |---|---|---|
 | `password_hash of word` | Text or fails | What to store in place of a password. Nobody can get the password back from it, and the same password gives something else each time. It fails with more than 4096 bytes. |
 | `password_fits word to stored` | Bool | Whether a password is the one that this was made from. It takes about as long if there is nothing stored, so that nobody can find out in that way who has a login. |
-| `site_key at path` | SiteKey or fails | The key of a site from a file, which is made if it isn't there. Only the program should be able to read it, and it doesn't belong into git. Without it, everybody has to sign in again. |
-| `site_key_from word` | SiteKey or fails | The key from somewhere else, such as a setting. |
+| `site_key at path` | SiteKey or fails | The key of a site from a file, which is made if it isn't there. Only the program should be able to read it, and it doesn't belong into git. Without it, everybody has to sign in again. Who tried passwords lately stays in a file beside it, so a restart doesn't forget that. |
+| `site_key_from word` | SiteKey or fails | The key from somewhere else, such as a setting. Then a restart forgets who tried passwords. |
 | `may_sign_in name from request with key` | Bool | Whether this visitor may try a password for this name now. Ask before password_fits: each time counts as a try. After 10 tries for one name, or 100 for all names, they have to wait until the first ones are 15 minutes old. Those that ended with sign_in don't count. |
 | `sign_in name in changing response with key` |  | Remembers who somebody is, for 30 days. The browser gets a cookie that says so, and only this key can make one. |
 | `sign_out changing response` |  |  |
-| `signed_in_name of request with key` | Text or nothing | Who sent this request, or nothing if nobody is signed in. |
-| `signed_in_since of request with key` | Time or nothing | Since when. A site can store for each person from when on their logins count, such as since they changed their password, and take an older one for nobody. That signs them out everywhere. |
+| `signed_in_name of request with key` | Text or nothing | Who sent this request, or nothing if nobody is signed in. A form that another site sent in their name counts as sent by nobody. |
+| `signed_in_since of request with key` | Int or nothing | Since when, as the seconds since 1970. A site can store for each person from when on their logins count, such as since they changed their password, and take an older one for nobody. That signs them out everywhere. |
 
-A **`SiteKey`** has `secret: Text`, `tries: Shared of Map of Text to List of Int`. What makes the cookies of a site its own. Whoever has it can sign in as anybody.
+A **`SiteKey`** has `secret: Text`, `tries: Shared of SignInTries`. What makes the cookies of a site its own. Whoever has it can sign in as anybody.
+
+A **`SignInTries`** has `seconds: Map of Text to List of Int = []`, `newest: Map of Text to Text = []`, `path: Text = ""`, `lines: Int = 0`, `most_lines: Int = 0`. What a site knows of those who tried a password lately. may_sign_in and sign_in take care of it.
 
 ## email
 
@@ -288,13 +300,13 @@ Sending emails. [Emails](/learn/email) shows how.
 | Call | Gives | |
 |---|---|---|
 | `send_email email by server` | or fails | Sends an email, or fails. If all went well, the server has it, which doesn't say yet whether it arrives. |
-| `email_page email` | Text or fails | The email the way it goes out, for a program that sends it in another way or keeps it. |
+| `email_text of email` | Text or fails | The email the way it goes out, for a program that sends it in another way or keeps it. |
 
 A **`MailServer`** has `host: Text`, `name: Text = ""`, `password: Text = ""`. Where to send emails to, and who does it. The host, the name and the password are what an email program asks for too. The password belongs into a setting and not into the code.
 
 A **`Attachment`** has `name: Text`, `kind: Text = "application/octet-stream"`, `bytes: List of UInt8`. A file that goes along.
 
-A **`Email`** has `sender: Text`, `receivers: List of Text`, `subject: Text`, `body: Text`, `html: Text = ""`, `answers: Text = ""`, `hidden: List of Text = []`, `files: List of Attachment = []`. 
+A **`Email`** has `sender: Text`, `receivers: List of Text`, `subject: Text`, `body: Text`, `html: Text = ""`, `answers_to: Text = ""`, `hidden: List of Text = []`, `files: List of Attachment = []`. 
 
 ## codes
 
@@ -380,6 +392,7 @@ Web pages: asking for them, and answering those who ask.
 | `escaped of words` | Text | Text for a web page. What people typed can have marks that mean something in HTML, so everything from outside has to go through this. |
 | `encoded of words` | Text | Text for a part of an address, such as a name after a "?". Signs that mean something there become "%3F" and the like. |
 | `form of request` | Map of Text to Text | The fields of a form that was sent, by their names. The files in it are in the uploads. |
+| `values_for field in request` | List of Text | Everything that was sent for one field, for a form where several can be ticked. "form" only has the last one. |
 | `uploads of request` | List of Upload | The files that came with a form. Its page needs `&lt;form method="post" enctype="multipart/form-data">`. |
 | `is_picture upload` | Bool | Whether an upload really is a picture that browsers show: PNG, JPEG, GIF or WebP, with the right end of its name. Anything can be in a file that is only called so. |
 | `form_body of fields` | Text | Fields the way a form sends them, such as "name=Bella&age=4", for the body of a request. |

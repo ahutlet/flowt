@@ -115,11 +115,11 @@ Fix: pick another name.
 A name written in a form Flowt doesn't use.
 
 ```text
-E0110 thing_forms.flowt line 32
-        Size: Int
-        ^^^^
-Size starts with a capital letter, which is for types.
-Fix: write size.
+E0110 habits_math.flowt line 25
+    print Math.PI
+          ^^^^
+Flowt has no Math.
+Fix: write "pi", with "use math" at the top.
 ```
 
 ### E0111
@@ -311,11 +311,11 @@ Fix: write "time: Float".
 Making a thing without naming each field.
 
 ```text
-E0128 thing_unnamed_fields.flowt line 7
-    a = Reading(21.5, 0)
-                ^^^^
-Each value needs the name of its field when making Reading.
-Fix: write it like "Reading(temp: ..., time: ...)".
+E0128 call_slips.flowt line 25
+    answer = Response("hi", 200)
+                      ^^^^
+Each value needs the name of its field when making Response.
+Fix: write it like "Response()".
 ```
 
 ### E0129
@@ -503,6 +503,18 @@ E0145 calls_itself_again.flowt line 7
                    ^^^^^^^^^^^^^^^^^^
 This calls factorial with the same values again, and only then does the math after it.
 Fix: write "factorial of (n - 1)", or "(factorial of n) - 1" if that is meant.
+```
+
+### E0146
+
+Math after rounding, which is done with the rounded number.
+
+```text
+E0146 habits_math.flowt line 26
+    print rounded_down of n / 2
+          ^^^^^^^^^^^^^^^^^^^^^
+This rounds first, and only then does the math after it.
+Fix: write "rounded_down of (n / 2)", or "(rounded_down of n) / 2" if that is meant.
 ```
 
 ### E0199
@@ -1322,6 +1334,30 @@ E0276 care_lines.flowt line 8
         ^^^^^^
 This thing says "copied by" already.
 Fix: leave one of them out.
+```
+
+### E0277
+
+A slip in a pattern, so that it wouldn't fit what it should.
+
+```text
+E0277 pattern_slips.flowt line 14
+    print fields_like "<a>-<b>-<a>" in line otherwise fail "It looks different."
+                      ^^^^^^^^^^^^^
+"a" is in this pattern twice, and only the last one would count.
+Fix: give one of them another name, or none: "<>" or "<: digits>".
+```
+
+### E0278
+
+Showing a shared value in place of what is in it.
+
+```text
+E0278 shared_shown.flowt line 17
+    print visits
+          ^^^^^^
+visits is shared, and this would show how and not what is in it.
+Fix: write "now_in visits".
 ```
 
 ## Who owns a value

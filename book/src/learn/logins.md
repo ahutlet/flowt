@@ -40,6 +40,9 @@ to answer_login request: Request with key: SiteKey about stored: Text returns Re
     return response
 ```
 
+The tries stay in a file beside the key, `site.key.tries`, so they still count after a
+restart. Nobody can read a name or an address in it.
+
 ## Who is signed in
 
 `sign_in` lets the browser remember for 30 days who somebody is, and `signed_in_name` reads

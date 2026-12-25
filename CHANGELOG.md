@@ -1,27 +1,30 @@
 # Changes
 
-## Not published yet
+## 0.7.0
 
 - **A new version of Flowt can't break a program any more by having more in its library.** If
-  your program or a library beside it has a function, a thing or a library with the same name
-  as one of Flowt's, yours is meant. That was an error before.
+  your program or a library beside it has a function, a thing, a constant or a library with the
+  same name as one of Flowt's, yours is meant. That was an error before.
 
 New parts of the library:
 
 - **`use math`**: rounding, powers, logarithms, sines and `pi`. It is written in Flowt, so a
-  number comes out the same on every computer. `flowt fix` turns `math.floor(x)` and the like
-  into it.
+  number comes out the same on every computer. `flowt fix` turns `math.floor(x)`,
+  `round(x, 2)` and the like into it.
 - **`use pages`** makes web pages from HTML files with places such as `{{hen.name}}`. What
   visitors typed can't change the page, wherever it goes.
 - `use email` sends emails, also with HTML and files, and only over a safe connection.
-- `use patterns` finds things in a text by how it looks: `"<year>-<month>-<day>"`.
+- `use patterns` finds things in a text by how it looks: `"<year>-<month>-<day>"`. No text can
+  make it slow, and a slip in a pattern is an error before the program runs.
 - `use options` reads words such as `--port 9000` into a thing with the settings.
 - `use shared` is for what several answers of a site change together, such as a count.
 
 More in the parts that were there:
 
-- Files: `delete_folder`, `all_files`, `temporary_folder`, the parts of a path, and
-  `file_lines` for files that are too large to read at once.
+- Files: `delete_folder`, `all_files`, `everything in folder`, `is_link`, `append_bytes`,
+  `temporary_folder`, the parts of a path, and `file_lines` for files that are too large to read
+  at once.
+- Databases: `all_or_nothing` for changes that belong together, and `rows_changed`.
 - Asking other sites: `answer_for WebRequest(...)` can send and get what isn't text.
 - Codes: `locked bytes with key` and `unlocked bytes with key`, for what nobody else may read.
 - `json_page`, `readable_json`, `world_time`, `record_page`, `show_problem` and `end_program`.
@@ -32,16 +35,29 @@ Dockerfile.
 
 Better sites:
 
-- **Nobody can try many passwords:** `may_sign_in name from request with key`. With
-  `signed_in_since`, a site can sign somebody out everywhere.
+- **Nobody can try many passwords:** `may_sign_in name from request with key`. The tries still
+  count after a restart. With `signed_in_since`, a site can sign somebody out everywhere.
 - **Films play on iPhones too.** Files go out bit by bit, browsers can ask for a part of one,
   and they don't get a file again that they already have.
 - One visitor could keep everybody else out by opening 512 connections. Now those who only
   sit there make room.
 - After Ctrl+C or `docker stop`, a site finishes its answers, and the program goes on after
   `serve`.
+- A program can do other work beside its site, with a second round of a parallel loop.
+- A form that another site sends in the name of a visitor counts as sent by nobody.
 - `request.visitor` is the address of whoever asks. `file_page` finds the `index.html` of a
-  folder.
+  folder. `values_for "day" in request` has all ticks with one name.
+
+Mistakes that are gone:
+
+- **`last_id` could give one visitor the number of another visitor's new row.** Each answer now
+  gets its own.
+- In the hour that clocks show twice in autumn, a `Time` was an hour off. Now it knows which of
+  the two it is: `is_repeated`.
+- `password_hash of ""` worked, so a forgotten setting could be a password. Now it fails.
+- `time_from "2026-02-29"` said that this looks wrong. Now it says that February has 28 days.
+- `files in` had pipes in its list, and reading one could wait for ever.
+- Many errors for what other languages write, or for a forgotten word, say what to write.
 
 ## 0.6.1
 

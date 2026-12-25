@@ -1,0 +1,48 @@
+# Changes that count together or not at all, and how many rows there were.
+use database
+
+thing Seat
+    member: Int
+    is_taken: Bool = false
+
+farm = open_database at ":memory:" otherwise fail
+run_sql "create table seats (member int primary key); create table bills (member int)" in farm otherwise fail
+print rows_changed in farm
+
+to take_seat in farm: Database with seat: Seat returns nothing or fails
+    run_sql_with seat.member by "insert into bills values (?)" in farm otherwise fail
+    if seat.is_taken, fail "There is no free seat."
+    run_sql_with seat.member by "insert into seats values (?)" in farm otherwise fail
+
+to tried seat: Seat in farm: Database returns Text
+    all_or_nothing in farm with seat by take_seat otherwise return problem
+    return "fine"
+
+to counted in farm: Database returns Int
+    size = 0
+    read_rows "select count(*) from bills" in farm into changing size otherwise return -1
+    return size
+
+print tried Seat(member: 1) in farm
+print tried Seat(member: 2, is_taken: true) in farm
+print tried Seat(member: 1) in farm
+print tried Seat(member: 3) in farm
+print counted in farm
+
+for words in [
+    "update bills set member = member + 1",
+    "update bills set member = 0 where member = 99",
+    "delete from bills",
+    "insert into bills values (1), (2), (3); insert into bills values (4)",
+    "create table more (id int)",
+    "select 1",
+]
+    run_sql words in farm otherwise fail
+    print "{words}: {rows_changed in farm}"
+run_sql_with [5, 6] by "insert into bills values (?), (?)" in farm otherwise fail
+print rows_changed in farm
+run_sql_with [Seat(member: 8), Seat(member: 9)] by "insert into bills values (:member)" in farm otherwise fail
+print rows_changed in farm
+new: Int or nothing = nothing
+read_rows "update bills set member = 1 where member = 2 returning member" in farm into changing new otherwise fail
+print "{new otherwise 0} {rows_changed in farm}"

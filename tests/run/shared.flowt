@@ -75,3 +75,13 @@ parallel for n in 1 to 500
     change two.names with two by add_name
 print now_in sum
 print count of (now_in two.names)
+
+# Something else in its place, also from several rounds at once.
+set sum to 5
+print now_in sum
+other = copy of sum
+parallel for n in 1 to 100
+    set other to n
+print now_in sum >= 1 and now_in sum <= 100
+set two.names to ["b", "c"]
+print now_in two.names

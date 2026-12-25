@@ -637,7 +637,9 @@ to read_other_name name: Text in changing reader: Reader returns StatementKind o
     if name is in ["elif", "elseif", "elsif"]
         note Report(code: "E0117", span: start, message: "Flowt has no \"{name}\".", fix: "write \"else if\".", edits: [WriteEdit(span: start, words: "else if")]) in changing reader
         fail "reported"
-    if name is in ["let", "var", "const", "set"] and next_name is not ""
+    # "set visits to 0", for a shared value.
+    sets_shared = name is "set" and is_function "set" in reader.headers from reader.file
+    if name is in ["let", "var", "const", "set"] and next_name is not "" and not sets_shared
         fix = "leave it out: \"x = 5\"."
         edits: List of Edit = []
         if has_outer_value next_name at start in reader.sources
@@ -1159,6 +1161,15 @@ to calls_unknown reader: Reader returns Bool
         Word, return reader.tokens[here].kind.word is in ["true", "false", "changing", "give"]
         else, return false
 
+# The error for such a value: "rounded 2.6" lacks an "of", and "page_file "a.html"" the whole
+# function.
+to without_word reader: Reader returns Report
+    known = function_before reader
+    if known is not nothing
+        return wrong_connector reader.headers.list[known] with (first_connector of reader.headers.list[known]) in reader
+    before = span_before reader
+    return unknown_function (source_of before in reader.sources) at before in reader
+
 # The error for a library function without its "use", if that is what the token before
 # this one is.
 to unknown_before reader: Reader returns Report or nothing
@@ -1176,6 +1187,13 @@ to is_unknown_before reader: Reader returns Bool
     name = name_at (reader.place - 1) in reader
     if name is "" or name is in reader.stored, return false
     return not (is_function name in reader.headers from reader.file)
+
+# Whether it is a function that needs a value, as in "count [1, 2]".
+to lacks_word_before reader: Reader returns Bool
+    known = function_before reader
+    if known is nothing, return false
+    if (name_at (reader.place - 1) in reader) is in reader.stored, return false
+    return count of reader.headers.list[known].parameters > 0
 
 # The function whose name is the token before this one.
 to function_before reader: Reader returns Int or nothing
@@ -1220,10 +1238,27 @@ to stray_connector word: Text in reader: Reader returns Report
         return Report(code: "E0125", span: whole, message: "Choosing the decimals only works inside {{}} in text.", fix: "write \"{{{value} {chosen}}}\" with its quotes.")
     missing = library_call_before reader
     if missing is not nothing, return missing
+    # A call that doesn't have a "to", or has something else before it.
+    if word is "to" and here >= 1
+        called = here - 1
+        if here >= 3 and is_connector (word_at (here - 2) in reader)
+            called = here - 3
+        number = header_number of (name_at called in reader) in reader.headers from reader.file
+        if number is not nothing and not ((name_at called in reader) is in reader.stored)
+            header = copy of reader.headers.list[number]
+            if called is here - 1
+                return wrong_connector header with (first_connector of header) in reader
+            return Report(code: "E0121", span: span, message: "{header.name} is written \"{pattern_of header}\", so \"to\" doesn't belong here.")
     if word is "to"
         return Report(code: "E0111", span: span, message: "A range such as \"1 to 10\" only works in \"for\".")
     if word is "in"
         return Report(code: "E0111", span: span, message: "\"in\" needs an \"is\" before it to look for a value.", fix: "write \"is in\", or \"is not in\".", edits: [WriteEdit(span: span, words: "is in")])
+    # "smallest of 3 with 5"
+    if here >= 3 and word is not "for"
+        which = name_at (here - 3) in reader
+        if which is in ["smallest", "largest"] and (word_at (here - 2) in reader) is "of"
+            first = source_of (span_at before in reader) in reader.sources
+            return Report(code: "E0111", span: span, message: "{which} looks for one value in a list.", fix: "put them in one, like \"{which} of [{first}, 5]\".")
     # In "double of x by 3", x belongs to the call before it.
     is_argument = false
     if here >= 2, is_argument = is_connector (word_at (here - 2) in reader)
@@ -1257,6 +1292,13 @@ to chooses_decimals reader: Reader returns Bool
 
 constant math_symbols = ["+", "-", "*", "/", "//", "%", "<", "<=", ">", ">="]
 
+to has_word_later word: Text in reader: Reader returns Bool
+    place = reader.place + 1
+    while not (is_line_end_at place in reader)
+        if (word_at place in reader) is word, return true
+        place = place + 1
+    return false
+
 # Another word where a call needs a connector.
 to wrong_connector header: Header with connector: Text or nothing in reader: Reader returns Report
     missing = library_call_before reader
@@ -1265,10 +1307,19 @@ to wrong_connector header: Header with connector: Text or nothing in reader: Rea
     if connector is not nothing, expected = "\"{connector}\""
     report = Report(code: "E0121", span: span_here reader, message: "{header.name} is written \"{pattern_of header}\", so {expected} should come here.")
     word = word_at reader.place in reader
+    if count of header.parameters is 0
+        report.message = "{header.name} takes no value, so nothing belongs after it."
+        report.fix = "leave this out."
+        return report
     if (symbol_at reader.place in reader) is in math_symbols or word is in ["is", "and", "or"]
         report.fix = "put ( ) around a value that has to be worked out first."
     else if word is "otherwise"
-        report.fix = "put ( ) around the value together with its \"otherwise\"."
+        # The rest of the call can still come, and if not it was forgotten.
+        if connector is nothing or has_word_later (connector otherwise "") in reader
+            report.fix = "put ( ) around the value together with its \"otherwise\"."
+    else if connector is not nothing and count of header.parameters is 1 and calls_unknown reader
+        # With more values than one, they may be in another order too.
+        add WriteEdit(span: Span(file: report.span.file, start: report.span.start, end: report.span.start), words: "{connector} ") to changing report.edits
     return report
 
 # Names
@@ -1378,6 +1429,7 @@ to read_chain in changing reader: Reader with operand: (function in changing Rea
         right = operand in changing reader otherwise fail
         if found is MathOperator
             check_calls_itself left from start with right.span in changing reader
+            check_rounds_first left from start with right.span in changing reader
         left = pair_of give left with give right by found
     note Report(code: "E0118", span: left.span, message: "This calculation is too long to follow.", fix: "store parts of it in names first.") in changing reader
     fail "reported"
@@ -1412,6 +1464,34 @@ to check_calls_itself value: Expression from sign: Span with right: Span in chan
         add Report(code: "E0145", span: whole, message: "This calls {name} with the same values again, and only then does the math after it.", fix: "put ( ) around exactly what {name} should get, and around the whole call if there is math after it.") to changing reader.reports
         return
     add Report(code: "E0145", span: whole, message: "This calls {name} with the same values again, and only then does the math after it.", fix: "write \"{own}\", or \"({call}) {after}\" if that is meant.", edits: [WriteEdit(span: whole, words: copy of own)]) to changing reader.reports
+
+# Those that round. What is multiplied after them is hardly ever meant to be, and the result
+# doesn't look wrong.
+constant rounding = ["nearest", "rounded", "rounded_down", "rounded_up"]
+
+# "rounded of price * 100" rounds the price alone.
+to check_rounds_first value: Expression from sign: Span with right: Span in changing reader: Reader
+    if value.kind is WrittenPair
+        check_rounds_first value.kind.right from sign with right in changing reader
+        return
+    if value.kind is not WrittenCall, return
+    if value.kind.function is not CallsDefined, return
+    if not ((source_of sign in reader.sources) is in ["*", "/", "//", "%"])
+        return
+    header = reader.headers.defined[value.kind.function.number]
+    place = reader.headers.list[header].span
+    if place is nothing or not (reader.headers.list[header].name is in rounding)
+        return
+    if not (reader.sources.files[place.file].is_library), return
+    call = source_of value.span in reader.sources
+    last = value.kind.arguments[count of value.kind.arguments - 1].span
+    if starts call with "(" or starts (source_of last in reader.sources) with "("
+        return
+    whole = join of value.span to right
+    start = source_of Span(file: whole.file, start: whole.start, end: last.start) in reader.sources
+    math = source_of (join of last to right) in reader.sources
+    after = source_of (join of sign to right) in reader.sources
+    add Report(code: "E0146", span: whole, message: "This rounds first, and only then does the math after it.", fix: "write \"{start}({math})\", or \"({call}) {after}\" if that is meant.") to changing reader.reports
 
 to read_or in changing reader: Reader returns Expression or fails
     value = read_chain in changing reader with read_and by or_operator otherwise fail
@@ -1902,6 +1982,9 @@ to read_list in changing reader: Reader returns Expression or fails
     open = advance in changing reader
     items: List of Expression = []
     values: List of Expression = []
+    if is_symbol ":" in reader and (symbol_at (reader.place + 1) in reader) is "]"
+        note Report(code: "E0111", span: span_here reader, message: "An empty map is written like an empty list.", fix: "write \"[]\". Its type says that it is a map: \"ages: Map of Text to Int = []\".", edits: [WriteEdit(span: span_here reader, words: "")]) in changing reader
+        fail "reported"
     more = not (is_symbol "]" in reader)
     while more
         item = read_expression in changing reader otherwise fail
@@ -2003,6 +2086,8 @@ to read_comma from open: Span to close: Text in changing reader: Reader returns 
         else if is_connector (word_at reader.place in reader) and is_unknown_before reader
             before = span_before reader
             note (unknown_function (source_of before in reader.sources) at before in reader) in changing reader
+        else if calls_unknown reader and not (is_unknown_before reader)
+            note (without_word reader) in changing reader
         else
             fix: Text or nothing = nothing
             if is_word "for" in reader
@@ -2032,7 +2117,8 @@ to read_after_value take value: Expression in changing reader: Reader returns Ex
             value = Expression(kind: WrittenField(inner: give value, name: give name), span: whole)
         else if is_symbol "[" in reader
             unknown: Span or nothing = nothing
-            if is_unknown_before reader, unknown = start
+            if is_unknown_before reader or lacks_word_before reader
+                unknown = start
             position = read_position with unknown in changing reader otherwise fail
             whole = join of start to (span_before reader)
             value = Expression(kind: WrittenItem(inner: give value, position: give position), span: whole)
@@ -2063,6 +2149,7 @@ to read_field_after_dot about value: Span in changing reader: Reader returns Nam
 
 # "[0]", after a list.
 to read_position with unknown: Span or nothing in changing reader: Reader returns Expression or fails
+    here = reader.place
     open = advance in changing reader
     position = read_expression in changing reader otherwise fail
     is_closed = eat_symbol "]" in changing reader
@@ -2070,8 +2157,12 @@ to read_position with unknown: Span or nothing in changing reader: Reader return
     span = span_here reader
     if is_line_end_here reader
         note (never_closed open with "]" in reader) in changing reader
-    else if is_symbol "," in reader and unknown is not nothing
-        note (unknown_function (source_of unknown in reader.sources) at unknown in reader) in changing reader
+    else if library_call_before reader is not nothing
+        missing = library_call_before reader
+        if missing is not nothing, note give missing in changing reader
+    else if (is_symbol "," in reader or is_symbol ":" in reader) and unknown is not nothing
+        reader.place = here
+        note (without_word reader) in changing reader
     else if is_symbol "," in reader
         note Report(code: "E0111", span: span, message: "Only one position goes between [ and ].", fix: "give each position its own brackets: \"grid[0][1]\".") in changing reader
     else if is_symbol ":" in reader
@@ -2211,8 +2302,7 @@ to read_inserted_value in changing reader: Reader returns TextPiece or fails
         note give missing in changing reader
         fail "reported"
     if calls_unknown reader
-        before = span_before reader
-        note (unknown_function (source_of before in reader.sources) at before in reader) in changing reader
+        note (without_word reader) in changing reader
         fail "reported"
     # "{total of 4}", where total is no function.
     if is_connector (word_at reader.place in reader)

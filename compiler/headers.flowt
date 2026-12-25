@@ -247,7 +247,7 @@ to hidden_function of name: Text in headers: Headers from file: Int returns Span
 # The same for a thing or a choice.
 public to hidden_thing of name: Text in headers: Headers from file: Int returns Span or nothing
     for definition in headers.things
-        if definition.name.text is name and is_used definition.name.span.file by file in headers
+        if definition.name.text is name and not definition.is_public and is_used definition.name.span.file by file in headers
             return definition.name.span
     return nothing
 
@@ -285,7 +285,7 @@ to own_name_for name: Text returns Text or nothing
     if name is in ["avg", "mean"], return "average of _"
     if name is in ["min", "minimum"], return "smallest of _"
     if name is in ["max", "maximum"], return "largest of _"
-    if name is "sqrt", return "root of _"
+    if name is in ["sqrt", "square_root"], return "root of _"
     if name is in ["append", "push", "insert"], return "add _ to changing _"
     if name is in ["del", "delete", "pop"], return "remove at _ from changing _"
     return nothing
@@ -305,10 +305,20 @@ to habit_for name: Text returns Text or nothing
     if word is in ["pow", "power"]
         return "write \"use math\" at the top and \"power of x by y\" here. For a square, \"x * x\" is enough."
     if word is "abs"
-        return "write \"use math\" at the top. Then \"absolute of x\" is for a Float, and \"distance from 0 to n\" for whole numbers."
-    math = math_word word
-    if math is not nothing
-        return "write \"use math\" at the top and \"{math} of x\" here."
+        return "write \"use math\" at the top and \"absolute of x\" here, or \"distance from 0 to n\" for whole numbers."
+    if word is in ["trunc", "truncate", "truncated"]
+        return "write \"Int of x\"."
+    if word is in ["mod", "modulo"]
+        return "write \"n % 7\". For a number below zero, \"remainder of n by 7\" from \"use math\" gives what is left from 0 up."
+    if word is in ["exit", "quit", "die", "abort"]
+        return "write \"use input\" at the top and \"end_program with 1\" here."
+    if word is in ["getenv", "env"]
+        return "write \"use input\" at the top and \"setting \"HOME\"\" here, with the name that you need."
+    if word is in ["eprint", "eprintln", "perror"]
+        return "write \"use input\" at the top and \"show_problem\" here."
+    pattern = math_pattern word
+    if pattern is not nothing
+        return "write \"use math\" at the top and \"{pattern}\" here."
     if word is in ["println", "printf", "echo", "puts", "console", "printline", "cout"]
         return "write \"print\"."
     if word is "new", return "leave it out: \"Hen(name: \"Bella\")\"."
@@ -326,6 +336,9 @@ public to unknown_name name: Text at span: Span in headers: Headers with sources
         return Report(code: "E0218", span: span, message: give message, fix: missing_use of part about name, edits: [UseEdit(part: copy of part)])
     habit = habit_for name
     if habit is not nothing
+        # Perhaps it stands there already.
+        if is_function "rounded" in headers from span.file
+            habit = replace "\"use math\" at the top and " with "" in habit
         edits: List of Edit = []
         if name is in ["println", "echo", "puts"]
             add WriteEdit(span: span, words: "print") to changing edits
@@ -1366,7 +1379,7 @@ public to bring_in uses: List of UsedFile to file: Int in changing reader: Reade
     check_parameters of file in changing reader
 
 # The files in the order in which their names count: those of Flowt's library come last.
-to library_last of uses: List of UsedFile in sources: Sources returns List of UsedFile
+public to library_last of uses: List of UsedFile in sources: Sources returns List of UsedFile
     ordered: List of UsedFile = []
     for wants_library in [false, true]
         for used in uses
@@ -1375,7 +1388,7 @@ to library_last of uses: List of UsedFile in sources: Sources returns List of Us
     return ordered
 
 # Whether a name of one file isn't brought in because another one has it already.
-to gives_way file: Int to other: Int in sources: Sources returns Bool
+public to gives_way file: Int to other: Int in sources: Sources returns Bool
     return sources.files[file].is_library and not sources.files[other].is_library
 
 to clash_of first: Span with used: UsedFile by code: Text about what: Text in sources: Sources returns Report

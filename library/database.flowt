@@ -42,9 +42,31 @@ public to read_rows_with values: any Values by words: Text in database: Database
     fill_with changing new with values by words in database otherwise fail
     result = give new
 
-# The number of the row that was added last.
+# The number of the row that was added last. An answer to a visitor, or a round of a parallel
+# loop, only sees its own.
 public to last_id in database: Database returns Int
     foreign flowt_database_last
+
+# How many rows the last SQL changed, added or deleted. It is 0 if there was none that fits, such
+# as after "update hens set eggs = 3 where id = 99".
+public to rows_changed in database: Database returns Int
+    foreign flowt_database_changed
+
+# Several changes that belong together, such as taking a seat and paying for it: all of them
+# count, or none if the function fails. Meanwhile the others who use this database wait.
+public to all_or_nothing in database: Database with value: any Value by step: (function of Database with Value returns nothing or fails) returns nothing or fails
+    run_sql "begin immediate" in database otherwise fail
+    step of database with value otherwise
+        reason = copy of problem
+        take_back database
+        fail reason
+    run_sql "commit" in database otherwise
+        reason = copy of problem
+        take_back database
+        fail reason
+
+to take_back database: Database
+    run_sql "rollback" in database otherwise return
 
 to opened at path: Text returns Int or fails
     foreign flowt_database_open

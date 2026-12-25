@@ -1,0 +1,13 @@
+# error: E0121 line 9
+# error: E0121 line 10
+# error: E0121 line 11
+# error: E0218 line 12
+# error: E0218 line 13
+# The same without anything before the dot, or for others.
+use input
+
+console.error("no")
+print os.getenv("HOME") otherwise ""
+process.exit()
+exit(1)
+eprintln("no")

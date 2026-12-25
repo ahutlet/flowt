@@ -33,7 +33,7 @@ print "Total: {total of items with tax with 2 decimals}"
 
 **Lists.** From 0. `count of list`, `add x to changing list`, `x = remove at 0 from changing list`, `list[i] = x`, `x is in list`, `sum of`, `average of`, `smallest of`, `largest of`. An empty one needs its type: `names: List of Text = []`.
 
-**Maps.** `ages = ["Ann": 41]`, `ages["Bo"] = 7`, `ages["Bo"] = nothing` removes, `for name, age in ages`. `ages[name]` may be nothing: `ages[name] otherwise 0`, or use it under `if name is in ages`.
+**Maps.** `ages = ["Ann": 41]`, `ages["Bo"] = 7`, `ages["Bo"] = nothing` removes, `for name, age in ages`. An empty one is `ages: Map of Text to Int = []`. `ages[name]` may be nothing: `ages[name] otherwise 0`, or use it under `if name is in ages`.
 
 **Changing.** A function that changes something says `changing` in its first line and in the call, which stands alone on its line or after `=`: `to double changing list: List of Int`, `double changing numbers`.
 
@@ -41,7 +41,7 @@ print "Total: {total of items with tax with 2 decimals}"
 
 **Missing.** `found: Text or nothing = nothing`. Check before use: `if x is nothing, return`, or `x otherwise 0`.
 
-**Failing.** A function that `returns Int or fails`, or `returns nothing or fails`, can `fail "why"`. At the top level, that ends the program with only this sentence. Its caller deals with it right after the call: `n = Int from line otherwise 0`, `otherwise fail`, `otherwise return`, or a block that leaves:
+**Failing.** A function that `returns Int or fails`, or `returns nothing or fails`, can `fail "why"`. At the top level, that ends the program with only this sentence. (`otherwise fail` there also shows the line of the program, and `otherwise fail problem` only the sentence, which is better for people who use it.) Its caller deals with it right after the call: `n = Int from line otherwise 0`, `otherwise fail`, `otherwise return`, or a block that leaves:
 
 ```
 n = Int from line otherwise

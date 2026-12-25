@@ -30,7 +30,7 @@ public thing Email
     body: Text
     html: Text = ""
     # Where an answer goes, if not to the sender.
-    answers: Text = ""
+    answers_to: Text = ""
     # Who gets it too without the others seeing that.
     hidden: List of Text = []
     files: List of Attachment = []
@@ -38,7 +38,7 @@ public thing Email
 # Sends an email, or fails. If all went well, the server has it, which doesn't say yet whether
 # it arrives.
 public to send_email email: Email by server: MailServer returns nothing or fails
-    page = email_page email otherwise fail
+    page = email_text of email otherwise fail
     sender = address_in email.sender otherwise fail
     receivers: List of Text = []
     for one in email.receivers
@@ -51,7 +51,7 @@ public to send_email email: Email by server: MailServer returns nothing or fails
     send page from sender to (joined from receivers with "\n") by server.host with server.name with server.password otherwise fail
 
 # The email the way it goes out, for a program that sends it in another way or keeps it.
-public to email_page email: Email returns Text or fails
+public to email_text of email: Email returns Text or fails
     head: List of Text = []
     from_line = address_line email.sender otherwise fail
     add "From: {from_line}" to changing head
@@ -61,8 +61,8 @@ public to email_page email: Email returns Text or fails
         add give line to changing receivers
     if count of receivers > 0
         add "To: {joined from receivers with ",\r\n "}" to changing head
-    if email.answers is not ""
-        line = address_line email.answers otherwise fail
+    if email.answers_to is not ""
+        line = address_line email.answers_to otherwise fail
         add "Reply-To: {line}" to changing head
     add "Subject: {header_words email.subject}" to changing head
     add "Date: {email_date now}" to changing head
@@ -92,9 +92,9 @@ to address_in line: Text returns Text or fails
     if one_line line is not line
         fail "\"{one_line line}\" isn't the address of an email."
     address = trimmed of line
-    start = place of "<" in address
-    if start is not nothing and ends address with ">"
-        address = trimmed of (part of address from (start + 1) to (length of address - 2))
+    if "<" is in address and ends address with ">"
+        after = part of address from (length of (name_before address) + 1) to (length of address - 2)
+        address = trimmed of after
     halves = parts of address by "@"
     is_right = count of halves is 2 and length of address < 255
     if is_right
@@ -107,11 +107,17 @@ to address_in line: Text returns Text or fails
     if not is_right, fail "\"{line}\" isn't the address of an email."
     return address
 
+# What stands before the last "<". A name can have one of its own.
+to name_before line: Text returns Text
+    pieces = parts of line by "<"
+    ignored = remove at (count of pieces - 1) from changing pieces
+    return joined from pieces with "<"
+
 # The same with the name in front, the way it stands in an email.
 to address_line line: Text returns Text or fails
     address = address_in line otherwise fail
-    start = place of "<" in line otherwise 0
-    name = trimmed of (part of line from 0 to (start - 1))
+    name = ""
+    if ends (trimmed of line) with ">", name = trimmed of (name_before line)
     name = replace "\"" with "" in (one_line name)
     if name is "", return "<{address}>"
     if is_plain name, return "\"{replace "\\" with "" in name}\" <{address}>"

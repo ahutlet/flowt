@@ -69,8 +69,38 @@ print names
 
 ## All or nothing
 
-`run_sql "begin"` and `run_sql "commit"` make several changes one. If the program stops in
-between, none of them happened.
+Some changes belong together, such as taking a seat and writing the bill for it.
+`all_or_nothing` does them in a function. If that fails, none of them counts:
+
+```flowt
+use database
+
+thing Seat
+    number: Int
+    member: Text
+
+to take_seat in club: Database with seat: Seat returns nothing or fails
+    run_sql_with seat.member by "insert into bills values (?)" in club otherwise fail
+    run_sql_with seat by "insert into seats values (:number, :member)" in club otherwise fail
+
+club = open_database at ":memory:" otherwise fail
+run_sql "create table seats (number integer primary key, member text)" in club otherwise fail
+run_sql "create table bills (member text)" in club otherwise fail
+for name in ["Ann", "Bo"]
+    all_or_nothing in club with Seat(number: 1, member: copy of name) by take_seat otherwise
+        print "{name} has no seat."
+bills = 0
+read_rows "select count(*) from bills" in club into changing bills otherwise fail
+print "{bills} bill"
+```
+
+```text
+Bo has no seat.
+1 bill
+```
+
+`last_id in club` is the number of the row that was added last, and `rows_changed in club`
+says how many rows the last statement changed.
 
 ## On a site
 

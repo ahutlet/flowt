@@ -45,6 +45,14 @@ public to changed shared: Shared of any State with value: any Value by step: (fu
     # What was made in there doesn't belong to this answer.
     return copy of result
 
+# Puts something else in its place: "set is_open to false".
+public to set shared: Shared of any State to value: State
+    turn = begin shared.numbers
+    state = state_of shared
+    state = copy of value
+    store give state in shared
+    leave
+
 # A copy of how it is now. To look at one thing in something large, "changed" is quicker.
 public to now_in shared: Shared of any State returns State
     turn = begin shared.numbers

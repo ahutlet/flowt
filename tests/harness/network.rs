@@ -280,6 +280,23 @@ fn visit_farm(test: &str, sanitizer: Option<&str>) {
             "{shown}: {answer}"
         );
     }
+    // Somebody who sends a film that is too large gets to read why, after all of it.
+    let mut stream = site.connect();
+    stream
+        .write_all(b"POST / HTTP/1.1\r\nContent-Length: 40000000\r\n\r\n")
+        .unwrap();
+    let part = vec![7; 1 << 20];
+    for _ in 0..38 {
+        stream.write_all(&part).unwrap();
+    }
+    let mut answer = String::new();
+    stream.shutdown(std::net::Shutdown::Write).unwrap();
+    stream.read_to_string(&mut answer).unwrap();
+    assert!(answer.starts_with("HTTP/1.1 413 "), "{answer}");
+    assert!(
+        answer.ends_with("This is too large. Up to 16 MB can be sent at once.\n"),
+        "{answer}"
+    );
     // The whole address, which is how it is asked through another computer.
     let whole = site.send(b"GET http://a:80/nowhere HTTP/1.1\r\nConnection: close\r\n\r\n");
     assert!(
@@ -1416,6 +1433,14 @@ empty: [\"empty.txt\"] text/plain 0 e3b0c442 false
     let answer = post(&site, "/form", "", b"\xff\x00\xfe");
     assert_eq!(body(&answer), "bytes 3\n");
 
+    // Several with the same name, as from boxes to tick.
+    let answer = post(&site, "/days", "", b"day=Mon&day=Tue+1&x=1&day=");
+    assert_eq!(body(&answer), "[\"Mon\", \"Tue 1\", \"\"] []");
+    let day = "Content-Disposition: form-data; name=\"day\"";
+    let sent_days = form_with(&[(day, b"Mon"), (day, b"Tue")], "mark2");
+    let answer = post(&site, "/days", kind, &sent_days);
+    assert_eq!(body(&answer), "[\"Mon\", \"Tue\"] []");
+
     // curl does it like a browser. The picture is larger than what comes at once.
     let large: Vec<u8> = (0..3_000_000_u32)
         .map(|at| ((at * at) >> 7) as u8)
@@ -1479,6 +1504,20 @@ empty: [\"empty.txt\"] text/plain 0 e3b0c442 false
         .unwrap()
         .to_string();
     assert!(me(&cookie).ends_with("Hello Alex"));
+    // A form from another site isn't from Alex, and the ones from this site are.
+    for (from, status) in [
+        ("same-origin", "200"),
+        ("none", "200"),
+        ("same-site", "401"),
+        ("cross-site", "401"),
+    ] {
+        let more = format!("Cookie: {cookie}\r\nSec-Fetch-Site: {from}\r\n");
+        let answer = post(&site, "/me", &more, b"");
+        assert!(
+            answer.starts_with(&format!("HTTP/1.1 {status} ")),
+            "{from}: {answer}"
+        );
+    }
     assert!(me(&cookie.replace("416c6578", "5a6f65")).starts_with("HTTP/1.1 401 "));
     let answer = site.send(b"GET /logout HTTP/1.1\r\nConnection: close\r\n\r\n");
     assert!(
@@ -1648,6 +1687,92 @@ fn a_site_that_should_end_waits_only_so_long() {
             assert!(took < 2, "{took}");
         }
     }
+}
+
+/// A visitor who stops in the middle of a request, or doesn't take the answer, can't keep the
+/// program from going on after its last answer, where it may save what it has.
+#[test]
+fn a_visitor_alone_cannot_hold_up_the_end() {
+    let program = build("ending-half", "tests/network/ending_site.flowt", None);
+    std::thread::scope(|threads| {
+        for (way, words) in [
+            ("many", "GET / HTTP/1.1\r\nHo"),
+            (
+                "one",
+                "POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 50\r\n\r\nabc",
+            ),
+            ("many", "GET /large HTTP/1.1\r\nHost: a\r\n\r\n"),
+            ("one", "GET /large HTTP/1.1\r\nHost: a\r\n\r\n"),
+        ] {
+            let program = &program;
+            threads.spawn(move || {
+                let mut site = Site::start_with(program, &[way]);
+                let mut visitor = site.connect();
+                visitor.write_all(words.as_bytes()).unwrap();
+                std::thread::sleep(Duration::from_millis(500));
+                let start = Instant::now();
+                tell_to_end(&site, "-TERM");
+                let status = site.child.wait().unwrap();
+                assert_eq!(status.code(), Some(0), "{way}: {words}");
+                assert!(start.elapsed() < Duration::from_secs(8), "{way}: {words}");
+                let [output, errors] = (site.written.each_mut()).map(|part| part.take().unwrap());
+                let output = output.join().unwrap();
+                assert!(output.ends_with("The farm is closed.\n"), "{output}");
+                assert_eq!(errors.join().unwrap(), "");
+                drop(visitor);
+            });
+        }
+    });
+}
+
+/// A site in a round of a parallel loop has threads of its own, so that other work can go on
+/// beside it, and it ends as others do.
+fn work_beside(test: &str, sanitizer: Option<&str>) {
+    let source = std::fs::read_to_string(root().join("tests/network/beside_site.flowt")).unwrap();
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("network-{test}"));
+    std::fs::create_dir_all(&folder).unwrap();
+    let port = free_port();
+    let source = source
+        .replace("localhost:8080", &format!("localhost:{port}"))
+        .replace(
+            "    return plain_page",
+            "    if request.path is \"/slow\", pause_seconds 0.5\n    return plain_page",
+        );
+    let path = folder.join("beside.flowt");
+    std::fs::write(&path, source).unwrap();
+    let mut site = Site::start_at(&build(test, path.to_str().unwrap(), sanitizer), port);
+    let start = Instant::now();
+    std::thread::scope(|scope| {
+        for _ in 0..12 {
+            scope.spawn(|| assert!(site.get("/slow").contains(" eggs so far")));
+        }
+    });
+    let took = start.elapsed();
+    assert!(took < Duration::from_secs(4), "it took {took:?}");
+    let eggs = |answer: &str| -> i64 { body(answer).split(' ').next().unwrap().parse().unwrap() };
+    let first = eggs(&site.get("/"));
+    std::thread::sleep(Duration::from_secs(1));
+    let second = eggs(&site.get("/"));
+    assert!(second > first, "{first} {second}");
+    tell_to_end(&site, "-TERM");
+    assert_eq!(site.child.wait().unwrap().code(), Some(0));
+    let [output, errors] = (site.written.each_mut()).map(|part| part.take().unwrap());
+    let output = output.join().unwrap();
+    assert!(
+        output.starts_with("There were ") && output.ends_with(" eggs.\n"),
+        "{output}"
+    );
+    assert_eq!(errors.join().unwrap(), "");
+}
+
+#[test]
+fn work_goes_on_beside_a_site() {
+    work_beside("beside", None);
+}
+
+#[test]
+fn work_beside_a_site_with_checked_threads() {
+    work_beside("beside-threads", Some("threads"));
 }
 
 /// The tests with very many visitors take turns, because all of these are connections of this
@@ -1943,7 +2068,11 @@ fn take_mail(connections: usize) -> (u16, JoinHandle<Vec<Vec<String>>>) {
                 let answer = match line.split(' ').next().unwrap() {
                     "." if in_email => {
                         in_email = false;
-                        "250 taken"
+                        if heard.iter().any(|line| line == "Buy corn!") {
+                            "554-5.7.1 no\r\n554 5.7.1 That looks like spam."
+                        } else {
+                            "250 taken"
+                        }
                     }
                     _ if in_email => continue,
                     "EHLO" => "250-hello\r\n250 AUTH PLAIN",
@@ -1951,7 +2080,7 @@ fn take_mail(connections: usize) -> (u16, JoinHandle<Vec<Vec<String>>>) {
                     // The name and the password, with a 0 before each.
                     "AGZhcm0AY29ybiAmIG9hdHM=" => "235 welcome",
                     _ if heard.len() > 1 && heard[heard.len() - 2] == "AUTH PLAIN" => "535 wrong",
-                    "RCPT" if line.contains("<no@") => "550 nobody here",
+                    "RCPT" if line.contains("<no@") => "550 5.1.1 nobody here",
                     "DATA" => {
                         in_email = true;
                         "354 go on"
@@ -1978,7 +2107,7 @@ fn send_mail(test: &str, sanitizer: Option<&str>) {
     // Only on Linux all addresses with 127 at the start are this computer. Flowt knows two
     // names for it, so the third one counts as another computer.
     let elsewhere = cfg!(target_os = "linux");
-    let (port, said) = take_mail(3 + usize::from(elsewhere));
+    let (port, said) = take_mail(5 + usize::from(elsewhere));
     let mut arguments = vec![format!("localhost:{port}")];
     if elsewhere {
         arguments.push(format!("127.0.0.2:{port}"));
@@ -1992,8 +2121,13 @@ fn send_mail(test: &str, sanitizer: Option<&str>) {
     };
     let mut expected = vec![
         "sent".to_string(),
-        format!("failed: localhost:{port} didn't take the email: RCPT failed: 550."),
+        format!(
+            "failed: localhost:{port} doesn't take emails for no@example.com: 550 5.1.1 nobody \
+             here."
+        ),
         format!("failed: localhost:{port} doesn't take this name and password."),
+        format!("failed: localhost:{port} didn't take the email: 554 5.7.1 That looks like spam."),
+        "sent".to_string(),
         not_an_address("henry"),
         not_an_address("a@b@c"),
         not_an_address("a b@c"),
@@ -2001,7 +2135,8 @@ fn send_mail(test: &str, sanitizer: Option<&str>) {
         not_an_address("<a@c"),
         not_an_address(""),
         not_an_address("zoë@farm.ca"),
-        not_an_address("a@c>, <b@c"),
+        not_an_address("a@c>, b@c"),
+        not_an_address("Bo <b@c> x"),
         "failed: This email has nobody to go to.".to_string(),
         not_an_address("farm"),
         not_a_server(""),
@@ -2030,8 +2165,15 @@ fn send_mail(test: &str, sanitizer: Option<&str>) {
     assert!(!email.contains("secret"), "the others can see it: {email}");
     // A line with only a dot would end the email, so it gets another one on its way.
     assert!(email.ends_with("\n\n..\nTwelve.\n...\n.\nQUIT"), "{email}");
+    // A name can have a "<" in it.
+    let heart = said[4].join("\n");
+    assert!(heart.contains("\nRCPT TO:<bo@example.com>\n"), "{heart}");
+    assert!(
+        heart.contains("\nTo: \"Bo <3\" <bo@example.com>\n"),
+        "{heart}"
+    );
     if elsewhere {
-        let last = said[3].join("\n");
+        let last = said[5].join("\n");
         assert!(!last.contains("AUTH") && !last.contains("MAIL"), "{last}");
     }
 }

@@ -27,6 +27,8 @@ public thing TestPlace
     name: Text
     path: Text
     line: Int
+    # Whether it is in the library of Flowt.
+    is_of_flowt: Bool
 
 # What to check.
 public thing Purpose
@@ -52,7 +54,7 @@ public to check_file file: Int from take loader: Loader about purpose: Purpose r
     tests: List of TestPlace = []
     for line in world.program.tests
         if line.kind is TestLine
-            add TestPlace(name: copy of line.kind.name, path: path_of line.span.file in world.sources, line: line_of line.span in world.sources) to changing tests
+            add TestPlace(name: copy of line.kind.name, path: path_of line.span.file in world.sources, line: line_of line.span in world.sources, is_of_flowt: world.sources.files[line.span.file].is_library) to changing tests
     others: List of Report = []
     if count of world.program.tests > 0
         # Both are checked, whichever of them this is about.

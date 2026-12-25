@@ -1,0 +1,73 @@
+# folder: new
+# Links, pipes, folders that are closed, and files that go away while they are read.
+use files
+use programs
+use text
+
+to done_by script: Text returns nothing or fails
+    done = run_program "sh" with ["-c", copy of script] otherwise fail
+    if done.status is not 0, fail "sh: {done.errors}"
+
+make_folder at "odd/barn" otherwise fail
+save "one" to "odd/a.txt" otherwise fail
+save "two" to "odd/barn/b.txt" otherwise fail
+done_by "ln -s .. odd/barn/up; ln -s ../a.txt odd/barn/a; ln -s nowhere odd/gone; mkfifo odd/pipe" otherwise fail
+
+# A pipe is no file, because reading it could wait for ever.
+print files in "odd" otherwise fail
+print files in "odd/barn" otherwise fail
+print folders in "odd/barn" otherwise fail
+print all_files in "odd" otherwise fail
+print everything in "odd" otherwise fail
+print "{is_link at "odd/barn/up"} {is_link at "odd/barn"} {is_link at "odd/gone"} {is_link at "odd/none"}"
+
+# What can't be read is left out, or a failure.
+done_by "mkdir odd/closed; chmod 000 odd/closed" otherwise fail
+found = everything in "odd" otherwise fail
+print "{found.files} {found.folders} {found.left_out}"
+print all_files in "odd" otherwise [copy of problem]
+done_by "chmod 700 odd/closed" otherwise fail
+delete_folder at "odd" otherwise fail
+print everything in "odd" otherwise FolderParts(left_out: [copy of problem])
+
+# A pipe has lines too.
+done_by "mkfifo line; (printf 'one\ntwo\n\nthree' > line) > /dev/null 2>&1 &" otherwise fail
+lines = file_lines of "line" otherwise fail
+while true
+    line = next_from changing lines otherwise break
+    print line
+
+# The file that was opened is read to its end, also if another one takes its place.
+many: List of Text = []
+for i in 1 to 100000
+    add "line {i}" to changing many
+save (joined from many with "\n") to "many.txt" otherwise fail
+reader = file_lines of "many.txt" otherwise fail
+first = next_from changing reader otherwise "nothing"
+delete_file at "many.txt" otherwise fail
+save "something else" to "many.txt" otherwise fail
+other = copy of reader
+sum = 0
+others = 0
+while true
+    line = next_from changing reader otherwise break
+    again = next_from changing other otherwise break
+    sum = sum + (Int from (rest of line from 5) otherwise 0)
+    if line is again, others = others + 1
+print "{first} {sum} {others} {reader.trouble is ""}"
+
+# The invisible first letter of some files.
+save_bytes [239, 187, 191, 104, 105, 10, 239, 187, 191] to "mark.txt" otherwise fail
+marked = file_lines of "mark.txt" otherwise fail
+line = next_from changing marked otherwise ""
+print "{line} {length of line}"
+line = next_from changing marked otherwise ""
+print "{line} {length of line}"
+
+# Bytes, one part after the other.
+append_bytes [1, 2, 255] to "bytes" otherwise fail
+append_bytes [] to "bytes" otherwise fail
+append_bytes [0, 10] to "bytes" otherwise fail
+print file_bytes of "bytes" otherwise fail
+append_bytes [1] to "no/bytes" otherwise
+    print problem

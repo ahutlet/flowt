@@ -37,26 +37,48 @@ public to rounded_up of number: Float returns Int
 # 1234.0" is 1200. A half goes away from zero.
 public to nearest step: Float to number: Float returns Float
     if not (step > 0.0), return number
-    # 0.05 isn't exactly that, but 20 is.
-    parts = 1.0 / step
-    is_whole = floor_of (parts + 0.5) is parts
-    steps = number / step
-    if is_whole, steps = number * parts
-    steps = absolute of steps
+    # 0.05 isn't exactly that, but 5 out of 100 is, and so is one out of 20.
+    size = 1.0
+    parts = floor_of (1.0 / step + 0.5)
+    if parts is 0.0 or 1.0 / parts is not step
+        size = step
+        parts = 1.0
+        tens = 1.0
+        for i in 0 to 22
+            whole = floor_of (step * tens + 0.5)
+            if whole >= largest_exact, break
+            if whole / tens is step
+                size = whole
+                parts = tens
+                break
+            tens = tens * 10.0
+    steps = absolute of number * parts / size
     # Such as 1.005, which is a little less than that.
-    if step < 1.0, steps = steps * 1.0000000000000004
+    if parts > 1.0 and steps < 1.0e15, steps = steps * 1.0000000000000004
     whole = floor_of (steps + 0.5)
-    if not (whole < 9007199254740992.0), return number
+    if whole is 0.0, return 0.0
+    if not (whole < largest_exact), return number
     if number < 0.0, whole = -whole
-    if is_whole, return whole / parts
+    if absolute of (whole * size) < largest_exact, return whole * size / parts
     return whole * step
+
+# Up to here, a Float has every whole number.
+constant largest_exact = 9007199254740992.0
 
 # Whole numbers
 
-# How far it is from one number to another, whichever is larger.
+# How far it is from one number to another, whichever is larger. What doesn't fit in an Int
+# becomes the largest one.
 public to distance from one: Int to other: Int returns Int
-    if one > other, return one - other
-    return other - one
+    low = one
+    high = other
+    if one > other
+        low = other
+        high = one
+    if low < 0 and high > largest_whole + low, return largest_whole
+    return high - low
+
+constant largest_whole = 9223372036854775807
 
 # What is left after dividing, always from 0 up to the second number. "%" gives less than zero
 # for a number below zero. It is 0 for a second number that isn't above zero.
@@ -96,24 +118,42 @@ public to limited value: any Value from low: Value to high: Value returns Value 
 public to is_number number: Float returns Bool
     return absolute of number <= 1.7976931348623157e308
 
-# The one in the middle after sorting, or halfway between the two in the middle. It is 0 for
-# an empty list.
+# The one in the middle after sorting, or halfway between the two in the middle. It is nan for
+# an empty list, and if one of them is nan.
 public to median of numbers: List of Float returns Float
-    if count of numbers is 0, return 0.0
+    if count of numbers is 0, return root of -1.0
+    for number in numbers
+        if number is not number, return number
     ordered = sorted of numbers
     middle = count of ordered // 2
     if count of ordered % 2 is 1, return ordered[middle]
     return ordered[middle - 1] / 2 + ordered[middle] / 2
 
-# How far the numbers are from their average, as the standard deviation: the root of the
-# average of the squares. It is 0 for an empty list.
-public to spread of numbers: List of Float returns Float
-    if count of numbers is 0, return 0.0
-    middle = average of numbers
-    sum = 0.0
+# How far the numbers usually are from their average: the root of the average of the squares.
+# It is for all of a group and not for a sample of it, as STDEV.P in a spreadsheet, and nan for
+# an empty list.
+public to standard_deviation of numbers: List of Float returns Float
+    if count of numbers is 0, return root of -1.0
+    # Around the first one and with the largest distance as 1, so that nothing is lost for
+    # numbers that are large and close together.
+    first = numbers[0]
+    widest = 0.0
     for number in numbers
-        sum = sum + (number - middle) * (number - middle)
-    return root of (sum / count of numbers)
+        far = absolute of (number - first)
+        if far > widest or far is not far, widest = far
+    if widest is 0.0 or not (is_number widest), return widest - widest
+    size = Float of (count of numbers)
+    middle = 0.0
+    for number in numbers
+        middle = middle + (number - first) / widest
+    middle = middle / size
+    sum = 0.0
+    left = 0.0
+    for number in numbers
+        far = (number - first) / widest - middle
+        sum = sum + far * far
+        left = left + far
+    return widest * root of ((sum - left * left / size) / size)
 
 # Powers
 
@@ -135,6 +175,9 @@ public to power of base: Float by exponent: Float returns Float
         if size is 1.0, return 1.0
         if (size > 1.0) is (exponent > 0.0), return how_often
         return 0.0
+    if size is 1.0 and is_whole
+        if is_odd, return base
+        return 1.0
     if exponent is 1.0, return base
     if exponent is -1.0, return 1.0 / base
     if exponent is 2.0, return base * base

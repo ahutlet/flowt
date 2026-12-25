@@ -64,6 +64,10 @@ typedef struct {
 static _Thread_local Loop *busy_loop;
 static _Thread_local int64_t busy_chunk;
 
+/* Whether the next loop gets threads of its own, also inside of a round. A web site has to
+ * answer several visitors wherever it is started. */
+static _Thread_local bool has_own_threads;
+
 #ifdef FLOWT_GUARDED
 static bool leaves_a_loop(void) {
     return busy_loop != NULL && busy_loop->is_guarded;
@@ -259,7 +263,12 @@ void flowt_parallel(int64_t count, Round *round, const void *context, int64_t li
     memcpy(outer_random, random_state, sizeof outer_random);
 
     /* A loop inside a round stays on the thread of that round. */
-    int64_t threads = in_loop ? 1 : thread_count();
+    bool was_in_loop = in_loop;
+    Output *outer_output = output;
+    Loop *outer_loop = busy_loop;
+    int64_t outer_chunk = busy_chunk;
+    int64_t threads = in_loop && !has_own_threads ? 1 : thread_count();
+    has_own_threads = false;
     if (threads > count) {
         threads = count;
     }
@@ -291,7 +300,10 @@ void flowt_parallel(int64_t count, Round *round, const void *context, int64_t li
         pthread_attr_destroy(&settings);
         in_loop = true;
         work_on(&loop);
-        in_loop = false;
+        in_loop = was_in_loop;
+        output = outer_output;
+        busy_loop = outer_loop;
+        busy_chunk = outer_chunk;
         for (int64_t at = 0; at < started_threads; at++) {
             pthread_join(others[at], NULL);
         }

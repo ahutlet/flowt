@@ -1,0 +1,15 @@
+0
+fine
+There is no free seat.
+The database says: UNIQUE constraint failed: seats.member.
+fine
+2
+update bills set member = member + 1: 2
+update bills set member = 0 where member = 99: 0
+delete from bills: 2
+insert into bills values (1), (2), (3); insert into bills values (4): 4
+create table more (id int): 0
+select 1: 0
+2
+2
+1 1

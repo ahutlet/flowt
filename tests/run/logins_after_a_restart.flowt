@@ -1,0 +1,58 @@
+# A site that starts again still knows who tried many passwords.
+use files
+use logins
+use network
+use text
+
+to tries_of name: Text from visitor: Text by count: Int with key: SiteKey returns Int
+    request = Request(method: "POST", path: "/", query: [], headers: [], body: "", visitor: copy of visitor)
+    allowed = 0
+    for i in 1 to count
+        if may_sign_in name from request with key, allowed = allowed + 1
+    return allowed
+
+folder = temporary_folder otherwise fail
+path = "{folder}/site.key"
+first = site_key at path otherwise fail
+print tries_of "Ann" from "203.0.113.7" by 4 with first
+print tries_of "Bob" from "203.0.113.7" by 12 with first
+
+# The same file is the same site, also with other programs that end in the middle.
+second = site_key at path otherwise fail
+print tries_of "Ann" from "203.0.113.7" by 12 with second
+print tries_of "Bob" from "203.0.113.7" by 12 with second
+print tries_of "Bob" from "203.0.113.8" by 2 with second
+
+# After the right password they start from the beginning.
+response = redirect to "/"
+sign_in "Bob" in changing response with second
+third = site_key at path otherwise fail
+print tries_of "Ann" from "203.0.113.7" by 12 with third
+print tries_of "Bob" from "203.0.113.7" by 12 with third
+print tries_of "Bob" from "203.0.113.8" by 12 with third
+
+# Who it was can't be read there.
+page = contents of "{path}.tries" otherwise fail
+print "Bob" is in page or "bob" is in page or "203.0.113" is in page
+
+# A file with something else in it does no harm, and neither does none.
+save "hen\n1 2 3\n\n99999999999999999999 a b\n-1 a b\n" to "{path}.tries" otherwise fail
+fourth = site_key at path otherwise fail
+print tries_of "Bob" from "203.0.113.7" by 12 with fourth
+delete_file at "{path}.tries" otherwise fail
+fifth = site_key at path otherwise fail
+print tries_of "Bob" from "203.0.113.7" by 12 with fifth
+
+# Very many tries don't make it large.
+for round in 1 to 80
+    for i in 1 to 250
+        ignored = tries_of "Ann" from "10.{round}.{i}.1" by 1 with fifth
+size = file_size of "{path}.tries" otherwise fail
+print size < 1200000
+
+# Where nothing can be written, signing in still works.
+make_folder at "{folder}/b" otherwise fail
+copy_file from path to "{folder}/b/site.key" otherwise fail
+make_folder at "{folder}/b/site.key.tries" otherwise fail
+sixth = site_key at "{folder}/b/site.key" otherwise fail
+print tries_of "Ann" from "203.0.113.7" by 12 with sixth

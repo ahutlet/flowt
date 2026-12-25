@@ -1,0 +1,21 @@
+# error: E0277 line 10
+# error: E0277 line 11
+# error: E0277 line 12
+# error: E0277 line 13
+# error: E0277 line 14
+# Slips in a pattern that nothing else would show.
+use patterns
+
+line = "hen-007.jpg"
+print is_like "hen-<: digit>.jpg" in line
+print is_like "hen-<number: int>.jpg" in line
+print fields_like "<first name> <last name>" in "Zoe Hill" otherwise fail "It looks different."
+print all_like "<first-name: word>," in "Zoe,Bo"
+print fields_like "<a>-<b>-<a>" in line otherwise fail "It looks different."
+# These are fine: what can't be a name is only text, and nobody knows what is in a name.
+print is_like "<a href=\"<link>\">" in line
+print is_like "a < b and c > d" in line
+print is_like "<: digits><: digits><><>" in line
+kind = "<x: wrong>"
+print is_like kind in line
+print is_like "<{kind}: digits>" in line

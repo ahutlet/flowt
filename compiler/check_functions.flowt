@@ -5,6 +5,7 @@ use "check_calls.flowt"
 use "check_choices.flowt"
 use "check_facts.flowt"
 use "check_missing.flowt"
+use "check_patterns.flowt"
 use "check_things.flowt"
 use "check_values.flowt"
 use "checker.flowt"
@@ -86,6 +87,7 @@ to with_anything written: Text returns Text
     for i, word in parts of written by " "
         if skips
             skips = false
+            if ends word with ")", page = "{page})"
             continue
         if i > 0, page = "{page} "
         if word is "any"
@@ -150,6 +152,8 @@ public to check_call id: Int at span: Span to arguments: List of Expression by h
         done = check_argument arguments[i] at i to id by changing known with world in changing checker
         types[i] = done.type
         checked[i] = give done.argument
+    if count of arguments > 0 and is_library_function id with world
+        check_pattern arguments[0] into world.headers.list[header].name with world in changing checker
     has_needs = check_needs header about known at span with world in changing checker
     has_unknown = false
     for type in types
@@ -281,7 +285,8 @@ public to check_call_line call: Expression with world: World in changing checker
         # The error about the failure comes first.
         if is_unused and not (can_fail call with world in checker) and not changes
             unused_result value.span with false in changing checker
-        if value.kind is TypedValueCall, return DoCall(call: give value)
+        if value.kind is TypedValueCall
+            return DoCall(call: give value, ends: false)
         return nothing
     if call.kind is not WrittenCall, return nothing
     match call.kind.function
@@ -298,16 +303,22 @@ public to check_call_line call: Expression with world: World in changing checker
                 # The error about the failure comes first.
                 if not world.headers.list[world.headers.defined[id]].can_fail and not changes
                     unused_result value.span with false in changing checker
-            return DoCall(call: give value)
+            return DoCall(call: give value, ends: ends_program world.headers.defined[id] with world)
         CallsRemoveValue
             line = check_remove_value call.kind.arguments with world in changing checker
             return line
         CallsRemove
             value = removed_item call.kind.arguments at call.span with world in changing checker
-            return DoCall(call: give value)
+            return DoCall(call: give value, ends: false)
         else
             line = check_add call.kind.arguments with world in changing checker
             return line
+
+# Whether this is "end_program" from the library, which never comes back.
+to ends_program header: Int with world: World returns Bool
+    if world.headers.list[header].name is not "end_program", return false
+    span = world.headers.list[header].span
+    return span is not nothing and world.sources.files[span.file].is_library
 
 # The error for a result that nothing uses, from a call that maybe also changes something.
 public to unused_result span: Span with changes: Bool in changing checker: Checker
