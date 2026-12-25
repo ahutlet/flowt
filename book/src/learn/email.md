@@ -29,6 +29,10 @@ smtp.farm.ca:587 doesn't take emails for hen@example.com: 550 There is nobody wi
 
 An email only goes out over a safe connection, so nobody on the way can read the password.
 
+This is new. It was tried with servers made for testing, and not yet with one of a real
+provider. If yours doesn't take an email that it should, please
+[tell us](https://github.com/ahutlet/flowt/issues) what the reason said, without the password.
+
 ## More than text
 
 ```flowt

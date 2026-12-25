@@ -13,7 +13,8 @@ New parts of the library:
   `round(x, 2)` and the like into it.
 - **`use pages`** makes web pages from HTML files with places such as `{{hen.name}}`. What
   visitors typed can't change the page, wherever it goes.
-- `use email` sends emails, also with HTML and files, and only over a safe connection.
+- `use email` sends emails, also with HTML and files, and only over a safe connection. It was
+  only tried with servers made for testing so far.
 - `use patterns` finds things in a text by how it looks: `"<year>-<month>-<day>"`. No text can
   make it slow, and a slip in a pattern is an error before the program runs.
 - `use options` reads words such as `--port 9000` into a thing with the settings.
