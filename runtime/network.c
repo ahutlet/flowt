@@ -1492,6 +1492,8 @@ static size_t give_page(char *to, size_t size, size_t count, void *given) {
 typedef struct {
     char receiver[320];
     char refusal[512];
+    /* For whom that was. After it, some versions of libcurl still say something. */
+    char refused[320];
 } Talk;
 
 static void copy_words(char *to, size_t room, const char *from, size_t length) {
@@ -1515,6 +1517,7 @@ static int hear_talk(void *request, int kind, char *words, size_t length, void *
             length--;
         }
         copy_words(talk->refusal, sizeof talk->refusal, words, length);
+        memcpy(talk->refused, talk->receiver, sizeof talk->refused);
     }
     return 0;
 }
@@ -1539,9 +1542,9 @@ static bool refuse_mail(int error, const char *host, const char *words, const Ta
     }
     flowt_text_start(reason);
     add_words(reason, host);
-    if (*talk->refusal != '\0' && *talk->receiver != '\0') {
+    if (*talk->refused != '\0') {
         add_words(reason, " doesn't take emails for ");
-        add_words(reason, talk->receiver);
+        add_words(reason, talk->refused);
     } else {
         add_words(reason, " didn't take the email");
     }
