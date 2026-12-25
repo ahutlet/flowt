@@ -368,11 +368,9 @@ while true
 
 type Exact = fn(f64, f64) -> f64;
 
-/// Sines and the like may be one step beside those of this computer, which may be one beside the
-/// exact ones too.
-#[test]
-fn math_is_as_exact_as_elsewhere() {
-    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("math");
+/// Builds the program above, and gives what it says for these lines.
+fn math_of(test: &str, lines: &str) -> Vec<f64> {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(test);
     fs::create_dir_all(&folder).unwrap();
     fs::write(folder.join("reader.flowt"), MATH).unwrap();
     let built = Command::new(flowt_tests::flowt())
@@ -381,6 +379,45 @@ fn math_is_as_exact_as_elsewhere() {
         .status()
         .unwrap();
     assert!(built.success());
+    fs::write(folder.join("input"), lines).unwrap();
+    let output = Command::new(folder.join("reader"))
+        .stdin(fs::File::open(folder.join("input")).unwrap())
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let printed = String::from_utf8(output.stdout).unwrap();
+    let read = |line: &str| f64::from_bits(line.parse().unwrap());
+    let numbers: Vec<f64> = printed.lines().map(read).collect();
+    assert_eq!(numbers.len(), lines.lines().count());
+    numbers
+}
+
+/// How many numbers there are from one to the other. Neighbours have neighbouring bits.
+fn steps_from(one: f64, other: f64) -> u64 {
+    (one.to_bits() as i64).abs_diff(other.to_bits() as i64)
+}
+
+/// Against results with hundreds of digits, which mpmath worked out: a name, the bits of two
+/// numbers, and those of the result. Angles are as large as numbers can be.
+#[test]
+fn math_is_exact() {
+    let table = fs::read_to_string(flowt_tests::root().join("tests/exact_math.txt")).unwrap();
+    let mut wrong = Vec::new();
+    for (line, read) in table.lines().zip(math_of("exact_math", &table)) {
+        let exact = f64::from_bits(line.rsplit(' ').next().unwrap().parse().unwrap());
+        // An angle to a point also needs a division, which rounds too.
+        let most = if line.starts_with("angle") { 2 } else { 1 };
+        if steps_from(read, exact) > most {
+            wrong.push(format!("{line}: {read:?}, and should be {exact:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// Many more numbers, against the library of this computer. That one can be a step beside the
+/// exact result too, and the one of Intel Macs three for sines, cosines and tangents.
+#[test]
+fn math_is_as_exact_as_elsewhere() {
     let functions: [(&str, Exact); 11] = [
         ("sine", |a, _| a.sin()),
         ("cosine", |a, _| a.cos()),
@@ -412,20 +449,15 @@ fn math_is_as_exact_as_elsewhere() {
         lines += &format!("{name} {} {}\n", a.to_bits(), b.to_bits());
         expected.push((name, a, b, exact(a, b)));
     }
-    fs::write(folder.join("input"), &lines).unwrap();
-    let output = Command::new(folder.join("reader"))
-        .stdin(fs::File::open(folder.join("input")).unwrap())
-        .output()
-        .unwrap();
-    assert!(output.status.success());
-    let printed = String::from_utf8(output.stdout).unwrap();
-    assert_eq!(printed.lines().count(), expected.len());
+    let intel_mac = cfg!(all(target_os = "macos", target_arch = "x86_64"));
     let mut wrong = Vec::new();
-    for ((name, a, b, exact), read) in expected.iter().zip(printed.lines()) {
-        let read = f64::from_bits(read.parse().unwrap());
-        // Neighbours have neighbouring bits.
-        let steps = (read.to_bits() as i64).abs_diff(exact.to_bits() as i64);
-        let most = if *name == "rounded" { 0 } else { 2 };
+    for ((name, a, b, exact), read) in expected.iter().zip(math_of("math", &lines)) {
+        let steps = steps_from(read, *exact);
+        let most = match *name {
+            "rounded" => 0,
+            "sine" | "cosine" | "tangent" if intel_mac => 4,
+            _ => 2,
+        };
         let is_missing = exact.is_nan() && (read.is_nan() || *name == "rounded" && read == 0.0);
         if !is_missing && steps > most {
             wrong.push(format!(

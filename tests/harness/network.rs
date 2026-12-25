@@ -1,12 +1,13 @@
 //! The library part `network`: serving pages and asking for them, with
 //! visitors and sites that do it right, slowly or wrong.
 
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -1649,6 +1650,14 @@ fn a_site_that_should_end_waits_only_so_long() {
     }
 }
 
+/// The tests with very many visitors take turns, because all of these are connections of this
+/// one program.
+fn crowd() -> MutexGuard<'static, ()> {
+    static CROWD: Mutex<()> = Mutex::new(());
+    allow_files(4096, 4096);
+    CROWD.lock().unwrap_or_else(|broken| broken.into_inner())
+}
+
 /// Somebody who comes in and says nothing yet. A Mac lets only 128 wait at its door and turns
 /// the others away, so they come again.
 fn sit_down(site: &Site) -> TcpStream {
@@ -1664,7 +1673,7 @@ fn sit_down(site: &Site) -> TcpStream {
 
 /// Nobody can keep the others out by taking all the places.
 fn sit_there(test: &str, sanitizer: Option<&str>) {
-    allow_files(4096, 4096);
+    let _turn = crowd();
     let site = Site::start(&build(test, "tests/network/ending_site.flowt", sanitizer));
     let mut busy = site.connect();
     busy.write_all(b"GET /takes_a_second HTTP/1.1\r\nHost: a\r\n\r\n")
@@ -1709,10 +1718,67 @@ fn many_who_only_sit_there_with_checked_threads() {
     sit_there("sitting-threads", Some("threads"));
 }
 
+/// Whoever asks gets an answer, also if they are many more than there are places. Only those
+/// who say nothing have to make room.
+fn ask_at_once(test: &str, sanitizer: Option<&str>) {
+    let _turn = crowd();
+    let site = Site::start(&build(test, "tests/network/ending_site.flowt", sanitizer));
+    for _ in 0..3 {
+        let asking: Vec<TcpStream> = (0..1500)
+            .map(|at| {
+                // On a Mac in waves, because it turns away whoever doesn't fit at its door.
+                if cfg!(target_os = "macos") && at % 60 == 59 {
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+                let mut stream = sit_down(&site);
+                let _ = stream.write_all(b"GET / HTTP/1.1\r\nHost: a\r\n\r\n");
+                stream
+            })
+            .collect();
+        let mut without = Vec::new();
+        for (at, stream) in asking.into_iter().enumerate() {
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(20)));
+            let mut line = String::new();
+            let got = BufReader::new(stream).read_line(&mut line);
+            // There the door can still be full, and then they come again, as browsers do.
+            let turned_away = got
+                .as_ref()
+                .is_err_and(|error| error.kind() == ErrorKind::ConnectionReset);
+            if cfg!(target_os = "macos") && turned_away {
+                line = site.get("/");
+            }
+            if !line.contains(" 200 ") {
+                without.push((at, got.map_err(|error| error.kind()), line));
+            }
+        }
+        let some = &without[..without.len().min(5)];
+        assert!(
+            without.is_empty(),
+            "{} got no answer: {some:?}",
+            without.len()
+        );
+    }
+}
+
+#[test]
+fn everybody_who_asks_is_answered() {
+    ask_at_once("asking-at-once", None);
+}
+
+#[test]
+fn everybody_who_asks_is_answered_with_checked_memory() {
+    ask_at_once("asking-at-once-memory", Some("1"));
+}
+
+#[test]
+fn everybody_who_asks_is_answered_with_checked_threads() {
+    ask_at_once("asking-at-once-threads", Some("threads"));
+}
+
 /// The same where a program can only have few connections open, as on many Macs.
 #[test]
 fn a_site_with_few_places_works_too() {
-    allow_files(4096, 4096);
+    let _turn = crowd();
     let program = build("few", "tests/network/ending_site.flowt", None);
     let port = free_port();
     let mut command = Command::new(program);

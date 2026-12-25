@@ -31,6 +31,8 @@ enum {
     /* Bytes of a body in each second. */
     SLOWEST_BODY = 16 << 10,
     CONNECTION_STACK = 256 << 10,
+    /* In microseconds. */
+    MOMENT = 50 * 1000,
 };
 
 typedef struct {
@@ -363,7 +365,7 @@ static void *serve_connection(void *given) {
         while (!connection->answered) {
             pthread_cond_wait(&connection->wake, &server->lock);
         }
-        stays = connection->stays && !server->ends;
+        stays = connection->stays && !server->ends && !connection->leaves;
         pthread_mutex_unlock(&server->lock);
         const char *last = stays ? "\r\n" : "Connection: close\r\n\r\n";
         size_t head = connection->answer_head;
@@ -407,23 +409,31 @@ static void remember_visitor(Connection *connection, const struct sockaddr_stora
     }
 }
 
+/* Whether something came that wasn't read yet. */
+static bool has_news(const Connection *connection) {
+    char sign;
+    return recv(connection->socket, &sign, 1, MSG_PEEK | MSG_DONTWAIT) > 0;
+}
+
 /* Makes room when all places are taken: from the house that has the most of them, whoever
- * waits longest without a request. So nobody can keep the others out by only sitting there.
- * This needs the lock. */
+ * waits longest without a request. Whoever just came in or sent one stays. So nobody can keep
+ * the others out by only sitting there. This needs the lock. */
 static bool make_room(Server *server) {
     Connection *found = NULL;
     int most = 0;
     int64_t longest = 0;
+    int64_t just_now = (int64_t)(now_in_seconds() * 1e6) - MOMENT;
     for (Connection *at = server->newest; at != NULL; at = at->older) {
         int64_t since = __atomic_load_n(&at->waits_since, __ATOMIC_RELAXED);
-        if (at->leaves || since == 0) {
+        if (at->leaves || since == 0 || since > just_now) {
             continue;
         }
         int same = 0;
         for (Connection *other = server->newest; other != NULL; other = other->older) {
             same += !other->leaves && other->house == at->house;
         }
-        if (same > most || (same == most && since < longest)) {
+        bool is_first = same > most || (same == most && since < longest);
+        if (is_first && !has_news(at)) {
             found = at;
             most = same;
             longest = since;
@@ -435,7 +445,8 @@ static bool make_room(Server *server) {
     found->leaves = true;
     server->connections--;
     server->leaving++;
-    shutdown(found->socket, SHUT_RDWR);
+    /* Nothing more comes from there. If a request was just read, it still gets its answer. */
+    shutdown(found->socket, SHUT_RD);
     return true;
 }
 
@@ -453,7 +464,7 @@ static void welcome(Server *server, int socket, const struct sockaddr_storage *f
         pthread_cond_init(&connection->wake, NULL);
         *visit = (Visit){server, connection};
         pthread_mutex_lock(&server->lock);
-        has_room = server->connections < server->places || make_room(server);
+        has_room = server->connections < server->places;
         if (has_room) {
             server->connections++;
             connection->older = server->newest;
@@ -526,15 +537,23 @@ static int count_places(void) {
     return places < 1 ? 1 : places < MOST_CONNECTIONS ? places : MOST_CONNECTIONS;
 }
 
-/* Before the next visitor comes in, those who leave have to be gone, up to a few. */
-static void wait_for_places(Server *server) {
-    struct timespec limit;
-    clock_gettime(CLOCK_REALTIME, &limit);
-    limit.tv_sec += 1;
+/* Finds a place for the next visitor before they come in, so that they wait at the door for
+ * it. Those who leave have to be gone, up to a few. After a second without any place the
+ * visitor is sent away. */
+static void find_place(Server *server) {
+    double end = now_in_seconds() + 1;
     pthread_mutex_lock(&server->lock);
-    int waited = 0;
-    while (server->leaving > server->places / 4 && waited != ETIMEDOUT) {
-        waited = pthread_cond_timedwait(&server->has_left, &server->lock, &limit);
+    while (server->leaving > server->places / 4 ||
+           !(server->connections < server->places || make_room(server))) {
+        if (now_in_seconds() > end) {
+            break;
+        }
+        struct timespec limit;
+        clock_gettime(CLOCK_REALTIME, &limit);
+        limit.tv_nsec += 10 * 1000 * 1000;
+        limit.tv_sec += limit.tv_nsec / 1000000000;
+        limit.tv_nsec %= 1000000000;
+        pthread_cond_timedwait(&server->has_left, &server->lock, &limit);
     }
     pthread_mutex_unlock(&server->lock);
 }
@@ -612,7 +631,7 @@ static void *accept_visitors(void *given) {
             if (polled[at].revents == 0) {
                 continue;
             }
-            wait_for_places(server);
+            find_place(server);
             struct sockaddr_storage from = {0};
             socklen_t size = sizeof from;
             int socket = accept(server->sockets[at], (struct sockaddr *)&from, &size);
