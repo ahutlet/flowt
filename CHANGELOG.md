@@ -26,8 +26,9 @@ More in the parts that were there:
 - Codes: `locked bytes with key` and `unlocked bytes with key`, for what nobody else may read.
 - `json_page`, `readable_json`, `world_time`, `record_page`, `show_problem` and `end_program`.
 
-The [guest book](examples/guest_book) in the examples is a whole site with these: templates, a
-database, a login for its owner, and a Dockerfile.
+The [guest book](https://github.com/ahutlet/flowt/tree/main/examples/guest_book) in the
+examples is a whole site with these: templates, a database, a login for its owner, and a
+Dockerfile.
 
 Better sites:
 

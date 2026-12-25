@@ -201,3 +201,19 @@ fn every_file_that_is_named_exists() {
     assert!(count > 40, "this finds only {count} names");
     assert!(wrong.is_empty(), "these files don't exist:\n{wrong}");
 }
+
+/// These are pages of the book too, where a link such as "examples/chess" leads nowhere.
+#[test]
+fn what_the_book_takes_over_has_whole_links() {
+    for file in ["CHANGELOG.md", "SPEC.md"] {
+        let text = fs::read_to_string(root().join(file)).unwrap();
+        let allowed = ["https://", "http://", "#", "examples/egg_catcher/"];
+        for link in text.split("](").skip(1) {
+            let link = link.split(')').next().unwrap();
+            assert!(
+                allowed.iter().any(|start| link.starts_with(start)),
+                "{file} has a link to {link}, which isn't in the book"
+            );
+        }
+    }
+}
