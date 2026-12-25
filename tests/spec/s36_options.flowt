@@ -1,0 +1,13 @@
+# arguments: --port 9000 hens.txt
+use input
+use options
+
+thing Settings
+    port: Int = 8080
+    folder: Text = "public"
+    is_quiet: Bool = false
+    words: List of Text = []
+
+settings = Settings()
+read_options arguments into changing settings otherwise fail
+if not settings.is_quiet, print "Port {settings.port}, folder {settings.folder}, words {settings.words}"

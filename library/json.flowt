@@ -8,6 +8,45 @@ use text
 public to json_of value: any Value returns Text
     foreign flowt_json_write
 
+# The same on several lines, for a file that people read and change.
+public to readable_json of value: any Value returns Text
+    page = json_of value
+    new: List of UInt8 = []
+    depth = 0
+    in_text = false
+    after_sign = false
+    bytes = text_bytes of page
+    for i, byte in bytes
+        if in_text
+            add byte to changing new
+            # A quote after a backslash doesn't end the text.
+            if byte is 34 and not after_sign, in_text = false
+            after_sign = byte is 92 and not after_sign
+            continue
+        # The brackets of lists and of things.
+        opens = byte is 91 or byte is 123
+        closes = byte is 93 or byte is 125
+        if closes
+            if not (bytes[i - 1] is byte - 2)
+                depth = depth - 1
+                start_line changing new with depth
+            else
+                depth = depth - 1
+        if byte is not 32, add byte to changing new
+        if byte is 34, in_text = true
+        if byte is 58, add 32 to changing new
+        if byte is 44, start_line changing new with depth
+        if opens
+            depth = depth + 1
+            if not (bytes[i + 1] is byte + 2)
+                start_line changing new with depth
+    return text_from new otherwise page
+
+to start_line changing page: List of UInt8 with depth: Int
+    add 10 to changing page
+    for i in 1 to depth * 2
+        add 32 to changing page
+
 # Reads JSON into a value that is already there, such as a thing or a list of
 # them. A field that isn't in the JSON stays as it was, and one that the thing
 # doesn't have is left out. The names can also be written like firstName. In a

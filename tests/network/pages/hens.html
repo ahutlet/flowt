@@ -1,0 +1,6 @@
+<h1>{{title}}</h1>
+{{for hen in hens}}
+  <li class="{{hen.kind}}">{{hen.name}}: {{hen.eggs}} eggs</li>
+{{else}}
+  <p>There are no hens.</p>
+{{end}}

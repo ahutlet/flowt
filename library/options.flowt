@@ -1,0 +1,181 @@
+# The words after a program's name, such as "--port 9000 --quiet hens.txt", read into a thing
+# with the settings of the program.
+
+use json
+use text
+
+# Each field of the thing is an option with its name: "port" is --port, "output_file" is
+# --output-file, and "is_quiet" is --quiet. The first values of the fields are what counts
+# without an option. A list gets a value each time, and what comes without an option goes into
+# a field called "words", which is a list too. If it fails, nothing changes.
+public to read_options words: List of Text into changing settings: any Settings returns nothing or fails
+    new = copy of settings
+    page = json_of settings
+    fields = names_at "" in page otherwise fail
+    lists: Map of Text to List of Text = []
+    place = 0
+    only_words = false
+    while place < count of words
+        word = copy of words[place]
+        place = place + 1
+        if only_words or word is "-" or not (starts word with "-") or is_number_word word
+            if "words" is not in fields
+                fail "This program can't do anything with \"{word}\"."
+            put_in word about "words" to changing lists
+            continue
+        if word is "--"
+            only_words = true
+            continue
+        if not (starts word with "--")
+            fail "There is no option {word}. {choice_of fields in page}"
+        # "--port=9000"
+        value: Text or nothing = nothing
+        equal = place of "=" in word
+        if equal is not nothing
+            value = rest of word from (equal + 1)
+            word = part of word from 0 to (equal - 1)
+        name = replace "-" with "_" in (rest of word from 2)
+        field = field_for name in fields
+        turns_off = false
+        if field is nothing and starts name with "no_"
+            field = field_for (rest of name from 3) in fields
+            turns_off = true
+        if field is nothing or field is "words"
+            fail "There is no option {word}. {choice_of fields in page}"
+        kind = kind_of field in page
+        if turns_off and kind is not a_bool
+            fail "There is no option {word}. {choice_of fields in page}"
+        if kind is a_bool and value is nothing
+            value = "true"
+            if turns_off, value = "false"
+        if value is nothing
+            if place >= count of words, fail "{word} needs a value after it."
+            value = copy of words[place]
+            place = place + 1
+        if kind is a_list
+            put_in value about field to changing lists
+        else
+            set_field field to value by kind in changing new about word otherwise fail
+    for field, values in lists
+        set_list field to values in changing new otherwise fail
+    settings = give new
+
+# What a program can say after --help: a line for each option, with what counts without it.
+public to options_page of settings: any Settings returns Text
+    page = json_of settings
+    fields = names_at "" in page otherwise []
+    lines: List of Text = []
+    width = 0
+    for field in fields
+        width = largest of [width, length of (shown_option field in page)]
+    for field in fields
+        value = json_at field in page otherwise ""
+        note = ""
+        kind = kind_of field in page
+        if kind is a_number or kind is a_text, note = "{value} without it"
+        if kind is a_bool and value is "true"
+            note = "yes without it, --no-{option_name field} for no"
+        if kind is a_list and field is not "words"
+            note = "more than once is fine"
+        add (trimmed of "{left_aligned (shown_option field in page) in width}  {note}") to changing lines
+    return joined from lines with "\n"
+
+# Parts
+
+# What a field holds, as its first value shows it. With "nothing" that isn't clear.
+constant a_text = 1
+constant a_number = 2
+constant a_bool = 3
+constant a_list = 4
+constant unclear = 5
+
+to kind_of field: Text in page: Text returns Int
+    value = json_at field in page otherwise ""
+    if starts value with "\"", return a_text
+    if value is "true" or value is "false", return a_bool
+    if starts value with "[", return a_list
+    if value is "null", return unclear
+    if starts value with "{{", return a_text
+    return a_number
+
+# "quiet" can be the field is_quiet.
+to field_for name: Text in fields: List of Text returns Text or nothing
+    for field in fields
+        if field is name or field is "is_{name}" or field is "has_{name}"
+            return copy of field
+    return nothing
+
+to option_name field: Text returns Text
+    name = copy of field
+    if starts field with "is_", name = rest of field from 3
+    if starts field with "has_", name = rest of field from 4
+    return replace "_" with "-" in name
+
+to shown_option field: Text in page: Text returns Text
+    if field is "words", return "words"
+    kind = kind_of field in page
+    name = "--{option_name field}"
+    if kind is a_bool, return name
+    if kind is a_number, return "{name} number"
+    return "{name} text"
+
+to choice_of fields: List of Text in page: Text returns Text
+    names: List of Text = []
+    for field in fields
+        if field is not "words", add "--{option_name field}" to changing names
+    if count of names is 0, return "This program has no options."
+    if count of names is 1, return "The only one is {names[0]}."
+    last = remove at (count of names - 1) from changing names
+    return "There are {joined from names with ", "} and {last}."
+
+# "-5" is a number and no option.
+to is_number_word word: Text returns Bool
+    start = part of word from 0 to 0
+    if start is "-", start = part of word from 1 to 1
+    if not (is_digit start), return false
+    number = Float from word otherwise return false
+    return true
+
+# The way JSON has it, which knows no "007".
+to plain_number word: Text returns Text
+    number = Int from word otherwise return copy of word
+    return "{number}"
+
+to put_in value: Text about field: Text to changing lists: Map of Text to List of Text
+    values = copy of lists[field] otherwise []
+    add copy of value to changing values
+    lists[field] = give values
+
+to set_field field: Text to value: Text by kind: Int in changing settings: any Settings about word: Text returns nothing or fails
+    if kind is a_bool
+        is_on = value is in ["true", "yes", "on", "1"]
+        if not is_on and not (value is in ["false", "no", "off", "0"])
+            fail "{word} is yes or no, and not \"{value}\"."
+        read_json "{{\"{field}\": {is_on}}}" into changing settings otherwise fail
+        return
+    is_plain = value is in ["true", "false"] or is_number_word value
+    if kind is a_number and not (is_number_word value)
+        fail "{word} needs a number, and \"{value}\" isn't one."
+    if kind is a_number or (kind is unclear and is_plain)
+        done = true
+        read_json "{{\"{field}\": {plain_number value}}}" into changing settings otherwise
+            if kind is a_number, fail "{word} can't be {value}: {problem}"
+            done = false
+        if done, return
+    read_json "{{\"{field}\": {json_of value}}}" into changing settings otherwise
+        fail "{word} can't be \"{value}\": {problem}"
+
+to set_list field: Text to values: List of Text in changing settings: any Settings returns nothing or fails
+    # Numbers if all of them are some, and if the list can have them.
+    are_plain = true
+    numbers: List of Text = []
+    for value in values
+        if not (is_number_word value), are_plain = false
+        add (plain_number value) to changing numbers
+    if are_plain
+        done = true
+        read_json "{{\"{field}\": [{joined from numbers with ", "}]}}" into changing settings otherwise
+            done = false
+        if done, return
+    read_json "{{\"{field}\": {json_of values}}}" into changing settings otherwise
+        fail "--{option_name field} can't have these values: {problem}"

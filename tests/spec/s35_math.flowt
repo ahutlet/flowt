@@ -1,0 +1,8 @@
+use math
+
+print rounded of 2.5                    # 3
+print nearest 0.05 to 2.47              # 2.45
+print power of 2.0 by 10.0              # 1024.0
+print absolute of -1.5                  # 1.5
+print cosine of pi                      # -1.0
+print degrees of (angle to 1.0 by 1.0)  # 45.0

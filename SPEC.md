@@ -469,7 +469,7 @@ Written in Flowt, in `compiler/`. Until 0.4.0 it was in Rust. The stages are lex
 - Emit textual LLVM IR and pass it to `clang`. Don't bind to the LLVM libraries yet.
 - Borrowed parameters should carry `readonly` and `changing` ones `noalias`, but only where the ownership checker guarantees it. A wrong attribute is a miscompile.
 - The library is written in Flowt, in files that come with the compiler. What needs the system, or would be slow in Flowt, is a function in C behind it, which knows how Flowt keeps its values.
-- The runtime is about 4,900 lines of C that come with the compiler, and are built by the same `clang` as the program. What is in C has a reason to be, which stands in `runtime/README.md`. Everything that stops a program goes through one function in it, which a system without an OS can replace.
+- The runtime is about 5,400 lines of C that come with the compiler, and are built by the same `clang` as the program. What is in C has a reason to be, which stands in `runtime/README.md`. Everything that stops a program goes through one function in it, which a system without an OS can replace.
 
 Commands:
 
@@ -533,7 +533,7 @@ Not part of milestones 1 to 14. Don't build these early, but don't make choices 
 
 **The runtime in Flowt**
 
-What is under every program is still in C: about 4,900 lines, each with a reason in `runtime/README.md`. The goal is that Flowt can do everything that C is needed for, and then has its own runtime. A part moves when it gives the same answers as the one in C and is about as fast. In this order:
+What is under every program is still in C: about 5,400 lines, each with a reason in `runtime/README.md`. The goal is that Flowt can do everything that C is needed for, and then has its own runtime. A part moves when it gives the same answers as the one in C and is about as fast. In this order:
 
 1. **Bytes of a text without a copy.** Done: `text_bytes of word` looks at the text itself while nobody changes one of the two. **Single bits.** Done (section 27).
 2. **Text and numbers.** Done: cutting and finding text, whether bytes are text, and reading and showing numbers of every kind.
@@ -652,7 +652,7 @@ print "It has {count of (lines of report)} lines."
 ```
 
 - The `use` lines come first in a file, one part to a line. So the top of a program shows what it touches.
-- The parts are `database` (section 26), `files`, `input`, `json` (section 25), `lists` (sections 20 and 21), `network` (section 22), `random` (section 19), `text` and `time`. They hold functions, and `time` also a thing. A file of one's own can be used too (section 21).
+- The parts for nearly every program are `files`, `input`, `lists` (sections 20 and 21), `math` (section 35), `random` (section 19), `text` and `time`. For more there are `json` (section 25), `database` (26), `network` (22), `codes`, `logins`, `programs` and `tables` (30 to 33), `shared` (34), `options` (36), `pages` (37), `email` (38) and `patterns` (39). They hold functions, and some also things. A file of one's own can be used too (section 21).
 - A `use` that nothing in the file needs does no harm. Writing the same one twice is an error.
 - Calling a library function without its `use` is an error that says which line to add.
 - If a function or a thing of your own has the name of one that a `use` brings in, yours is meant. So a new version of Flowt with more in its library never breaks a program.
@@ -715,6 +715,12 @@ age = Int from "42" otherwise 0
 | `copy_file from path to path`, `move_file from path to path` | does that, or fails |
 | `delete_file at path` | deletes a file, or fails |
 | `make_folder at path` | makes a folder and the ones it is in, or fails |
+| `delete_folder at path` | deletes a folder with everything in it, or fails. It refuses the home folder and one that the program works in |
+| `all_files in folder` | the names of all files in a folder and in the folders in it, such as `2026/hen.jpg`, or fails |
+| `temporary_folder` | makes a new folder for a while, which nobody else can look into, or fails |
+| `file_name of path`, `folder_of path`, `file_ending of path` | for `photos/hen.JPG`: `hen.JPG`, `photos` and `jpg` |
+| `file_lines of path` | for the lines of a file that is too large to read at once, or fails. `next_from changing lines` gives the next one, or nothing after the last |
+| `file_part of path from 0 by 1000` | some bytes of a large file, or fails |
 | `program_folder` | gives the folder that the program itself is in, for files that belong to it |
 
 - A path is a text, such as `"notes.txt"` or `"photos/2026/hen.jpg"`.
@@ -730,6 +736,8 @@ age = Int from "42" otherwise 0
 | `next_line` | the next line of the input, or nothing |
 | `arguments` | what was written after the program's name, as a list |
 | `setting "FARM_PASSWORD"` | an environment variable, or nothing. Passwords belong there, and never into the code |
+| `show_problem line` | nothing, but shows a line on stderr, apart from what is printed |
+| `end_program with 3` | nothing, and ends the program right there with this status. 0 says that all went well |
 
 - `nothing` means that the input is at its end, so `line = next_line otherwise break` goes through all of it.
 - What the program printed before goes out while it waits for a line, so a person or another program can answer it.
@@ -744,6 +752,7 @@ age = Int from "42" otherwise 0
 | `clock of time` | the time of day as text, like `09:05:00` |
 | `seconds_since_1970` | the seconds since the start of 1970, for a time to store or compare |
 | `time_from "2026-12-24 18:30"` | the time that a text says, or a failure |
+| `world_time of time` | the way programs all over the world write it, like `2026-12-24T23:30:05Z`. `time_from` reads that too |
 | `weekday of time`, `month_name of time` | `Thursday`, `December` |
 | `in_days 21 from time`, `in_months 1 from time`, `in_seconds 90 from time` | so much later, or earlier for a number below zero |
 | `days_from one to other`, `seconds_from one to other` | how long it is from one to the other |
@@ -1065,7 +1074,10 @@ serve at "localhost:8080" by respond otherwise fail
 | `fetch from "https://..."` | asks for a page and gives the `Response`, or a failure. If the page has moved, it goes where it is now |
 | `fetch_bytes from "https://..."` | the same for what isn't text, such as a picture. It gives a `List of UInt8` |
 | `send_request "POST" to address with headers with body` | sends a request of any kind. The answer comes as it is, also if the page has moved |
-| `web_page of html` | a `Response` with a web page |
+| `answer_for WebRequest(address: ..., method: "PUT", bytes: ...)` | the same with everything that can be said about a request, also for what isn't text |
+| `form_body of fields` | a map the way a form sends it, such as `name=Bella&age=4`, for the body of a request |
+| `web_page of html` | a `Response` with a web page. `use pages` makes one from a file (section 37) |
+| `json_page of value` | one with any value as JSON |
 | `plain_page of text with 404` | one with plain text and a status |
 | `redirect to "/"` | one that sends the browser to another page |
 | `file_page of path in folder` | one with a file, such as a picture or a film. It never leaves the folder, whatever the visitor asks for. For a folder it is the `index.html` in it |
@@ -1236,6 +1248,7 @@ print whole_at "1.legs" in page otherwise 0
 | Function | Does |
 |---|---|
 | `json_of value` | any value as JSON |
+| `readable_json of value` | the same on several lines, for people |
 | `read_json page into changing value` | reads JSON into a value that is there already, or fails |
 | `text_at`, `number_at`, `whole_at`, `bool_at` | `text_at "days.0.name" in page` gives the text at that path, or a failure |
 | `items_at path in page` | the items of the list there, each as JSON of its own |
@@ -1411,7 +1424,7 @@ print item_at 2 in others otherwise 0   # 11
 charts 1.2.0, from github.com/someone/charts
   Its author says: Draws charts as pictures for web pages.
   800 lines of Flowt, no C, nothing unsafe
-  It uses files. It doesn't use the network, databases or other programs.
+  It uses files. It doesn't use the network, email, databases or other programs.
   It needs colours 1.0.3, from github.com/someone/colours
 
 Add both to this program? (yes or no)
@@ -1458,9 +1471,11 @@ print signature of (text_bytes of "3 hens") with "a key" is signature of (text_b
 | `secret_key` | 64 digits that nobody can guess. It fails if the system has none to give |
 | `secret_bytes of 32` | the same as bytes |
 | `signature of bytes with key` | 64 digits that only somebody with the key can make (HMAC-SHA256) |
+| `locked bytes with key`, `unlocked bytes with key` | bytes that nobody can read or change without the key, and the way back. Both can fail |
 | `is_same_secret a with b` | whether two secrets are the same, without telling by its time how much of them is |
 
 - The numbers in `random` are for games. Whoever sees enough of them can work out the next ones.
+- Locking is for what a program needs back later, such as the password for another site. It uses XChaCha20-Poly1305, so libsodium can open it with the SHA-256 of the key: the first 24 bytes are the nonce. A key comes from `secret_key`. Whoever loses it loses what is locked.
 - A fingerprint is no way to store a password. Whoever has it can try billions of passwords a second.
 
 ## 31. Logins
@@ -1552,6 +1567,7 @@ print table_page of [["name", "note"], ["Zoë", "likes corn, and oats"]]
 | `rows_in page` | each row as a list of its fields, from a CSV file |
 | `records_in page` | each row as a map, with the names from the first line |
 | `table_page of rows` | the text of such a file |
+| `record_page of records` | the same for rows that know their fields by name, with the names in the first line |
 
 - Between the fields can be `,`, `;` or a tab. It is the one that the first line has most of.
 - Every field is text. `Float from field` makes a number of it.
@@ -1592,3 +1608,176 @@ serve_sharing (shared_of none) at "localhost:8080" by respond otherwise fail
 - For that, a change in an answer works on a copy, like `serve_with`. Something large belongs into a database.
 - A function that changes something shared can change another shared value, but not the same one again. That stops with an error.
 - It is gone when the program ends. What has to stay belongs into a database or a file.
+
+## 35. Math
+
+```flowt
+use math
+
+print rounded of 2.5                    # 3
+print nearest 0.05 to 2.47              # 2.45
+print power of 2.0 by 10.0              # 1024.0
+print absolute of -1.5                  # 1.5
+print cosine of pi                      # -1.0
+print degrees of (angle to 1.0 by 1.0)  # 45.0
+```
+
+| Function | Gives |
+|---|---|
+| `rounded of 2.5` | the nearest `Int`. A half goes away from zero |
+| `rounded_down of 2.7`, `rounded_up of 2.1` | the next one below or above |
+| `nearest 0.05 to price` | the nearest number with such steps, such as `0.01` for cents |
+| `absolute of x`, `distance from 3 to 8` | a `Float` without its minus, and how far two `Int`s are from each other |
+| `limited x from 0 to 10` | the value itself, or the end that it is beyond |
+| `remainder of n by 7`, `common_divisor of 12 with 18` | what is left, never below zero, and the largest number that divides both |
+| `power of x by y`, `exponential of x` | `x` to any power, and the number e to one |
+| `logarithm of x by 10.0`, `natural_logarithm of x` | to which power the base has to go for `x` |
+| `sine of a`, `cosine of a`, `tangent of a` | for an angle in radians |
+| `arcsine of x`, `arccosine of x`, `arctangent of x` | the angle, in radians |
+| `angle to right by up` | the angle of the way to a point, all around |
+| `radians of 180.0`, `degrees of pi` | one from the other |
+| `median of list`, `spread of list` | the one in the middle, and the standard deviation, for a `List of Float` |
+| `is_number x` | `false` for `nan` and `infinity` |
+
+- `pi` is a constant.
+- **Every one of these comes out the same on every computer.** They are written in Flowt, and at most one step in the last digit away from the exact result, or two for `angle`.
+- None of them stops the program. A number that doesn't fit in an `Int` becomes the largest or the lowest one when it is rounded, and what has no result is `nan`.
+- `nearest` takes a price as it is written: 1.005 is a little less than that in every computer, and still becomes 1.01.
+
+## 36. Options
+
+```flowt
+use input
+use options
+
+thing Settings
+    port: Int = 8080
+    folder: Text = "public"
+    is_quiet: Bool = false
+    words: List of Text = []
+
+settings = Settings()
+read_options arguments into changing settings otherwise fail
+if not settings.is_quiet, print "Port {settings.port}, folder {settings.folder}, words {settings.words}"
+```
+
+With `flowt run tool.flowt --port 9000 hens.txt`, the port is 9000 and the words are `["hens.txt"]`.
+
+- **Each field is an option with its name:** `port` is `--port`, `output_file` is `--output-file`, and `is_quiet` is `--quiet`. The first value of a field is what counts without the option.
+- The type of the field says what fits. `--port hen` fails with `--port needs a number, and "hen" isn't one.` A `Bool` needs no value, and `--no-quiet` turns it off. A list gets a value each time.
+- `--port 9000` and `--port=9000` are the same. After `--`, nothing is an option any more.
+- What comes without an option goes into a field called `words`. If there is none, that is a failure.
+- If it fails, nothing has changed. The reason names the options that there are.
+- `options_page of Settings()` gives a text with a line for each option, for a program that wants to answer `--help`.
+
+## 37. Pages
+
+A page is easier to read and to change in a file of its own, with places for the values:
+
+```html
+<h1>{{title}}</h1>
+{{for hen in hens}}
+  <li class="{{hen.kind}}">{{hen.name}}: {{hen.eggs}} eggs</li>
+{{else}}
+  <p>There are no hens.</p>
+{{end}}
+```
+
+```flowt
+use network
+use pages
+
+thing Hen
+    name: Text
+    kind: Text
+    eggs: Int
+
+thing Farm
+    title: Text
+    hens: List of Hen
+
+to respond to request: Request with farm: Farm returns Response
+    page = page_from "pages/hens.html" with farm otherwise
+        return plain_page of problem with 500
+    return web_page of page
+
+farm = Farm(title: "Our hens", hens: [Hen(name: "Bella", kind: "brown", eggs: 3)])
+serve_sharing farm at "localhost:8080" by respond otherwise fail
+```
+
+| In the file | Does |
+|---|---|
+| `{{hen.name}}` | shows a value. `{{price with 2 decimals}}` works as in Flowt |
+| `{{for hen in hens}}` ... `{{else}}` ... `{{end}}` | repeats a part for each item, or shows the other one if there is none. `{{for i, hen in hens}}` counts from 0, and `{{hens.count}}` is how many there are |
+| `{{if is_open}}` ... `{{else if name is "Bella"}}` ... `{{else}}` ... `{{end}}` | chooses a part. `not` and `is not` work too. `false`, 0, nothing, and an empty text or list count as no |
+| `{{include "menu.html"}}` | puts another file there. Its path starts from the folder of this file |
+| `{{json hens}}` | the value as JSON, for a script or for `data-hens="{{json hens}}"` |
+| `{{html note}}` | HTML that the program made itself. Nothing from a visitor belongs here |
+| `{{# a remark}}` | nothing |
+
+- `page_from path with value` takes any thing or map, and `filled template with value` has the template in a text. Both fail with the file, the line and the reason: `hens.html, line 3: hen has no nmae. It has name, kind, eggs.`
+- **What a value says can't change the page.** Marks such as `<` become text. An address such as `javascript:...` becomes `#`, and in a style only colours and sizes are left.
+- Where that wouldn't be enough, it is an error that says what to write: a value in a tag without quotes, in `onclick`, or in a script without `json`.
+- The file is read each time, so a change shows with the next visit.
+
+## 38. Emails
+
+```flowt
+use email
+use input
+
+password = setting "MAIL_PASSWORD" otherwise fail "Set MAIL_PASSWORD first."
+server = MailServer(host: "smtp.farm.ca:587", name: "farm@farm.ca", password: give password)
+email = Email(
+    sender: "Farm <farm@farm.ca>",
+    receivers: ["Henry <henry@example.com>"],
+    subject: "Your eggs are ready",
+    body: "Hello Henry,\n\nthere are twelve of them.",
+)
+send_email email by server otherwise fail
+```
+
+- The host, the name and the password are those that an email program asks for too. They come from whoever keeps the emails, and nothing on this computer has to be set up.
+- An `Email` can also have `html`, the address for `answers`, `hidden` receivers that the others don't see, and `files`: a list of `Attachment(name: ..., kind: "application/pdf", bytes: ...)`.
+- It fails if the server doesn't answer, doesn't take the name and the password, or doesn't know a receiver. If all went well, the server has the email. Whether it arrives, it can't know yet.
+- **An email only goes out over a safe connection,** and only to a server that can prove who it is. For a server on this computer, such as one for trying things, neither is needed.
+- What a visitor typed can go into every field: a line break in a subject or an address doesn't add another receiver.
+- `email_page email` is the text that goes over the network, for a program that sends it in another way.
+- Like `https://`, this uses libcurl. One email takes about a second, so a site that sends many needs something in between, such as a table of emails that another program goes through.
+
+## 39. Patterns
+
+A pattern looks like the text it is for, with a name in `< >` where something changes:
+
+```flowt
+use patterns
+
+line = "203.0.113.7 GET /hens 200"
+found = fields_like "<address> <method> <path> <status: digits>" in line otherwise fail "This line is another kind."
+print found["path"] otherwise ""        # /hens
+
+for mail in all_like "<user: word>@<site>.<end: letters>" in "Write to zoe@farm.ca or bo@barn.org."
+    print mail["user"] otherwise ""     # zoe, then bo
+
+if is_like "hen-<: digits>.jpg" with "hen-007.jpg", print "A picture of a hen."
+```
+
+| Function | Gives |
+|---|---|
+| `fields_like pattern in line` | what stands at the names, as a map, if the whole text looks like the pattern. Otherwise `nothing` |
+| `is_like pattern with line` | whether it does |
+| `all_like pattern in page` | the same map for each place in a text that looks like it, one after the other. It never goes over the end of a line |
+
+| In a pattern | Stands for |
+|---|---|
+| `<name>` | one letter or more of any kind, but as few as it can |
+| `<age: digits>`, `<name: letters>` | digits from 0 to 9, or letters of any alphabet, as many as there are |
+| `<name: word>` | letters, digits and `_` |
+| `<rest: any>` | anything, also nothing |
+| `<>`, `<: digits>` | the same without a name, so it isn't in the map |
+| a space | one or more spaces and tabs |
+| everything else | itself |
+
+- Every value is a text. `Int from (found["age"] otherwise "")` makes a number of it.
+- Capital and small letters are different. `lowercase of line` first makes them the same.
+- A pattern never takes long, whatever the text is. So it can also look at what strangers send.

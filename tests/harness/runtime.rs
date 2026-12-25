@@ -339,6 +339,109 @@ fn decimals_are_read_correctly() {
     );
 }
 
+/// Gives the bits of a result for each line, such as "sine 4607182418800017408 0".
+const MATH: &str = r#"
+use bits
+use input
+use math
+use text
+
+while true
+    line = next_line otherwise break
+    words = words of line
+    a = decimal_from_bits (UInt64 from words[1] otherwise 0)
+    b = decimal_from_bits (UInt64 from words[2] otherwise 0)
+    result = 0.0
+    if words[0] is "sine", result = sine of a
+    if words[0] is "cosine", result = cosine of a
+    if words[0] is "tangent", result = tangent of a
+    if words[0] is "exponential", result = exponential of a
+    if words[0] is "logarithm", result = natural_logarithm of a
+    if words[0] is "arcsine", result = arcsine of a
+    if words[0] is "arccosine", result = arccosine of a
+    if words[0] is "arctangent", result = arctangent of a
+    if words[0] is "angle", result = angle to a by b
+    if words[0] is "power", result = power of a by b
+    if words[0] is "rounded", result = Float of (rounded of a)
+    print bits_of_decimal result
+"#;
+
+type Exact = fn(f64, f64) -> f64;
+
+/// Sines and the like may be one step beside those of this computer, which may be one beside the
+/// exact ones too.
+#[test]
+fn math_is_as_exact_as_elsewhere() {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("math");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("reader.flowt"), MATH).unwrap();
+    let built = Command::new(flowt_tests::flowt())
+        .args(["build", "reader.flowt"])
+        .current_dir(&folder)
+        .status()
+        .unwrap();
+    assert!(built.success());
+    let functions: [(&str, Exact); 11] = [
+        ("sine", |a, _| a.sin()),
+        ("cosine", |a, _| a.cos()),
+        ("tangent", |a, _| a.tan()),
+        ("exponential", |a, _| a.exp()),
+        ("logarithm", |a, _| a.ln()),
+        ("arcsine", |a, _| a.asin()),
+        ("arccosine", |a, _| a.acos()),
+        ("arctangent", |a, _| a.atan()),
+        ("angle", |a, b| b.atan2(a)),
+        ("power", |a, b| a.powf(b)),
+        ("rounded", |a, _| {
+            a.round().clamp(-(2_f64.powi(63)), 2_f64.powi(63)) + 0.0
+        }),
+    ];
+    let mut random = random();
+    let mut number = |round: u64| match round % 5 {
+        0 => f64::from_bits(random()),
+        1 => (random() % 2_000_001) as f64 / 1e6 - 1.0,
+        2 => (random() % 2001) as f64 - 1000.0,
+        3 => ((random() % 201) as f64 - 100.0) * std::f64::consts::FRAC_PI_4,
+        _ => (random() % 2_000_001) as f64 / 1e4 - 100.0,
+    };
+    let mut lines = String::new();
+    let mut expected = Vec::new();
+    for round in 0..440_000 {
+        let (name, exact) = functions[round as usize % functions.len()];
+        let (a, b) = (number(round), number(round / 5));
+        lines += &format!("{name} {} {}\n", a.to_bits(), b.to_bits());
+        expected.push((name, a, b, exact(a, b)));
+    }
+    fs::write(folder.join("input"), &lines).unwrap();
+    let output = Command::new(folder.join("reader"))
+        .stdin(fs::File::open(folder.join("input")).unwrap())
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let printed = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(printed.lines().count(), expected.len());
+    let mut wrong = Vec::new();
+    for ((name, a, b, exact), read) in expected.iter().zip(printed.lines()) {
+        let read = f64::from_bits(read.parse().unwrap());
+        // Neighbours have neighbouring bits.
+        let steps = (read.to_bits() as i64).abs_diff(exact.to_bits() as i64);
+        let most = if *name == "rounded" { 0 } else { 2 };
+        let is_missing = exact.is_nan() && (read.is_nan() || *name == "rounded" && read == 0.0);
+        if !is_missing && steps > most {
+            wrong.push(format!(
+                "{name} {a:?} {b:?} is {read:?}, and should be {exact:?}"
+            ));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} of {} are wrong, such as:\n{}",
+        wrong.len(),
+        expected.len(),
+        wrong[..wrong.len().min(20)].join("\n")
+    );
+}
+
 /// Programs are built without showing warnings, so this is where they show.
 #[test]
 fn the_library_builds_without_warnings() {

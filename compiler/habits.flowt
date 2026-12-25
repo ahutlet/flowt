@@ -55,6 +55,8 @@ public to single words: Text returns Text
 to is_single words: Text returns Bool
     depth = 0
     in_text = false
+    # Where the name that this is in starts.
+    first = ""
     for i, letter in letters of words
         if letter is "\""
             # Two texts in a row are no single value.
@@ -65,11 +67,17 @@ to is_single words: Text returns Bool
         else if letter is "(" or letter is "["
             # "(a) + (b)" starts and ends with one too.
             if i is 0 and letter is "(", return false
+            # "log(x)" becomes "natural_logarithm of x" later, and "Hen(age: 3)" stays.
+            if letter is "(" and depth is 0 and first is not "" and first is lowercase of first
+                return false
             depth = depth + 1
         else if letter is ")" or letter is "]"
             depth = depth - 1
         else if depth is 0 and not (is_letter letter or is_digit letter or letter is "_" or letter is ".")
             return false
+        else if depth is 0 and is_letter letter and first is ""
+            first = copy of letter
+        if letter is "." and depth is 0, first = ""
     return true
 
 # The amount of "total += amount", for the end of "total = total + amount".
@@ -273,6 +281,8 @@ to call_words name: Text with parts: List of Text returns Text or nothing
         if word is in ["str", "string", "tostring", "to_string", "repr"]
             return as_text parts[0]
         if word is "sqrt", return "root of {one}"
+        math = math_word word
+        if math is not nothing, return "{math} of {one}"
         if word is in ["min", "minimum"], return "smallest of {one}"
         if word is in ["max", "maximum"], return "largest of {one}"
         if word is in ["avg", "mean"], return "average of {one}"
@@ -283,7 +293,55 @@ to call_words name: Text with parts: List of Text returns Text or nothing
             return "smallest of [{parts[0]}, {parts[1]}]"
         if word is in ["max", "maximum"]
             return "largest of [{parts[0]}, {parts[1]}]"
+        if word is "pow"
+            return "power of {single parts[0]} by {single parts[1]}"
+        # Elsewhere the height comes first.
+        if word is "atan2"
+            return "angle to {single parts[1]} by {single parts[0]}"
     return nothing
+
+# The part of the library that does what this one does in another language.
+public to part_meant_by name: Text returns Text or nothing
+    word = lowercase of name
+    if word is in ["re", "regex", "regexp", "regexes"], return "patterns"
+    if word is in ["csv", "pandas", "spreadsheet"], return "tables"
+    if word is in ["argparse", "getopt", "click", "flags", "flag", "clap", "commander"]
+        return "options"
+    if word is in ["smtplib", "smtp", "mail", "nodemailer"], return "email"
+    if word is in ["jinja2", "jinja", "template", "templates", "handlebars", "ejs", "mustache"]
+        return "pages"
+    if word is in ["subprocess", "child_process", "exec", "process"]
+        return "programs"
+    if word is in ["hashlib", "crypto", "base64", "hmac", "secrets"]
+        return "codes"
+    if word is in ["requests", "http", "https", "urllib", "socket", "flask", "express", "web"]
+        return "network"
+    if word is in ["sqlite3", "sqlite", "sql"], return "database"
+    if word is in ["datetime", "date", "dates", "calendar"], return "time"
+    if word is in ["pathlib", "shutil", "fs", "path", "folders"], return "files"
+    if word is in ["cmath", "statistics"], return "math"
+    if word is in ["string", "strings", "str"], return "text"
+    if word is in ["mutex", "sync", "atomic", "lock"], return "shared"
+    if word is in ["bcrypt", "argon2", "passwords", "auth"], return "logins"
+    return nothing
+
+# What other languages call the functions of "math".
+public to math_word name: Text returns Text or nothing
+    names = [
+        "acos": "arccosine",
+        "asin": "arcsine",
+        "atan": "arctangent",
+        "ceil": "rounded_up",
+        "cos": "cosine",
+        "exp": "exponential",
+        "fabs": "absolute",
+        "floor": "rounded_down",
+        "log": "natural_logarithm",
+        "round": "rounded",
+        "sin": "sine",
+        "tan": "tangent",
+    ]
+    return copy of names[name]
 
 # "in range(2, n)" in a loop. The last number of another language's range isn't in it.
 to range_words parts: List of Text returns Text or nothing

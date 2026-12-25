@@ -1,0 +1,13 @@
+# Section 38.
+use email
+use input
+
+password = setting "MAIL_PASSWORD" otherwise fail "Set MAIL_PASSWORD first."
+server = MailServer(host: "smtp.farm.ca:587", name: "farm@farm.ca", password: give password)
+email = Email(
+    sender: "Farm <farm@farm.ca>",
+    receivers: ["Henry <henry@example.com>"],
+    subject: "Your eggs are ready",
+    body: "Hello Henry,\n\nthere are twelve of them.",
+)
+send_email email by server otherwise fail

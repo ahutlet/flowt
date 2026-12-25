@@ -53,8 +53,8 @@ it if you don't program. The [examples](examples) show complete programs, and
   what it gets is written where it happens, and can't be ignored by accident.
 - **Several cores.** Loops can run in parallel. If their rounds could get in each other's
   way, the program doesn't build.
-- **A library for everyday work.** Text, files, dates, JSON, databases with SQLite, web
-  servers and web requests.
+- **A library for everyday work.** Text, files, dates, math, JSON, databases with SQLite,
+  web sites with templates and logins, web requests, emails, and options for the terminal.
 - **Tools.** A formatter, tests, automatic fixes, a language server and support for five
   editors.
 - **C in both directions.** Flowt can use C libraries, and C programs can use libraries
@@ -66,7 +66,8 @@ it if you don't program. The [examples](examples) show complete programs, and
 |---|---|
 | [Its own compiler](compiler) | about 28,000 lines, which build themselves in about a minute |
 | [Chess against the computer](examples/chess/chess.flowt) | the rules, an engine and a web server in 2,500 lines, with a page in the browser |
-| [A web site for a farm](examples/web/farm_site.flowt) | pages, forms and data that several visitors change |
+| [A guest book](examples/guest_book) | a whole site: templates, a database, a login for its owner, and a Dockerfile |
+| [A web site for a farm](examples/web/farm_site.flowt) | the smallest useful site: pages, forms and data that several visitors change |
 | [A small database](examples/farm_records.flowt) | records that are kept in a file |
 | [A tool that searches files](examples/find_text.flowt) | folders, files and arguments |
 | [A game in a window](examples/egg_catcher/egg_catcher.flowt) | a C library, SDL3, used from Flowt |
@@ -213,8 +214,8 @@ Each stage has its own files and its own data:
 | `flowt test` | `check_tests.flowt`, `testing.flowt` |
 | `flowt add` | `add.flowt`, `fetch_library.flowt`, `library_list.flowt` |
 
-The library is in `library/`. Of its 172 functions 154 are written in Flowt. Behind
-the others, and under every program, are about 4,900 lines of C. Each of them has a
+The library is in `library/`. Of its 231 functions 211 are written in Flowt. Behind
+the others, and under every program, are about 5,400 lines of C. Each of them has a
 [reason](runtime) to be in C.
 
 Until version 0.4.0 the compiler was written in Rust. That version is in the

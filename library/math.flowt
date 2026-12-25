@@ -1,0 +1,661 @@
+# Math beyond + - * /: rounding, powers, logarithms and angles. All of it is written in Flowt,
+# so that a number comes out the same on every computer.
+#
+# The numbers for sines, tangents, powers and logarithms, and the ways to work with them, are
+# from fdlibm:
+#
+# Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved. Developed at SunSoft, a Sun
+# Microsystems, Inc. business. Permission to use, copy, modify, and distribute this software is
+# freely granted, provided that this notice is preserved.
+
+use bits
+use lists
+
+# Half of the way around a circle whose radius is 1.
+public constant pi = 3.141592653589793
+
+# Rounding
+
+# The nearest whole number, and a half goes away from zero: 2.5 becomes 3. What doesn't fit in
+# an Int becomes the largest or the lowest one, and nan becomes 0.
+public to rounded of number: Float returns Int
+    # A half more can be one too many for the largest number below a half.
+    down = whole_part (absolute of number)
+    if absolute of number - down >= 0.5, down = down + 1.0
+    if number < 0.0, down = -down
+    return whole_of down
+
+# The next whole number below it, or itself: 2.7 becomes 2, and -2.7 becomes -3.
+public to rounded_down of number: Float returns Int
+    return whole_of (floor_of number)
+
+# The next whole number above it, or itself: 2.1 becomes 3.
+public to rounded_up of number: Float returns Int
+    return whole_of (0.0 - floor_of (-number))
+
+# The nearest number with such steps: "nearest 0.05 to 2.47" is 2.45, and "nearest 100.0 to
+# 1234.0" is 1200. A half goes away from zero.
+public to nearest step: Float to number: Float returns Float
+    if not (step > 0.0), return number
+    # 0.05 isn't exactly that, but 20 is.
+    parts = 1.0 / step
+    is_whole = floor_of (parts + 0.5) is parts
+    steps = number / step
+    if is_whole, steps = number * parts
+    steps = absolute of steps
+    # Such as 1.005, which is a little less than that.
+    if step < 1.0, steps = steps * 1.0000000000000004
+    whole = floor_of (steps + 0.5)
+    if not (whole < 9007199254740992.0), return number
+    if number < 0.0, whole = -whole
+    if is_whole, return whole / parts
+    return whole * step
+
+# Whole numbers
+
+# How far it is from one number to another, whichever is larger.
+public to distance from one: Int to other: Int returns Int
+    if one > other, return one - other
+    return other - one
+
+# What is left after dividing, always from 0 up to the second number. "%" gives less than zero
+# for a number below zero. It is 0 for a second number that isn't above zero.
+public to remainder of number: Int by size: Int returns Int
+    if size <= 0, return 0
+    left = number % size
+    if left < 0, return left + size
+    return left
+
+# The largest number that divides both, such as 6 for 12 and 18.
+public to common_divisor of one: Int with other: Int returns Int
+    a = one
+    b = other
+    while b is not 0
+        # The lowest number doesn't have one of its own size above zero.
+        if b is -1, return 1
+        left = a % b
+        a = b
+        b = left
+    if a < 0 and a > -9223372036854775807, return -a
+    return a
+
+# Decimals
+
+# The number without its minus.
+public to absolute of number: Float returns Float
+    return decimal_from_bits (shared_bits of (bits_of_decimal number) with 9223372036854775807)
+
+# The value itself, or the end that it is beyond.
+public to limited value: any Value from low: Value to high: Value returns Value needs Value to compare
+    if value < low, return copy of low
+    if value > high, return copy of high
+    return copy of value
+
+# Whether it is an ordinary number. "root of -1" is nan, which is none, and neither is
+# infinity.
+public to is_number number: Float returns Bool
+    return absolute of number <= 1.7976931348623157e308
+
+# The one in the middle after sorting, or halfway between the two in the middle. It is 0 for
+# an empty list.
+public to median of numbers: List of Float returns Float
+    if count of numbers is 0, return 0.0
+    ordered = sorted of numbers
+    middle = count of ordered // 2
+    if count of ordered % 2 is 1, return ordered[middle]
+    return ordered[middle - 1] / 2 + ordered[middle] / 2
+
+# How far the numbers are from their average, as the standard deviation: the root of the
+# average of the squares. It is 0 for an empty list.
+public to spread of numbers: List of Float returns Float
+    if count of numbers is 0, return 0.0
+    middle = average of numbers
+    sum = 0.0
+    for number in numbers
+        sum = sum + (number - middle) * (number - middle)
+    return root of (sum / count of numbers)
+
+# Powers
+
+# A number to a power, such as 9.0 for "power of 3.0 by 2.0". The power can also be 0.5 or
+# below zero. A number below zero with a power that isn't whole gives nan.
+public to power of base: Float by exponent: Float returns Float
+    if exponent is 0.0 or base is 1.0, return 1.0
+    size = absolute of base
+    how_often = absolute of exponent
+    if not (size >= 0.0 and how_often >= 0.0), return base + exponent
+    # From 2 to the power of 53 on, all of them are even.
+    is_odd = false
+    is_whole = how_often >= 9007199254740992.0
+    if not is_whole
+        whole = Int of how_often
+        is_whole = Float of whole is how_often
+        is_odd = is_whole and whole % 2 is 1
+    if how_often > 1.7976931348623157e308
+        if size is 1.0, return 1.0
+        if (size > 1.0) is (exponent > 0.0), return how_often
+        return 0.0
+    if exponent is 1.0, return base
+    if exponent is -1.0, return 1.0 / base
+    if exponent is 2.0, return base * base
+    is_below = bits_of_decimal base >= 9223372036854775808
+    if size is 0.0 or size > 1.7976931348623157e308
+        if exponent < 0.0, size = 1.0 / size
+        if is_below and is_odd, return -size
+        return size
+    if is_below and not is_whole, return 0.0 / 0.0
+    result = power_of size by exponent
+    if is_below and is_odd, return -result
+    return result
+
+# The number e, which is about 2.718, to a power. That is how something grows that grows by
+# a part of itself all the time.
+public to exponential of number: Float returns Float
+    if not (number <= 709.782712893384)
+        # Also for nan.
+        return number * 8.98846567431158e307
+    if number < -745.1332191019412, return 0.0
+    if number is 1.0, return 2.718281828459045
+    if absolute of number < 3.7e-09, return 1.0 + number
+    # How often the number doubles, and what is left as a part of that.
+    times = 0
+    high = number
+    low = 0.0
+    if absolute of number > 0.34657359027997264
+        half = 0.5
+        if number < 0.0, half = -0.5
+        times = Int of (1.4426950408889634 * number + half)
+        high = number - times * 0.6931471803691238
+        low = times * 1.9082149292705877e-10
+    x = high - low
+    xx = x * x
+    c = x - xx * (0.16666666666666602 + xx * (-0.0027777777777015593 + xx * (6.613756321437934e-05 + xx * (-1.6533902205465252e-06 + xx * 4.1381367970572385e-08))))
+    result = 1.0 + (x * c / (2.0 - c) - low + high)
+    if times is 0, return result
+    return doubled result by times
+
+# To which power the number e has to go for this number. It is nan for a number below zero.
+public to natural_logarithm of number: Float returns Float
+    if number < 0.0, return 0.0 / 0.0
+    if number is 0.0, return -1.0 / 0.0
+    if not (number <= 1.7976931348623157e308) or number is 1.0
+        if number is 1.0, return 0.0
+        return number
+    x = number
+    times = 0
+    if x < 2.2250738585072014e-308
+        x = x * 1.8014398509481984e16
+        times = -54
+    # The number between the root of a half and the root of 2 that only has other powers of 2.
+    bits = bits_of_decimal x
+    high = whole_from_bits (moved_down bits by 32) + 1072693248 - 1072079006
+    times = times + high // 1048576 - 1023
+    high = high % 1048576 + 1072079006
+    x = decimal_from_bits (all_bits of (moved_up (bits_of_whole high) by 32) with (shared_bits of bits with 4294967295))
+    f = x - 1.0
+    half_square = 0.5 * f * f
+    s = f / (2.0 + f)
+    z = s * s
+    w = z * z
+    t1 = w * (0.3999999999940942 + w * (0.22222198432149784 + w * 0.15313837699209373))
+    t2 = z * (0.6666666666666735 + w * (0.2857142874366239 + w * (0.1818357216161805 + w * 0.14798198605116586)))
+    return s * (half_square + t2 + t1) + times * 1.9082149292705877e-10 - half_square + f + times * 0.6931471803691238
+
+# To which power the base has to go for this number, such as 3 for 1000 with the base 10.
+public to logarithm of number: Float by base: Float returns Float
+    result = natural_logarithm of number / natural_logarithm of base
+    # A whole power is exactly that.
+    whole = floor_of (result + 0.5)
+    if absolute of (result - whole) < 1.0e-12 and power of base by whole is number
+        return whole
+    return result
+
+# Angles
+
+# Angles are in radians here, as in most programs: all of the way around is 2 * pi.
+public to radians of degrees: Float returns Float
+    return degrees * 0.017453292519943295
+
+public to degrees of radians: Float returns Float
+    return radians * 57.29577951308232
+
+public to sine of angle: Float returns Float
+    rest = angle_rest angle
+    if rest.quarter is 0, return sine_near rest
+    if rest.quarter is 1, return cosine_near rest
+    if rest.quarter is 2, return -(sine_near rest)
+    return -(cosine_near rest)
+
+public to cosine of angle: Float returns Float
+    rest = angle_rest angle
+    if rest.quarter is 0, return cosine_near rest
+    if rest.quarter is 1, return -(sine_near rest)
+    if rest.quarter is 2, return -(cosine_near rest)
+    return sine_near rest
+
+public to tangent of angle: Float returns Float
+    rest = angle_rest angle
+    return tangent_near rest
+
+# The angle with this sine, from -pi / 2 to pi / 2. It is nan for a number beyond 1 or -1.
+public to arcsine of number: Float returns Float
+    size = absolute of number
+    if not (size <= 1.0), return 0.0 / 0.0
+    if size < 0.5
+        if size < 1.4901161193847656e-08, return number
+        return number + number * arc_part (number * number)
+    z = (1.0 - size) * 0.5
+    s = root of z
+    r = arc_part z
+    result = 0.0
+    if size > 0.975
+        result = 1.5707963267948966 - (2.0 * (s + s * r) - 6.123233995736766e-17)
+    else
+        f = without_end s
+        c = (z - f * f) / (s + f)
+        result = 0.7853981633974483 - (2.0 * s * r - (6.123233995736766e-17 - 2.0 * c) - (0.7853981633974483 - 2.0 * f))
+    if number < 0.0, return -result
+    return result
+
+# The angle with this cosine, from 0 to pi. It is nan for a number beyond 1 or -1.
+public to arccosine of number: Float returns Float
+    size = absolute of number
+    if not (size <= 1.0), return 0.0 / 0.0
+    if number is 1.0, return 0.0
+    if size < 0.5
+        return 1.5707963267948966 - (number - (6.123233995736766e-17 - number * arc_part (number * number)))
+    z = (1.0 - size) * 0.5
+    s = root of z
+    if number < 0.0
+        w = arc_part z * s - 6.123233995736766e-17
+        return 2.0 * (1.5707963267948966 - (s + w))
+    f = without_end s
+    c = (z - f * f) / (s + f)
+    return 2.0 * (f + (arc_part z * s + c))
+
+# The angle with this tangent, from -pi / 2 to pi / 2.
+public to arctangent of number: Float returns Float
+    size = absolute of number
+    if not (size < 7.378697629483821e19)
+        # Also for nan.
+        if not (size > 0.0), return number
+        if number < 0.0, return -1.5707963267948966
+        return 1.5707963267948966
+    x = number
+    whole = 0.0
+    rest = 0.0
+    if size >= 0.4375
+        if size < 0.6875
+            x = (2.0 * size - 1.0) / (2.0 + size)
+            whole = 0.4636476090008061
+            rest = 2.2698777452961687e-17
+        else if size < 1.1875
+            x = (size - 1.0) / (size + 1.0)
+            whole = 0.7853981633974483
+            rest = 3.061616997868383e-17
+        else if size < 2.4375
+            x = (size - 1.5) / (1.0 + 1.5 * size)
+            whole = 0.982793723247329
+            rest = 1.3903311031230998e-17
+        else
+            x = -1.0 / size
+            whole = 1.5707963267948966
+            rest = 6.123233995736766e-17
+    else if size < 7.450580596923828e-09
+        return number
+    z = x * x
+    w = z * z
+    s1 = z * (0.3333333333333293 + w * (0.14285714272503466 + w * (0.09090887133436507 + w * (0.06661073137387531 + w * (0.049768779946159324 + w * 0.016285820115365782)))))
+    s2 = w * (-0.19999999999876483 + w * (-0.11111110405462356 + w * (-0.0769187620504483 + w * (-0.058335701337905735 + w * -0.036531572744216916))))
+    if size < 0.4375, return x - x * (s1 + s2)
+    result = whole - (x * (s1 + s2) - rest - x)
+    if number < 0.0, return -result
+    return result
+
+# The angle of the way from the middle to a point that is so far to the right and so far up,
+# from -pi to pi. Straight to the right is 0.
+public to angle to right: Float by up: Float returns Float
+    if not (absolute of right >= 0.0 and absolute of up >= 0.0)
+        return right + up
+    is_left = bits_of_decimal right >= 9223372036854775808
+    is_down = bits_of_decimal up >= 9223372036854775808
+    result = 0.0
+    across = absolute of right
+    height = absolute of up
+    if height is 0.0
+        result = 0.0
+    else if across is height
+        # Also if both are infinite.
+        result = 0.7853981633974483
+    else
+        result = arctangent of (height / across)
+    if is_left, result = 3.141592653589793 - (result - 1.2246467991473532e-16)
+    if is_down, return -result
+    return result
+
+# Parts
+
+# The next whole number below.
+to floor_of number: Float returns Float
+    if not (absolute of number < 4503599627370496.0), return number
+    whole = Float of (Int of number)
+    if whole > number, return whole - 1.0
+    if whole is 0.0, return number * 0.0
+    return whole
+
+# Without what comes after the point, for a number that isn't below zero.
+to whole_part number: Float returns Float
+    if not (number < 4503599627370496.0), return number
+    return Float of (Int of number)
+
+# A whole number as an Int.
+to whole_of number: Float returns Int
+    if number >= 9.223372036854776e18, return 9223372036854775807
+    if number <= -9.223372036854776e18, return -9223372036854775808
+    if not (absolute of number >= 0.0), return 0
+    return Int of number
+
+# Times 2 so often, or divided by it for a number below zero.
+to doubled number: Float by times: Int returns Float
+    left = times
+    result = number
+    while left > 1023
+        result = result * 8.98846567431158e307
+        left = left - 1023
+    while left < -1022
+        # In steps that don't round twice where numbers get less exact.
+        result = result * 2.004168360008973e-292
+        left = left + 969
+    return result * decimal_from_bits (moved_up (bits_of_whole (left + 1023)) by 52)
+
+# The number without the second half of its bits.
+to without_end number: Float returns Float
+    return decimal_from_bits (shared_bits of (bits_of_decimal number) with 18446744069414584320)
+
+# How often a number doubles from 1, plus 1023.
+to exponent_of number: Float returns Int
+    return whole_from_bits (shared_bits of (moved_down (bits_of_decimal number) by 52) with 2047)
+
+to arc_part z: Float returns Float
+    p = z * (0.16666666666666666 + z * (-0.3255658186224009 + z * (0.20121253213486293 + z * (-0.04005553450067941 + z * (0.0007915349942898145 + z * 3.479331075960212e-05)))))
+    q = 1.0 + z * (-2.403394911734414 + z * (2.0209457602335057 + z * (-0.6882839716054533 + z * 0.07703815055590194)))
+    return p / q
+
+# An angle as quarters of the way around, from 0 to 3, and what is left, which is at most half
+# of one. That is a sum of two numbers, so that it is exact enough.
+thing AngleRest
+    quarter: Int
+    high: Float
+    low: Float
+
+to angle_rest angle: Float returns AngleRest
+    size = absolute of angle
+    if size <= 0.7853981633974483
+        return AngleRest(quarter: 0, high: angle, low: 0.0)
+    if not (size <= 1.7976931348623157e308)
+        return AngleRest(quarter: 0, high: 0.0 / 0.0, low: 0.0)
+    if size >= 1647099.0, return large_rest angle
+    # Adding this and taking it away rounds to a whole number.
+    quarters = angle * 0.6366197723675814 + 6755399441055744.0 - 6755399441055744.0
+    r = angle - quarters * 1.5707963267341256
+    w = quarters * 6.077100506506192e-11
+    high = r - w
+    # If most of it is gone, more digits of pi / 2 are needed.
+    if exponent_of angle - exponent_of high > 16
+        t = r
+        w = quarters * 6.077100506303966e-11
+        r = t - w
+        w = quarters * 2.0222662487959506e-21 - ((t - r) - w)
+        high = r - w
+        if exponent_of angle - exponent_of high > 49
+            t = r
+            w = quarters * 2.0222662487111665e-21
+            r = t - w
+            w = quarters * 8.4784276603689e-32 - ((t - r) - w)
+            high = r - w
+    return AngleRest(quarter: remainder of (Int of quarters) by 4, high: high, low: (r - high) - w)
+
+# 2 / pi after the point, 32 bits in each.
+constant two_over_pi: List of UInt64 = [
+    2734261102, 1313084713, 4230436817, 4113882560, 3680671129, 1011060801, 4266746795, 3736847713,
+    3072618042, 1112396512,  105459434,  164729372, 4263373596, 2972297022, 3900847605,  784024708,
+    3919343654, 3026157121,  965858873, 2203269620, 2625920907, 3187222587,  536385535, 3724908559,
+    4012839307, 1510632735, 1832287951,  667617719, 1330003814, 2657085997, 1965537991, 3957715323,
+    1023883767, 2320667370, 1811636145,  529358088, 1443049542, 4235946923, 4040145952, 2599695901,
+]
+
+# The same for angles so large that this needs very many digits of 2 / pi.
+to large_rest angle: Float returns AngleRest
+    bits = bits_of_decimal (absolute of angle)
+    whole = all_bits of (shared_bits of bits with 4503599627370495) with 4503599627370496
+    power = whole_from_bits (moved_down bits by 52) - 1075
+    # The digits before these only give all of the way around again.
+    first = 0
+    if power > 34, first = (power - 2) // 32
+    # The number times 8 of them, 32 bits in each and the last ones first.
+    product = filled with (UInt64 of 0) by 10
+    for half in 0 to 1
+        factor = shared_bits of whole with 4294967295
+        if half is 1, factor = moved_down whole by 32
+        carry: UInt64 = 0
+        for i in 0 to 7
+            sum = factor * two_over_pi[first + 7 - i] + product[i + half] + carry
+            product[i + half] = shared_bits of sum with 4294967295
+            carry = moved_down sum by 32
+        product[half + 8] = carry
+    # So many bits come after the point.
+    point = 32 * (first + 8) - power
+    quarter = whole_from_bits (shared_bits of (bits_at point in product) with 3)
+    top = bits_at (point - 64) in product
+    next = bits_at (point - 128) in product
+    last = bits_at (point - 192) in product
+    # More than a half is a quarter more, and less than nothing.
+    is_over = top >= 9223372036854775808
+    if is_over
+        quarter = quarter + 1
+        last = wrapped_sum of (flipped_bits of last) with 1
+        carry: UInt64 = 0
+        if last is 0, carry = 1
+        next = wrapped_sum of (flipped_bits of next) with carry
+        if carry is 1 and next is not 0, carry = 0
+        top = wrapped_sum of (flipped_bits of top) with carry
+    zeros = 0
+    if top is 0
+        top = next
+        next = last
+        last = 0
+        zeros = 64
+    more = zeros_before top
+    if more > 0 and more < 64
+        top = all_bits of (moved_up top by more) with (moved_down next by (64 - more))
+        next = all_bits of (moved_up next by more) with (moved_down last by (64 - more))
+        zeros = zeros + more
+    size = decimal_from_bits (moved_up (bits_of_whole (1023 - zeros)) by 52)
+    high = Float of (moved_down top by 11) * 1.1102230246251565e-16 * size
+    low = Float of (all_bits of (moved_up (shared_bits of top with 2047) by 53) with (moved_down next by 11)) * 6.018531076210112e-36 * size
+    # Times pi / 2, with what the first product rounds away.
+    result = high * 1.5707963267948966
+    split = high * 134217729.0
+    a = split - (split - high)
+    b = high - a
+    away = ((a * 1.5707963407039642 - result) + a * -1.3909067675399456e-08 + b * 1.5707963407039642) + b * -1.3909067675399456e-08
+    away = away + high * 6.123233995736766e-17 + low * 1.5707963267948966
+    sum = result + away
+    rest = (result - sum) + away
+    is_below = angle < 0.0
+    if is_below, quarter = -quarter
+    if is_below is not is_over
+        sum = -sum
+        rest = -rest
+    return AngleRest(quarter: remainder of quarter by 4, high: sum, low: rest)
+
+# 64 bits of a number that has 32 bits in each place, from this bit on.
+to bits_at place: Int in product: List of UInt64 returns UInt64
+    result: UInt64 = 0
+    word = place // 32
+    shift = place % 32
+    for i in 0 to 2
+        here = word + i
+        if here >= 0 and here < count of product
+            moved = i * 32 - shift
+            if moved < 0
+                result = all_bits of result with (moved_down product[here] by (-moved))
+            else if moved < 64
+                result = all_bits of result with (moved_up product[here] by moved)
+    return result
+
+to sine_near rest: AngleRest returns Float
+    x = rest.high
+    y = rest.low
+    if absolute of x < 1.4901161193847656e-08, return x
+    z = x * x
+    w = z * z
+    r = 0.00833333333332249 + z * (-0.0001984126982985795 + z * 2.7557313707070068e-06) + z * w * (-2.5050760253406863e-08 + z * 1.58969099521155e-10)
+    v = z * x
+    if y is 0.0, return x + v * (-0.16666666666666632 + z * r)
+    return x - ((z * (0.5 * y - v * r) - y) - v * -0.16666666666666632)
+
+to cosine_near rest: AngleRest returns Float
+    x = rest.high
+    z = x * x
+    w = z * z
+    r = z * (0.0416666666666666 + z * (-0.001388888888887411 + z * 2.480158728947673e-05)) + w * w * (-2.7557314351390663e-07 + z * (2.087572321298175e-09 + z * -1.1359647557788195e-11))
+    half = 0.5 * z
+    w = 1.0 - half
+    return w + (((1.0 - w) - half) + (z * r - x * rest.low))
+
+constant tangent_parts = [
+    0.3333333333333341, 0.13333333333320124, 0.05396825397622605, 0.021869488294859542,
+    0.0088632398235993, 0.0035920791075913124, 0.0014562094543252903, 0.0005880412408202641,
+    0.00024646313481846991, 7.817944429395571e-05, 7.140724913826082e-05,
+    -1.8558637485527546e-05, 2.590730518636337e-05,
+]
+
+to tangent_near rest: AngleRest returns Float
+    x = rest.high
+    y = rest.low
+    is_odd = rest.quarter % 2 is 1
+    is_big = absolute of x >= 0.6743316650390625
+    is_below = x < 0.0
+    if is_big
+        if is_below
+            x = -x
+            y = -y
+        x = (0.7853981633974483 - x) + (3.061616997868383e-17 - y)
+        y = 0.0
+    if not is_big and not is_odd and absolute of x < 7.450580596923828e-09
+        return x
+    z = x * x
+    w = z * z
+    r = tangent_parts[1] + w * (tangent_parts[3] + w * (tangent_parts[5] + w * (tangent_parts[7] + w * (tangent_parts[9] + w * tangent_parts[11]))))
+    v = z * (tangent_parts[2] + w * (tangent_parts[4] + w * (tangent_parts[6] + w * (tangent_parts[8] + w * (tangent_parts[10] + w * tangent_parts[12])))))
+    s = z * x
+    r = y + z * (s * (r + v) + y) + s * tangent_parts[0]
+    w = x + r
+    if is_big
+        s = 1.0
+        if is_odd, s = -1.0
+        v = s - 2.0 * (x + (r - w * w / (w + s)))
+        if is_below, return -v
+        return v
+    if not is_odd, return w
+    # One divided by it, more exactly than "/" gives it.
+    w0 = without_end w
+    v = r - (w0 - x)
+    a = -1.0 / w
+    a0 = without_end a
+    return a0 + a * (1.0 + a0 * w0 + a0 * v)
+
+# A number above zero to a power that is no special one.
+to power_of base: Float by exponent: Float returns Float
+    t1 = 0.0
+    t2 = 0.0
+    if absolute of exponent > 2147483648.0
+        is_large = (base > 1.0) is (exponent > 0.0)
+        limit = 0.0
+        if is_large, limit = 1.0 / 0.0
+        if absolute of exponent > 1.8446744073709552e19, return limit
+        if absolute of (base - 1.0) > 9.536743164e-07, return limit
+        # So near to 1 that its logarithm is short.
+        t = base - 1.0
+        w = t * t * (0.5 - t * (0.3333333333333333 - t * 0.25))
+        # The first of these is short enough for an exact product.
+        u = 1.4426937103271484 * t
+        v = t * 1.33056181496986e-06 - w * 1.4426950408889634
+        t1 = without_end (u + v)
+        t2 = v - (t1 - u)
+    else
+        # The logarithm with the base 2, as a sum of two numbers.
+        x = base
+        n = 0
+        if x < 2.2250738585072014e-308
+            x = x * 9007199254740992.0
+            n = -53
+        bits = bits_of_decimal x
+        high = whole_from_bits (moved_down bits by 32)
+        n = n + high // 1048576 - 1023
+        part = high % 1048576
+        high = part + 1072693248
+        is_second = false
+        if part > 235662
+            if part < 767610
+                is_second = true
+            else
+                n = n + 1
+                high = high - 1048576
+        x = decimal_from_bits (all_bits of (moved_up (bits_of_whole high) by 32) with (shared_bits of bits with 4294967295))
+        bp = 1.0
+        dp_h = 0.0
+        dp_l = 0.0
+        step = 0
+        if is_second
+            bp = 1.5
+            dp_h = 0.5849624872207642
+            dp_l = 1.350039202129749e-08
+            step = 262144
+        u = x - bp
+        v = 1.0 / (x + bp)
+        ss = u * v
+        s_h = without_end ss
+        t_h = decimal_from_bits (moved_up (bits_of_whole (high // 2 + 536870912 + 524288 + step)) by 32)
+        t_l = x - (t_h - bp)
+        s_l = v * ((u - s_h * t_h) - s_h * t_l)
+        s2 = ss * ss
+        r = s2 * s2 * (0.5999999999999946 + s2 * (0.4285714285785502 + s2 * (0.33333332981837743 + s2 * (0.272728123808534 + s2 * (0.23066074577556175 + s2 * 0.20697501780033842)))))
+        r = r + s_l * (s_h + ss)
+        s2 = s_h * s_h
+        t_h = without_end (3.0 + s2 + r)
+        t_l = r - ((t_h - 3.0) - s2)
+        u = s_h * t_h
+        v = s_l * t_h + t_l * ss
+        p_h = without_end (u + v)
+        p_l = v - (p_h - u)
+        z_h = 0.9617967009544373 * p_h
+        z_l = -7.028461650952758e-09 * p_h + p_l * 0.9617966939259756 + dp_l
+        t = Float of n
+        t1 = without_end (((z_h + z_l) + dp_h) + t)
+        t2 = z_l - (((t1 - t) - dp_h) - z_h)
+    y1 = without_end exponent
+    p_l = (exponent - y1) * t1 + exponent * t2
+    p_h = y1 * t1
+    z = p_l + p_h
+    if z >= 1024.0
+        if z > 1024.0 or p_l + 8.008566259537294e-17 > z - p_h, return 1.0 / 0.0
+    if z <= -1075.0
+        if z < -1075.0 or p_l <= z - p_h, return 0.0
+    # 2 to that power.
+    n = 0
+    if absolute of z > 0.5
+        n = Int of (absolute of z + 0.5)
+        if z < 0.0, n = -n
+        p_h = p_h - n
+    t = without_end (p_l + p_h)
+    u = t * 0.6931471824645996
+    v = (p_l - (t - p_h)) * 0.6931471805599453 + t * -1.904654299957768e-09
+    z = u + v
+    w = v - (z - u)
+    t = z * z
+    t1 = z - t * (0.16666666666666602 + t * (-0.0027777777777015593 + t * (6.613756321437934e-05 + t * (-1.6533902205465252e-06 + t * 4.1381367970572385e-08))))
+    r = (z * t1) / (t1 - 2.0) - (w + z * w)
+    z = 1.0 - (r - z)
+    return doubled z by n

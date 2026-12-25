@@ -1,0 +1,68 @@
+# The words after a program's name, read into its settings.
+use options
+use text
+
+choice Mode
+    Quick
+    Careful
+
+thing Settings
+    port: Int = 8080
+    folder: Text = "public"
+    is_quiet: Bool = false
+    has_colour: Bool = true
+    output_file: Text or nothing = nothing
+    limit: Float or nothing = nothing
+    mode: Mode = Quick
+    tag: List of Text = []
+    size: List of Int = [1]
+    words: List of Text = []
+
+to tried line: Text
+    settings = Settings()
+    read_options (words of line) into changing settings otherwise
+        print "{line}: {problem}"
+        return
+    print "{line}: {settings}"
+
+for line in [
+    "",
+    "--port 9000 --folder pages hens.txt cows.txt",
+    "--port=9000 --folder= --quiet --no-colour",
+    "--quiet=no --colour=off --output-file 42 --limit 2.5",
+    "--output_file true --mode Careful",
+    "--tag a --tag 7 --size 3 --size 4",
+    "--tag 1 --tag 2",
+    "-5 - -- --port -x",
+    "--limit -3",
+    "--port",
+    "--port hen",
+    "--port 1.5",
+    "--port 99999999999999999999",
+    "--port 08",
+    "--limit hen",
+    "--mode Slow",
+    "--size a",
+    "--prot 3",
+    "-p 3",
+    "--no-port",
+    "--words 3",
+    "--quiet=maybe",
+    "--",
+    "--=3",
+]
+    tried line
+
+print options_page of Settings()
+
+thing Small
+    name: Text = "hen"
+
+small = Small()
+read_options ["cow"] into changing small otherwise
+    print problem
+read_options ["--age", "3"] into changing small otherwise
+    print problem
+read_options ["--name", "a \"b\" \\ {{c"] into changing small otherwise
+    print problem
+print small.name

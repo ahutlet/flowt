@@ -1,0 +1,40 @@
+From: =?UTF-8?B?Wm/DqydzIGZhcm0=?= <farm@farm.ca>
+To: "Henry H " <henry@example.com>,
+ <bo@example.com>
+Reply-To: <answers@farm.ca>
+Subject: =?UTF-8?B?WW91ciBlZ2dzOiDwn6WaIHR3ZWx2ZSBvZiB0aGVtLCBmcm9tIEJlbGxh?=
+ =?UTF-8?B?IGFuZCBab8OrIGFuZCB0aGUgb3RoZXJzIGluIHRoZSBiYXJu?=
+MIME-Version: 1.0
+
+
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+12 =3D a dozen. Zo=C3=AB says hi=20
+and a very long line that goes on and on, so that it has to be cut in two.
+	end=09
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+<h1>Eggs</h1>
+
+Content-Type: application/pdf
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename*=UTF-8''a%20b%20c%20%C3%BC.pdf
+
+AP8K
+Content-Type: application/octet-stream
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename*=UTF-8''x
+
+Y29ybiBjb3JuIGNvcm4gY29ybiBjb3JuIGNvcm4gY29ybiBjb3JuIGNvcm4gY29ybiBjb3JuIGNv
+cm4gY29ybiBjb3JuIGNvcm4gY29ybiBjb3JuIGNvcm4gY29ybiBjb3JuIA==
+---
+From: <farm@farm.ca>
+To: <henry@example.com>
+Subject: a  Bcc: x@y.z
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+failed: "henry" isn't the address of an email.

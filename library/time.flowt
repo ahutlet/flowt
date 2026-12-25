@@ -24,6 +24,17 @@ public to date of time: Time returns Text
 public to clock of time: Time returns Text
     return "{padded time.hour to 2}:{padded time.minute to 2}:{padded time.second to 2}"
 
+# A time the way programs all over the world write it, such as "2026-12-24T18:30:05Z". That is
+# the time in Greenwich, and time_from makes the time here of it again.
+public to world_time of time: Time returns Text
+    seconds = seconds_at time
+    there = on_day (parts_of seconds by day_seconds) at time
+    left = rest_of seconds by day_seconds
+    there.hour = left // 3600
+    there.minute = left // 60 % 60
+    there.second = left % 60
+    return "{date of there}T{clock of there}Z"
+
 # Such as "Thursday".
 public to weekday of time: Time returns Text
     names = ["Thursday", "Friday", "Saturday", "Sunday", "Monday", "Tuesday", "Wednesday"]

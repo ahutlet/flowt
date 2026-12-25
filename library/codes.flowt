@@ -2,6 +2,7 @@
 
 use bits
 use fingerprints
+use locks
 use text
 
 # 64 digits that belong to these bytes alone: with SHA-256, nobody can make other bytes that
@@ -110,6 +111,32 @@ public to signature of data: List of UInt8 with key: Text returns Text
         add byte to changing outer
     return fingerprint_text of outer
 
+# The bytes locked, so that nobody can read or change them without this key. That is for what a
+# program has to get back later, such as the password for another site. It comes out different
+# each time. The key is one from secret_key, and whoever loses it loses what is locked.
+public to locked data: List of UInt8 with key: Text returns List of UInt8 or fails
+    check_key key otherwise fail
+    start = secret_bytes of 24 otherwise fail
+    result = copy of start
+    for byte in locked_bytes of data with (fingerprint_bytes of (text_bytes of key)) by start
+        add byte to changing result
+    return result
+
+# What was locked with this key. It fails with another key, or if anybody changed it.
+public to unlocked data: List of UInt8 with key: Text returns List of UInt8 or fails
+    check_key key otherwise fail
+    start: List of UInt8 = []
+    body: List of UInt8 = []
+    for i, byte in data
+        if i < 24
+            add byte to changing start
+        else
+            add byte to changing body
+    if count of start is 24
+        found = unlocked_bytes of body with (fingerprint_bytes of (text_bytes of key)) by start
+        if found is not nothing, return found
+    fail "This was locked with another key, or somebody changed it."
+
 # Whether two secrets are the same. `is` stops at the first letter that differs, and how long
 # that takes tells somebody who guesses how far they are. This always takes as long.
 public to is_same_secret one: Text with other: Text returns Bool
@@ -122,6 +149,10 @@ public to is_same_secret one: Text with other: Text returns Bool
     return different is 0
 
 # Parts
+
+to check_key key: Text returns nothing or fails
+    if length of key < 32
+        fail "A key needs at least 32 letters that nobody can guess. secret_key makes one."
 
 constant base64_signs = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 

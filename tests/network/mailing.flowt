@@ -1,0 +1,38 @@
+# Sends emails to the server in its arguments, for tests/harness/network.rs.
+use email
+use input
+
+to tried email: Email by server: MailServer
+    send_email email by server otherwise
+        print "failed: {problem}"
+        return
+    print "sent"
+
+server = MailServer(host: copy of arguments[0], name: "farm", password: "corn & oats")
+email = Email(
+    sender: "Farm <farm@farm.ca>",
+    receivers: ["Henry <henry@example.com>", "bo@example.com"],
+    subject: "Eggs",
+    body: ".\nTwelve.\n..\n",
+    hidden: ["secret@example.com"],
+)
+tried email by server
+email.receivers = ["no@example.com"]
+tried email by server
+email.receivers = ["henry@example.com"]
+tried email by MailServer(host: copy of arguments[0], name: "farm", password: "wrong")
+
+# None of these gets as far as the server.
+for address in ["henry", "a@b@c", "a b@c", "a@c\nRCPT TO:<x@y>", "<a@c", "", "zoë@farm.ca", "a@c>, <b@c"]
+    email.receivers = [copy of address]
+    tried email by server
+email.receivers = []
+email.hidden = []
+tried email by server
+email.receivers = ["henry@example.com"]
+email.sender = "farm"
+tried email by server
+email.sender = "farm@farm.ca"
+for host in ["", "a b", "localhost:1", "x/y:25", "localhost:hen", "user@host:25"]
+    tried email by MailServer(host: copy of host)
+if count of arguments > 1, tried email by MailServer(host: copy of arguments[1])

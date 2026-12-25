@@ -87,6 +87,25 @@ public to table_page of rows: List of List of Text returns Text
         page = "{page}\n"
     return page
 
+# The same for rows that know their fields by name, with the names in the first line. They come
+# in the order in which the rows have them.
+public to record_page of records: List of Map of Text to Text returns Text
+    names: List of Text = []
+    known: Set of Text = []
+    for record in records
+        for name in record
+            if name is in known, continue
+            add copy of name to changing known
+            add copy of name to changing names
+    if count of names is 0, return ""
+    rows = [copy of names]
+    for record in records
+        row: List of Text = []
+        for name in names
+            add (copy of record[name] otherwise "") to changing row
+        add give row to changing rows
+    return table_page of rows
+
 to needs_quotes field: Text returns Bool
     for byte in text_bytes of field
         if byte is 34 or byte is 44 or byte is 10 or byte is 13, return true

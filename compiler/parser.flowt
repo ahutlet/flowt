@@ -587,6 +587,8 @@ to explain_import from start: Span in changing reader: Reader
     while not (is_line_end_at (last + 1) in reader)
         last = last + 1
     whole = join of start to (span_at last in reader)
+    if not (has_part part in reader.sources)
+        part = part_meant_by part otherwise copy of part
     if has_part part in reader.sources
         fix = "write \"use {part}\"."
         add WriteEdit(span: whole, words: "use {part}") to changing edits
@@ -646,9 +648,13 @@ to read_other_name name: Text in changing reader: Reader returns StatementKind o
         note Report(code: "E0111", span: start, message: "Storing a value doesn't need \"{name}\".", fix: give fix, edits: give edits) in changing reader
         fail "reported"
     next_ends = (word_at next in reader) is not "" or next_is_symbol or reader.tokens[next].kind is NewLine
-    if name is "import" and next_name is not "" and has_part next_name in reader.sources
-        note Report(code: "E0218", span: start, message: "There is no function called import.", fix: "write \"use {next_name}\". These lines come first.", edits: [WriteEdit(span: start, words: "use")]) in changing reader
-        fail "reported"
+    if name is "import" and next_name is not ""
+        part = part_meant_by next_name
+        if has_part next_name in reader.sources, part = copy of next_name
+        if part is not nothing
+            whole = join of start to (span_at next in reader)
+            note Report(code: "E0218", span: start, message: "There is no function called import.", fix: "write \"use {part}\". These lines come first.", edits: [WriteEdit(span: whole, words: "use {part}")]) in changing reader
+            fail "reported"
     if name is in ["import", "include", "using", "require"] and not next_is_symbol
         note Report(code: "E0218", span: start, message: "There is no function called {name}.", fix: "write \"use\" and a part of the library, such as \"use json\", or \"use\" and the name of a file, such as \"use \"prices.flowt\"\". These lines come first.") in changing reader
         fail "reported"
@@ -2118,7 +2124,7 @@ to built_in_value name: Text in reader: Reader returns Report
 # What to write for a symbol where a value should be.
 to habit_of symbol: Text in reader: Reader returns Text or nothing
     if symbol is "*" and reader.place > 0 and (symbol_at (reader.place - 1) in reader) is "*"
-        return "multiply the number by itself, like \"x * x\"."
+        return "write \"x * x\" for a square. For others, \"use math\" has \"power of x by y\"."
     return nothing
 
 to explain_missing_value in changing reader: Reader

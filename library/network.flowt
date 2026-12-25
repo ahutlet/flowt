@@ -2,6 +2,7 @@
 # programs on the network.
 
 use files
+use json
 use lists
 use text
 use time
@@ -22,6 +23,17 @@ public thing Request
     # The address of the computer it comes from, such as "203.0.113.7". Everybody in one
     # house can have the same one.
     visitor: Text = ""
+
+# What to send to a program on the web.
+public thing WebRequest
+    # With "http://" or "https://".
+    address: Text
+    # Such as "POST" to give it something new, "PUT" to replace that, or "DELETE".
+    method: Text = "GET"
+    headers: Map of Text to Text = []
+    body: Text = ""
+    # What to send in place of the body if it isn't text.
+    bytes: List of UInt8 or nothing = nothing
 
 # A file that a visitor sent with a form.
 public thing Upload
@@ -66,6 +78,10 @@ public thing Connection
 public to web_page of html: Text returns Response
     return Response(headers: ["Content-Type": "text/html; charset=utf-8"], body: copy of html)
 
+# Any value as JSON, for programs that ask, and for the scripts of a page.
+public to json_page of value: any Value returns Response
+    return Response(headers: ["Content-Type": "application/json"], body: json_of value)
+
 # A page with only text, and a status such as 404.
 public to plain_page of words: Text with status: Int returns Response
     kind = "text/plain; charset=utf-8"
@@ -102,6 +118,12 @@ public to file_page of path: Text in folder: Text returns Response
 # Text for a web page. What people typed can have marks that mean something in
 # HTML, so everything from outside has to go through this.
 public to escaped of words: Text returns Text
+    is_plain = true
+    for byte in text_bytes of words
+        if byte is 38 or byte is 60 or byte is 62 or byte is 34 or byte is 39
+            is_plain = false
+            break
+    if is_plain, return copy of words
     line = ""
     for c in words
         if c is "&"
@@ -162,6 +184,13 @@ public to is_picture upload: Upload returns Bool
     kind = picture_kind upload.bytes
     if kind is "", return false
     return kind is kind_of upload.name
+
+# Fields the way a form sends them, such as "name=Bella&age=4", for the body of a request.
+public to form_body of fields: Map of Text to Text returns Text
+    pieces: List of Text = []
+    for name, value in fields
+        add "{encoded of name}={encoded of value}" to changing pieces
+    return joined from pieces with "&"
 
 # What the browser kept for this site, by name.
 public to cookies of request: Request returns Map of Text to Text
@@ -249,9 +278,21 @@ public to fetch_bytes from address: Text returns List of UInt8 or fails
 # Sends a request to a program on the web, such as "POST" with what it should
 # store. The answer comes as it is, also if the page has moved.
 public to send_request method: Text to address: Text with headers: Map of Text to Text with body: Text returns Response or fails
-    answer = answer_to method about address with headers with body otherwise fail
+    answer = answer_to method about address with headers with (text_bytes of body) otherwise fail
     words = text_from answer.body otherwise fail "What {address} sent isn't text."
     return Response(status: answer.status, headers: headers_in answer.lines, body: give words)
+
+# The same with everything that can be said about it, also for what isn't text, such as a
+# picture. If the answer isn't text, its body is empty and its bytes have it.
+public to answer_for request: WebRequest returns Response or fails
+    data = copy of (request.bytes otherwise text_bytes of request.body)
+    answer = answer_to request.method about request.address with request.headers with data otherwise fail
+    response = Response(status: answer.status, headers: headers_in answer.lines)
+    if count of answer.body is 0, return response
+    words = text_from answer.body otherwise ""
+    if words is "", response.bytes = copy of answer.body
+    response.body = give words
+    return response
 
 # Connections
 
@@ -366,7 +407,7 @@ to send_data_page connection: Int with status: Int with headers: Text with body:
 to send_part_of_file connection: Int with status: Int with headers: Text with path: Text from start: Int by length: Int returns Bool
     foreign flowt_net_reply_file
 
-to exchange method: Text about address: Text with headers: Text with body: Text returns Answer or fails
+to exchange method: Text about address: Text with headers: Text with body: List of UInt8 returns Answer or fails
     foreign flowt_net_ask
 
 to connected to address: Text returns Int or fails
@@ -390,7 +431,7 @@ to is_known number: Int returns Bool
 to end_of number: Int
     foreign flowt_net_close
 
-to answer_to method: Text about address: Text with headers: Map of Text to Text with body: Text returns Arrival or fails
+to answer_to method: Text about address: Text with headers: Map of Text to Text with body: List of UInt8 returns Arrival or fails
     answer = exchange method about address with (header_lines headers) with body otherwise fail
     lines = lines of answer.head
     status = Int from (word_at 1 in lines[0]) otherwise fail "What {address} answered isn't a web page."
@@ -400,7 +441,7 @@ to answer_to method: Text about address: Text with headers: Map of Text to Text 
 to arrival from address: Text returns Arrival or fails
     place = copy of address
     for turn in 1 to 10
-        answer = answer_to "GET" about place with [] with "" otherwise fail
+        answer = answer_to "GET" about place with [] with [] otherwise fail
         next = new_place in answer
         if next is nothing, return answer
         next = without_dots (address_after next from place)

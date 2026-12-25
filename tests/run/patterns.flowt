@@ -1,0 +1,47 @@
+# Texts that look like a pattern, with the library part "patterns".
+use patterns
+use text
+use time
+
+to tried pattern: Text in line: Text
+    found = fields_like pattern in line
+    if found is nothing
+        print "{pattern} | {line}: no"
+    else
+        print "{pattern} | {line}: {found}"
+
+tried "<year>-<month>-<day>" in "2026-12-24"
+tried "<year>-<month>-<day>" in "2026-12"
+tried "<ip> - - [<time>] \"<method> <path> HTTP/<version>\" <status: digits> <size: digits>" in "203.0.113.7 - - [24/Dec/2026:18:30:05 +0000] \"GET /hens?a=1 HTTP/1.1\" 200 512"
+tried "<name> <<mail>>" in "Zoë B <zoe@farm.ca>"
+tried "<a><b>" in "xyz"
+tried "<a: digits><b: letters>" in "123abc"
+tried "<a: digits><b: digits>" in "123"
+tried "<a: digits>" in "12a"
+tried "<> has <n: digits> eggs" in "Bella   has \t 12 eggs"
+tried "[<x: any>]" in "[]"
+tried "[<x>]" in "[]"
+tried "<k: word>=<v: any>" in "a_1=b=c"
+tried "a < b" in "a < b"
+tried "" in ""
+tried "" in "a"
+tried "<x>" in ""
+tried "hen" in "hen"
+tried "<x>.<y>" in "a.b.c"
+tried "<x: wrong>" in "abc"
+tried "<x: wrong>" in "<x: wrong>"
+tried "< x > <y>" in "< x > 1"
+tried "<x:digits>" in "7"
+print is_like "hen-<: digits>.jpg" with "hen-007.jpg"
+print is_like "hen-<: digits>.jpg" with "hen-.jpg"
+print all_like "<user: word>@<site: word>.<end: letters>" in "Write to zoe@farm.ca, bo@barn.org\nor nobody@ and ann@field.net."
+print all_like "#<n: digits>" in "#1 #22 # #3a"
+start = seconds_running
+long = repeated "a" by 3000
+print is_like "<a>a<b>a<c>a<d>b" with long
+print count of (all_like "<a: digits>-<b: digits>" in (repeated "123 45-6 " by 20000))
+print is_like "<a><b: digits>x<c>" with (repeated "1" by 200000)
+print count of (all_like "<a>x" in (repeated "b" by 200000))
+print count of (all_like "<a: digits>x" in (repeated "1" by 200000))
+print count of (all_like "a<x: any>b<y>c" in (repeated "ab" by 100000))
+print seconds_running - start < 3.0

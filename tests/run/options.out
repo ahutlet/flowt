@@ -1,0 +1,37 @@
+: Settings(port: 8080, folder: "public", is_quiet: false, has_colour: true, output_file: nothing, limit: nothing, mode: Quick, tag: [], size: [1], words: [])
+--port 9000 --folder pages hens.txt cows.txt: Settings(port: 9000, folder: "pages", is_quiet: false, has_colour: true, output_file: nothing, limit: nothing, mode: Quick, tag: [], size: [1], words: ["hens.txt", "cows.txt"])
+--port=9000 --folder= --quiet --no-colour: Settings(port: 9000, folder: "", is_quiet: true, has_colour: false, output_file: nothing, limit: nothing, mode: Quick, tag: [], size: [1], words: [])
+--quiet=no --colour=off --output-file 42 --limit 2.5: Settings(port: 8080, folder: "public", is_quiet: false, has_colour: false, output_file: "42", limit: 2.5, mode: Quick, tag: [], size: [1], words: [])
+--output_file true --mode Careful: Settings(port: 8080, folder: "public", is_quiet: false, has_colour: true, output_file: "true", limit: nothing, mode: Careful, tag: [], size: [1], words: [])
+--tag a --tag 7 --size 3 --size 4: Settings(port: 8080, folder: "public", is_quiet: false, has_colour: true, output_file: nothing, limit: nothing, mode: Quick, tag: ["a", "7"], size: [3, 4], words: [])
+--tag 1 --tag 2: Settings(port: 8080, folder: "public", is_quiet: false, has_colour: true, output_file: nothing, limit: nothing, mode: Quick, tag: ["1", "2"], size: [1], words: [])
+-5 - -- --port -x: Settings(port: 8080, folder: "public", is_quiet: false, has_colour: true, output_file: nothing, limit: nothing, mode: Quick, tag: [], size: [1], words: ["-5", "-", "--port", "-x"])
+--limit -3: Settings(port: 8080, folder: "public", is_quiet: false, has_colour: true, output_file: nothing, limit: -3.0, mode: Quick, tag: [], size: [1], words: [])
+--port: --port needs a value after it.
+--port hen: --port needs a number, and "hen" isn't one.
+--port 1.5: --port can't be 1.5: port isn't a whole number.
+--port 99999999999999999999: --port can't be 99999999999999999999: port is a number that doesn't fit here.
+--port 08: Settings(port: 8, folder: "public", is_quiet: false, has_colour: true, output_file: nothing, limit: nothing, mode: Quick, tag: [], size: [1], words: [])
+--limit hen: --limit can't be "hen": limit is a text, and not a number.
+--mode Slow: --mode can't be "Slow": mode can't be "Slow".
+--size a: --size can't have these values: size[0] is a text, and not a number.
+--prot 3: There is no option --prot. There are --port, --folder, --quiet, --colour, --output-file, --limit, --mode, --tag and --size.
+-p 3: There is no option -p. There are --port, --folder, --quiet, --colour, --output-file, --limit, --mode, --tag and --size.
+--no-port: There is no option --no-port. There are --port, --folder, --quiet, --colour, --output-file, --limit, --mode, --tag and --size.
+--words 3: There is no option --words. There are --port, --folder, --quiet, --colour, --output-file, --limit, --mode, --tag and --size.
+--quiet=maybe: --quiet is yes or no, and not "maybe".
+--: Settings(port: 8080, folder: "public", is_quiet: false, has_colour: true, output_file: nothing, limit: nothing, mode: Quick, tag: [], size: [1], words: [])
+--=3: There is no option --. There are --port, --folder, --quiet, --colour, --output-file, --limit, --mode, --tag and --size.
+--port number       8080 without it
+--folder text       "public" without it
+--quiet
+--colour            yes without it, --no-colour for no
+--output-file text
+--limit text
+--mode text         "Quick" without it
+--tag text          more than once is fine
+--size text         more than once is fine
+words
+This program can't do anything with "cow".
+There is no option --age. The only one is --name.
+a "b" \ {c

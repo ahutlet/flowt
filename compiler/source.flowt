@@ -104,8 +104,9 @@ to public_names of page: Text returns Set of Text
     names: Set of Text = []
     for line in lines of page
         words = words of line
-        if count of words > 2 and words[0] is "public" and (words[1] is "to" or words[1] is "thing")
-            add copy of words[2] to changing names
+        if count of words > 2 and words[0] is "public"
+            # A constant can have its type after a colon.
+            add (replace ":" with "" in words[2]) to changing names
     return names
 
 public to new_part of name: Text with page: Text returns Part

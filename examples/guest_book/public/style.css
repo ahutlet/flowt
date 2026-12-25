@@ -1,0 +1,8 @@
+:root { color-scheme: light dark; }
+body { font: 1.1rem/1.5 system-ui, sans-serif; max-width: 38rem; margin: 2rem auto; padding: 0 1rem; }
+label { display: block; margin-bottom: 1rem; }
+input, textarea { display: block; width: 100%; box-sizing: border-box; font: inherit; padding: 0.4rem; }
+button { font: inherit; padding: 0.3rem 1rem; }
+article { border-top: 1px solid #8888; margin-top: 1.5rem; }
+.words { white-space: pre-line; overflow-wrap: anywhere; }
+.from { opacity: 0.7; }

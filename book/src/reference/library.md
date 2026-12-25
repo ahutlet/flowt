@@ -60,6 +60,16 @@ Putting lists in order, and finding things in them.
 | `filtered of list by test` | List of Item | The items that a test says yes to. |
 | `converted of list by change` | List of Other | What a function makes of each item. |
 
+## patterns
+
+Finding things in a text by how it looks. [Patterns](/learn/patterns) shows how.
+
+| Call | Gives | |
+|---|---|---|
+| `fields_like pattern in line` | Map of Text to Text or nothing | What stands at the names of a pattern if the whole text looks like it, or nothing. For "2026-12-24" and "&lt;year>-&lt;month>-&lt;day>" that is ["year": "2026", "month": "12", "day": "24"].  A name takes as few letters as it can, and at least one. After a colon it can say more: &lt;age: digits>, &lt;word: letters>, &lt;word: word> for letters, digits and "_", &lt;rest: any> for anything, also nothing. &lt;> takes some letters without giving them, and a space in the pattern stands for one or more spaces and tabs. A "&lt;" that starts no such name is only that. |
+| `is_like pattern with line` | Bool | Whether the whole text looks like the pattern. |
+| `all_like pattern in page` | List of Map of Text to Text | The same for everything in a text that looks like the pattern, one after the other. What a name takes ends with its line. |
+
 ## files
 
 Files and folders. A path is a text, such as `"photos/2026/hen.jpg"`.
@@ -74,14 +84,25 @@ Files and folders. A path is a text, such as `"photos/2026/hen.jpg"`.
 | `append line to path` | or fails | Adds to the end of a file, and makes it if there is none. |
 | `files in folder` | List of Text or fails | The names are in order, and don't have the folder in them. |
 | `folders in folder` | List of Text or fails | The same for the folders in a folder. |
+| `all_files in folder` | List of Text or fails | The names of all files in a folder and in the folders in it, such as "2026/hen.jpg". It doesn't go through links to other folders. |
 | `is_file at path` | Bool | Whether there is a file here. A pipe with a name is none, because reading it would wait for somebody who writes. |
 | `is_folder at path` | Bool | Whether there is a folder here. |
 | `file_size of path` | Int or fails | In bytes. |
 | `changed_at path` | Time or fails | When somebody last wrote into the file. |
 | `copy_file from old to new` | or fails | These two never replace anything. |
 | `move_file from old to new` | or fails |  |
+| `file_part of path from start by most` | List of UInt8 or fails | A part of a file, for one that is too large to read at once: so many bytes from this place on, which counts from 0. At the end of the file there are fewer, or none. |
+| `file_lines of path` | FileLines or fails |  |
+| `next_from changing lines` | Text or nothing | The next line without its end, or nothing after the last one. What isn't text in it becomes a question mark in a diamond. |
+| `file_name of path` | Text | The name at its end, such as "hen.jpg" for "photos/hen.jpg". |
+| `folder_of path` | Text | The folder that it is in, such as "photos" for "photos/hen.jpg", and "." for a name alone. |
+| `file_ending of path` | Text | What comes after the last dot of the name, in small letters, such as "jpg". Without one it is an empty text. |
 | `delete_file at path` | or fails | Deletes a file for good. |
+| `delete_folder at path` | or fails | Deletes a folder for good, with everything in it. A link in it goes, and not what it leads to. It refuses to delete the home folder, or one that this program works in. |
+| `temporary_folder` | Text or fails | A new, empty folder where the system keeps what is only needed for a while. Nobody else can look into it. Delete it with delete_folder when it isn't needed any more. |
 | `make_folder at path` | or fails | Also makes the folders it is in. It is fine if the folder is already there. |
+
+A **`FileLines`** has `path: Text`, `place: Int = 0`, `bytes: List of UInt8 = []`, `used: Int = 0`, `trouble: Text = ""`. The lines of a file, one after the other, for one that is too large to read at once.
 
 ## database
 
@@ -109,6 +130,40 @@ What a person types, and the words after the program's name.
 | `answer to question` | Text or nothing | Shows the question first, and waits on the same line. |
 | `arguments` | List of Text | What was written after the program's name. |
 | `setting name` | Text or nothing | A setting from outside of the program, which is an environment variable. That is the place for passwords, because they never belong into the code. |
+| `show_problem line` |  | Shows a line apart from what is printed, on stderr. That is for what went wrong while the program goes on: whoever sends the output to a file still sees it. |
+| `end_program with status` |  | Ends the program right here. The program that started it gets this number, from 0 to 255, and 0 says that all went well. For something that went wrong, "fail" with a reason is better. |
+
+## math
+
+Rounding, powers, logarithms and angles. [Math](/learn/math) shows how.
+
+| Call | Gives | |
+|---|---|---|
+| `rounded of number` | Int | The nearest whole number, and a half goes away from zero: 2.5 becomes 3. What doesn't fit in an Int becomes the largest or the lowest one, and nan becomes 0. |
+| `rounded_down of number` | Int | The next whole number below it, or itself: 2.7 becomes 2, and -2.7 becomes -3. |
+| `rounded_up of number` | Int | The next whole number above it, or itself: 2.1 becomes 3. |
+| `nearest step to number` | Float | The nearest number with such steps: "nearest 0.05 to 2.47" is 2.45, and "nearest 100.0 to 1234.0" is 1200. A half goes away from zero. |
+| `distance from one to other` | Int | How far it is from one number to another, whichever is larger. |
+| `remainder of number by size` | Int | What is left after dividing, always from 0 up to the second number. "%" gives less than zero for a number below zero. It is 0 for a second number that isn't above zero. |
+| `common_divisor of one with other` | Int | The largest number that divides both, such as 6 for 12 and 18. |
+| `absolute of number` | Float | The number without its minus. |
+| `limited value from low to high` | Value | The value itself, or the end that it is beyond. |
+| `is_number number` | Bool | Whether it is an ordinary number. "root of -1" is nan, which is none, and neither is infinity. |
+| `median of numbers` | Float | The one in the middle after sorting, or halfway between the two in the middle. It is 0 for an empty list. |
+| `spread of numbers` | Float | How far the numbers are from their average, as the standard deviation: the root of the average of the squares. It is 0 for an empty list. |
+| `power of base by exponent` | Float | A number to a power, such as 9.0 for "power of 3.0 by 2.0". The power can also be 0.5 or below zero. A number below zero with a power that isn't whole gives nan. |
+| `exponential of number` | Float | The number e, which is about 2.718, to a power. That is how something grows that grows by a part of itself all the time. |
+| `natural_logarithm of number` | Float | To which power the number e has to go for this number. It is nan for a number below zero. |
+| `logarithm of number by base` | Float | To which power the base has to go for this number, such as 3 for 1000 with the base 10. |
+| `radians of degrees` | Float | Angles are in radians here, as in most programs: all of the way around is 2 * pi. |
+| `degrees of radians` | Float |  |
+| `sine of angle` | Float |  |
+| `cosine of angle` | Float |  |
+| `tangent of angle` | Float |  |
+| `arcsine of number` | Float | The angle with this sine, from -pi / 2 to pi / 2. It is nan for a number beyond 1 or -1. |
+| `arccosine of number` | Float | The angle with this cosine, from 0 to pi. It is nan for a number beyond 1 or -1. |
+| `arctangent of number` | Float | The angle with this tangent, from -pi / 2 to pi / 2. |
+| `angle to right by up` | Float | The angle of the way from the middle to a point that is so far to the right and so far up, from -pi to pi. Straight to the right is 0. |
 
 ## time
 
@@ -119,6 +174,7 @@ The clock, dates, and waiting.
 | `now` | Time | The time on the clock where the program runs. |
 | `date of time` | Text | Such as "2026-12-23". |
 | `clock of time` | Text | Such as "09:05:00". |
+| `world_time of time` | Text | A time the way programs all over the world write it, such as "2026-12-24T18:30:05Z". That is the time in Greenwich, and time_from makes the time here of it again. |
 | `weekday of time` | Text | Such as "Thursday". |
 | `month_name of time` | Text | Such as "December". |
 | `time_from written` | Time or fails | A date that somebody wrote, such as "2026-12-24", "2026-12-24 18:30" or "2026-12-24T18:30:05Z". A time from another part of the world, with "Z" or "+02:00" at its end, becomes the time on the clock here. |
@@ -142,6 +198,7 @@ The text that most programs on the web answer with.
 | Call | Gives | |
 |---|---|---|
 | `json_of value` | Text | Any value as JSON. A thing has its fields by their names, and nothing is null. |
+| `readable_json of value` | Text | The same on several lines, for a file that people read and change. |
 | `read_json page into changing value` | or fails | Reads JSON into a value that is already there, such as a thing or a list of them. A field that isn't in the JSON stays as it was, and one that the thing doesn't have is left out. The names can also be written like firstName. In a list everything is new, so there only what may be nothing can be missing. If it fails, nothing changes. |
 | `text_at path in page` | Text or fails | The text at a path, such as "days.0.name" for the name of the first day. An empty path is for all of it. |
 | `number_at path in page` | Float or fails |  |
@@ -160,6 +217,7 @@ Tables as spreadsheets save them (CSV). [Tables](/learn/tables) shows how.
 | `rows_in page` | List of List of Text or fails | Every row with its fields. Between those can also be ";" or a tab, as some spreadsheets write it: it is the sign that the first line has most of. Empty lines are left out. |
 | `records_in page` | List of Map of Text to Text or fails | The same with the names from the first line: each row knows its fields by them. A row can leave out the last ones. |
 | `table_page of rows` | Text | The text of a table, with commas. Fields get quotes where they need them. |
+| `record_page of records` | Text | The same for rows that know their fields by name, with the names in the first line. They come in the order in which the rows have them. |
 
 ## programs
 
@@ -173,6 +231,24 @@ Starting other programs. [Other programs](/learn/programs) shows how.
 A **`Program`** has `name: Text`, `words: List of Text = []`, `input: Text = ""`, `folder: Text = ""`, `seconds: Float or nothing = nothing`. A program to start. No shell looks at the words, so signs such as "*" and ";" mean nothing in them, also if a stranger wrote them.
 
 A **`Finished`** has `status: Int`, `output: Text`, `errors: Text`. What came of it.
+
+## options
+
+The options of a program that is used in a terminal. [Options](/learn/options) shows how.
+
+| Call | Gives | |
+|---|---|---|
+| `read_options words into changing settings` | or fails | Each field of the thing is an option with its name: "port" is --port, "output_file" is --output-file, and "is_quiet" is --quiet. The first values of the fields are what counts without an option. A list gets a value each time, and what comes without an option goes into a field called "words", which is a list too. If it fails, nothing changes. |
+| `options_page of settings` | Text | What a program can say after --help: a line for each option, with what counts without it. |
+
+## pages
+
+Web pages from files with HTML. [Pages](/learn/pages) shows how.
+
+| Call | Gives | |
+|---|---|---|
+| `page_from path with value` | Text or fails | A page from a template in a file. The value is a thing or a map, and <code v-pre>{{name}}</code> in the template is its field with that name. What stands between <code v-pre>{{for hen in hens}}</code> and <code v-pre>{{end}}</code> is there for each of them, and <code v-pre>{{if is_open}}</code>, <code v-pre>{{else}}</code> and <code v-pre>{{end}}</code> choose. <code v-pre>{{include "menu.html"}}</code> is another file from the same folder. |
+| `filled template with value` | Text or fails | The same with the template itself in place of a file. |
 
 ## shared
 
@@ -205,9 +281,24 @@ Passwords, and who is signed in on a site. [Logins](/learn/logins) shows how.
 
 A **`SiteKey`** has `secret: Text`, `tries: Shared of Map of Text to List of Int`. What makes the cookies of a site its own. Whoever has it can sign in as anybody.
 
+## email
+
+Sending emails. [Emails](/learn/email) shows how.
+
+| Call | Gives | |
+|---|---|---|
+| `send_email email by server` | or fails | Sends an email, or fails. If all went well, the server has it, which doesn't say yet whether it arrives. |
+| `email_page email` | Text or fails | The email the way it goes out, for a program that sends it in another way or keeps it. |
+
+A **`MailServer`** has `host: Text`, `name: Text = ""`, `password: Text = ""`. Where to send emails to, and who does it. The host, the name and the password are what an email program asks for too. The password belongs into a setting and not into the code.
+
+A **`Attachment`** has `name: Text`, `kind: Text = "application/octet-stream"`, `bytes: List of UInt8`. A file that goes along.
+
+A **`Email`** has `sender: Text`, `receivers: List of Text`, `subject: Text`, `body: Text`, `html: Text = ""`, `answers: Text = ""`, `hidden: List of Text = []`, `files: List of Attachment = []`. 
+
 ## codes
 
-Fingerprints, base64, secret keys, and signatures.
+Fingerprints, base64, secret keys, signatures, and locking.
 
 | Call | Gives | |
 |---|---|---|
@@ -219,6 +310,8 @@ Fingerprints, base64, secret keys, and signatures.
 | `secret_bytes of size` | List of UInt8 or fails | Bytes that nobody can guess, from the system. The random numbers in `random` are for games. |
 | `secret_key` | Text or fails | A key of 64 digits that nobody can guess. |
 | `signature of data with key` | Text | 64 digits that only somebody with this key can make for these bytes, with HMAC-SHA256. So they show who a message is from, and that nobody changed it. |
+| `locked data with key` | List of UInt8 or fails | The bytes locked, so that nobody can read or change them without this key. That is for what a program has to get back later, such as the password for another site. It comes out different each time. The key is one from secret_key, and whoever loses it loses what is locked. |
+| `unlocked data with key` | List of UInt8 or fails | What was locked with this key. It fails with another key, or if anybody changed it. |
 | `is_same_secret one with other` | Bool | Whether two secrets are the same. `is` stops at the first letter that differs, and how long that takes tells somebody who guesses how far they are. This always takes as long. |
 
 ## random
@@ -280,6 +373,7 @@ Web pages: asking for them, and answering those who ask.
 | Call | Gives | |
 |---|---|---|
 | `web_page of html` | Response | A page in HTML, for the browser. |
+| `json_page of value` | Response | Any value as JSON, for programs that ask, and for the scripts of a page. |
 | `plain_page of words with status` | Response | A page with only text, and a status such as 404. |
 | `redirect to path` | Response | Sends the browser to another page, such as after a form. |
 | `file_page of path in folder` | Response | A file from a folder of the site, such as a picture or a style sheet. The path comes from the visitor, so it can't lead out of the folder or to a hidden file. For a folder it is the file index.html in there. |
@@ -288,6 +382,7 @@ Web pages: asking for them, and answering those who ask.
 | `form of request` | Map of Text to Text | The fields of a form that was sent, by their names. The files in it are in the uploads. |
 | `uploads of request` | List of Upload | The files that came with a form. Its page needs `&lt;form method="post" enctype="multipart/form-data">`. |
 | `is_picture upload` | Bool | Whether an upload really is a picture that browsers show: PNG, JPEG, GIF or WebP, with the right end of its name. Anything can be in a file that is only called so. |
+| `form_body of fields` | Text | Fields the way a form sends them, such as "name=Bella&age=4", for the body of a request. |
 | `cookies of request` | Map of Text to Text | What the browser kept for this site, by name. |
 | `serve at address by answer` | or fails | Answers everyone who asks, several at the same time. It fails if it can't start, for example because another program has the address. "localhost:8080" is for this computer alone, and "0.0.0.0:8080" for everyone who can reach it.  It ends when the system tells the program to, such as after Ctrl+C. Whoever is being answered still gets that, and then the program goes on with what comes after.  If an answer stops with an error, that visitor gets an error page, and the others don't notice. |
 | `serve_sharing shared at address by answer` | or fails | The same with something that all answers look at and none of them changes, such as tables that take a while to make. It isn't copied for each answer. |
@@ -295,6 +390,7 @@ Web pages: asking for them, and answering those who ask.
 | `fetch from address` | Response or fails | Opens an address with "http://" or "https://". If the page has moved, this goes where it is now. It fails if there is no answer. A page that doesn't exist is an answer too, with the status 404. |
 | `fetch_bytes from address` | List of UInt8 or fails | The same for what isn't text, such as a picture. This also fails if the page doesn't exist. |
 | `send_request method to address with headers with body` | Response or fails | Sends a request to a program on the web, such as "POST" with what it should store. The answer comes as it is, also if the page has moved. |
+| `answer_for request` | Response or fails | The same with everything that can be said about it, also for what isn't text, such as a picture. If the answer isn't text, its body is empty and its bytes have it. |
 | `connect to address` | Connection or fails | To a program that isn't a website, such as "localhost:3493". What goes over the connection is up to that program. |
 | `send_line line to connection` | or fails | With the end of the line after it. |
 | `send_text words to connection` | or fails | Without an end of the line. |
@@ -305,6 +401,8 @@ Web pages: asking for them, and answering those who ask.
 | `close connection` |  | Ends the connection. It is fine if that has already happened. |
 
 A **`Request`** has `method: Text`, `path: Text`, `query: Map of Text to Text`, `headers: Map of Text to Text`, `body: Text`, `bytes: List of UInt8 or nothing = nothing`, `visitor: Text = ""`. 
+
+A **`WebRequest`** has `address: Text`, `method: Text = "GET"`, `headers: Map of Text to Text = []`, `body: Text = ""`, `bytes: List of UInt8 or nothing = nothing`. What to send to a program on the web.
 
 A **`Upload`** has `field: Text`, `name: Text`, `kind: Text`, `bytes: List of UInt8`. A file that a visitor sent with a form.
 

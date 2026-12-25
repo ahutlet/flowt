@@ -1,0 +1,11 @@
+# Section 39.
+use patterns
+
+line = "203.0.113.7 GET /hens 200"
+found = fields_like "<address> <method> <path> <status: digits>" in line otherwise fail "This line is another kind."
+print found["path"] otherwise ""        # /hens
+
+for mail in all_like "<user: word>@<site>.<end: letters>" in "Write to zoe@farm.ca or bo@barn.org."
+    print mail["user"] otherwise ""     # zoe, then bo
+
+if is_like "hen-<: digits>.jpg" with "hen-007.jpg", print "A picture of a hen."

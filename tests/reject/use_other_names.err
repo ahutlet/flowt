@@ -1,0 +1,20 @@
+E0133 tests/reject/use_other_names.flowt line 6
+    use regex
+        ^^^^^
+There is no library called regex, and no file tests/reject/libraries/regex.flowt.
+Fix: write "use patterns". That part of the library is for this.
+E0133 tests/reject/use_other_names.flowt line 7
+    use csv
+        ^^^
+There is no library called csv, and no file tests/reject/libraries/csv.flowt.
+Fix: write "use tables". That part of the library is for this.
+E0133 tests/reject/use_other_names.flowt line 8
+    use subprocess
+        ^^^^^^^^^^
+There is no library called subprocess, and no file tests/reject/libraries/subprocess.flowt.
+Fix: write "use programs". That part of the library is for this.
+E0133 tests/reject/use_other_names.flowt line 9
+    use tractor
+        ^^^^^^^
+There is no library called tractor, and no file tests/reject/libraries/tractor.flowt.
+Fix: use "bits", "codes", "database", "email", "files", "input", "json", "lists", "logins", "math", "memory", "network", "options", "pages", "patterns", "programs", "random", "shared", "tables", "text" or "time".

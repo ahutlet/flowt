@@ -5,7 +5,29 @@
 - **A new version of Flowt can't break a program any more by having more in its library.** If
   your program or a library beside it has a function, a thing or a library with the same name
   as one of Flowt's, yours is meant. That was an error before.
+
+New parts of the library:
+
+- **`use math`**: rounding, powers, logarithms, sines and `pi`. It is written in Flowt, so a
+  number comes out the same on every computer. `flowt fix` turns `math.floor(x)` and the like
+  into it.
+- **`use pages`** makes web pages from HTML files with places such as `{{hen.name}}`. What
+  visitors typed can't change the page, wherever it goes.
+- `use email` sends emails, also with HTML and files, and only over a safe connection.
+- `use patterns` finds things in a text by how it looks: `"<year>-<month>-<day>"`.
+- `use options` reads words such as `--port 9000` into a thing with the settings.
 - `use shared` is for what several answers of a site change together, such as a count.
+
+More in the parts that were there:
+
+- Files: `delete_folder`, `all_files`, `temporary_folder`, the parts of a path, and
+  `file_lines` for files that are too large to read at once.
+- Asking other sites: `answer_for WebRequest(...)` can send and get what isn't text.
+- Codes: `locked bytes with key` and `unlocked bytes with key`, for what nobody else may read.
+- `json_page`, `readable_json`, `world_time`, `record_page`, `show_problem` and `end_program`.
+
+The [guest book](examples/guest_book) in the examples is a whole site with these: templates, a
+database, a login for its owner, and a Dockerfile.
 
 Better sites:
 

@@ -1,0 +1,20 @@
+# Asks echo_site.flowt, for tests/harness/network.rs.
+use input
+use network
+
+to show_answer request: WebRequest
+    answer = answer_for request otherwise
+        print "failed: {problem}"
+        return
+    print "{answer.status} {answer.headers["content-type"] otherwise "-"} {answer.body} {[copy of answer.bytes]}"
+
+site = copy of arguments[0]
+show_answer WebRequest(address: "{site}/json", method: "POST", headers: ["Content-Type": "image/png"], bytes: [137, 0, 255, 10])
+show_answer WebRequest(address: "{site}/", method: "PUT", headers: ["Content-Type": "text/plain"], body: "Zoë")
+show_answer WebRequest(address: "{site}/")
+show_answer WebRequest(address: "{site}/bytes")
+show_answer WebRequest(address: "{site}/missing")
+fields = form_body of ["name": "Zoë & co", "age": "4"]
+print fields
+show_answer WebRequest(address: "{site}/form", method: "POST", body: give fields)
+show_answer WebRequest(address: "hen")

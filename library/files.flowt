@@ -64,6 +64,25 @@ public to files in folder: Text returns List of Text or fails
 public to folders in folder: Text returns List of Text or fails
     return names_in folder with true otherwise fail
 
+# The names of all files in a folder and in the folders in it, such as "2026/hen.jpg". It
+# doesn't go through links to other folders.
+public to all_files in folder: Text returns List of Text or fails
+    found: List of Text = []
+    waiting = [""]
+    while count of waiting > 0
+        inside = remove at (count of waiting - 1) from changing waiting
+        place = "{folder}/{inside}"
+        if inside is "", place = copy of folder
+        files = names_in place with false otherwise fail
+        for name in files
+            add "{inside}{name}" to changing found
+        folders = names_in place with true otherwise fail
+        for name in folders
+            here = look at "{folder}/{inside}{name}" with false
+            if here.is_folder, add "{inside}{name}/" to changing waiting
+    sort changing found
+    return found
+
 # Whether there is a file here. A pipe with a name is none, because reading it would
 # wait for somebody who writes.
 public to is_file at path: Text returns Bool
@@ -123,6 +142,85 @@ public to move_file from old: Text to new: Text returns nothing or fails
     error = delete_at old
     if error is not 0, fail refusal of error about old with "deleted"
 
+# A part of a file, for one that is too large to read at once: so many bytes from this place
+# on, which counts from 0. At the end of the file there are fewer, or none.
+public to file_part of path: Text from start: Int by most: Int returns List of UInt8 or fails
+    found = look_for_file at path with "read" otherwise fail
+    data: List of UInt8 = []
+    if start < 0 or most <= 0 or start >= found.size, return data
+    file = open_file at path to reading
+    if file < 0, fail refusal of -file about path with "read"
+    error = go_to start in file
+    wanted = smallest of [most, found.size - start]
+    while error is 0 and count of data < wanted
+        got = read_into changing data from file by (wanted - count of data)
+        if got is 0, break
+        if got < 0, error = -got
+    ignored = close_file file
+    if error is not 0, fail refusal of error about path with "read"
+    return data
+
+# The lines of a file, one after the other, for one that is too large to read at once.
+public thing FileLines
+    path: Text
+    # Where the next part of it starts, and what was read and not given yet.
+    place: Int = 0
+    bytes: List of UInt8 = []
+    used: Int = 0
+    # Why it ended before the end of the file, or nothing in it.
+    trouble: Text = ""
+
+public to file_lines of path: Text returns FileLines or fails
+    found = look_for_file at path with "read" otherwise fail
+    return FileLines(path: copy of path)
+
+# The next line without its end, or nothing after the last one. What isn't text in it becomes
+# a question mark in a diamond.
+public to next_from changing lines: FileLines returns Text or nothing
+    seen = lines.used
+    while true
+        for i in seen to count of lines.bytes - 1
+            if lines.bytes[i] is not 10, continue
+            line = line_in lines from lines.used to (i - 1)
+            lines.used = i + 1
+            return line
+        # What is left moves to the start, and the next part comes after it.
+        rest = items of lines.bytes from lines.used to (count of lines.bytes - 1)
+        seen = count of rest
+        lines.used = 0
+        lines.bytes = give rest
+        before = lines.place
+        read_more changing lines otherwise
+            lines.trouble = copy of problem
+        if lines.place > before, continue
+        if seen is 0, return nothing
+        line = line_in lines from 0 to (seen - 1)
+        lines.bytes = []
+        return line
+
+# Parts of a path
+
+# The name at its end, such as "hen.jpg" for "photos/hen.jpg".
+public to file_name of path: Text returns Text
+    names = parts of path by "/"
+    return copy of names[count of names - 1]
+
+# The folder that it is in, such as "photos" for "photos/hen.jpg", and "." for a name alone.
+public to folder_of path: Text returns Text
+    size = length of path - length of (file_name of path)
+    if size is 0, return "."
+    if size is 1, return "/"
+    return part of path from 0 to (size - 2)
+
+# What comes after the last dot of the name, in small letters, such as "jpg". Without one it
+# is an empty text.
+public to file_ending of path: Text returns Text
+    pieces = parts of (file_name of path) by "."
+    # ".profile" is only a name.
+    if count of pieces < 2 or (count of pieces is 2 and pieces[0] is "")
+        return ""
+    return lowercase of pieces[count of pieces - 1]
+
 # Deletes a file for good.
 public to delete_file at path: Text returns nothing or fails
     check_path path otherwise fail
@@ -132,6 +230,32 @@ public to delete_file at path: Text returns nothing or fails
     if found.is_folder, error = is_a_folder
     if error is 0, error = delete_at path
     if error is not 0, fail refusal of error about path with "deleted"
+
+# Deletes a folder for good, with everything in it. A link in it goes, and not what it leads to.
+# It refuses to delete the home folder, or one that this program works in.
+public to delete_folder at path: Text returns nothing or fails
+    check_path path otherwise fail
+    found = look at path with false
+    if found.error is not 0
+        if found.error is not_there, fail "There is no folder at {path}."
+        fail refusal of found.error about path with "deleted"
+    if not found.is_folder, fail "{path} is no folder."
+    real = real_path of path otherwise copy of path
+    here = real_path of "." otherwise "/"
+    home = setting_of "HOME" otherwise "/"
+    if real is "/" or starts "{here}/" with "{real}/"
+        fail "{path} isn't deleted, because this program works in there."
+    if starts "{home}/" with "{real}/"
+        fail "{path} isn't deleted, because the home folder is in there."
+    empty_folder path otherwise fail
+    error = delete_empty path
+    if error is not 0, fail refusal of error about path with "deleted"
+
+# A new, empty folder where the system keeps what is only needed for a while. Nobody else can
+# look into it. Delete it with delete_folder when it isn't needed any more.
+public to temporary_folder returns Text or fails
+    path = make_temporary otherwise fail "This computer has no place for a temporary folder."
+    return path
 
 # Also makes the folders it is in. It is fine if the folder is already there.
 public to make_folder at path: Text returns nothing or fails
@@ -144,6 +268,37 @@ public to make_folder at path: Text returns nothing or fails
         error = make_one at folder
         if error is not 0 and not (is_folder at folder)
             fail refusal_of_new folder by error with "made"
+
+# Parts
+
+to empty_folder path: Text returns nothing or fails
+    for only_folders in [false, true]
+        names = names_in path with only_folders otherwise fail
+        for name in names
+            inside = "{path}/{name}"
+            here = look at inside with false
+            error = 0
+            if here.is_folder
+                empty_folder inside otherwise fail
+                error = delete_empty inside
+            else
+                error = delete_at inside
+            if error is not 0, fail refusal of error about inside with "deleted"
+
+to read_more changing lines: FileLines returns nothing or fails
+    part = file_part of lines.path from lines.place by 262144 otherwise fail
+    lines.place = lines.place + count of part
+    for byte in part
+        add byte to changing lines.bytes
+
+to line_in lines: FileLines from first: Int to last: Int returns Text
+    end = last
+    if end >= first
+        if lines.bytes[end] is 13, end = end - 1
+    data = items of lines.bytes from first to end
+    page = text_from data otherwise ""
+    if page is "" and count of data > 0, page = without_faults data
+    return page
 
 # Saving
 
@@ -342,6 +497,23 @@ to delete_at path: Text returns Int
 
 to make_one at path: Text returns Int
     foreign flowt_system_make_folder
+
+# Deletes a folder that has nothing in it.
+to delete_empty path: Text returns Int
+    foreign flowt_system_delete_folder
+
+to make_temporary returns Text or nothing
+    foreign flowt_system_temporary_folder
+
+# The next bytes come from this place in the file.
+to go_to place: Int in file: Int returns Int
+    foreign flowt_system_go_to
+
+to setting_of name: Text returns Text or nothing
+    foreign flowt_setting
+
+to without_faults data: List of UInt8 returns Text
+    foreign flowt_system_text
 
 to real_path of path: Text returns Text or nothing
     foreign flowt_system_real_path

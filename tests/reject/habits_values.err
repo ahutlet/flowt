@@ -7,7 +7,7 @@ E0101 tests/reject/habits_values.flowt line 16
     squared = size ^ 2
                    ^
 Flowt doesn't use the symbol ^.
-Fix: multiply the number by itself, like "x * x".
+Fix: write "x * x" for a square. For others, "use math" has "power of x by y".
 E0101 tests/reject/habits_values.flowt line 17
     grid = {"a": {"b": 1}, "c": {}}
            ^
@@ -42,7 +42,7 @@ E0111 tests/reject/habits_values.flowt line 23
     print size ** 2
                 ^
 A value should come here, not *.
-Fix: multiply the number by itself, like "x * x".
+Fix: write "x * x" for a square. For others, "use math" has "power of x by y".
 E0111 tests/reject/habits_values.flowt line 24
     print "size", size
                 ^

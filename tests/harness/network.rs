@@ -6,6 +6,7 @@ use std::net::{TcpListener, TcpStream};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -26,14 +27,30 @@ fn build(test: &str, source: &str, sanitizer: Option<&str>) -> PathBuf {
     folder.join(Path::new(source).file_stem().unwrap())
 }
 
-/// A port that nothing uses at the moment.
+/// A port that nothing uses at the moment. It is below those that systems give to connections,
+/// so none of the many connections here can take it before the server does.
 fn free_port() -> u16 {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    listener.local_addr().unwrap().port()
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    loop {
+        let step = NEXT.fetch_add(1, Ordering::Relaxed) + std::process::id() * 97;
+        let port = 20_000 + (step % 12_000) as u16;
+        if TcpListener::bind(("127.0.0.1", port)).is_ok() {
+            return port;
+        }
+    }
 }
 
 unsafe extern "C" {
     fn signal(signal: i32, action: usize) -> usize;
+    fn setrlimit(resource: i32, limit: *const [u64; 2]) -> i32;
+}
+
+/// How many files and connections this program can have open. Those that it starts get the
+/// same limit. Nothing happens if the system doesn't allow so many.
+fn allow_files(count: u64, most: u64) {
+    let resource = if cfg!(target_os = "macos") { 8 } else { 7 };
+    // SAFETY: both numbers are there as long as the call takes.
+    unsafe { setrlimit(resource, &[count, most]) };
 }
 
 /// A server that runs until the end of its test.
@@ -69,11 +86,12 @@ impl Site {
 
     fn start_all(program: &Path, port: u16, words: &[&str]) -> Site {
         let mut command = Command::new(program);
-        command
-            .arg(format!("127.0.0.1:{port}"))
-            .args(words)
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
+        command.arg(format!("127.0.0.1:{port}")).args(words);
+        Site::start_command(command, port)
+    }
+
+    fn start_command(mut command: Command, port: u16) -> Site {
+        command.stdout(Stdio::piped()).stderr(Stdio::piped());
         // A shell that starts the tests in the background has them ignore Ctrl+C, and so would
         // the program.
         let hears_everything = || {
@@ -543,7 +561,10 @@ fn answers_can_share_tables_with_checked_threads() {
 fn from_spec(test: &str, program: &str) -> Site {
     let source = std::fs::read_to_string(root().join("tests/network").join(program)).unwrap();
     let port = free_port();
-    let source = source.replace("localhost:8080", &format!("localhost:{port}"));
+    let pages = root().join("tests/network/pages");
+    let source = source
+        .replace("localhost:8080", &format!("localhost:{port}"))
+        .replace("\"pages/", &format!("\"{}/", pages.display()));
     let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("network-{test}"));
     std::fs::create_dir_all(&folder).unwrap();
     let path = folder.join(program);
@@ -558,6 +579,21 @@ fn the_example_in_the_spec_works() {
     let missing = site.get("/other");
     assert!(missing.starts_with("HTTP/1.1 404 "), "{missing}");
     assert_eq!(body(&missing), "There is no such page.");
+}
+
+#[test]
+fn the_page_in_the_spec_works() {
+    let page = std::fs::read_to_string(root().join("tests/network/pages/hens.html")).unwrap();
+    let spec = std::fs::read_to_string(root().join("SPEC.md")).unwrap();
+    assert!(
+        spec.contains(&format!("```html\n{page}```")),
+        "the spec has another page"
+    );
+    let site = from_spec("hens", "hens_site.flowt");
+    assert_eq!(
+        body(&site.get("/")),
+        "<h1>Our hens</h1>\n\n  <li class=\"brown\">Bella: 3 eggs</li>\n\n"
+    );
 }
 
 #[test]
@@ -1615,6 +1651,7 @@ fn a_site_that_should_end_waits_only_so_long() {
 
 /// Nobody can keep the others out by taking all the places.
 fn sit_there(test: &str, sanitizer: Option<&str>) {
+    allow_files(4096, 4096);
     let site = Site::start(&build(test, "tests/network/ending_site.flowt", sanitizer));
     let mut busy = site.connect();
     busy.write_all(b"GET /takes_a_second HTTP/1.1\r\nHost: a\r\n\r\n")
@@ -1654,6 +1691,33 @@ fn many_who_only_sit_there_with_checked_memory() {
 #[test]
 fn many_who_only_sit_there_with_checked_threads() {
     sit_there("sitting-threads", Some("threads"));
+}
+
+/// The same where a program can only have few connections open, as on many Macs.
+#[test]
+fn a_site_with_few_places_works_too() {
+    allow_files(4096, 4096);
+    let program = build("few", "tests/network/ending_site.flowt", None);
+    let port = free_port();
+    let mut command = Command::new(program);
+    command.arg(format!("127.0.0.1:{port}"));
+    let few = || {
+        allow_files(100, 100);
+        Ok(())
+    };
+    // SAFETY: this only sets a limit between starting the program and running it.
+    unsafe { command.pre_exec(few) };
+    let site = Site::start_command(command, port);
+    let sitting: Vec<TcpStream> = (0..300).map(|_| site.connect()).collect();
+    for _ in 0..5 {
+        let start = Instant::now();
+        assert_eq!(body(&site.get("/")), "hello");
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "it takes too long"
+        );
+    }
+    drop(sitting);
 }
 
 #[test]
@@ -1747,4 +1811,243 @@ fn answers_change_together_with_checked_memory() {
 #[test]
 fn answers_change_together_with_checked_threads() {
     change_together("changing-threads", Some("threads"));
+}
+
+/// Two programs in Flowt, one of which asks the other one.
+fn ask_each_other(test: &str, sanitizer: Option<&str>) {
+    let site = Site::start(&build(test, "tests/network/echo_site.flowt", sanitizer));
+    let program = build(test, "tests/network/asking_bytes.flowt", sanitizer);
+    let shown = lines_of(&program, &[format!("http://127.0.0.1:{}", site.port)]);
+    assert_eq!(
+        shown,
+        [
+            "200 application/json {\"method\": \"POST\", \"kind\": \"image/png\", \"count\": 4} [nothing]",
+            "200 - PUT text/plain Zoë [nothing]",
+            "200 - GET - [nothing]",
+            "200 -  [[255, 0, 10]]",
+            "404 text/plain; charset=utf-8 no [nothing]",
+            "name=Zo%C3%AB%20%26%20co&age=4",
+            "200 - Zoë & co is 4 [nothing]",
+            "failed: hen doesn't start with http:// or https://.",
+        ]
+    );
+}
+
+#[test]
+fn bytes_go_out_and_come_back() {
+    ask_each_other("echo", None);
+}
+
+#[test]
+fn bytes_go_out_and_come_back_with_checked_memory() {
+    ask_each_other("echo-memory", Some("1"));
+}
+
+/// Something like a server for emails. It takes this many connections, and gives what each of
+/// them said.
+fn take_mail(connections: usize) -> (u16, JoinHandle<Vec<Vec<String>>>) {
+    let listener = TcpListener::bind("0.0.0.0:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let said = std::thread::spawn(move || {
+        let talk = |_| {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut lines = BufReader::new(stream.try_clone().unwrap()).lines();
+            stream.write_all(b"220 hello\r\n").unwrap();
+            let mut heard = Vec::new();
+            let mut in_email = false;
+            while let Some(Ok(line)) = lines.next() {
+                heard.push(line.clone());
+                let answer = match line.split(' ').next().unwrap() {
+                    "." if in_email => {
+                        in_email = false;
+                        "250 taken"
+                    }
+                    _ if in_email => continue,
+                    "EHLO" => "250-hello\r\n250 AUTH PLAIN",
+                    "AUTH" => "334 ",
+                    // The name and the password, with a 0 before each.
+                    "AGZhcm0AY29ybiAmIG9hdHM=" => "235 welcome",
+                    _ if heard.len() > 1 && heard[heard.len() - 2] == "AUTH PLAIN" => "535 wrong",
+                    "RCPT" if line.contains("<no@") => "550 nobody here",
+                    "DATA" => {
+                        in_email = true;
+                        "354 go on"
+                    }
+                    "QUIT" => "221 bye",
+                    _ => "250 fine",
+                };
+                if stream
+                    .write_all(format!("{answer}\r\n").as_bytes())
+                    .is_err()
+                {
+                    break;
+                }
+            }
+            heard
+        };
+        (0..connections).map(talk).collect()
+    });
+    (port, said)
+}
+
+fn send_mail(test: &str, sanitizer: Option<&str>) {
+    let program = build(test, "tests/network/mailing.flowt", sanitizer);
+    // Only on Linux all addresses with 127 at the start are this computer. Flowt knows two
+    // names for it, so the third one counts as another computer.
+    let elsewhere = cfg!(target_os = "linux");
+    let (port, said) = take_mail(3 + usize::from(elsewhere));
+    let mut arguments = vec![format!("localhost:{port}")];
+    if elsewhere {
+        arguments.push(format!("127.0.0.2:{port}"));
+    }
+    let shown = lines_of(&program, &arguments);
+    let not_an_address = |line: &str| format!("failed: \"{line}\" isn't the address of an email.");
+    let not_a_server = |host: &str| {
+        format!(
+            "failed: {host} isn't a server for emails. It has to look like \"smtp.farm.ca:587\"."
+        )
+    };
+    let mut expected = vec![
+        "sent".to_string(),
+        format!("failed: localhost:{port} didn't take the email: RCPT failed: 550."),
+        format!("failed: localhost:{port} doesn't take this name and password."),
+        not_an_address("henry"),
+        not_an_address("a@b@c"),
+        not_an_address("a b@c"),
+        not_an_address("a@c RCPT TO:<x@y>"),
+        not_an_address("<a@c"),
+        not_an_address(""),
+        not_an_address("zoë@farm.ca"),
+        not_an_address("a@c>, <b@c"),
+        "failed: This email has nobody to go to.".to_string(),
+        not_an_address("farm"),
+        not_a_server(""),
+        not_a_server("a b"),
+        "failed: localhost:1 doesn't answer.".to_string(),
+        not_a_server("x/y:25"),
+        not_a_server("localhost:hen"),
+        not_a_server("user@host:25"),
+    ];
+    if elsewhere {
+        expected.push(format!(
+            "failed: 127.0.0.2:{port} has no safe connection, so the email wasn't sent. It would \
+             go over the network for all to read."
+        ));
+    }
+    assert_eq!(shown, expected);
+    let said = said.join().unwrap();
+    let first = said[0].join("\n");
+    let start = "EHLO farm.ca\nAUTH PLAIN\nAGZhcm0AY29ybiAmIG9hdHM=\nMAIL FROM:<farm@farm.ca>";
+    assert!(first.starts_with(start), "{first}");
+    for receiver in ["henry", "bo", "secret"] {
+        assert!(first.contains(&format!("\nRCPT TO:<{receiver}@example.com>\n")));
+    }
+    let (_, email) = first.split_once("\nDATA\n").unwrap();
+    assert!(email.starts_with("From: \"Farm\" <farm@farm.ca>\nTo: \"Henry\" <henry@example.com>,\n <bo@example.com>\nSubject: Eggs\nDate: "), "{email}");
+    assert!(!email.contains("secret"), "the others can see it: {email}");
+    // A line with only a dot would end the email, so it gets another one on its way.
+    assert!(email.ends_with("\n\n..\nTwelve.\n...\n.\nQUIT"), "{email}");
+    if elsewhere {
+        let last = said[3].join("\n");
+        assert!(!last.contains("AUTH") && !last.contains("MAIL"), "{last}");
+    }
+}
+
+#[test]
+fn the_email_in_the_spec_goes_out() {
+    let (port, said) = take_mail(1);
+    let source = std::fs::read_to_string(root().join("tests/network/eggs_email.flowt")).unwrap();
+    let source = source.replace("smtp.farm.ca:587", &format!("localhost:{port}"));
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("network-eggs");
+    std::fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("eggs.flowt");
+    std::fs::write(&path, source).unwrap();
+    let mut program = Command::new(build("eggs", path.to_str().unwrap(), None));
+    let without = program.env_remove("MAIL_PASSWORD").output().unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&without.stderr),
+        "Set MAIL_PASSWORD first.\n"
+    );
+    // This one isn't the right password for the server in the test.
+    let output = program.env("MAIL_PASSWORD", "corn").output().unwrap();
+    let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert!(
+        errors.contains("doesn't take this name and password."),
+        "{errors}"
+    );
+    assert!(said.join().unwrap()[0].contains(&"AGZhcm1AZmFybS5jYQBjb3Ju".to_string()));
+}
+
+#[test]
+fn emails_go_out() {
+    send_mail("mail", None);
+}
+
+#[test]
+fn emails_with_checked_memory() {
+    send_mail("mail-memory", Some("1"));
+}
+
+/// The guest book in the examples, as a visitor and as its owner.
+#[test]
+fn the_guest_book_works() {
+    let program = build("guests", "examples/guest_book/guest_book.flowt", None);
+    let folder = program.parent().unwrap();
+    for part in ["pages", "public"] {
+        std::fs::create_dir_all(folder.join(part)).unwrap();
+        for entry in std::fs::read_dir(root().join("examples/guest_book").join(part)).unwrap() {
+            let path = entry.unwrap().path();
+            std::fs::copy(&path, folder.join(part).join(path.file_name().unwrap())).unwrap();
+        }
+    }
+    let _ = std::fs::remove_dir_all(folder.join("data"));
+    let start = || {
+        let port = free_port();
+        let mut command = Command::new(&program);
+        command
+            .args(["--address", &format!("127.0.0.1:{port}"), "--data"])
+            .arg(folder.join("data"))
+            .env("GUEST_BOOK_PASSWORD", "corn and oats");
+        Site::start_command(command, port)
+    };
+    let mut site = start();
+    assert!(site.get("/").contains("Nobody has written anything yet."));
+    for (form, status) in [
+        ("name=&words=a", 400),
+        (&*format!("name={}&words=a", "n".repeat(61)), 400),
+        ("name=<b>Bo</b>&words=Hello%0A\"you\"&id=7&day=1", 303),
+    ] {
+        let answer = post(&site, "/write", "", form.as_bytes());
+        assert!(
+            answer.starts_with(&format!("HTTP/1.1 {status} ")),
+            "{form}: {answer}"
+        );
+    }
+    let page = site.get("/");
+    assert!(
+        page.contains("<p class=\"words\">Hello\n&quot;you&quot;</p>"),
+        "{page}"
+    );
+    assert!(page.contains("&lt;b&gt;Bo&lt;/b&gt;, 20"), "{page}");
+    assert!(!page.contains("Take out"), "{page}");
+    assert!(post(&site, "/out", "", b"id=1").starts_with("HTTP/1.1 403 "));
+    assert!(post(&site, "/owner", "", b"password=corn").starts_with("HTTP/1.1 403 "));
+    let right = post(&site, "/owner", "", b"password=corn+and+oats");
+    let cookie = right.split("Set-Cookie: ").nth(1).unwrap();
+    let cookie = format!("Cookie: {}\r\n", cookie.split(';').next().unwrap());
+    // Everything stays when the program starts again, also who is signed in.
+    tell_to_end(&site, "-TERM");
+    assert_eq!(site.child.wait().unwrap().code(), Some(0));
+    drop(site);
+    let site = start();
+    let (_, page) = bytes_with(&site, "GET", "/", &cookie);
+    assert!(String::from_utf8(page).unwrap().contains("Take out"));
+    assert!(post(&site, "/out", &cookie, b"id=1").starts_with("HTTP/1.1 303 "));
+    assert!(site.get("/").contains("Nobody has written anything yet."));
+    assert!(site.get("/style.css").contains("text/css"));
+    for path in ["/data/site.key", "/../data/site.key", "/guest_book"] {
+        assert!(site.get(path).starts_with("HTTP/1.1 404 "), "{path}");
+    }
+    let (_, errors) = site.stop();
+    assert_eq!(errors, "");
 }

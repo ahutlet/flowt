@@ -1,0 +1,89 @@
+wrong: farm.html, line 13: hens is a list, and has no 0.
+<!doctype html>
+<title>Hens &amp; &lt;co&gt;</title>
+<nav><a href="/find?near=north &amp; west">north &amp; west</a></nav>
+
+
+<h1>Hens &amp; &lt;co&gt;</h1>
+
+  <li class="hen"><a href="/">0. Bella</a>
+  one egg
+  <b>Zoë of Bella</b><b>&#39;Bo&#39; of Bella</b></li>
+
+  <li class="&quot; onclick=&quot;x" hidden><a href="#">1. &lt;script&gt;</a>
+  12 eggs
+  <i>alone</i></li>
+
+<p>2 hens for 2.50, Bella first, north &amp; west</p>
+<p><b>5 > 3 & "so"</b></script> &lt;b&gt;5 &gt; 3 &amp; &quot;so&quot;&lt;/b&gt;&lt;/script&gt; []</p>
+<p style="color: red background urlx; width: 50%">closed!</p>
+<div data-hens="{&quot;name&quot;: &quot;Bella&quot;, &quot;kind&quot;: &quot;hen&quot;, &quot;link&quot;: &quot;/&quot;, &quot;eggs&quot;: 1, &quot;is_sold&quot;: false, &quot;friends&quot;: [&quot;Zoë&quot;, &quot;&#39;Bo&#39;&quot;]}"></div>
+<script>const note = "\u003cb\u003e5 \u003e 3 \u0026 \"so\"\u003c/b\u003e\u003c/script\u003e";</script>
+
+{{x}} {{ x }} -> a&quot;&#39;&lt;b&gt;&amp; a&quot;&#39;&lt;b&gt;&amp;
+<p title='{{x}}'> -> <p title='a&quot;&#39;&lt;b&gt;&amp;'>
+<a href="{{bad}}"> -> <a href="#">
+<a href="{{good}}"> -> <a href="https://farm.ca/?a=1&amp;b">
+<a href = "{{bad}}"> -> <a href = "#">
+<a HREF
+=
+'  {{bad}}'> -> <a HREF
+=
+'  #'>
+<a href="/to?{{bad}}"> -> <a href="/to?javascript:alert(1)">
+<a {{if x}}title{{else}}href{{end}}="{{bad}}"> -> wrong: The template, line 1: {{bad}} can't stand here, because the name before it isn't always the same.
+<a href="{{if x}}/{{end}}{{bad}}"> -> <a href="/#">
+<a href="{{if x}}/{{else}}{{bad}}{{end}}"> -> <a href="/">
+<a href="{{for c in x}}{{end}}"> -> wrong: The template, line 1: "for" goes through a list, and x is a text.
+<img src="{{bad}}" alt="{{bad}}"> -> <img src="#" alt="javascript:alert(1)">
+<svg><a xlink:href="{{bad}}"> -> <svg><a xlink:href="#">
+<b style="color: {{x}}"> -> <b style="color: ab">
+<style>b {{ color: {{bad}} }}</style>{{x}} -> wrong: The template, line 1: This {{ has no }} after it.
+<script>f({{json x}})</script>{{x}} -> <script>f("a\"'\u003cb\u003e\u0026")</script>a&quot;&#39;&lt;b&gt;&amp;
+<b data-x="{{json x}}"> -> <b data-x="&quot;a\&quot;&#39;&lt;b&gt;&amp;&quot;">
+<!-- {{x}} -->{{x}} -> <!-- a&quot;&#39;&lt;b&gt;&amp; -->a&quot;&#39;&lt;b&gt;&amp;
+1 < 2 {{x}} <br/>{{x}} -> 1 < 2 a&quot;&#39;&lt;b&gt;&amp; <br/>a&quot;&#39;&lt;b&gt;&amp;
+{{html x}} -> a"'<b>&
+{{n with 1 decimals}} -> 3.0
+<p title={{x}}> -> wrong: The template, line 1: {{x}} needs quotes around it here, like class="{{kind}}".
+<p {{x}}> -> wrong: The template, line 1: {{x}} needs quotes around it here, like class="{{kind}}".
+<{{x}}> -> wrong: The template, line 1: {{x}} needs quotes around it here, like class="{{kind}}".
+<p
+{{x}}> -> wrong: The template, line 2: {{x}} needs quotes around it here, like class="{{kind}}".
+<b onclick="f('{{x}}')"> -> wrong: The template, line 1: {{x}} can't stand in onclick, because it could be a script there. Put it in data-value="{{x}}", and read that in the script.
+<b/onclick="{{x}}"> -> wrong: The template, line 1: {{x}} can't stand in onclick, because it could be a script there. Put it in data-value="{{x}}", and read that in the script.
+<b title="a"OnClick="{{x}}"> -> wrong: The template, line 1: {{x}} can't stand in onclick, because it could be a script there. Put it in data-value="{{x}}", and read that in the script.
+<iframe srcdoc="{{x}}"> -> wrong: The template, line 1: {{x}} can't stand in srcdoc, because it could be a script there. Put it in data-value="{{x}}", and read that in the script.
+<script>f({{x}})</script> -> wrong: The template, line 1: In a script a value is written like {{json x}}, so that it can't become a part of the script.
+<script>f("{{html x}}")</script> -> wrong: The template, line 1: In a script a value is written like {{json x}}, so that it can't become a part of the script.
+<script/async>f({{x}})</script> -> wrong: The template, line 1: In a script a value is written like {{json x}}, so that it can't become a part of the script.
+<SCRIPT type='a>b'>{{x}}</script> -> wrong: The template, line 1: In a script a value is written like {{json x}}, so that it can't become a part of the script.
+<p title="{{html x}}"> -> wrong: The template, line 1: {{html ...}} is only for between the tags of a page.
+{{json x}} -> wrong: The template, line 1: {{json ...}} is only for scripts, and for a value of a tag.
+{{if x}}<p title="{{end}}{{x}}"> -> wrong: The template, line 1: This ends in another place of the HTML than it starts, such as in a tag. A tag has to be in one part as a whole.
+{{if x}}<script>{{else}}<b>{{end}}{{x}} -> wrong: The template, line 1: This ends in another place of the HTML than it starts, such as in a tag. A tag has to be in one part as a whole.
+<{{if x}}script{{else}}b{{end}}>{{x}} -> wrong: The template, line 1: This ends in another place of the HTML than it starts, such as in a tag. A tag has to be in one part as a whole.
+<a {{if x}}hr{{end}}ef="{{bad}}"> -> wrong: The template, line 1: {{bad}} can't stand here, because the name before it isn't always the same.
+{{for c in x}} -> wrong: The template: There is a "for" or an "if" without its {{end}}.
+{{for c in x}}{{end}} -> wrong: The template, line 1: "for" goes through a list, and x is a text.
+{{for x}}{{end}} -> wrong: The template, line 1: "for" is written like {{for hen in hens}}.
+{{if x is}}{{end}} -> wrong: The template, line 1: "if" is written like {{if is_open}}, {{if not is_open}} or {{if kind is "cow"}}.
+{{if x is y}}{{end}} -> wrong: The template, line 1: What comes after "is" has to be a text in quotes, a number, true or false.
+{{if a b}}{{end}} -> wrong: The template, line 1: "if" is written like {{if is_open}}, {{if not is_open}} or {{if kind is "cow"}}.
+{{end}} -> wrong: The template, line 1: This {{end}} has no "for" or "if" before it.
+{{else}} -> wrong: The template, line 1: This {{else}} has no "for" or "if" before it.
+{{if x}}{{else for}}{{end}} -> wrong: The template, line 1: After {{else}} only another "if" can come.
+{{x -> wrong: The template, line 1: This {{ has no }} after it.
+{{}} -> wrong: The template, line 1: There is nothing between {{ and }}.
+{{x y}} -> wrong: The template, line 1: {{x y}} isn't clear. A value is written like {{hen.name}}.
+
+
+{{y}} -> wrong: The template, line 3: The page has no y. It has x, bad, good, n.
+{{x.y}} -> wrong: The template, line 1: x is a text, and has no y.
+{{x with 2 decimals}} -> wrong: The template, line 1: x is no number, so it has no decimals.
+{{x with 9 decimals}} -> wrong: The template, line 1: A number can have 0 to 4 decimals here.
+{{include "pages/none.html"}} -> wrong: The template, line 1: There is no file at ./pages/none.html.
+{{include "pages/round.html"}} -> wrong: round.html, line 2: The files include each other without an end.
+0102, , 23
+The template, line 1: list is a list, and has no 5.
+There is no file at pages/none.html.

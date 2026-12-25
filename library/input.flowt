@@ -1,5 +1,5 @@
 # What comes in from outside: lines that are typed or sent in, the words after the
-# program's name, and settings.
+# program's name, and settings. Also what goes out beside the lines that are printed.
 
 # Nothing at the end of the input.
 public to next_line returns Text or nothing
@@ -17,3 +17,14 @@ public to arguments returns List of Text
 # the place for passwords, because they never belong into the code.
 public to setting name: Text returns Text or nothing
     foreign flowt_setting
+
+# Shows a line apart from what is printed, on stderr. That is for what went wrong while the
+# program goes on: whoever sends the output to a file still sees it.
+public to show_problem line: Text
+    foreign flowt_show_problem
+
+# Ends the program right here. The program that started it gets this number, from 0 to 255,
+# and 0 says that all went well. For something that went wrong, "fail" with a reason is
+# better.
+public to end_program with status: Int
+    foreign flowt_end_program

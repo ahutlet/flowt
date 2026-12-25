@@ -49,9 +49,9 @@ public constant json_parts = ["json_reading"]
 public constant web_parts = ["web_rules"]
 
 # No program can use these itself.
-constant hidden_parts = ["argon2", "decimals", "decimal_reading", "fingerprints", "powers_of_ten", "json_texts", "json_reading", "json_scan", "letters", "web_rules"]
+constant hidden_parts = ["argon2", "decimals", "decimal_reading", "fingerprints", "powers_of_ten", "json_texts", "json_reading", "json_scan", "letters", "locks", "web_rules"]
 
-constant part_names = ["bits", "codes", "database", "files", "input", "json", "lists", "logins", "memory", "network", "programs", "random", "shared", "tables", "text", "time"]
+constant part_names = ["bits", "codes", "database", "email", "files", "input", "json", "lists", "logins", "math", "memory", "network", "options", "pages", "patterns", "programs", "random", "shared", "tables", "text", "time"]
 
 # The library of Flowt, from the folder that it is in.
 public to new_loader from folder: Text returns Loader or fails

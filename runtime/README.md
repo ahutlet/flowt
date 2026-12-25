@@ -9,11 +9,12 @@ C, and becomes a part of the programs that need it. It is only here for a reason
 | `parallel.c` | loops with `parallel` | starts threads, and moves values between them |
 | `library.c` | files and the clock | asks the operating system, one function for each question. Its answers look different on each system. What to do with them is in Flowt |
 | | input | what came in and wasn't read yet has to stay somewhere between two calls |
+| | shared values | makes the others wait, and keeps the memory of an answer that stops apart |
 | | making a text | asks for memory |
 | | starting other programs, and secret numbers | only the system can do that |
 | | where random numbers go on | has to stay somewhere between two calls |
 | `json.c` | the start and the end of reading JSON | hands the memory of a program to the function that the compiler writes for its type |
-| `network.c` | `use network` | talks to the operating system, with a thread for each visitor |
+| `network.c` | `use network` and `use email` | talks to the operating system, with a thread for each visitor, and to libcurl for safe connections |
 | `database.c` | `use database` | talks to [SQLite](sqlite), which is in C too |
 | `foreign.c` | programs that call C, or are called from it | turns texts into those of C and back |
 

@@ -1,0 +1,239 @@
+# Sending emails, through the server of whoever keeps them for you.
+
+use codes
+use network
+use text
+use time
+
+# Where to send emails to, and who does it. The host, the name and the password are what an
+# email program asks for too. The password belongs into a setting and not into the code.
+public thing MailServer
+    # Such as "smtp.farm.ca:587". With 465 at its end it is safe from the first word on, and
+    # with another number from the second one.
+    host: Text
+    name: Text = ""
+    password: Text = ""
+
+# A file that goes along.
+public thing Attachment
+    name: Text
+    # Such as "application/pdf" or "image/png".
+    kind: Text = "application/octet-stream"
+    bytes: List of UInt8
+
+public thing Email
+    # Such as "Henry <henry@farm.ca>", or the address alone.
+    sender: Text
+    receivers: List of Text
+    subject: Text
+    # The email as plain text, and also as HTML if it isn't empty.
+    body: Text
+    html: Text = ""
+    # Where an answer goes, if not to the sender.
+    answers: Text = ""
+    # Who gets it too without the others seeing that.
+    hidden: List of Text = []
+    files: List of Attachment = []
+
+# Sends an email, or fails. If all went well, the server has it, which doesn't say yet whether
+# it arrives.
+public to send_email email: Email by server: MailServer returns nothing or fails
+    page = email_page email otherwise fail
+    sender = address_in email.sender otherwise fail
+    receivers: List of Text = []
+    for one in email.receivers
+        address = address_in one otherwise fail
+        add give address to changing receivers
+    for one in email.hidden
+        address = address_in one otherwise fail
+        add give address to changing receivers
+    if count of receivers is 0, fail "This email has nobody to go to."
+    send page from sender to (joined from receivers with "\n") by server.host with server.name with server.password otherwise fail
+
+# The email the way it goes out, for a program that sends it in another way or keeps it.
+public to email_page email: Email returns Text or fails
+    head: List of Text = []
+    from_line = address_line email.sender otherwise fail
+    add "From: {from_line}" to changing head
+    receivers: List of Text = []
+    for one in email.receivers
+        line = address_line one otherwise fail
+        add give line to changing receivers
+    if count of receivers > 0
+        add "To: {joined from receivers with ",\r\n "}" to changing head
+    if email.answers is not ""
+        line = address_line email.answers otherwise fail
+        add "Reply-To: {line}" to changing head
+    add "Subject: {header_words email.subject}" to changing head
+    add "Date: {email_date now}" to changing head
+    number = secret_key otherwise fail
+    sender = address_in email.sender otherwise fail
+    domain = copy of (parts of sender by "@")[1]
+    add "Message-ID: <{part of number from 0 to 31}@{domain}>" to changing head
+    add "MIME-Version: 1.0" to changing head
+    # What stands between the parts can't be in one of them, because nobody can guess it.
+    mark = part of number from 32 to 63
+    content = text_part email.body with "plain"
+    if email.html is not ""
+        # The last one is the best one that the email program of the receiver can show.
+        content = together [give content, text_part email.html with "html"] with "alternative" by "{mark}a"
+    if count of email.files > 0
+        parts = [give content]
+        for file in email.files
+            add (file_part_of file) to changing parts
+        content = together parts with "mixed" by "{mark}m"
+    return "{joined from head with "\r\n"}\r\n{content}"
+
+# Parts
+
+# "henry@farm.ca" from "Henry <henry@farm.ca>".
+to address_in line: Text returns Text or fails
+    # A line break comes from somebody who wants to add something of their own.
+    if one_line line is not line
+        fail "\"{one_line line}\" isn't the address of an email."
+    address = trimmed of line
+    start = place of "<" in address
+    if start is not nothing and ends address with ">"
+        address = trimmed of (part of address from (start + 1) to (length of address - 2))
+    halves = parts of address by "@"
+    is_right = count of halves is 2 and length of address < 255
+    if is_right
+        if halves[0] is "" or halves[1] is "", is_right = false
+    for byte in text_bytes of address
+        # Only plain letters and signs, and none that could start something else.
+        if byte <= 32 or byte > 126, is_right = false
+    for sign in ["<", ">", "(", ")", ",", ";", ":", "\\", "\"", "[", "]"]
+        if sign is in address, is_right = false
+    if not is_right, fail "\"{line}\" isn't the address of an email."
+    return address
+
+# The same with the name in front, the way it stands in an email.
+to address_line line: Text returns Text or fails
+    address = address_in line otherwise fail
+    start = place of "<" in line otherwise 0
+    name = trimmed of (part of line from 0 to (start - 1))
+    name = replace "\"" with "" in (one_line name)
+    if name is "", return "<{address}>"
+    if is_plain name, return "\"{replace "\\" with "" in name}\" <{address}>"
+    return "{header_words name} <{address}>"
+
+# A line break would start another header.
+to one_line words: Text returns Text
+    line = ""
+    for letter in words
+        number = unicode of letter
+        if number < 32 or number is 127
+            line = "{line} "
+        else
+            line = "{line}{letter}"
+    return line
+
+to is_plain words: Text returns Bool
+    for byte in text_bytes of words
+        if byte > 126 or byte < 32, return false
+    return true
+
+# Words for a header. Other letters than those from a to z come in pieces of base64, and no
+# piece ends inside of a letter.
+to header_words words: Text returns Text
+    line = one_line words
+    if is_plain line and length of line < 70 and not ("=?" is in line)
+        return line
+    pieces: List of Text = []
+    piece = ""
+    for letter in line
+        if count of (text_bytes of piece) + count of (text_bytes of letter) > 42
+            add give piece to changing pieces
+            piece = ""
+        piece = "{piece}{letter}"
+    add give piece to changing pieces
+    shown: List of Text = []
+    for some in pieces
+        add "=?UTF-8?B?{base64 of (text_bytes of some)}?=" to changing shown
+    return joined from shown with "\r\n "
+
+# Such as "Thu, 24 Dec 2026 18:30:05 +0000".
+to email_date time: Time returns Text
+    # The time in Greenwich, whose parts are the same as those of a time here.
+    word = world_time of time
+    there = Time(
+        year: number_in word from 0 to 3,
+        month: number_in word from 5 to 6,
+        day: number_in word from 8 to 9,
+        hour: 0,
+        minute: 0,
+        second: 0,
+    )
+    day = part of (weekday of there) from 0 to 2
+    month = part of (month_name of there) from 0 to 2
+    return "{day}, {there.day} {month} {there.year} {part of word from 11 to 18} +0000"
+
+to number_in word: Text from first: Int to last: Int returns Int
+    return Int from (part of word from first to last) otherwise 1
+
+to text_part page: Text with kind: Text returns Text
+    return "Content-Type: text/{kind}; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n{quoted_lines page}"
+
+# Text in short lines of plain letters. All others become "=C3" and the like.
+to quoted_lines page: Text returns Text
+    digits = text_bytes of "0123456789ABCDEF"
+    new: List of UInt8 = []
+    width = 0
+    bytes = text_bytes of page
+    for i, byte in bytes
+        is_end = i + 1 is count of bytes
+        if not is_end, is_end = bytes[i + 1] is 10 or bytes[i + 1] is 13
+        # The end of a line comes after this, and before it no space can stand alone.
+        if byte is 13, continue
+        if byte is 10
+            add 13 to changing new
+            add 10 to changing new
+            width = 0
+            continue
+        stays = byte >= 33 and byte <= 126 and byte is not 61
+        if (byte is 32 or byte is 9) and not is_end, stays = true
+        size = 3
+        if stays, size = 1
+        if width + size > 75
+            add 61 to changing new
+            add 13 to changing new
+            add 10 to changing new
+            width = 0
+        width = width + size
+        if stays
+            add byte to changing new
+        else
+            add 61 to changing new
+            add digits[byte // 16] to changing new
+            add digits[byte % 16] to changing new
+    return text_from new otherwise ""
+
+to file_part_of file: Attachment returns Text
+    code = base64 of file.bytes
+    lines: List of UInt8 = []
+    for i, byte in text_bytes of code
+        if i > 0 and i % 76 is 0
+            add 13 to changing lines
+            add 10 to changing lines
+        add byte to changing lines
+    kind = copy of file.kind
+    if not (is_plain kind) or ";" is in kind or not ("/" is in kind)
+        kind = "application/octet-stream"
+    name = replace "\"" with "" in (one_line file.name)
+    head = [
+        "Content-Type: {kind}",
+        "Content-Transfer-Encoding: base64",
+        "Content-Disposition: attachment; filename*=UTF-8''{encoded of name}",
+        "",
+        text_from lines otherwise "",
+    ]
+    return joined from head with "\r\n"
+
+to together parts: List of Text with kind: Text by mark: Text returns Text
+    page = "Content-Type: multipart/{kind}; boundary=\"{mark}\"\r\n\r\n"
+    for one in parts
+        page = "{page}--{mark}\r\n{one}\r\n"
+    return "{page}--{mark}--\r\n"
+
+to send page: Text from sender: Text to receivers: Text by host: Text with name: Text with password: Text returns nothing or fails
+    foreign flowt_net_mail

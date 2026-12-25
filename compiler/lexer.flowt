@@ -453,7 +453,7 @@ to read_token in changing lexer: Lexer returns nothing or fails
                 add_edit WriteEdit(span: span, words: "") to changing lexer
             fail "reported"
     if c is "^"
-        explain "E0101" from start to lexer.position with message by "multiply the number by itself, like \"x * x\"." in changing lexer otherwise fail
+        explain "E0101" from start to lexer.position with message by "write \"x * x\" for a square. For others, \"use math\" has \"power of x by y\"." in changing lexer otherwise fail
     report "E0101" from start to lexer.position with message in changing lexer otherwise fail
 
 # A letter that may be one that nobody can see.

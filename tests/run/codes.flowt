@@ -54,3 +54,25 @@ for byte in data
 print "{count of data} {count of seen}"
 none = secret_bytes of 0 otherwise fail
 print none
+
+# Locked by libsodium with the same key, and opened here.
+key = "a key with more than 32 letters in it"
+known = "000102030405060708090a0b0c0d0e0f10111213141516177268c45f1c60c1eb589fcea457081bddcd085a422728b2de64a9d20428fb15aa171098709c7fc231c24ad899126a6e88bb60ac387dfeb78701c38d7d979e57e9930fa24b81170bb778f2addd63017cda5a72ef3b707fcd6fe26eeba1083b9f0b9488adf7f2"
+
+to opened code: Text with key: Text returns Text
+    data = from_hex code otherwise return problem
+    page = unlocked data with key otherwise return problem
+    return text_from page otherwise "no text"
+
+print opened known with key
+print opened known with "another key with more than 32 letters"
+print opened (replace "e" with "f" in known) with key
+print opened (part of known from 0 to (length of known - 3)) with key
+print opened "" with key
+print opened known with "short"
+for size in [0, 1, 63, 64, 65, 1000]
+    page = text_bytes of (repeated "h" by size)
+    first_lock = locked page with key otherwise fail
+    second_lock = locked page with key otherwise fail
+    back = unlocked first_lock with key otherwise fail
+    print "{size} {count of first_lock} {first_lock is second_lock} {back is page}"

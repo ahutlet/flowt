@@ -16,16 +16,21 @@ PAGES = ROOT / "book/src/reference"
 PARTS = [
     ("text", "Taking text apart, joining it, and finding things in it. Positions count letters from 0."),
     ("lists", "Putting lists in order, and finding things in them."),
+    ("patterns", "Finding things in a text by how it looks. [Patterns](/learn/patterns) shows how."),
     ("files", "Files and folders. A path is a text, such as `\"photos/2026/hen.jpg\"`."),
     ("database", "Databases in a file, with SQLite. [Databases](/learn/database) shows how."),
     ("input", "What a person types, and the words after the program's name."),
+    ("math", "Rounding, powers, logarithms and angles. [Math](/learn/math) shows how."),
     ("time", "The clock, dates, and waiting."),
     ("json", "The text that most programs on the web answer with."),
     ("tables", "Tables as spreadsheets save them (CSV). [Tables](/learn/tables) shows how."),
     ("programs", "Starting other programs. [Other programs](/learn/programs) shows how."),
+    ("options", "The options of a program that is used in a terminal. [Options](/learn/options) shows how."),
+    ("pages", "Web pages from files with HTML. [Pages](/learn/pages) shows how."),
     ("shared", "What several answers or rounds of a loop change together."),
     ("logins", "Passwords, and who is signed in on a site. [Logins](/learn/logins) shows how."),
-    ("codes", "Fingerprints, base64, secret keys, and signatures."),
+    ("email", "Sending emails. [Emails](/learn/email) shows how."),
+    ("codes", "Fingerprints, base64, secret keys, signatures, and locking."),
     ("random", "Random numbers. They are for games and tests, not for keeping secrets."),
     ("bits", "Single bits of a number, for formats and codes that other programs made."),
     ("memory", "Memory that a program looks after itself, only under `unsafe`. It is for building things such as lists."),
@@ -35,7 +40,9 @@ PARTS = [
 
 
 def escaped(text):
-    return text.replace("<", "&lt;").replace("|", "\\|")
+    text = text.replace("<", "&lt;").replace("|", "\\|")
+    # The book would look for a value in there.
+    return re.sub(r"\{\{.*?\}\}", r"<code v-pre>\g<0></code>", text)
 
 
 CONNECTORS = {"of", "about", "to", "from", "with", "in", "by", "into", "at"}

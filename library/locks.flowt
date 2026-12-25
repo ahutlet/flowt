@@ -1,0 +1,207 @@
+# Locking bytes with a key, with XChaCha20 and Poly1305 as in RFC 8439 and libsodium. Programs
+# use codes.flowt.
+
+use bits
+
+# The bytes locked with a key of 32 bytes, and 16 more at the end that show whether anybody
+# changed them. The 24 bytes of the start may never be the same twice for one key.
+public to locked_bytes of data: List of UInt8 with key: List of UInt8 by start: List of UInt8 returns List of UInt8
+    inner = inner_key key by start
+    words = [0, 0, word_at 16 in start, word_at 20 in start]
+    result = mixed data with inner by words
+    for byte in seal_of result with inner by words
+        add byte to changing result
+    return result
+
+# The way back, or nothing if this isn't the right key or if somebody changed something.
+public to unlocked_bytes of data: List of UInt8 with key: List of UInt8 by start: List of UInt8 returns List of UInt8 or nothing
+    size = count of data - 16
+    if size < 0, return nothing
+    inner = inner_key key by start
+    words = [0, 0, word_at 16 in start, word_at 20 in start]
+    body: List of UInt8 = []
+    for i in 0 to size - 1
+        add data[i] to changing body
+    # This takes as long wherever the first difference is.
+    different: UInt64 = 0
+    for i, byte in seal_of body with inner by words
+        different = all_bits of different with (different_bits of (UInt64 of byte) with (UInt64 of data[size + i]))
+    if different is not 0, return nothing
+    return mixed body with inner by words
+
+# ChaCha20
+
+constant whole: UInt64 = 4294967295
+
+# Four bytes as one number, the lowest first.
+to word_at place: Int in data: List of UInt8 returns UInt64
+    word: UInt64 = 0
+    for i in 0 to 3
+        word = word * 256 + UInt64 of data[place + 3 - i]
+    return word
+
+# "expand 32-byte k" as four numbers.
+constant first_words: List of UInt64 = [1634760805, 857760878, 2036477234, 1797285236]
+
+# 20 rounds over 16 numbers of 32 bits each.
+to stirred take state: List of UInt64 returns List of UInt64
+    for round in 1 to 10
+        quarter changing state about 0 by 4 with 8 with 12
+        quarter changing state about 1 by 5 with 9 with 13
+        quarter changing state about 2 by 6 with 10 with 14
+        quarter changing state about 3 by 7 with 11 with 15
+        quarter changing state about 0 by 5 with 10 with 15
+        quarter changing state about 1 by 6 with 11 with 12
+        quarter changing state about 2 by 7 with 8 with 13
+        quarter changing state about 3 by 4 with 9 with 14
+    return state
+
+to quarter changing state: List of UInt64 about a: Int by b: Int with c: Int with d: Int
+    state[a] = shared_bits of (state[a] + state[b]) with whole
+    state[d] = around (different_bits of state[d] with state[a]) by 16
+    state[c] = shared_bits of (state[c] + state[d]) with whole
+    state[b] = around (different_bits of state[b] with state[c]) by 12
+    state[a] = shared_bits of (state[a] + state[b]) with whole
+    state[d] = around (different_bits of state[d] with state[a]) by 8
+    state[c] = shared_bits of (state[c] + state[d]) with whole
+    state[b] = around (different_bits of state[b] with state[c]) by 7
+
+to around word: UInt64 by places: Int returns UInt64
+    return shared_bits of (all_bits of (moved_up word by places) with (moved_down word by (32 - places))) with whole
+
+to state_from key: List of UInt64 with rest: List of UInt64 returns List of UInt64
+    state = copy of first_words
+    for word in key
+        add word to changing state
+    for word in rest
+        add word to changing state
+    return state
+
+# A key of its own for each start, from the first 16 bytes of that.
+to inner_key key: List of UInt8 by start: List of UInt8 returns List of UInt64
+    words: List of UInt64 = []
+    for i in 0 to 7
+        add (word_at (i * 4) in key) to changing words
+    rest: List of UInt64 = []
+    for i in 0 to 3
+        add (word_at (i * 4) in start) to changing rest
+    state = stirred (state_from words with rest)
+    inner: List of UInt64 = []
+    for i in [0, 1, 2, 3, 12, 13, 14, 15]
+        add state[i] to changing inner
+    return inner
+
+# 64 bytes that only this key gives for this number.
+to stream_block number: Int with key: List of UInt64 by rest: List of UInt64 returns List of UInt64
+    last = copy of rest
+    last[0] = UInt64 of number
+    before = state_from key with last
+    state = stirred (copy of before)
+    for i in 0 to 15
+        state[i] = shared_bits of (state[i] + before[i]) with whole
+    return state
+
+to mixed data: List of UInt8 with key: List of UInt64 by rest: List of UInt64 returns List of UInt8
+    new: List of UInt8 = []
+    stream: List of UInt64 = []
+    for i, byte in data
+        place = i % 64
+        # The first block is for the seal.
+        if place is 0, stream = stream_block (i // 64 + 1) with key by rest
+        sign = shared_bits of (moved_down stream[place // 4] by (place % 4 * 8)) with 255
+        add (UInt8 of (different_bits of (UInt64 of byte) with sign)) to changing new
+    return new
+
+# Poly1305
+
+constant low_bits: UInt64 = 67108863
+
+# 16 bytes that belong to these bytes and this key alone.
+to seal_of data: List of UInt8 with key: List of UInt64 by rest: List of UInt64 returns List of UInt8
+    block = stream_block 0 with key by rest
+    # Its lengths come after the bytes, which end with zeros up to a whole block.
+    page = copy of data
+    while count of page % 16 is not 0
+        add 0 to changing page
+    for i in 1 to 8
+        add 0 to changing page
+    size = count of data
+    for i in 1 to 8
+        add (UInt8 of (size % 256)) to changing page
+        size = size // 256
+    # A number of 130 bits in five parts of 26 bits.
+    r0 = shared_bits of block[0] with 67108863
+    r1 = shared_bits of (all_bits of (moved_down block[0] by 26) with (moved_up block[1] by 6)) with 67108611
+    r2 = shared_bits of (all_bits of (moved_down block[1] by 20) with (moved_up block[2] by 12)) with 67092735
+    r3 = shared_bits of (all_bits of (moved_down block[2] by 14) with (moved_up block[3] by 18)) with 66076671
+    r4 = shared_bits of (moved_down block[3] by 8) with 1048575
+    h0: UInt64 = 0
+    h1: UInt64 = 0
+    h2: UInt64 = 0
+    h3: UInt64 = 0
+    h4: UInt64 = 0
+    for i in 0 to count of page // 16 - 1
+        t0 = word_at (i * 16) in page
+        t1 = word_at (i * 16 + 4) in page
+        t2 = word_at (i * 16 + 8) in page
+        t3 = word_at (i * 16 + 12) in page
+        h0 = h0 + shared_bits of t0 with low_bits
+        h1 = h1 + shared_bits of (all_bits of (moved_down t0 by 26) with (moved_up t1 by 6)) with low_bits
+        h2 = h2 + shared_bits of (all_bits of (moved_down t1 by 20) with (moved_up t2 by 12)) with low_bits
+        h3 = h3 + shared_bits of (all_bits of (moved_down t2 by 14) with (moved_up t3 by 18)) with low_bits
+        h4 = h4 + moved_down t3 by 8 + 16777216
+        d0 = h0 * r0 + h1 * r4 * 5 + h2 * r3 * 5 + h3 * r2 * 5 + h4 * r1 * 5
+        d1 = h0 * r1 + h1 * r0 + h2 * r4 * 5 + h3 * r3 * 5 + h4 * r2 * 5
+        d2 = h0 * r2 + h1 * r1 + h2 * r0 + h3 * r4 * 5 + h4 * r3 * 5
+        d3 = h0 * r3 + h1 * r2 + h2 * r1 + h3 * r0 + h4 * r4 * 5
+        d4 = h0 * r4 + h1 * r3 + h2 * r2 + h3 * r1 + h4 * r0
+        h0 = shared_bits of d0 with low_bits
+        d1 = d1 + moved_down d0 by 26
+        h1 = shared_bits of d1 with low_bits
+        d2 = d2 + moved_down d1 by 26
+        h2 = shared_bits of d2 with low_bits
+        d3 = d3 + moved_down d2 by 26
+        h3 = shared_bits of d3 with low_bits
+        d4 = d4 + moved_down d3 by 26
+        h4 = shared_bits of d4 with low_bits
+        h0 = h0 + (moved_down d4 by 26) * 5
+        h1 = h1 + moved_down h0 by 26
+        h0 = shared_bits of h0 with low_bits
+    # All of it carried over once more, and then less 2^130 - 5 if that fits.
+    h2 = h2 + moved_down h1 by 26
+    h1 = shared_bits of h1 with low_bits
+    h3 = h3 + moved_down h2 by 26
+    h2 = shared_bits of h2 with low_bits
+    h4 = h4 + moved_down h3 by 26
+    h3 = shared_bits of h3 with low_bits
+    h0 = h0 + (moved_down h4 by 26) * 5
+    h4 = shared_bits of h4 with low_bits
+    h1 = h1 + moved_down h0 by 26
+    h0 = shared_bits of h0 with low_bits
+    g0 = h0 + 5
+    g1 = h1 + moved_down g0 by 26
+    g2 = h2 + moved_down g1 by 26
+    g3 = h3 + moved_down g2 by 26
+    g4 = h4 + moved_down g3 by 26
+    # 1 if the number is that large. Both ways are worked out, so that nobody can measure it.
+    fits = moved_down g4 by 26
+    keep = 1 - fits
+    h0 = h0 * keep + (shared_bits of g0 with low_bits) * fits
+    h1 = h1 * keep + (shared_bits of g1 with low_bits) * fits
+    h2 = h2 * keep + (shared_bits of g2 with low_bits) * fits
+    h3 = h3 * keep + (shared_bits of g3 with low_bits) * fits
+    h4 = h4 * keep + (shared_bits of g4 with low_bits) * fits
+    words = [
+        all_bits of h0 with (moved_up h1 by 26),
+        all_bits of (moved_down h1 by 6) with (moved_up h2 by 20),
+        all_bits of (moved_down h2 by 12) with (moved_up h3 by 14),
+        all_bits of (moved_down h3 by 18) with (moved_up h4 by 8),
+    ]
+    seal: List of UInt8 = []
+    carry: UInt64 = 0
+    for i, word in words
+        carry = carry + shared_bits of word with whole + block[4 + i]
+        for j in 0 to 3
+            add (UInt8 of (shared_bits of (moved_down carry by (j * 8)) with 255)) to changing seal
+        carry = moved_down carry by 32
+    return seal

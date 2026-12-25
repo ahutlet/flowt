@@ -1,0 +1,17 @@
+<!doctype html>
+<title>{{title}}</title>
+{{include "menu.html"}}
+{{# This is only for people who read the template. }}
+<h1>{{ title }}</h1>
+{{for i, hen in hens}}
+  <li class="{{hen.kind}}"{{if hen.is_sold}} hidden{{end}}><a href="{{hen.link}}">{{i}}. {{hen.name}}</a>
+  {{if hen.eggs is 1}}one egg{{else if hen.eggs}}{{hen.eggs}} eggs{{else}}no eggs{{end}}
+  {{for friend in hen.friends}}<b>{{friend}} of {{hen.name}}</b>{{else}}<i>alone</i>{{end}}</li>
+{{else}}
+  <p>There are no hens.</p>
+{{end}}
+<p>{{hens.count}} hens for {{price with 2 decimals}}, {{hens.0.name}} first, {{places.barn}}</p>
+<p>{{html note}} {{note}} [{{nobody}}]</p>
+<p style="color: {{colour}}; width: {{width}}%">{{if not is_open}}closed{{end}}{{if title is not "x"}}!{{end}}</p>
+<div data-hens="{{json hens.0}}"></div>
+<script>const note = {{json note}};</script>

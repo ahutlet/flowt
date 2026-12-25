@@ -259,6 +259,29 @@ int64_t flowt_system_make_folder(const Text *path) {
     return error != 0 ? error : mkdir(name, 0777) == 0 ? 0 : errno;
 }
 
+int64_t flowt_system_delete_folder(const Text *path) {
+    char name[PATH_MAX + 1];
+    int error = system_path(name, path);
+    return error != 0 ? error : rmdir(name) == 0 ? 0 : errno;
+}
+
+int64_t flowt_system_go_to(int64_t place, int64_t file) {
+    return lseek((int)file, (off_t)place, SEEK_SET) < 0 ? errno : 0;
+}
+
+/* A new folder that only this user can look into. */
+void flowt_system_temporary_folder(MaybeText *result) {
+    const char *place = getenv("TMPDIR");
+    char name[PATH_MAX + 1];
+    int length = snprintf(name, sizeof name, "%s/flowt-XXXXXX",
+                          place == NULL || *place == '\0' ? "/tmp" : place);
+    result->there = length > 0 && length < (int)sizeof name && is_text(name, length) &&
+                    mkdtemp(name) != NULL;
+    if (result->there) {
+        copy_letters(&result->value, name, length);
+    }
+}
+
 /* The place that a path leads to, through every link. */
 void flowt_system_real_path(MaybeText *result, const Text *path) {
     char name[PATH_MAX + 1];
@@ -368,6 +391,21 @@ void flowt_arguments(List *result) {
         add_to_list(result, "", 0);
         copy_outside((Text *)result->items + result->count - 1, word, (int64_t)strlen(word));
     }
+}
+
+/* For what went wrong, and not for what the program gives to others. */
+void flowt_show_problem(const Text *line) {
+    fflush(stdout);
+    flockfile(stderr);
+    fwrite(line->letters, 1, (size_t)line->length, stderr);
+    fputc('\n', stderr);
+    funlockfile(stderr);
+}
+
+/* Ends the program here. Others see the status: 0 says that all went well. */
+void flowt_end_program(int64_t status) {
+    fflush(stdout);
+    exit(status >= 0 && status <= 255 ? (int)status : 1);
 }
 
 /* Whether "flowt test" started this program for the test with this number. It

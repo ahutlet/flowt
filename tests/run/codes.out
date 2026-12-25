@@ -39,3 +39,15 @@ true
 64 false
 5000 256
 []
+Zoë's password is corn & oats, and this goes on for more than one block of 64 bytes.
+This was locked with another key, or somebody changed it.
+This was locked with another key, or somebody changed it.
+This was locked with another key, or somebody changed it.
+This was locked with another key, or somebody changed it.
+A key needs at least 32 letters that nobody can guess. secret_key makes one.
+0 40 false true
+1 41 false true
+63 103 false true
+64 104 false true
+65 105 false true
+1000 1040 false true

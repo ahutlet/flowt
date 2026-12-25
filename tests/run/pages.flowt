@@ -1,0 +1,103 @@
+# folder: tests/files
+# Pages from templates, with values that want to be more than text.
+use pages
+
+thing Hen
+    name: Text
+    kind: Text = "hen"
+    link: Text = "/"
+    eggs: Int = 0
+    is_sold: Bool = false
+    friends: List of Text = []
+
+thing Farm
+    title: Text
+    hens: List of Hen = []
+    price: Float = 2.5
+    places: Map of Text to Text = ["barn": "north & west"]
+    note: Text = "<b>5 > 3 & \"so\"</b></script>"
+    nobody: Text or nothing = nothing
+    colour: Text = "red; background: url(//x)"
+    width: Int = 50
+    is_open: Bool = false
+
+farm = Farm(title: "Hens & <co>")
+print page_from "pages/farm.html" with farm otherwise "wrong: {problem}"
+add Hen(name: "Bella", eggs: 1, friends: ["Zoë", "'Bo'"]) to changing farm.hens
+add Hen(name: "<script>", kind: "\" onclick=\"x", link: " JavaScript:alert(1)", eggs: 12, is_sold: true) to changing farm.hens
+print page_from "pages/farm.html" with farm otherwise "wrong: {problem}"
+
+to tried template: Text
+    print "{template} -> {filled template with Example() otherwise "wrong: {problem}"}"
+
+thing Example
+    x: Text = "a\"'<b>&"
+    bad: Text = "javascript:alert(1)"
+    good: Text = "https://farm.ca/?a=1&b"
+    n: Text = "3"
+
+# Where a value can stand, and what becomes of it.
+for template in [
+    "{{{{x}}}} {{{{ x }}}}",
+    "<p title='{{{{x}}}}'>",
+    "<a href=\"{{{{bad}}}}\">",
+    "<a href=\"{{{{good}}}}\">",
+    "<a href = \"{{{{bad}}}}\">",
+    "<a HREF\n=\n'  {{{{bad}}}}'>",
+    "<a href=\"/to?{{{{bad}}}}\">",
+    "<a {{{{if x}}}}title{{{{else}}}}href{{{{end}}}}=\"{{{{bad}}}}\">",
+    "<a href=\"{{{{if x}}}}/{{{{end}}}}{{{{bad}}}}\">",
+    "<a href=\"{{{{if x}}}}/{{{{else}}}}{{{{bad}}}}{{{{end}}}}\">",
+    "<a href=\"{{{{for c in x}}}}{{{{end}}}}\">",
+    "<img src=\"{{{{bad}}}}\" alt=\"{{{{bad}}}}\">",
+    "<svg><a xlink:href=\"{{{{bad}}}}\">",
+    "<b style=\"color: {{{{x}}}}\">",
+    "<style>b {{{{ color: {{{{bad}}}} }}}}</style>{{{{x}}}}",
+    "<script>f({{{{json x}}}})</script>{{{{x}}}}",
+    "<b data-x=\"{{{{json x}}}}\">",
+    "<!-- {{{{x}}}} -->{{{{x}}}}",
+    "1 < 2 {{{{x}}}} <br/>{{{{x}}}}",
+    "{{{{html x}}}}",
+    "{{{{n with 1 decimals}}}}",
+    # What is refused.
+    "<p title={{{{x}}}}>",
+    "<p {{{{x}}}}>",
+    "<{{{{x}}}}>",
+    "<p\n{{{{x}}}}>",
+    "<b onclick=\"f('{{{{x}}}}')\">",
+    "<b/onclick=\"{{{{x}}}}\">",
+    "<b title=\"a\"OnClick=\"{{{{x}}}}\">",
+    "<iframe srcdoc=\"{{{{x}}}}\">",
+    "<script>f({{{{x}}}})</script>",
+    "<script>f(\"{{{{html x}}}}\")</script>",
+    "<script/async>f({{{{x}}}})</script>",
+    "<SCRIPT type='a>b'>{{{{x}}}}</script>",
+    "<p title=\"{{{{html x}}}}\">",
+    "{{{{json x}}}}",
+    "{{{{if x}}}}<p title=\"{{{{end}}}}{{{{x}}}}\">",
+    "{{{{if x}}}}<script>{{{{else}}}}<b>{{{{end}}}}{{{{x}}}}",
+    "<{{{{if x}}}}script{{{{else}}}}b{{{{end}}}}>{{{{x}}}}",
+    "<a {{{{if x}}}}hr{{{{end}}}}ef=\"{{{{bad}}}}\">",
+    "{{{{for c in x}}}}",
+    "{{{{for c in x}}}}{{{{end}}}}",
+    "{{{{for x}}}}{{{{end}}}}",
+    "{{{{if x is}}}}{{{{end}}}}",
+    "{{{{if x is y}}}}{{{{end}}}}",
+    "{{{{if a b}}}}{{{{end}}}}",
+    "{{{{end}}}}",
+    "{{{{else}}}}",
+    "{{{{if x}}}}{{{{else for}}}}{{{{end}}}}",
+    "{{{{x",
+    "{{{{}}}}",
+    "{{{{x y}}}}",
+    "\n\n{{{{y}}}}",
+    "{{{{x.y}}}}",
+    "{{{{x with 2 decimals}}}}",
+    "{{{{x with 9 decimals}}}}",
+    "{{{{include \"pages/none.html\"}}}}",
+    "{{{{include \"pages/round.html\"}}}}",
+]
+    tried template
+print filled "{{{{for i, a in list}}}}{{{{if i}}}}, {{{{end}}}}{{{{for b in a}}}}{{{{i}}}}{{{{b}}}}{{{{end}}}}{{{{end}}}}" with ["list": [[1, 2], [], [3]]] otherwise problem
+print filled "{{{{list.1}}}} {{{{list.5}}}}" with ["list": [1, 2]] otherwise problem
+print page_from "pages/none.html" with Example() otherwise problem

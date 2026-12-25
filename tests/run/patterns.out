@@ -1,0 +1,33 @@
+<year>-<month>-<day> | 2026-12-24: ["year": "2026", "month": "12", "day": "24"]
+<year>-<month>-<day> | 2026-12: no
+<ip> - - [<time>] "<method> <path> HTTP/<version>" <status: digits> <size: digits> | 203.0.113.7 - - [24/Dec/2026:18:30:05 +0000] "GET /hens?a=1 HTTP/1.1" 200 512: ["ip": "203.0.113.7", "time": "24/Dec/2026:18:30:05 +0000", "method": "GET", "path": "/hens?a=1", "version": "1.1", "status": "200", "size": "512"]
+<name> <<mail>> | Zoë B <zoe@farm.ca>: ["name": "Zoë B", "mail": "zoe@farm.ca"]
+<a><b> | xyz: ["a": "x", "b": "yz"]
+<a: digits><b: letters> | 123abc: ["a": "123", "b": "abc"]
+<a: digits><b: digits> | 123: ["a": "12", "b": "3"]
+<a: digits> | 12a: no
+<> has <n: digits> eggs | Bella   has 	 12 eggs: ["n": "12"]
+[<x: any>] | []: ["x": ""]
+[<x>] | []: no
+<k: word>=<v: any> | a_1=b=c: ["k": "a_1", "v": "b=c"]
+a < b | a < b: []
+ | : []
+ | a: no
+<x> | : no
+hen | hen: []
+<x>.<y> | a.b.c: ["x": "a", "y": "b.c"]
+<x: wrong> | abc: no
+<x: wrong> | <x: wrong>: []
+< x > <y> | < x > 1: ["y": "1"]
+<x:digits> | 7: ["x": "7"]
+true
+false
+[["user": "zoe", "site": "farm", "end": "ca"], ["user": "bo", "site": "barn", "end": "org"], ["user": "ann", "site": "field", "end": "net"]]
+[["n": "1"], ["n": "22"], ["n": "3"]]
+false
+20000
+false
+0
+0
+0
+true

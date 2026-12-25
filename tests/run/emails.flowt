@@ -1,0 +1,27 @@
+# How an email looks on its way. Only the lines that are the same each time.
+use email
+use text
+
+to shown_page email: Email
+    page = email_page email otherwise
+        print "failed: {problem}"
+        return
+    for line in lines of page
+        changes = starts line with "Date: " or starts line with "Message-ID: " or starts line with "--" or "boundary=" is in line
+        if not changes, print line
+
+shown_page Email(
+    sender: "Zoë's farm <farm@farm.ca>",
+    receivers: ["Henry \"H\" \\ <henry@example.com>", " bo@example.com "],
+    subject: "Your eggs: 🥚 twelve of them, from Bella and Zoë and the others in the barn",
+    body: "12 = a dozen. Zoë says hi \nand a very long line that goes on and on, so that it has to be cut in two.\r\n\tend\t",
+    html: "<h1>Eggs</h1>",
+    answers: "answers@farm.ca",
+    files: [
+        Attachment(name: "a \"b\"\nc ü.pdf", kind: "application/pdf", bytes: [0, 255, 10]),
+        Attachment(name: "x", kind: "wrong\r\nX: y", bytes: text_bytes of (repeated "corn " by 20)),
+    ],
+)
+print "---"
+shown_page Email(sender: "farm@farm.ca", receivers: ["henry@example.com"], subject: "a\r\nBcc: x@y.z", body: "")
+shown_page Email(sender: "farm@farm.ca", receivers: ["henry"], subject: "a", body: "")

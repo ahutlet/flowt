@@ -1,0 +1,52 @@
+# JSON for people to read, a time for all the world, and tables from rows with names.
+use json
+use tables
+use time
+
+choice Colour
+    Red
+    Mixed
+        parts: List of Colour
+
+thing Hen
+    name: Text
+    age: Int or nothing = nothing
+    colour: Colour = Red
+
+thing Farm
+    hens: List of Hen
+    tools: List of Text
+    owners: Map of Text to List of Int
+    is_open: Bool = true
+
+farm = Farm(
+    hens: [
+        Hen(name: "Bella \"B\" {{, [:\\"),
+        Hen(name: "", age: 3, colour: Mixed(parts: [Red, Mixed(parts: [])])),
+    ],
+    tools: [],
+    owners: ["Ann": [], "Bo": [1, 2]],
+)
+page = readable_json of farm
+print page
+# It is the same as without the lines.
+again = Farm(hens: [], tools: ["x"], owners: [])
+read_json page into changing again otherwise fail
+print again is farm
+print readable_json of 3
+print readable_json of "a: b, c"
+none: List of Int = []
+print readable_json of none
+print readable_json of [[copy of none], [[1], give none]]
+
+moment = time_from "2026-12-24T18:30:05Z" otherwise fail
+print world_time of moment
+for written in ["2026-01-01T00:00:00+05:30", "1969-12-31T23:59:59-01:00", "2024-02-29T23:59:59Z", "0001-01-01T00:00:00Z"]
+    there = time_from written otherwise fail
+    print world_time of there
+
+print record_page of [["name": "Bella", "age": "4"], ["age": "5", "note": "a, b"], [], ["name": ""]]
+no_rows: List of Map of Text to Text = []
+print "[{record_page of no_rows}]"
+rows = records_in (record_page of [["a": "1", "b": "2"], ["b": "3"]]) otherwise fail
+print rows

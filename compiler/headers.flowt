@@ -303,7 +303,12 @@ to habit_for name: Text returns Text or nothing
     if word is in ["float", "double", "parsefloat"]
         return "write \"Float of\" for a whole number, or \"Float from\" for a text."
     if word is in ["pow", "power"]
-        return "multiply the number by itself, like \"x * x\"."
+        return "write \"use math\" at the top and \"power of x by y\" here. For a square, \"x * x\" is enough."
+    if word is "abs"
+        return "write \"use math\" at the top. Then \"absolute of x\" is for a Float, and \"distance from 0 to n\" for whole numbers."
+    math = math_word word
+    if math is not nothing
+        return "write \"use math\" at the top and \"{math} of x\" here."
     if word is in ["println", "printf", "echo", "puts", "console", "printline", "cout"]
         return "write \"print\"."
     if word is "new", return "leave it out: \"Hen(name: \"Bella\")\"."
@@ -365,6 +370,9 @@ public to no_such_library name: Text at span: Span with file: Text in sources: S
         fix = "{fix}{between}\"{part}\""
     fix = "{fix}."
     if similar is not nothing, fix = "did you mean {similar}?"
+    meant = part_meant_by name
+    if meant is not nothing
+        return Report(code: "E0133", span: span, message: "There is no library called {name}, and no file {file}.", fix: "write \"use {meant}\". That part of the library is for this.", edits: [WriteEdit(span: span, words: copy of meant)])
     return Report(code: "E0133", span: span, message: "There is no library called {name}, and no file {file}.", fix: give fix)
 
 # How a file says that it uses this one.

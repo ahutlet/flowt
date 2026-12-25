@@ -1,0 +1,82 @@
+# folder: new
+# Folders with everything in them, parts of large files, and parts of a path.
+use files
+use text
+
+to tried done: Text returns Text
+    if done is "", return "fine"
+    return copy of done
+
+to deleted path: Text returns Text
+    delete_folder at path otherwise return problem
+    return "deleted"
+
+to reason_for path: Text returns Text
+    lines = file_lines of path otherwise return problem
+    return lines.path
+
+make_folder at "farm/barn/loft" otherwise fail
+make_folder at "farm/.hidden" otherwise fail
+make_folder at "empty" otherwise fail
+save "one" to "farm/b.txt" otherwise fail
+save "two" to "farm/barn/a.txt" otherwise fail
+save "three" to "farm/barn/loft/hay.txt" otherwise fail
+save "four" to "farm/.hidden/key" otherwise fail
+print all_files in "farm" otherwise fail
+print all_files in "empty" otherwise fail
+print all_files in "missing" otherwise [copy of problem]
+
+# Nothing that this program works in can go.
+print deleted "."
+print deleted ""
+print deleted "farm/b.txt"
+print deleted "missing"
+print deleted "farm"
+print is_folder at "farm"
+print deleted "empty/"
+print is_folder at "empty"
+
+# A place for a while.
+first = temporary_folder otherwise fail
+second = temporary_folder otherwise fail
+print "{is_folder at first} {first is second} {starts (file_name of first) with "flowt-"}"
+save "x" to "{first}/x" otherwise fail
+print deleted first
+print deleted second
+print is_folder at first
+
+save "hello there" to "page.txt" otherwise fail
+for place in [[0, 5], [6, 100], [11, 5], [20, 5], [-1, 5], [0, 0], [3, 1]]
+    data = file_part of "page.txt" from place[0] by place[1] otherwise fail
+    print "{place} {text_from data otherwise ""}"
+
+# Lines over the edges of the parts that are read, and with every kind of end.
+wide = repeated "wide " by 60000
+save "one\r\n\n{wide}\nzoë" to "lines.txt" otherwise fail
+lines = file_lines of "lines.txt" otherwise fail
+while true
+    line = next_from changing lines otherwise break
+    print "{length of line} {part of line from 0 to 5}"
+print next_from changing lines otherwise "the end"
+print lines.trouble is ""
+save_bytes [104, 255, 10, 105, 10] to "odd.txt" otherwise fail
+odd = file_lines of "odd.txt" otherwise fail
+print next_from changing odd otherwise "the end"
+print next_from changing odd otherwise "the end"
+print next_from changing odd otherwise "the end"
+print reason_for "missing.txt"
+print reason_for "farm"
+
+many = ""
+for i in 1 to 50000
+    many = "{many}line {i}\n"
+save many to "many.txt" otherwise fail
+reader = file_lines of "many.txt" otherwise fail
+sum = 0
+while true
+    line = next_from changing reader otherwise break
+    sum = sum + (Int from (rest of line from 5) otherwise 0)
+print sum
+
+for path in ["photos/2026/hen.JPG", "hen.jpg", "/hen", "photos/", ".profile", "a.b/c", "x.tar.gz", "", "/a/b"]
+    print "{path}: {file_name of path}, {folder_of path}, {file_ending of path}"

@@ -1,0 +1,20 @@
+# Section 37.
+use network
+use pages
+
+thing Hen
+    name: Text
+    kind: Text
+    eggs: Int
+
+thing Farm
+    title: Text
+    hens: List of Hen
+
+to respond to request: Request with farm: Farm returns Response
+    page = page_from "pages/hens.html" with farm otherwise
+        return plain_page of problem with 500
+    return web_page of page
+
+farm = Farm(title: "Our hens", hens: [Hen(name: "Bella", kind: "brown", eggs: 3)])
+serve_sharing farm at "localhost:8080" by respond otherwise fail

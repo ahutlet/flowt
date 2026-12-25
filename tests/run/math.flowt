@@ -1,0 +1,91 @@
+# Rounding, powers, logarithms and angles, with the library part "math". The numbers in the
+# output are the same on every computer.
+use bits
+use math
+
+for x in [2.5, -2.5, 2.4, -2.4, 0.49999999999999994, -0.4, 4503599627370495.5, 9007199254740993.0, 1.0e300, -1.0e300, 0.0 / 0.0]
+    print "{x}: {rounded of x} {rounded_down of x} {rounded_up of x}"
+print nearest 0.05 to 2.47
+print nearest 0.01 to 1.005
+print nearest 0.01 to 2.675
+print nearest 0.01 to -1.234
+print nearest 100.0 to 1234.0
+print nearest 0.25 to 0.375
+print nearest 1.0 to 7.5
+print nearest 3.0 to 10.0
+print nearest 0.0 to 10.1
+print nearest 0.1 to 1.0e300
+print nearest 0.1 to 0.3
+print distance from 3 to -5
+print remainder of -1 by 7
+print remainder of 13 by 5
+print common_divisor of 12 with 18
+print common_divisor of -9223372036854775808 with -1
+print common_divisor of 0 with 0
+print common_divisor of -12 with 8
+print limited 12 from 0 to 10
+print limited -0.5 from 0.0 to 1.0
+print limited "m" from "a" to "k"
+print is_number (0.0 / 0.0)
+print is_number 1.0e308
+print median of [3.0, 1.0, 2.0]
+print median of [4.0, 1.0, 2.0, 3.0]
+print spread of [2.0, 4.0, 4.0, 4.0, 5.0, 5.0, 7.0, 9.0]
+print logarithm of 1000.0 by 10.0
+print logarithm of 8.0 by 2.0
+print logarithm of 0.001 by 10.0
+print sine of (radians of 30.0)
+print cosine of pi
+print degrees of (angle to 1.0 by 1.0)
+print degrees of (angle to -1.0 by 0.0)
+print degrees of (angle to 0.0 by -2.0)
+print angle to 0.0 by 0.0
+print power of 2.0 by 10.0
+print power of 2.0 by -1074.0
+print power of 2.0 by 1024.0
+print power of -8.0 by 3.0
+print power of -8.0 by 0.5
+print power of 9.0 by 0.5
+print power of 10.0 by -3.0
+print power of 0.0 by -1.0
+print power of (0.0 / 0.0) by 0.0
+# The original of 1993 is wrong from the thirteenth digit on here.
+print power of 0.9999998533259064 by -3581880193.042618
+print exponential of 1.0
+print exponential of 1000.0
+print exponential of -1000.0
+print natural_logarithm of (exponential of 1.0)
+print natural_logarithm of 0.0
+print natural_logarithm of -1.0
+print natural_logarithm of 5.0e-324
+print arcsine of 1.0
+print arcsine of 1.5
+print arccosine of -1.0
+print arctangent of (1.0 / 0.0)
+print tangent of (pi / 4)
+# Angles that nearly end at a quarter, and one that needs very many digits of pi.
+print cosine of 1.5707963267948966
+print sine of 3.141592653589793
+print cosine of 5.319372648326541e255
+print sine of 1.0e300
+print sine of (1.0 / 0.0)
+
+# Very many of them, as one number that is only right if all are.
+to mixed sum: UInt64 with number: Float returns UInt64
+    around = turned sum by 5
+    return wrapped_sum of (different_bits of around with (bits_of_decimal number)) with 11400714819323198485
+
+sum: UInt64 = 0
+for i in 1 to 30000
+    x = i * 0.0317 - 400.0
+    sum = mixed sum with (sine of x)
+    sum = mixed sum with (cosine of (x * 1.0e20))
+    sum = mixed sum with (tangent of (x * 1.0e100))
+    sum = mixed sum with (exponential of x)
+    sum = mixed sum with (natural_logarithm of (absolute of x))
+    sum = mixed sum with (arctangent of x)
+    sum = mixed sum with (arcsine of (x / 600))
+    sum = mixed sum with (arccosine of (x / 600))
+    sum = mixed sum with (angle to x by 7.0)
+    sum = mixed sum with (power of (absolute of x) by (x / 77))
+print sum

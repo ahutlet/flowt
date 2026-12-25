@@ -1,0 +1,43 @@
+[".hidden/key", "b.txt", "barn/a.txt", "barn/loft/hay.txt"]
+[]
+["There is no folder at missing."]
+. isn't deleted, because this program works in there.
+The path is empty.
+farm/b.txt is no folder.
+There is no folder at missing.
+deleted
+false
+deleted
+false
+true false true
+deleted
+deleted
+false
+[0, 5] hello
+[6, 100] there
+[11, 5] 
+[20, 5] 
+[-1, 5] 
+[0, 0] 
+[3, 1] l
+3 one
+0 
+300000 wide w
+3 zoë
+the end
+true
+h�
+i
+the end
+There is no file at missing.txt.
+There is no file at farm.
+1250025000
+photos/2026/hen.JPG: hen.JPG, photos/2026, jpg
+hen.jpg: hen.jpg, ., jpg
+/hen: hen, /, 
+photos/: , photos, 
+.profile: .profile, ., 
+a.b/c: c, a.b, 
+x.tar.gz: x.tar.gz, ., gz
+: , ., 
+/a/b: b, /a, 

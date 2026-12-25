@@ -1,0 +1,22 @@
+{{include "top.html"}}
+<title>Guest book</title>
+<h1>Guest book</h1>
+<form method="post" action="/write">
+  <label>Your name <input name="name" maxlength="60" required></label>
+  <label>Your words <textarea name="words" rows="4" maxlength="2000" required></textarea></label>
+  <button>Write</button>
+</form>
+{{for entry in entries}}
+<article>
+  <p class="words">{{entry.words}}</p>
+  <p class="from">{{entry.name}}, {{entry.day}}</p>
+  {{if is_owner}}
+  <form method="post" action="/out">
+    <input type="hidden" name="id" value="{{entry.id}}">
+    <button>Take out</button>
+  </form>
+  {{end}}
+</article>
+{{else}}
+<p>Nobody has written anything yet.</p>
+{{end}}

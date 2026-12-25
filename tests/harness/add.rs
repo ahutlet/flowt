@@ -203,12 +203,12 @@ fn a_library_is_added_with_what_it_needs() {
         "charts 1.10.0, from github.com/someone/charts
   Its author says: Draws charts as pictures for web pages.
   9 lines of Flowt, no C, nothing unsafe
-  It uses files. It doesn't use the network, databases or other programs.
+  It uses files. It doesn't use the network, email, databases or other programs.
   It needs colours 1.0.3, from github.com/someone/colours
 
 colours 1.0.3, from github.com/someone/colours
   2 lines of Flowt, no C, nothing unsafe
-  It doesn't use files, the network, databases or other programs.
+  It doesn't use files, the network, email, databases or other programs.
 
 Add both to this program? (yes or no) Added charts 1.10.0 and colours 1.0.3. A program that says \"use charts\" can use it now.\n"
     );
@@ -327,7 +327,7 @@ fn starting_programs_is_said() {
     let said = place.add(&["example.org/tools/listed"]);
     assert!(
         said.contains(
-            "  It uses other programs. It doesn't use files, the network or databases.
+            "  It uses other programs. It doesn't use files, the network, email or databases.
   Other programs can do anything, also with files and the network.
 "
         ),

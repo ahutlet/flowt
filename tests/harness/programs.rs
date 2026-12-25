@@ -353,6 +353,8 @@ fn every_spec_example_is_a_test() {
         "database.flowt",
         "login_site.flowt",
         "shared_counter.flowt",
+        "hens_site.flowt",
+        "eggs_email.flowt",
     ] {
         let path = root().join("tests/network").join(program);
         tests.push(fs::read_to_string(path).unwrap());

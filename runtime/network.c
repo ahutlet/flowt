@@ -496,7 +496,18 @@ static void hear_the_end(int signal) {
     errno = before;
 }
 
+/* Many systems let a program have only 256 or 1024 files open, and it can ask for more. */
+static void allow_connections(void) {
+    struct rlimit limit;
+    rlim_t wanted = 2 * MOST_CONNECTIONS + 1024;
+    if (getrlimit(RLIMIT_NOFILE, &limit) == 0 && limit.rlim_cur < wanted) {
+        limit.rlim_cur = limit.rlim_max < wanted ? limit.rlim_max : wanted;
+        setrlimit(RLIMIT_NOFILE, &limit);
+    }
+}
+
 static void listen_for_the_end(void) {
+    allow_connections();
     if (pipe(end_pipe) != 0) {
         end_pipe[0] = -1;
         return;
@@ -576,7 +587,10 @@ static void *accept_visitors(void *given) {
                 welcome(server, socket, &from);
             } else if (errno == EMFILE || errno == ENFILE || errno == ENOMEM) {
                 /* Some others have to leave first. */
-                struct timespec moment = {.tv_nsec = 50 * 1000 * 1000};
+                pthread_mutex_lock(&server->lock);
+                make_room(server);
+                pthread_mutex_unlock(&server->lock);
+                struct timespec moment = {.tv_nsec = 5 * 1000 * 1000};
                 nanosleep(&moment, NULL);
             }
         }
@@ -935,7 +949,8 @@ typedef struct {
     const char *path;
     /* Whole lines, with their ends. */
     Bytes headers;
-    const Text *body;
+    const char *body;
+    int64_t body_length;
 } Asked;
 
 static char *new_string(const char *letters, size_t length) {
@@ -1043,16 +1058,16 @@ static bool ask_openly(const Asked *asked, Bytes *input, size_t *head, Text *rea
     if (asked->headers.length > 0) {
         works = works && add_bytes(&request, asked->headers.letters, asked->headers.length);
     }
-    bool sends = asked->body->length > 0 || strcmp(asked->method, "POST") == 0 ||
+    bool sends = asked->body_length > 0 || strcmp(asked->method, "POST") == 0 ||
                  strcmp(asked->method, "PUT") == 0 || strcmp(asked->method, "PATCH") == 0;
     if (sends) {
         char line[64];
-        snprintf(line, sizeof line, "Content-Length: %lld\r\n", (long long)asked->body->length);
+        snprintf(line, sizeof line, "Content-Length: %lld\r\n", (long long)asked->body_length);
         works = works && add_string(&request, line);
     }
     works = works && add_string(&request, "Connection: close\r\n\r\n");
-    if (asked->body->length > 0) {
-        works = works && add_bytes(&request, asked->body->letters, (size_t)asked->body->length);
+    if (asked->body_length > 0) {
+        works = works && add_bytes(&request, asked->body, (size_t)asked->body_length);
     }
     add_or_stop(works);
     bool failed;
@@ -1088,6 +1103,20 @@ enum {
     CURL_WITHOUT_SIGNALS = 99,
     CURL_PROTOCOLS = 181,
     CURL_ONLY_HTTPS = 2,
+    CURL_ONLY_MAIL = 3 << 16,
+    CURL_MAIL_FROM = 10186,
+    CURL_MAIL_TO = 10187,
+    CURL_USER = 10173,
+    CURL_PASSWORD = 10174,
+    CURL_SAFETY = 119,
+    CURL_SAFE_OR_NOT_AT_ALL = 3,
+    CURL_UPLOAD = 46,
+    CURL_READ = 20012,
+    CURL_READ_FROM = 10009,
+    CURL_UPLOAD_LENGTH = 30115,
+    CURL_WHOLE_TIME = 13,
+    CURL_WORDS = 10010,
+    CURL_WORDS_ROOM = 256,
     CURL_EVERYTHING = 3,
 };
 
@@ -1250,13 +1279,13 @@ static bool ask_safely(const Asked *asked, Bytes *input, size_t *head, Text *rea
     if (certificates != NULL && *certificates != '\0') {
         curl.set(request, CURL_CERTIFICATES, certificates);
     }
-    bool sends = asked->body->length > 0 || strcmp(asked->method, "POST") == 0 ||
+    bool sends = asked->body_length > 0 || strcmp(asked->method, "POST") == 0 ||
                  strcmp(asked->method, "PUT") == 0 || strcmp(asked->method, "PATCH") == 0;
     if (strcmp(asked->method, "HEAD") == 0) {
         curl.set(request, CURL_WITHOUT_BODY, 1L);
     } else if (sends) {
-        curl.set(request, CURL_BODY, asked->body->length == 0 ? "" : asked->body->letters);
-        curl.set(request, CURL_BODY_LENGTH, (int64_t)asked->body->length);
+        curl.set(request, CURL_BODY, asked->body_length == 0 ? "" : asked->body);
+        curl.set(request, CURL_BODY_LENGTH, (int64_t)asked->body_length);
     }
     curl.set(request, CURL_METHOD, asked->method);
     curl.set(request, CURL_HEADERS, headers);
@@ -1281,7 +1310,7 @@ static bool ask_safely(const Asked *asked, Bytes *input, size_t *head, Text *rea
 
 /* Sends one request, and reads the whole answer. */
 bool flowt_net_ask(Answer *result, Text *reason, const Text *method, const Text *address,
-                   const Text *headers, const Text *body) {
+                   const Text *headers, const List *body) {
     for (int64_t at = 0; at < address->length; at++) {
         unsigned char letter = (unsigned char)address->letters[at];
         if (letter <= 0x20 || letter == 0x7F) {
@@ -1316,7 +1345,7 @@ bool flowt_net_ask(Answer *result, Text *reason, const Text *method, const Text 
         memcpy(path + (has_slash ? 0 : 1), site + length, size + 1);
     }
     char *verb = string_of(method);
-    Asked asked = {verb, whole, name, path, {0}, body};
+    Asked asked = {verb, whole, name, path, {0}, body->items, body->count};
     take_headers(&asked.headers, headers);
     Bytes input = {0};
     size_t head = 0;
@@ -1335,6 +1364,136 @@ bool flowt_net_ask(Answer *result, Text *reason, const Text *method, const Text 
     release(path);
     release(name);
     release(whole);
+    return failed;
+}
+
+/* Emails */
+
+typedef struct {
+    const char *letters;
+    size_t left;
+} Page;
+
+static size_t give_page(char *to, size_t size, size_t count, void *given) {
+    Page *page = given;
+    size_t length = size * count < page->left ? size * count : page->left;
+    memcpy(to, page->letters, length);
+    page->letters += length;
+    page->left -= length;
+    return length;
+}
+
+static bool refuse_mail(int error, const char *host, const char *words, Text *reason) {
+    switch (error) {
+    case 6: return refuse(reason, "Nothing on the network is called ", host, ".");
+    case 7: return refuse(reason, "", host, " doesn't answer.");
+    case 28: return refuse(reason, "", host, " took too long to answer.");
+    case 35: return refuse(reason, "", host, " doesn't answer to a safe connection.");
+    case 60:
+        return refuse(reason, "", host,
+                      " can't prove that it is the real one. Its certificate isn't right.");
+    case 64:
+        return refuse(reason, "", host,
+                      " has no safe connection, so the email wasn't sent. It would go over the "
+                      "network for all to read.");
+    case 67: return refuse(reason, "", host, " doesn't take this name and password.");
+    default: break;
+    }
+    flowt_text_start(reason);
+    add_words(reason, host);
+    add_words(reason, " didn't take the email");
+    if (*words != '\0' && is_text(words, (int64_t)strlen(words))) {
+        add_words(reason, ": ");
+        add_words(reason, words);
+    }
+    add_words(reason, ".");
+    return true;
+}
+
+/* Hands an email to a server. The receivers are lines. Only a server on this computer gets it
+ * without a safe connection. */
+bool flowt_net_mail(Text *reason, const Text *page, const Text *sender, const Text *receivers,
+                    const Text *server, const Text *name, const Text *password) {
+    static pthread_once_t once = PTHREAD_ONCE_INIT;
+    char *host = string_of(server);
+    char *colon = strrchr(host, ':');
+    const char *port = colon == NULL ? "587" : colon + 1;
+    size_t length = colon == NULL ? strlen(host) : (size_t)(colon - host);
+    bool is_right = length > 0 && *port != '\0' && strspn(port, "0123456789") == strlen(port) &&
+                    strlen(port) <= 5 && strcspn(host, "/@?# \t\r\n%\\") == strlen(host);
+    if (!is_right) {
+        refuse(reason, "", host, " isn't a server for emails. It has to look like \"smtp.farm.ca:587\".");
+        release(host);
+        return true;
+    }
+    pthread_once(&once, open_curl);
+    if (!curl.works) {
+        release(host);
+        return refuse(reason, "", "Sending an email",
+                      " needs libcurl. Install it, for example with \"sudo apt install curl\".");
+    }
+    bool is_here = (length == 9 && memcmp(host, "localhost", 9) == 0) ||
+                   (length == 9 && memcmp(host, "127.0.0.1", 9) == 0) ||
+                   (length == 5 && memcmp(host, "[::1]", 5) == 0);
+    /* The server learns who asks from this, and not from the name of the computer. */
+    char *from = string_of(sender);
+    const char *domain = strrchr(from, '@');
+    Bytes address = {0};
+    bool works = add_string(&address, strcmp(port, "465") == 0 ? "smtps://" : "smtp://") &&
+                 add_bytes(&address, host, length) && add_string(&address, ":") &&
+                 add_string(&address, port) && add_string(&address, "/") &&
+                 add_string(&address, domain == NULL ? "localhost" : domain + 1) &&
+                 add_bytes(&address, "", 1);
+    void *list = NULL;
+    for (int64_t at = 0; works && at < receivers->length;) {
+        const char *line = receivers->letters + at;
+        const char *end = memchr(line, '\n', (size_t)(receivers->length - at));
+        size_t size = end == NULL ? (size_t)(receivers->length - at) : (size_t)(end - line);
+        char *one = new_string(line, size);
+        void *longer = curl.add_header(list, one);
+        release(one);
+        works = longer != NULL;
+        list = works ? longer : list;
+        at += (int64_t)size + 1;
+    }
+    void *request = works ? curl.new() : NULL;
+    add_or_stop(request != NULL);
+    char *user = string_of(name);
+    char *secret = string_of(password);
+    char words[CURL_WORDS_ROOM] = "";
+    Page given = {page->letters, (size_t)page->length};
+    curl.set(request, CURL_URL, address.letters);
+    curl.set(request, CURL_PROTOCOLS, (long)CURL_ONLY_MAIL);
+    curl.set(request, CURL_WITHOUT_SIGNALS, 1L);
+    curl.set(request, CURL_CONNECT_TIME, (long)SECONDS_TO_WAIT);
+    curl.set(request, CURL_SLOW_LIMIT, 1L);
+    curl.set(request, CURL_SLOW_TIME, (long)SECONDS_TO_WAIT);
+    curl.set(request, CURL_WHOLE_TIME, 10L * SECONDS_TO_WAIT);
+    curl.set(request, CURL_SAFETY, is_here ? 0L : (long)CURL_SAFE_OR_NOT_AT_ALL);
+    const char *certificates = getenv("FLOWT_CERTIFICATES");
+    if (certificates != NULL && *certificates != '\0') {
+        curl.set(request, CURL_CERTIFICATES, certificates);
+    }
+    if (*user != '\0') {
+        curl.set(request, CURL_USER, user);
+        curl.set(request, CURL_PASSWORD, secret);
+    }
+    curl.set(request, CURL_MAIL_FROM, from);
+    curl.set(request, CURL_MAIL_TO, list);
+    curl.set(request, CURL_UPLOAD, 1L);
+    curl.set(request, CURL_READ, give_page);
+    curl.set(request, CURL_READ_FROM, &given);
+    curl.set(request, CURL_UPLOAD_LENGTH, (int64_t)page->length);
+    curl.set(request, CURL_WORDS, words);
+    int error = curl.perform(request);
+    curl.free(request);
+    curl.free_headers(list);
+    bool failed = error != 0 && refuse_mail(error, host, words, reason);
+    free(address.letters);
+    release(secret);
+    release(user);
+    release(from);
+    release(host);
     return failed;
 }
 

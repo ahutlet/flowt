@@ -391,6 +391,13 @@ to missing_name name: Text at span: Span with world: World in checker: Checker r
     if number is not nothing
         if count of world.headers.list[number].parameters > 0
             return unfinished world.headers.list[number] at span about 0
+    # "math.pi", as in Python.
+    if has_part name in world.sources and (letters_near span in world.sources).after is "."
+        dot = Span(file: span.file, start: span.start, end: span.end + 1)
+        wanted = word_after dot in world.sources
+        if wanted is not ""
+            whole = Span(file: span.file, start: span.start, end: dot.end + length of wanted)
+            return Report(code: "E0201", span: span, message: "{name} is a part of the library, and what is in it is used by its own name.", fix: "write \"{wanted}\".", edits: [WriteEdit(span: whole, words: copy of wanted)])
     # It may get a value further down, which the blocks around this find out.
     return Report(code: "E0201", span: span, message: "There is no value called {name}.")
 

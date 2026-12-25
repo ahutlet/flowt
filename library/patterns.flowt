@@ -1,0 +1,201 @@
+# Finding things in a text by how it looks, such as "<year>-<month>-<day>". The pattern looks
+# like the text itself, with names in < > where something changes.
+
+use text
+
+# What stands at the names of a pattern if the whole text looks like it, or nothing. For
+# "2026-12-24" and "<year>-<month>-<day>" that is ["year": "2026", "month": "12", "day": "24"].
+#
+# A name takes as few letters as it can, and at least one. After a colon it can say more:
+# <age: digits>, <word: letters>, <word: word> for letters, digits and "_", <rest: any> for
+# anything, also nothing. <> takes some letters without giving them, and a space in the pattern
+# stands for one or more spaces and tabs. A "<" that starts no such name is only that.
+public to fields_like pattern: Text in line: Text returns Map of Text to Text or nothing
+    pieces = pieces_of pattern
+    finder = new_finder line with pieces
+    end = way_through pieces from 0 to 0 with true in changing finder
+    if end < 0, return nothing
+    return fields_from finder with pieces
+
+# Whether the whole text looks like the pattern.
+public to is_like pattern: Text with line: Text returns Bool
+    pieces = pieces_of pattern
+    finder = new_finder line with pieces
+    end = way_through pieces from 0 to 0 with true in changing finder
+    return end >= 0
+
+# The same for everything in a text that looks like the pattern, one after the other. What a
+# name takes ends with its line.
+public to all_like pattern: Text in page: Text returns List of Map of Text to Text
+    pieces = pieces_of pattern
+    found: List of Map of Text to Text = []
+    for line in lines of page
+        finder = new_finder line with pieces
+        place = 0
+        while place < count of finder.signs
+            end = way_through pieces from 0 to place with false in changing finder
+            if end > place
+                add (fields_from finder with pieces) to changing found
+                place = end
+            else
+                place = place + 1
+    return found
+
+# Parts
+
+choice Kind
+    # These letters.
+    Words
+    Spaces
+    Some
+    Digits
+    Letters
+    WordSigns
+    AnyAtAll
+
+thing Piece
+    kind: Kind
+    # The name, or nothing in it.
+    name: Text = ""
+    signs: List of Text = []
+
+thing Finder
+    signs: List of Text
+    # Where each piece starts, and the last one ends.
+    starts: List of Int = []
+    # For each piece, from where up to where there is no way from it to the end. With that,
+    # nothing is tried twice, and even a long text takes no time.
+    dead_from: List of Int = []
+    dead_to: List of Int = []
+
+to new_finder line: Text with pieces: List of Piece returns Finder
+    finder = Finder(signs: letters of line)
+    for piece in pieces
+        add -1 to changing finder.dead_from
+        add -1 to changing finder.dead_to
+    return finder
+
+to pieces_of pattern: Text returns List of Piece
+    pieces: List of Piece = []
+    plain: List of Text = []
+    signs = letters of pattern
+    here = 0
+    while here < count of signs
+        sign = copy of signs[here]
+        end = here
+        if sign is "<", end = name_end signs from (here + 1)
+        is_name = end > here
+        if (is_name or sign is " ") and count of plain > 0
+            add Piece(kind: Words, signs: give plain) to changing pieces
+            plain = []
+        if is_name
+            inside = joined from (part_of signs from (here + 1) to (end - 1)) with ""
+            add (named_piece inside) to changing pieces
+            here = end + 1
+            continue
+        if sign is " "
+            while here + 1 < count of signs
+                if signs[here + 1] is not " ", break
+                here = here + 1
+            add Piece(kind: Spaces) to changing pieces
+        else
+            add give sign to changing plain
+        here = here + 1
+    if count of plain > 0
+        add Piece(kind: Words, signs: give plain) to changing pieces
+    return pieces
+
+# Where the ">" is that ends a name, or -1 if this is none: "age", "age: digits", ": digits"
+# or nothing at all.
+to name_end signs: List of Text from start: Int returns Int
+    here = start
+    word = ""
+    while here < count of signs
+        sign = copy of signs[here]
+        if sign is ">"
+            halves = parts of word by ":"
+            if count of halves > 2, return -1
+            if count of halves is 2
+                if (kind_named (trimmed of halves[1])) is nothing, return -1
+            return here
+        is_fine = is_letter sign or is_digit sign or sign is "_" or sign is ":" or (sign is " " and ":" is in word)
+        if not is_fine, return -1
+        word = "{word}{sign}"
+        here = here + 1
+    return -1
+
+to kind_named word: Text returns Kind or nothing
+    if word is "digits", return Digits
+    if word is "letters", return Letters
+    if word is "word", return WordSigns
+    if word is "any", return AnyAtAll
+    return nothing
+
+to part_of signs: List of Text from first: Int to last: Int returns List of Text
+    some: List of Text = []
+    for i in first to last
+        add copy of signs[i] to changing some
+    return some
+
+# "age: digits", with or without a name.
+to named_piece inside: Text returns Piece
+    halves = parts of inside by ":"
+    kind = Some
+    if count of halves is 2
+        kind = kind_named (trimmed of halves[1]) otherwise Some
+    return Piece(kind: kind, name: trimmed of halves[0])
+
+# Goes from this place through the pieces from this one on, and gives where they end, or -1.
+to way_through pieces: List of Piece from number: Int to place: Int with needs_all: Bool in changing finder: Finder returns Int
+    size = count of finder.signs
+    while count of finder.starts > number
+        remove at (count of finder.starts - 1) from changing finder.starts
+    add place to changing finder.starts
+    if number is count of pieces
+        if needs_all and place < size, return -1
+        return place
+    if place >= finder.dead_from[number] and place < finder.dead_to[number]
+        return -1
+    least = 1
+    if pieces[number].kind is AnyAtAll, least = 0
+    if pieces[number].kind is Words
+        least = count of pieces[number].signs
+        if place + least > size, return -1
+        for i, sign in pieces[number].signs
+            if finder.signs[place + i] is not sign, return -1
+        return way_through pieces from (number + 1) to (place + least) with needs_all in changing finder
+    end = place
+    # Digits, letters and spaces take all there are.
+    takes_all = pieces[number].kind is not Some and pieces[number].kind is not AnyAtAll
+    while end < size
+        if not (fits_kind finder.signs[end] with pieces[number].kind), break
+        if end - place >= least and not takes_all
+            found = way_through pieces from (number + 1) to end with needs_all in changing finder
+            if found >= 0, return found
+        end = end + 1
+    furthest = end
+    while end - place >= least
+        found = way_through pieces from (number + 1) to end with needs_all in changing finder
+        if found >= 0, return found
+        end = end - 1
+        if not takes_all, break
+    # Whatever starts later in there has fewer ways to go on, and all of them were tried.
+    if not takes_all, furthest = size + 1
+    finder.dead_from[number] = place
+    finder.dead_to[number] = furthest
+    return -1
+
+to fits_kind sign: Text with kind: Kind returns Bool
+    match kind
+        Digits, return is_digit sign
+        Letters, return is_letter sign
+        WordSigns, return is_letter sign or is_digit sign or sign is "_"
+        Spaces, return sign is " " or sign is "\t"
+        else, return true
+
+to fields_from finder: Finder with pieces: List of Piece returns Map of Text to Text
+    fields: Map of Text to Text = []
+    for i, piece in pieces
+        if piece.name is not ""
+            fields[piece.name] = joined from (part_of finder.signs from finder.starts[i] to (finder.starts[i + 1] - 1)) with ""
+    return fields

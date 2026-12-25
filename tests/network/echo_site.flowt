@@ -1,0 +1,24 @@
+# Says what it was asked, for tests/harness/network.rs.
+use input
+use network
+
+thing Asked
+    method: Text
+    kind: Text
+    count: Int
+
+to respond to request: Request returns Response
+    kind = copy of request.headers["content-type"] otherwise "-"
+    if request.path is "/json"
+        size = 0
+        if request.bytes is not nothing, size = count of request.bytes
+        return json_page of Asked(method: copy of request.method, kind: give kind, count: size)
+    if request.path is "/bytes", return Response(bytes: [255, 0, 10])
+    if request.path is "/form"
+        fields = form of request
+        return Response(body: "{fields["name"] otherwise ""} is {fields["age"] otherwise ""}")
+    if request.path is "/missing", return plain_page of "no" with 404
+    if request.body is "", return Response(body: "{request.method} {kind}")
+    return Response(body: "{request.method} {kind} {request.body}")
+
+serve at arguments[0] by respond otherwise fail

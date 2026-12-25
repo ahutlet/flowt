@@ -1,0 +1,13 @@
+use math
+price = 2.675
+print rounded of price
+print rounded_down of (price * 2)
+size = rounded_up of price
+print size
+print (sine of 1.0) + (cosine of price)
+print sine of (pi / 2)
+print power of 2 by 10
+print angle to 2.0 by 1.0
+print root of 16.0
+print exponential of (natural_logarithm of price)
+print pi * 2

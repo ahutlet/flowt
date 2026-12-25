@@ -1,0 +1,119 @@
+# A guest book for a web site. Everybody can write in it, and its owner can take
+# something out again.
+#
+#     GUEST_BOOK_PASSWORD="corn and oats" flowt run guest_book.flowt
+#
+# Then it is at http://localhost:8080, and the owner signs in at /owner. The entries
+# are in a database in the folder that --data says.
+
+use database
+use files
+use input
+use logins
+use network
+use options
+use pages
+use text
+use time
+
+thing Settings
+    address: Text = "localhost:8080"
+    data: Text = "."
+
+# What every answer gets.
+thing Book
+    entries: Database
+    key: SiteKey
+    # Made from the password of the owner.
+    password: Text
+
+thing Entry
+    id: Int
+    name: Text
+    words: Text
+    day: Text
+
+thing FrontPage
+    entries: List of Entry
+    is_owner: Bool
+
+thing Message
+    title: Text
+    words: Text
+
+constant longest_name = 60
+constant longest_words = 2000
+
+to respond to request: Request with book: Book returns Response
+    is_owner = (signed_in_name of request with book.key) is "owner"
+    if request.method is "POST"
+        if request.path is "/write"
+            return write_entry (form of request) in book
+        if request.path is "/owner", return sign_owner_in request with book
+        if request.path is "/out" and is_owner
+            return take_out (form of request) in book
+        return message_page "That isn't possible" about "Sign in first, if this is your guest book." with 403
+    if request.path is "/", return front_page of book with is_owner
+    if request.path is "/owner"
+        return page_of "owner.html" with Message(title: "Sign in", words: "")
+    return file_page of request.path in "{program_folder}/public"
+
+to front_page of book: Book with is_owner: Bool returns Response
+    entries: List of Entry = []
+    read_rows "select * from entries order by id desc limit 200" in book.entries into changing entries otherwise
+        show_problem problem
+        return message_page "The guest book is closed" about "Please come back later." with 500
+    return page_of "front.html" with FrontPage(entries: give entries, is_owner: is_owner)
+
+to write_entry fields: Map of Text to Text in book: Book returns Response
+    name = trimmed of (fields["name"] otherwise "")
+    words = trimmed of (fields["words"] otherwise "")
+    if name is "" or words is ""
+        return message_page "Something is missing" about "An entry needs a name and some words." with 400
+    if length of name > longest_name or length of words > longest_words
+        return message_page "That is too long" about "A name can have {longest_name} letters, and an entry {longest_words}." with 400
+    entry = Entry(id: 0, name: give name, words: give words, day: date of now)
+    run_sql_with entry by "insert into entries (name, words, day) values (:name, :words, :day)" in book.entries otherwise
+        show_problem problem
+        return message_page "That didn't work" about "Please try again later." with 500
+    return redirect to "/"
+
+to take_out fields: Map of Text to Text in book: Book returns Response
+    id = Int from (fields["id"] otherwise "") otherwise 0
+    run_sql_with id by "delete from entries where id = ?" in book.entries otherwise
+        show_problem problem
+    return redirect to "/"
+
+to sign_owner_in request: Request with book: Book returns Response
+    if not (may_sign_in "owner" from request with book.key)
+        return message_page "That was often" about "Please try again in 15 minutes." with 429
+    fields = form of request
+    if not (password_fits (fields["password"] otherwise "") to book.password)
+        return message_page "That isn't the password" about "Please try again." with 403
+    response = redirect to "/"
+    sign_in "owner" in changing response with book.key
+    return response
+
+to message_page title: Text about words: Text with status: Int returns Response
+    response = page_of "message.html" with Message(title: copy of title, words: copy of words)
+    response.status = status
+    return response
+
+to page_of name: Text with value: any Value returns Response
+    page = page_from "{program_folder}/pages/{name}" with value otherwise
+        show_problem problem
+        return plain_page of "Something went wrong here." with 500
+    return web_page of page
+
+settings = Settings()
+read_options arguments into changing settings otherwise fail
+secret = setting "GUEST_BOOK_PASSWORD" otherwise fail "Set GUEST_BOOK_PASSWORD first. The owner signs in with it."
+password = password_hash of secret otherwise fail
+make_folder at settings.data otherwise fail
+entries = open_database at "{settings.data}/guest_book.db" otherwise fail
+run_sql "create table if not exists entries (id integer primary key, name text, words text, day text)" in entries otherwise fail
+key = site_key at "{settings.data}/site.key" otherwise fail
+print "The guest book is at http://{settings.address}"
+serve_sharing Book(entries: entries, key: give key, password: give password) at settings.address by respond otherwise fail
+close_database entries
+print "The guest book is closed."

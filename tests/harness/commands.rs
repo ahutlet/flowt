@@ -59,6 +59,20 @@ fn json_covers_a_program_that_stops() {
     assert!(error.ends_with("\"fix\":null}\n"), "{error}");
 }
 
+/// What went wrong goes out beside the output, and others see how a program ended.
+#[test]
+fn a_program_can_say_how_it_ends() {
+    let page = "use input\n\nto finish_with status: Int\n    show_problem \"The \\\"hens\\\" are out.\"\n    end_program with status\n\nprint \"before\"\nfinish_with (Int from arguments[0] otherwise 0)\nprint \"never\"\n";
+    let folder = folder("status_at_the_end");
+    fs::write(folder.join("ending.flowt"), page).unwrap();
+    for (number, status) in [("0", 0), ("3", 3), ("255", 255), ("256", 1), ("-1", 1)] {
+        let output = flowt(&["run", "ending.flowt", number], &folder);
+        assert_eq!(output.status.code(), Some(status), "{number}");
+        assert_eq!(text(&output.stdout), "before\n");
+        assert_eq!(text(&output.stderr), "The \"hens\" are out.\n");
+    }
+}
+
 /// The reason comes from the program, so it can hold anything.
 #[test]
 fn json_covers_a_reason_with_symbols() {
