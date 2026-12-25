@@ -1274,22 +1274,27 @@ to explain_missing_type about text: Text in changing reader: Reader
 # What files get from each other
 
 # Finds the names that a file gets from the files that it uses, once all of them are
-# read. Two of them can't both have one, and the file itself can't have it again.
+# read. Two of them can't both have one, and the file itself can't have it again. Flowt's
+# library makes way for all of them, so that a new version of it never breaks a program.
 public to bring_in uses: List of UsedFile to file: Int in changing reader: Reader
     own = copy of reader.headers.scopes[file]
     scope = NameScope()
     for i, header in reader.headers.list
         if header.span is nothing, scope.functions[header.name] = i
     reader.headers.scopes[file] = NameScope()
-    for used in uses
+    for used in library_last of uses in reader.sources
+        is_library = reader.sources.files[used.file].is_library
         for i, header in reader.headers.list
             span = header.span
             if not header.is_public or span is nothing, continue
             if span.file is not used.file, continue
+            if is_library and header.name is in own.functions, continue
             known = scope.functions[header.name]
             if known is not nothing
                 first = reader.headers.list[known].span
                 if first is not nothing
+                    if gives_way used.file to first.file in reader.sources
+                        continue
                     clash = clash_of first with used by "E0220" about "a function called {header.name}" in reader.sources
                     add give clash to changing reader.reports
                     continue
@@ -1312,6 +1317,8 @@ public to bring_in uses: List of UsedFile to file: Int in changing reader: Reade
                 if known is nothing, known = scope.shapes[name]
                 if known is not nothing
                     first = reader.headers.things[known].name.span
+                    if gives_way used.file to first.file in reader.sources
+                        continue
                     clash = clash_of first with used by "E0231" about "a type or a shape called {name}" in reader.sources
                     add give clash to changing reader.reports
                     clashes = true
@@ -1319,7 +1326,7 @@ public to bring_in uses: List of UsedFile to file: Int in changing reader: Reade
             if clashes, continue
             for n, name in names
                 span = own_type name in own from reader.headers
-                if span is nothing, continue
+                if span is nothing or is_library, continue
                 kind = "a shape"
                 if n is 0 and count of definition.shapes is 0
                     kind = "a thing"
@@ -1327,9 +1334,13 @@ public to bring_in uses: List of UsedFile to file: Int in changing reader: Reade
                     kind = "a choice"
                 source = brought_in_by used.file in reader.sources
                 add Report(code: "E0231", span: span, message: "{source} already has {kind} called {name}.", fix: "give this one another name.") to changing reader.reports
-            scope.things[definition.name.text] = i
-            for shape in definition.shapes
-                scope.shapes[shape.name.text] = i
+            for n, name in names
+                is_taken = name is in scope.things or name is in scope.shapes or (own_type name in own from reader.headers) is not nothing
+                if is_library and is_taken, continue
+                if n is 0
+                    scope.things[name] = i
+                else
+                    scope.shapes[name] = i
     # Names of its own that clash are errors already. A built-in function makes way
     # for one of the program's own.
     for name, number in own.functions
@@ -1345,6 +1356,19 @@ public to bring_in uses: List of UsedFile to file: Int in changing reader: Reade
     scope.uses = copy of uses
     reader.headers.scopes[file] = give scope
     check_parameters of file in changing reader
+
+# The files in the order in which their names count: those of Flowt's library come last.
+to library_last of uses: List of UsedFile in sources: Sources returns List of UsedFile
+    ordered: List of UsedFile = []
+    for wants_library in [false, true]
+        for used in uses
+            if sources.files[used.file].is_library is wants_library
+                add copy of used to changing ordered
+    return ordered
+
+# Whether a name of one file isn't brought in because another one has it already.
+to gives_way file: Int to other: Int in sources: Sources returns Bool
+    return sources.files[file].is_library and not sources.files[other].is_library
 
 to clash_of first: Span with used: UsedFile by code: Text about what: Text in sources: Sources returns Report
     span = used.span otherwise first

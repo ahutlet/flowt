@@ -7,7 +7,7 @@ E0133 tests/reject/files_missing.flowt line 7
     use tols
         ^^^^
 There is no library called tols, and no file tests/reject/libraries/tols.flowt.
-Fix: use "bits", "codes", "database", "files", "input", "json", "lists", "logins", "memory", "network", "programs", "random", "tables", "text" or "time".
+Fix: use "bits", "codes", "database", "files", "input", "json", "lists", "logins", "memory", "network", "programs", "random", "shared", "tables", "text" or "time".
 E0132 tests/reject/files_missing.flowt line 8
     use "parts/tools"
         ^^^^^^^^^^^^^

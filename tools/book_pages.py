@@ -23,6 +23,7 @@ PARTS = [
     ("json", "The text that most programs on the web answer with."),
     ("tables", "Tables as spreadsheets save them (CSV). [Tables](/learn/tables) shows how."),
     ("programs", "Starting other programs. [Other programs](/learn/programs) shows how."),
+    ("shared", "What several answers or rounds of a loop change together."),
     ("logins", "Passwords, and who is signed in on a site. [Logins](/learn/logins) shows how."),
     ("codes", "Fingerprints, base64, secret keys, and signatures."),
     ("random", "Random numbers. They are for games and tests, not for keeping secrets."),

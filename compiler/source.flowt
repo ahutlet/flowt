@@ -122,6 +122,29 @@ public to part_with name: Text in sources: Sources returns Text or nothing
         if name is in part.names, return copy of part.name
     return nothing
 
+# The word after the name of a public function, where that is defined.
+public to word_after_name name: Text in page: Text returns Text
+    for line in lines of page
+        words = words of line
+        if count of words > 3 and words[0] is "public" and words[1] is "to" and words[2] is name
+            return copy of words[3]
+    return ""
+
+# The word after a place on its line, or nothing in it if there is another sign.
+public to word_after place: Span in sources: Sources returns Text
+    here = place.end
+    size = count of sources.files[place.file].letters
+    while here < size
+        if sources.files[place.file].letters[here] is not " ", break
+        here = here + 1
+    word = ""
+    while here < size
+        letter = copy of sources.files[place.file].letters[here]
+        if not (is_letter letter or letter is "_"), break
+        word = "{word}{letter}"
+        here = here + 1
+    return word
+
 # Whether the library has a part with this name.
 public to has_part name: Text in sources: Sources returns Bool
     for part in sources.parts

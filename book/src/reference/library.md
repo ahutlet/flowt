@@ -174,6 +174,19 @@ A **`Program`** has `name: Text`, `words: List of Text = []`, `input: Text = ""`
 
 A **`Finished`** has `status: Int`, `output: Text`, `errors: Text`. What came of it.
 
+## shared
+
+What several answers or rounds of a loop change together.
+
+| Call | Gives | |
+|---|---|---|
+| `shared_of state` | Shared of State |  |
+| `change shared with value by step` |  | Changes it with a function of the program, which gets what is shared as "changing", and one more value: "change visits with request.path by add_visit". The others wait meanwhile, so the function should be quick. If it stops with an error, nothing has changed. |
+| `changed shared with value by step` | Result | The same, and gives what the function returns. |
+| `now_in shared` | State | A copy of how it is now. To look at one thing in something large, "changed" is quicker. |
+
+A **`Shared of any State`** has `state: Memory of State`, `numbers: Memory of Int`, `copied by same_shared`, `freed by leave_shared`. A value that several can change, one after the other. A copy of this is the same value, and not another one.
+
 ## logins
 
 Passwords, and who is signed in on a site. [Logins](/learn/logins) shows how.
@@ -184,11 +197,13 @@ Passwords, and who is signed in on a site. [Logins](/learn/logins) shows how.
 | `password_fits word to stored` | Bool | Whether a password is the one that this was made from. It takes about as long if there is nothing stored, so that nobody can find out in that way who has a login. |
 | `site_key at path` | SiteKey or fails | The key of a site from a file, which is made if it isn't there. Only the program should be able to read it, and it doesn't belong into git. Without it, everybody has to sign in again. |
 | `site_key_from word` | SiteKey or fails | The key from somewhere else, such as a setting. |
+| `may_sign_in name from request with key` | Bool | Whether this visitor may try a password for this name now. Ask before password_fits: each time counts as a try. After 10 tries for one name, or 100 for all names, they have to wait until the first ones are 15 minutes old. Those that ended with sign_in don't count. |
 | `sign_in name in changing response with key` |  | Remembers who somebody is, for 30 days. The browser gets a cookie that says so, and only this key can make one. |
 | `sign_out changing response` |  |  |
 | `signed_in_name of request with key` | Text or nothing | Who sent this request, or nothing if nobody is signed in. |
+| `signed_in_since of request with key` | Time or nothing | Since when. A site can store for each person from when on their logins count, such as since they changed their password, and take an older one for nobody. That signs them out everywhere. |
 
-A **`SiteKey`** has `secret: Text`. What makes the cookies of a site its own. Whoever has it can sign in as anybody.
+A **`SiteKey`** has `secret: Text`, `tries: Shared of Map of Text to List of Int`. What makes the cookies of a site its own. Whoever has it can sign in as anybody.
 
 ## codes
 
@@ -267,14 +282,14 @@ Web pages: asking for them, and answering those who ask.
 | `web_page of html` | Response | A page in HTML, for the browser. |
 | `plain_page of words with status` | Response | A page with only text, and a status such as 404. |
 | `redirect to path` | Response | Sends the browser to another page, such as after a form. |
-| `file_page of path in folder` | Response | A file from a folder of the site, such as a picture or a style sheet. The path comes from the visitor, so it can't lead out of the folder or to a hidden file. |
+| `file_page of path in folder` | Response | A file from a folder of the site, such as a picture or a style sheet. The path comes from the visitor, so it can't lead out of the folder or to a hidden file. For a folder it is the file index.html in there. |
 | `escaped of words` | Text | Text for a web page. What people typed can have marks that mean something in HTML, so everything from outside has to go through this. |
 | `encoded of words` | Text | Text for a part of an address, such as a name after a "?". Signs that mean something there become "%3F" and the like. |
 | `form of request` | Map of Text to Text | The fields of a form that was sent, by their names. The files in it are in the uploads. |
 | `uploads of request` | List of Upload | The files that came with a form. Its page needs `&lt;form method="post" enctype="multipart/form-data">`. |
 | `is_picture upload` | Bool | Whether an upload really is a picture that browsers show: PNG, JPEG, GIF or WebP, with the right end of its name. Anything can be in a file that is only called so. |
 | `cookies of request` | Map of Text to Text | What the browser kept for this site, by name. |
-| `serve at address by answer` | or fails | Answers everyone who asks, several at the same time. It only ends if it can't start, for example because another program has the address. "localhost:8080" is for this computer alone, and "0.0.0.0:8080" for everyone who can reach it.  If an answer stops with an error, that visitor gets an error page, and the others don't notice. |
+| `serve at address by answer` | or fails | Answers everyone who asks, several at the same time. It fails if it can't start, for example because another program has the address. "localhost:8080" is for this computer alone, and "0.0.0.0:8080" for everyone who can reach it.  It ends when the system tells the program to, such as after Ctrl+C. Whoever is being answered still gets that, and then the program goes on with what comes after.  If an answer stops with an error, that visitor gets an error page, and the others don't notice. |
 | `serve_sharing shared at address by answer` | or fails | The same with something that all answers look at and none of them changes, such as tables that take a while to make. It isn't copied for each answer. |
 | `serve_with changing state at address by answer` | or fails | The same with something that the answers can change. They come one after the other, so that each sees what the one before it did. One that stops with an error changes nothing: each works on a copy, which is only kept if all went well. |
 | `fetch from address` | Response or fails | Opens an address with "http://" or "https://". If the page has moved, this goes where it is now. It fails if there is no answer. A page that doesn't exist is an answer too, with the status 404. |
@@ -289,13 +304,13 @@ Web pages: asking for them, and answering those who ask.
 | `is_open connection` | Bool | Whether something can still come. |
 | `close connection` |  | Ends the connection. It is fine if that has already happened. |
 
-A **`Request`** has `method: Text`, `path: Text`, `query: Map of Text to Text`, `headers: Map of Text to Text`, `body: Text`, `bytes: List of UInt8 or nothing = nothing`. 
+A **`Request`** has `method: Text`, `path: Text`, `query: Map of Text to Text`, `headers: Map of Text to Text`, `body: Text`, `bytes: List of UInt8 or nothing = nothing`, `visitor: Text = ""`. 
 
 A **`Upload`** has `field: Text`, `name: Text`, `kind: Text`, `bytes: List of UInt8`. A file that a visitor sent with a form.
 
 A **`Cookie`** has `name: Text`, `value: Text`, `days: Int or nothing = nothing`, `scripts_can_read: Bool = false`. Something small that a browser keeps for a site, and sends along with each request.
 
-A **`Response`** has `status: Int = 200`, `headers: Map of Text to Text = []`, `body: Text = ""`, `bytes: List of UInt8 or nothing = nothing`, `cookies: List of Cookie = []`. 
+A **`Response`** has `status: Int = 200`, `headers: Map of Text to Text = []`, `body: Text = ""`, `bytes: List of UInt8 or nothing = nothing`, `file: Text or nothing = nothing`, `cookies: List of Cookie = []`. 
 
 A **`Connection`** has `number: Int`. To another program. Copies of it are still the same connection.
 

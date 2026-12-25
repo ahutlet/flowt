@@ -4,6 +4,7 @@
 use files
 use lists
 use text
+use time
 
 public thing Request
     # Such as "GET", or "POST" for a form that was sent.
@@ -18,6 +19,9 @@ public thing Request
     body: Text
     # What was sent, if it isn't text, such as a form with a picture in it.
     bytes: List of UInt8 or nothing = nothing
+    # The address of the computer it comes from, such as "203.0.113.7". Everybody in one
+    # house can have the same one.
+    visitor: Text = ""
 
 # A file that a visitor sent with a form.
 public thing Upload
@@ -46,6 +50,9 @@ public thing Response
     body: Text = ""
     # What to send in place of the body if it isn't text, such as a picture.
     bytes: List of UInt8 or nothing = nothing
+    # The path of a file to send in place of the body. It goes out bit by bit, so it can be
+    # as large as a film.
+    file: Text or nothing = nothing
     # What the browser should keep from now on.
     cookies: List of Cookie = []
 
@@ -69,13 +76,28 @@ public to redirect to path: Text returns Response
     return Response(status: 303, headers: ["Location": copy of path])
 
 # A file from a folder of the site, such as a picture or a style sheet. The path
-# comes from the visitor, so it can't lead out of the folder or to a hidden file.
+# comes from the visitor, so it can't lead out of the folder or to a hidden file. For a
+# folder it is the file index.html in there.
 public to file_page of path: Text in folder: Text returns Response
     missing = plain_page of "There is no such page." with 404
-    for name in parts of path by "/"
+    names = parts of path by "/"
+    last = copy of names[count of names - 1]
+    for name in names
         if starts name with ".", return missing
-    data = file_bytes of "{folder}/{path}" otherwise return missing
-    return Response(headers: ["Content-Type": kind_of path], bytes: give data)
+    place = "{folder}/{path}"
+    if last is "", place = "{place}index.html"
+    if last is not "" and is_file at "{place}/index.html"
+        # Links on that page start from its folder, and that needs the slash.
+        return redirect to "./{encoded of last}/"
+    if not (is_file at place), return missing
+    headers = [
+        "Content-Type": kind_of place,
+        # The browser asks each time if there is a new one, and only then gets it again.
+        "Cache-Control": "no-cache",
+        # It also doesn't guess that a text is a page with scripts.
+        "X-Content-Type-Options": "nosniff",
+    ]
+    return Response(headers: give headers, file: give place)
 
 # Text for a web page. What people typed can have marks that mean something in
 # HTML, so everything from outside has to go through this.
@@ -155,9 +177,12 @@ public to cookies of request: Request returns Map of Text to Text
 
 # Serving
 
-# Answers everyone who asks, several at the same time. It only ends if it can't
-# start, for example because another program has the address. "localhost:8080" is
-# for this computer alone, and "0.0.0.0:8080" for everyone who can reach it.
+# Answers everyone who asks, several at the same time. It fails if it can't start, for
+# example because another program has the address. "localhost:8080" is for this computer
+# alone, and "0.0.0.0:8080" for everyone who can reach it.
+#
+# It ends when the system tells the program to, such as after Ctrl+C. Whoever is being
+# answered still gets that, and then the program goes on with what comes after.
 #
 # If an answer stops with an error, that visitor gets an error page, and the
 # others don't notice.
@@ -167,8 +192,10 @@ public to serve at address: Text by answer: (function of Request returns Respons
         show_lines_directly
         while true
             incoming = next_request of server
+            if incoming.connection is 0, break
             response = guarded answered of incoming by answer otherwise went_wrong
             send_response response to incoming
+    end_server server
 
 # The same with something that all answers look at and none of them changes, such
 # as tables that take a while to make. It isn't copied for each answer.
@@ -180,8 +207,10 @@ public to serve_sharing shared: any Shared at address: Text by answer: (function
         show_lines_directly
         while true
             incoming = next_request of server
+            if incoming.connection is 0, break
             response = guarded_sharing answered_sharing of incoming with whole by answer otherwise went_wrong
             send_response response to incoming
+    end_server server
 
 # The same with something that the answers can change. They come one after the
 # other, so that each sees what the one before it did. One that stops with an
@@ -190,12 +219,14 @@ public to serve_with changing state: any State at address: Text by answer: (func
     server = opened at address otherwise fail
     while true
         incoming = next_request of server
+        if incoming.connection is 0, break
         done = guarded_with answered_with of incoming with changing state by answer otherwise nothing
         if done is nothing
             send_response went_wrong to incoming
         else
             send_response done.response to incoming
             state = give done.state
+    end_server server
 
 # Asking
 
@@ -262,9 +293,11 @@ public to close connection: Connection
 # Parts
 
 thing Incoming
+    # 0 if nobody else will come.
     connection: Int
     head: Text
     body: List of UInt8
+    visitor: Text
 
 # A field of a form with files in it.
 thing FormPart
@@ -320,11 +353,18 @@ to opened at address: Text returns Int or fails
 to next_request of server: Int returns Incoming
     foreign flowt_net_next
 
+to end_server server: Int
+    foreign flowt_net_end
+
 to send connection: Int with status: Int with headers: Text with body: Text
     foreign flowt_net_reply
 
 to send_data_page connection: Int with status: Int with headers: Text with body: List of UInt8
     foreign flowt_net_reply_bytes
+
+# Whether the file is there and has so many bytes. If not, nothing is sent.
+to send_part_of_file connection: Int with status: Int with headers: Text with path: Text from start: Int by length: Int returns Bool
+    foreign flowt_net_reply_file
 
 to exchange method: Text about address: Text with headers: Text with body: Text returns Answer or fails
     foreign flowt_net_ask
@@ -412,7 +452,9 @@ to kind_of path: Text returns Text
     names = parts of path by "."
     ending = lowercase of names[count of names - 1]
     kinds = [
+        "avif": "image/avif",
         "css": "text/css; charset=utf-8",
+        "csv": "text/csv; charset=utf-8",
         "gif": "image/gif",
         "html": "text/html; charset=utf-8",
         "ico": "image/x-icon",
@@ -420,15 +462,26 @@ to kind_of path: Text returns Text
         "jpg": "image/jpeg",
         "js": "text/javascript; charset=utf-8",
         "json": "application/json",
+        "m4a": "audio/mp4",
+        "md": "text/plain; charset=utf-8",
+        "mjs": "text/javascript; charset=utf-8",
+        "mov": "video/quicktime",
         "mp3": "audio/mpeg",
         "mp4": "video/mp4",
+        "ogg": "audio/ogg",
         "pdf": "application/pdf",
         "png": "image/png",
         "svg": "image/svg+xml",
         "txt": "text/plain; charset=utf-8",
+        "ttf": "font/ttf",
         "wasm": "application/wasm",
+        "wav": "audio/wav",
+        "webm": "video/webm",
         "webp": "image/webp",
+        "woff": "font/woff",
         "woff2": "font/woff2",
+        "xml": "application/xml",
+        "zip": "application/zip",
     ]
     return copy of kinds[ending] otherwise "application/octet-stream"
 
@@ -636,14 +689,39 @@ to request_in incoming: Incoming returns Request
     data: List of UInt8 or nothing = nothing
     body = text_from incoming.body otherwise ""
     if body is "" and count of incoming.body > 0, data = copy of incoming.body
+    headers = headers_in lines
+    visitor = visitor_of incoming.visitor with headers
     return Request(
         method: word_at 0 in lines[0],
         path: decoded path,
         query: give query,
-        headers: headers_in lines,
+        headers: give headers,
         body: give body,
         bytes: give data,
+        visitor: give visitor,
     )
+
+# A program in front of this one, such as one that does https://, says who really asks.
+# Only one nearby is believed, because anybody can write that.
+to visitor_of address: Text with headers: Map of Text to Text returns Text
+    line = copy of headers["x-forwarded-for"] otherwise return copy of address
+    if not (is_nearby address), return copy of address
+    # The first ones can come from the visitor, and the last one from that program.
+    names = parts of line by ","
+    name = trimmed of names[count of names - 1]
+    if name is "" or length of name > 45, return copy of address
+    for sign in name
+        if not (sign is in "0123456789abcdefABCDEF:."), return copy of address
+    return name
+
+# Whether an address belongs to this computer or to a network of one's own.
+to is_nearby address: Text returns Bool
+    for start in ["127.", "10.", "192.168.", "fc", "fd", "fe80:"]
+        if starts address with start, return true
+    if address is "::1", return true
+    if not (starts address with "172."), return false
+    second = Int from (parts of address by ".")[1] otherwise 0
+    return second >= 16 and second <= 31
 
 to send_response response: Response to incoming: Incoming
     connection = incoming.connection
@@ -654,10 +732,70 @@ to send_response response: Response to incoming: Incoming
         is_safe = (asked["x-forwarded-proto"] otherwise "") is "https"
         for cookie in response.cookies
             headers = "{headers}Set-Cookie: {cookie_line cookie with is_safe}\n"
-    if response.bytes is nothing
-        send connection with response.status with headers with response.body
-    else
+    if response.file is not nothing
+        if not (send_file response.file about response with headers to incoming)
+            send connection with 404 with "" with "There is no such page."
+    else if response.bytes is not nothing
         send_data_page connection with response.status with headers with response.bytes
+    else
+        send connection with response.status with headers with response.body
+
+# Sends a file, or only the part of it that the browser asks for, or only word that it is
+# still the same. Returns whether there is such a file.
+to send_file path: Text about response: Response with headers: Text to incoming: Incoming returns Bool
+    connection = incoming.connection
+    size = file_size of path otherwise return false
+    changed = changed_at path otherwise return false
+    # The browser says this again the next time. A file that is so new can change once more in
+    # the same second, so it gets none.
+    mark = "\"{seconds_at changed}-{size}\""
+    is_new = seconds_since_1970 - seconds_at changed < 2
+    lines = lines of incoming.head
+    method = word_at 0 in lines[0]
+    if response.status is not 200 or not (method is in ["GET", "HEAD"])
+        return send_part_of_file connection with response.status with headers with path from 0 by size
+    all = "{headers}Accept-Ranges: bytes\n"
+    if not is_new, all = "{all}ETag: {mark}\n"
+    asked = headers_in lines
+    if not is_new and mark is in (asked["if-none-match"] otherwise "")
+        send connection with 304 with all with ""
+        return true
+    wanted = copy of asked["range"] otherwise ""
+    # Parts of an old file and a new one don't fit together.
+    same = copy of asked["if-range"] otherwise ""
+    if same is not "" and (is_new or same is not mark), wanted = ""
+    part = part_wanted wanted from size
+    if part is nothing
+        return send_part_of_file connection with 200 with all with path from 0 by size
+    if part.length is 0
+        send connection with 416 with "{all}Content-Range: bytes */{size}\n" with ""
+        return true
+    all = "{all}Content-Range: bytes {part.start}-{part.start + part.length - 1}/{size}\n"
+    return send_part_of_file connection with 206 with all with path from part.start by part.length
+
+thing FilePart
+    start: Int
+    # 0 if the file has nothing there.
+    length: Int
+
+# The part that "bytes=0-99" means, or "bytes=100-" for the rest and "bytes=-100" for the
+# end. Nothing means the whole file, also if several parts are asked for at once.
+to part_wanted line: Text from size: Int returns FilePart or nothing
+    if size is 0 or not (starts line with "bytes="), return nothing
+    ends = parts of (trimmed of (rest of line from 6)) by "-"
+    if count of ends is not 2, return nothing
+    if ends[0] is ""
+        length = Int from ends[1] otherwise return nothing
+        length = smallest of [length, size]
+        return FilePart(start: size - length, length: length)
+    start = Int from ends[0] otherwise return nothing
+    last = size - 1
+    if ends[1] is not ""
+        last = Int from ends[1] otherwise return nothing
+        if last < start, return nothing
+        last = smallest of [last, size - 1]
+    if start >= size, return FilePart(start: 0, length: 0)
+    return FilePart(start: start, length: last - start + 1)
 
 to header_lines headers: Map of Text to Text returns Text
     lines = ""

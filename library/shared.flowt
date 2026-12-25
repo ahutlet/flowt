@@ -1,0 +1,111 @@
+# Something that all answers of a site, or all rounds of a parallel loop, can look at and
+# change, such as a count or who is in a room. It is gone when the program ends. What has to
+# stay belongs into a database.
+
+use memory
+
+# A value that several can change, one after the other. A copy of this is the same value, and
+# not another one.
+public thing Shared of any State
+    state: Memory of State
+    # How many copies there are, and the turn in which it is being changed.
+    numbers: Memory of Int
+    copied by same_shared
+    freed by leave_shared
+
+public to shared_of state: any State returns Shared of State
+    new: Shared of State = Shared(state: Memory(), numbers: Memory())
+    turn = enter
+    unsafe
+        resize changing new.state to 1
+        put (copy of state) into new.state at 0
+        resize changing new.numbers to 2
+        put 1 into new.numbers at 0
+        put 0 into new.numbers at 1
+    leave
+    return new
+
+# Changes it with a function of the program, which gets what is shared as "changing", and one
+# more value: "change visits with request.path by add_visit". The others wait meanwhile, so
+# the function should be quick. If it stops with an error, nothing has changed.
+public to change shared: Shared of any State with value: any Value by step: (function of changing State with Value)
+    turn = begin shared.numbers
+    state = state_of shared
+    step of changing state with value
+    store give state in shared
+    leave
+
+# The same, and gives what the function returns.
+public to changed shared: Shared of any State with value: any Value by step: (function of changing State with Value returns any Result) returns Result
+    turn = begin shared.numbers
+    state = state_of shared
+    result = step of changing state with value
+    store give state in shared
+    leave
+    # What was made in there doesn't belong to this answer.
+    return copy of result
+
+# A copy of how it is now. To look at one thing in something large, "changed" is quicker.
+public to now_in shared: Shared of any State returns State
+    turn = begin shared.numbers
+    unsafe
+        put 0 into shared.numbers at 1
+        state = copy_at 0 in shared.state
+    leave
+    return copy of state
+
+# Parts
+
+# Waits for the others, and says that this is being changed. The function in there can't
+# change the same one, because it already has it.
+to begin numbers: Memory of Int returns Int
+    turn = enter
+    unsafe
+        if (copy_at 1 in numbers) is turn, refuse_turn
+        put turn into numbers at 1
+    return turn
+
+# While an answer to a visitor works on it, the old one stays until all went well.
+to state_of shared: Shared of any State returns State
+    unsafe
+        if is_answering, return copy_at 0 in shared.state
+        return taken from shared.state at 0
+
+to store take state: any State in shared: Shared of State
+    unsafe
+        if is_answering, old = taken from shared.state at 0
+        put give state into shared.state at 0
+        put 0 into shared.numbers at 1
+
+to same_shared old: Shared of any State returns Shared of State
+    turn = enter
+    unsafe
+        put (1 + copy_at 0 in old.numbers) into old.numbers at 0
+    leave
+    return Shared(state: copy of old.state, numbers: copy of old.numbers)
+
+to leave_shared changing old: Shared of any State
+    turn = enter
+    unsafe
+        left = (copy_at 0 in old.numbers) - 1
+        put left into old.numbers at 0
+        if left is 0
+            state = taken from old.state at 0
+            resize changing old.state to 0
+            resize changing old.numbers to 0
+    leave
+
+# Waits until nobody else is in here. What is made from now on stays when an answer stops,
+# and doesn't belong to that. Gives the number of this turn.
+to enter returns Int
+    foreign flowt_shared_enter
+
+to leave
+    foreign flowt_shared_leave
+
+# Whether this is in an answer to a visitor, which can stop without ending the program.
+to is_answering returns Bool
+    foreign flowt_shared_is_answering
+
+to refuse_turn
+    foreign flowt_shared_refuse

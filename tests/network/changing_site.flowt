@@ -1,0 +1,67 @@
+# Answers that change something together, several at the same time, and some of them stop, for
+# tests/harness/network.rs.
+use input
+use network
+use shared
+use text
+
+thing Room
+    notes: List of Text
+    count: Map of Text to Int
+
+thing House
+    room: Shared of Room
+    log: Shared of List of Text
+
+# A list whose items are wanted long after its end.
+to beyond numbers: List of Int at place: Int returns Int
+    return numbers[place]
+
+to add_note changing room: Room with note: Text
+    add "note {note}" to changing room.notes
+    room.count[note] = (room.count[note] otherwise 0) + 1
+
+to add_note_and_stop changing room: Room with note: Text
+    add_note changing room with note
+    room.notes[0] = "{beyond [1] at 7}"
+
+to add_line changing log: List of Text with line: Text
+    add "line {line}" to changing log
+
+to add_both changing room: Room with house: House
+    change house.log with "both" by add_line
+    add_note changing room with "both"
+
+to add_both_and_stop changing room: Room with house: House
+    add_both changing room with house
+    room.notes[0] = "{beyond [1] at 7}"
+
+to again changing room: Room with house: House
+    add "again" to changing room.notes
+    change house.room with "x" by add_note
+
+to count_note changing room: Room with note: Text returns Text
+    add_note changing room with note
+    return "{note} {room.count[note] otherwise 0}"
+
+to respond to request: Request with house: House returns Response
+    words = parts of request.path by "-"
+    if words[0] is "/see"
+        return plain_page of "{now_in house.room} {count of (now_in house.log)}" with 200
+    said = "done"
+    if words[0] is "/add", said = changed house.room with words[1] by count_note
+    if words[0] is "/both", change house.room with house by add_both
+    if words[0] is "/inside"
+        change house.room with words[1] by add_note_and_stop
+    if words[0] is "/bothinside"
+        change house.room with house by add_both_and_stop
+    if words[0] is "/again", change house.room with house by again
+    if words[0] is "/after"
+        change house.room with words[1] by add_note
+        said = "{beyond [1] at 7}"
+    return plain_page of said with 200
+
+no_lines: List of Text = []
+house = House(room: shared_of Room(notes: ["first"], count: []), log: shared_of no_lines)
+serve_sharing house at arguments[0] by respond otherwise fail
+print "{now_in house.log}"

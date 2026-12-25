@@ -1,5 +1,25 @@
 # Changes
 
+## Not published yet
+
+- **A new version of Flowt can't break a program any more by having more in its library.** If
+  your program or a library beside it has a function, a thing or a library with the same name
+  as one of Flowt's, yours is meant. That was an error before.
+- `use shared` is for what several answers of a site change together, such as a count.
+
+Better sites:
+
+- **Nobody can try many passwords:** `may_sign_in name from request with key`. With
+  `signed_in_since`, a site can sign somebody out everywhere.
+- **Films play on iPhones too.** Files go out bit by bit, browsers can ask for a part of one,
+  and they don't get a file again that they already have.
+- One visitor could keep everybody else out by opening 512 connections. Now those who only
+  sit there make room.
+- After Ctrl+C or `docker stop`, a site finishes its answers, and the program goes on after
+  `serve`.
+- `request.visitor` is the address of whoever asks. `file_page` finds the `index.html` of a
+  folder.
+
 ## 0.6.1
 
 - **`flowt add github.com/someone/charts`** puts a library from somebody else beside your

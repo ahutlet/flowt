@@ -21,6 +21,25 @@ false
 Trying one password takes about a twentieth of a second, on purpose. So somebody who steals
 the list can't try millions of them.
 
+Somebody can also try passwords on the site itself. `may_sign_in` says no after ten of them
+for one name from one address, for 15 minutes:
+
+```flowt
+use logins
+use network
+
+to answer_login request: Request with key: SiteKey about stored: Text returns Response
+    fields = form of request
+    name = copy of fields["name"] otherwise ""
+    if not (may_sign_in name from request with key)
+        return plain_page of "That was often. Try again in 15 minutes." with 429
+    if not (password_fits (fields["password"] otherwise "") to stored)
+        return plain_page of "That isn't right." with 403
+    response = redirect to "/"
+    sign_in name in changing response with key
+    return response
+```
+
 ## Who is signed in
 
 `sign_in` lets the browser remember for 30 days who somebody is, and `signed_in_name` reads

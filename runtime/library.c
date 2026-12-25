@@ -743,3 +743,84 @@ void flowt_memory_of_list(Room *result, const List *list, int64_t size, const vo
     (void)unused;
     *result = (Room){list->count > 0, list->items};
 }
+
+/* Shared values, for library/shared.flowt */
+
+#if defined(FLOWT_PARALLEL) || defined(FLOWT_GIVES_FUNCTIONS)
+#include <pthread.h>
+static pthread_mutex_t shared_lock = PTHREAD_MUTEX_INITIALIZER;
+#endif
+/* How many times this thread is in here. It has the lock from the first one on. */
+static EACH_THREAD int shared_depth;
+static int64_t shared_turn;
+
+#ifdef FLOWT_GUARDED
+/* What the answer had taken from the memory before each of them. What is made in here belongs
+ * to the shared value and not to the answer, so it stays if that stops later. */
+enum { MOST_SHARED_DEPTH = 64 };
+static _Thread_local Pieces taken_before[MOST_SHARED_DEPTH];
+#endif
+
+int64_t flowt_shared_enter(void) {
+#ifdef FLOWT_GUARDED
+    if (shared_depth == MOST_SHARED_DEPTH) {
+        static const char message[] = "Too many shared values are changed inside of each other.\n";
+        flowt_stop(message, (int64_t)sizeof message - 1);
+    }
+#endif
+#if defined(FLOWT_PARALLEL) || defined(FLOWT_GIVES_FUNCTIONS)
+    if (shared_depth == 0) {
+        pthread_mutex_lock(&shared_lock);
+    }
+#endif
+#ifdef FLOWT_GUARDED
+    taken_before[shared_depth] = taken;
+    taken = (Pieces){0};
+#endif
+    if (shared_depth++ == 0) {
+        shared_turn++;
+    }
+    return shared_turn;
+}
+
+static void leave_shared(bool kept) {
+    shared_depth--;
+#ifdef FLOWT_GUARDED
+    clear(&taken, kept);
+    taken = taken_before[shared_depth];
+#else
+    (void)kept;
+#endif
+#if defined(FLOWT_PARALLEL) || defined(FLOWT_GIVES_FUNCTIONS)
+    if (shared_depth == 0) {
+        pthread_mutex_unlock(&shared_lock);
+    }
+#endif
+}
+
+void flowt_shared_leave(void) {
+    leave_shared(true);
+}
+
+#ifdef FLOWT_GUARDED
+/* After an answer that stopped in there. */
+static void leave_all_shared(void) {
+    while (shared_depth > 0) {
+        leave_shared(false);
+    }
+}
+#endif
+
+bool flowt_shared_is_answering(void) {
+#ifdef FLOWT_GUARDED
+    return way_out != NULL;
+#else
+    return false;
+#endif
+}
+
+void flowt_shared_refuse(void) {
+    static const char message[] = "A function that changes something shared can't change the same "
+                                  "thing again while it does.\n";
+    flowt_stop(message, (int64_t)sizeof message - 1);
+}

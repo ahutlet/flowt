@@ -1,4 +1,4 @@
-# Flowt language spec, v0.32
+# Flowt language spec, v0.33
 
 Files end in `.flowt`.
 
@@ -655,7 +655,7 @@ print "It has {count of (lines of report)} lines."
 - The parts are `database` (section 26), `files`, `input`, `json` (section 25), `lists` (sections 20 and 21), `network` (section 22), `random` (section 19), `text` and `time`. They hold functions, and `time` also a thing. A file of one's own can be used too (section 21).
 - A `use` that nothing in the file needs does no harm. Writing the same one twice is an error.
 - Calling a library function without its `use` is an error that says which line to add.
-- Your own functions and things can't have the name of one that a `use` brings in.
+- If a function or a thing of your own has the name of one that a `use` brings in, yours is meant. So a new version of Flowt with more in its library never breaks a program.
 
 **Text in the language itself.** Three things don't need a `use`, because every kind of program does them:
 
@@ -1003,9 +1003,9 @@ print area of Box(width: 2.0, height: 3.0)
 - A public function, thing or constant can't need a type that isn't public.
 - Only the program that is run does things. The files that it uses hold definitions.
 - Two files can use each other, so the parts of a large program can be split up in any way. Their constants are worked out one file after the other, so those can't need each other in a circle.
-- Two files that one file uses can't both have the same public name. That is an error.
+- Two files that one file uses can't both have the same public name. That is an error. Flowt's own library makes way for them, as it does for the file itself.
 
-**Libraries.** `use chess` looks for a library of one's own if Flowt has none with that name: `libraries/chess/chess.flowt` or `libraries/chess.flowt`, next to the program that is run. There is nothing to install. A library is a folder that is copied there, and the program works as long as that folder does. `flowt add` copies those of other people (section 29).
+**Libraries.** `use chess` can also be a library of one's own: `libraries/chess/chess.flowt` or `libraries/chess.flowt`, next to the program that is run. If Flowt has a part with that name, the one next to the program is meant. There is nothing to install. A library is a folder that is copied there, and the program works as long as that folder does. `flowt add` copies those of other people (section 29).
 
 **More in `lists`:**
 
@@ -1059,7 +1059,7 @@ serve at "localhost:8080" by respond otherwise fail
 
 | Function | Does |
 |---|---|
-| `serve at address by respond` | answers everyone who asks, several at the same time. It only ends if it can't start |
+| `serve at address by respond` | answers everyone who asks, several at the same time. It fails if it can't start, and ends when the program is told to end |
 | `serve_sharing tables at address by respond` | the same as `serve` with something that all answers look at and none can change. It isn't copied for each answer |
 | `serve_with changing farm at address by respond` | the same with something that the answers can change. They come one after the other |
 | `fetch from "https://..."` | asks for a page and gives the `Response`, or a failure. If the page has moved, it goes where it is now |
@@ -1068,7 +1068,7 @@ serve at "localhost:8080" by respond otherwise fail
 | `web_page of html` | a `Response` with a web page |
 | `plain_page of text with 404` | one with plain text and a status |
 | `redirect to "/"` | one that sends the browser to another page |
-| `file_page of path in folder` | one with a file, such as a picture. It never leaves the folder, whatever the visitor asks for |
+| `file_page of path in folder` | one with a file, such as a picture or a film. It never leaves the folder, whatever the visitor asks for. For a folder it is the `index.html` in it |
 | `escaped of text` | text that can go into a web page, whatever is in it |
 | `encoded of text` | text that can go into a web address, such as `red%20hens` |
 | `form of request` | the fields of a form that was sent |
@@ -1076,8 +1076,12 @@ serve at "localhost:8080" by respond otherwise fail
 | `is_picture upload` | whether an upload really is a PNG, JPEG, GIF or WebP, with the right end of its name |
 | `cookies of request` | what the browser kept for this site, by name |
 
-- A `Request` has `method`, `path`, `query`, `headers` and `body`. A `Response` has `status`, `headers`, `body`, `bytes` and `cookies`. If `bytes` isn't nothing, that is sent and not the body. The names of headers that come in are in small letters.
+- A `Request` has `method`, `path`, `query`, `headers`, `body` and `visitor`. A `Response` has `status`, `headers`, `body`, `bytes`, `file` and `cookies`. If `bytes` isn't nothing, that is sent and not the body. The names of headers that come in are in small letters.
+- `file` is the path of a file to send, and `file_page` uses it. It goes out bit by bit, so it can be large. A browser can ask for a part of it, which films need, and when it already has the file it only learns that it is still the same.
+- `request.visitor` is the address that a request comes from, such as `203.0.113.7`. If a program nearby is in front of this one and says in `X-Forwarded-For` who asks, it is that address. Everybody in one house can have the same one.
 - `"localhost:8080"` is only for this computer. `"0.0.0.0:8080"` is for everyone who can reach it.
+- There is room for 512 visitors at once. When it is full, whoever waits longest without a request makes room, first in the house that has the most places. So nobody can keep the others out by only sitting there.
+- **When the system tells the program to end,** such as after Ctrl+C or `docker stop`, nobody new comes in. Those who are being answered still get that, for up to 8 seconds. Then `serve` ends, and the program goes on with the line after it.
 - A slow visitor never holds up the others. A request can be up to 16 MB. If what it brings isn't text, `body` is empty and `bytes` has it.
 - For uploads, the form on the page needs `method="post" enctype="multipart/form-data"`. The visitor chooses the name and the kind of a file, so both can be a lie. The name never has a folder in it.
 - `add Cookie(name: "colour", value: "red", days: 365) to changing response.cookies` lets the browser keep something. With `days: 0` it is gone. Scripts can't read a cookie unless it says `scripts_can_read: true`, other sites can't send forms along with it, and if a program in front does `https://`, it never goes out without that.
@@ -1085,6 +1089,7 @@ serve at "localhost:8080" by respond otherwise fail
 - An answer that stops with an error, such as a position that isn't in its list, doesn't end the site. That visitor gets a page with the status 500, the program shows the error and what was asked for, and the others don't notice. With `serve_with`, the farm is then as it was before that visitor. What was already written to files or handed to C stays.
 - For that, each answer of `serve_with` works on a copy of the farm. With 10,000 animals that takes about half a millisecond.
 - Two things still end the site: C code that crashes, and an error in a function that C is calling.
+- What several answers of `serve` or `serve_sharing` change together goes into a database, or into a `Shared` value (section 34).
 - `serve` only does `http://`. A site that everyone can use needs a program in front of it that does `https://`.
 - To ask for `https://` addresses, a program uses libcurl, which nearly every system has. It is only needed once the program asks for one. Whoever can't prove that it is the right site is a failure, and there is no way to turn that off. For a certificate that the system doesn't know, the environment variable `FLOWT_CERTIFICATES` names a file with it.
 
@@ -1471,6 +1476,8 @@ thing Site
 
 to respond to request: Request with site: Site returns Response
     if request.path is "/login" and request.method is "POST"
+        if not (may_sign_in "Alex" from request with site.key)
+            return plain_page of "That was often. Try again in 15 minutes." with 429
         fields = form of request
         if not (password_fits (fields["password"] otherwise "") to site.password)
             return plain_page of "That isn't right." with 403
@@ -1493,15 +1500,18 @@ serve_sharing Site(key: give key, password: give password) at "localhost:8080" b
 | `password_fits typed to stored` | whether this is the password |
 | `site_key at "site.key"` | the key of a site from a file, which it makes the first time |
 | `site_key_from text` | the same from a setting. It fails with less than 32 letters |
+| `may_sign_in name from request with key` | whether this visitor may try a password now. Each time counts as a try |
 | `sign_in name in changing response with key` | remembers for 30 days who this browser belongs to |
 | `signed_in_name of request with key` | who sent this, or `nothing` |
+| `signed_in_since of request with key` | since when, as a `Time`, or `nothing` |
 | `sign_out changing response` | forgets it again |
 
 - **A site never stores a password.** It stores what `password_hash` gives, with Argon2id. Trying one password takes 19 MB of memory and about a twentieth of a second, and that is on purpose.
 - If there is nobody with that name, call `password_fits` with `""` as what is stored. It takes as long, so nobody finds out in that way who has a login.
 - Who is signed in stands in a cookie that only the key of the site can make. Nothing has to be stored for it. Whoever has the key can sign in as anybody, so it doesn't belong into git. With a new key, everybody has to sign in again.
 - Change things only for a `POST`. Other sites can lead a visitor to a page with a link, but can't send a form in their name.
-- What is missing: nothing stops somebody from trying many passwords, and one person can't be signed out from afar.
+- **Nobody can try many passwords.** After 10 tries for one name, or 100 for all names, `may_sign_in` says no until the first ones are 15 minutes old. It counts for each address, so others can still sign in, and tries that end with `sign_in` don't count. The program forgets them when it ends. Somebody with very many addresses gets 10 tries with each.
+- **To sign somebody out everywhere,** such as after a new password, store for each person since when their logins count, and take one that is older for nobody: `seconds_at` of what `signed_in_since` gives says which it is.
 
 ## 32. Other programs
 
@@ -1547,3 +1557,38 @@ print table_page of [["name", "note"], ["Zoë", "likes corn, and oats"]]
 - Every field is text. `Float from field` makes a number of it.
 - Rows can have different lengths in `rows_in`. In `records_in`, fields that are missing at the end are empty, and more fields than names are a failure.
 - A spreadsheet can take a field that starts with `=` for a formula. If strangers wrote what is in a table, that matters.
+
+## 34. Values that are shared
+
+Answers of a site come at the same time, and so do the rounds of a parallel loop. `use shared` is for what they change together:
+
+```flowt
+use network
+use shared
+
+to add_visit changing visits: Map of Text to Int with path: Text returns Int
+    seen = (visits[path] otherwise 0) + 1
+    visits[path] = seen
+    return seen
+
+to respond to request: Request with visits: Shared of Map of Text to Int returns Response
+    seen = changed visits with request.path by add_visit
+    return web_page of "You are visitor number {seen} of this page."
+
+none: Map of Text to Int = []
+serve_sharing (shared_of none) at "localhost:8080" by respond otherwise fail
+```
+
+| Function | Does |
+|---|---|
+| `shared_of value` | makes a `Shared` value, which starts with a copy of this one |
+| `change visits with path by add_visit` | changes it with a function, which gets it as `changing`, and one more value |
+| `changed visits with path by add_visit` | the same, and gives what the function returns |
+| `now_in visits` | a copy of how it is now |
+
+- A copy of a `Shared` value is still the same one. So it can be in a thing that every answer gets, and it is freed with the last copy.
+- **Only one function at a time changes something shared,** and the others wait. So what it does can't get mixed up, and it should be quick: no waiting for the network in it.
+- If the function stops with an error, nothing has changed. What was changed before an answer stops stays.
+- For that, a change in an answer works on a copy, like `serve_with`. Something large belongs into a database.
+- A function that changes something shared can change another shared value, but not the same one again. That stops with an error.
+- It is gone when the program ends. What has to stay belongs into a database or a file.

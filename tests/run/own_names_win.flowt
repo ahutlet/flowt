@@ -1,0 +1,33 @@
+# A name of the program's own, or of a file or library that it uses, is meant and not the one
+# from Flowt's library. So a new version of Flowt with more functions breaks no program.
+use fences
+use lists
+use text
+use time
+use "parts/own_words.flowt"
+
+to lines of page
+    return 1
+
+thing Time
+    hour: Int
+
+choice Response
+    Yes
+    Upload
+        size: Int
+
+# This one is Flowt's, and still gives its own kind of time.
+to year_now returns Bool
+    return (date of now) is not ""
+
+now_here = 3
+if now_here < 5, print "early"
+print lines of "a\nb"
+print Time(hour: 4)
+print length of "abc"
+print Upload(size: 3)
+print year_now
+# From the other file and from the library beside this program.
+print words of "one two three"
+print reversed of "abc"

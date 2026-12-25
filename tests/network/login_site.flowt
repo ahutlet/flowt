@@ -9,6 +9,8 @@ thing Site
 
 to respond to request: Request with site: Site returns Response
     if request.path is "/login" and request.method is "POST"
+        if not (may_sign_in "Alex" from request with site.key)
+            return plain_page of "That was often. Try again in 15 minutes." with 429
         fields = form of request
         if not (password_fits (fields["password"] otherwise "") to site.password)
             return plain_page of "That isn't right." with 403

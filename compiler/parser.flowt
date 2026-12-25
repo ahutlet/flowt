@@ -562,9 +562,20 @@ to name_stored name: Named with written: WrittenType or nothing in changing read
 
 # The error for a call to a function that doesn't exist.
 to unknown_function name: Text at span: Span in reader: Reader returns Report
-    if name is in reader.stored and (part_with name in reader.sources) is nothing
+    if name is in reader.stored and not (is_from_library name at span in reader)
         return Report(code: "E0218", span: span, message: "{name} is a value, and nothing here says how to call it.", fix: "if it has a function, write its type where it gets its value: \"{name}: (function of Int returns Int)\".")
     return unknown_name name at span in reader.headers with reader.sources
+
+# Whether the library has a function with this name that is called the way this one is.
+to is_from_library name: Text at span: Span in reader: Reader returns Bool
+    part = part_with name in reader.sources
+    if part is nothing, return false
+    next = word_after span in reader.sources
+    for known in reader.sources.parts
+        if known.name is not part, continue
+        first = word_after_name name in known.page
+        if is_connector first, return next is first
+    return not (is_connector next)
 
 # "from random import choice"
 to explain_import from start: Span in changing reader: Reader

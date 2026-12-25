@@ -1,0 +1,26 @@
+# A site that ends when it is told to, for tests/harness/network.rs.
+use input
+use network
+use time
+
+to respond to request: Request returns Response
+    if request.path is "/visitor", return plain_page of request.visitor with 200
+    if request.path is "/late", return plain_page of "late" with 200
+    if request.path is "/takes_a_second"
+        pause_seconds 1.0
+        return plain_page of "ready" with 200
+    if request.path is "/forever", pause_seconds 60.0
+    return plain_page of "hello" with 200
+
+to respond_and_count to request: Request with changing count: Int returns Response
+    count = count + 1
+    return respond to request
+
+words = arguments
+if count of words > 1 and words[1] is "one"
+    visits = 0
+    serve_with changing visits at words[0] by respond_and_count otherwise fail
+    print "{visits} visits."
+else
+    serve at words[0] by respond otherwise fail
+print "The farm is closed."

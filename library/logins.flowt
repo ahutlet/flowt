@@ -3,13 +3,17 @@
 use argon2
 use codes
 use files
+use lists
 use network
+use shared
 use text
 use time
 
 # What makes the cookies of a site its own. Whoever has it can sign in as anybody.
 public thing SiteKey
     secret: Text
+    # When somebody tried to sign in lately, by where they are and by the name they gave.
+    tries: Shared of Map of Text to List of Int
 
 # Passwords
 
@@ -50,13 +54,19 @@ public to site_key at path: Text returns SiteKey or fails
     closed = close_file file
     if error is 0, error = closed
     if error is not 0, fail "{path} couldn't be written: {words_for error}."
-    return SiteKey(secret: give secret)
+    return new_key of secret
 
 # The key from somewhere else, such as a setting.
 public to site_key_from word: Text returns SiteKey or fails
     if length of word < 32
         fail "A key for a site needs at least 32 letters that nobody can guess."
-    return SiteKey(secret: copy of word)
+    return new_key of word
+
+# Whether this visitor may try a password for this name now. Ask before password_fits: each
+# time counts as a try. After 10 tries for one name, or 100 for all names, they have to wait
+# until the first ones are 15 minutes old. Those that ended with sign_in don't count.
+public to may_sign_in name: Text from request: Request with key: SiteKey returns Bool
+    return changed key.tries with (new_attempt name from request.visitor) by count_attempt
 
 # Remembers who somebody is, for 30 days. The browser gets a cookie that says so, and only
 # this key can make one.
@@ -65,12 +75,50 @@ public to sign_in name: Text in changing response: Response with key: SiteKey
     who = hex of (text_bytes of name)
     value = "{who}.{until}.{proof of who with until by key}"
     add Cookie(name: copy of cookie_name, value: give value, days: days_signed_in) to changing response.cookies
+    change key.tries with (short_name name) by forget_tries
 
 public to sign_out changing response: Response
     add Cookie(name: copy of cookie_name, value: "", days: 0) to changing response.cookies
 
 # Who sent this request, or nothing if nobody is signed in.
 public to signed_in_name of request: Request with key: SiteKey returns Text or nothing
+    login = login_in request with key
+    if login is nothing, return nothing
+    return copy of login.name
+
+# Since when. A site can store for each person from when on their logins count, such as
+# since they changed their password, and take an older one for nobody. That signs them out
+# everywhere.
+public to signed_in_since of request: Request with key: SiteKey returns Time or nothing
+    login = login_in request with key
+    if login is nothing, return nothing
+    return time_at login.since
+
+# Parts
+
+constant cookie_name = "signed_in"
+constant days_signed_in = 30
+constant longest_password = 4096
+
+# How many tries somebody has, for one name and for all of them, and for how long they count.
+constant tries_for_name = 10
+constant tries_for_all = 100
+constant seconds_of_try = 900
+# More than this is somebody with many addresses, and no reason to run out of memory.
+constant most_tries = 5000
+
+# 19 MiB and two passes, which is what OWASP asks for at least.
+constant usual_work = Work(memory: 19456, passes: 2)
+
+to new_key of secret: Text returns SiteKey
+    tries: Map of Text to List of Int = []
+    return SiteKey(secret: copy of secret, tries: shared_of tries)
+
+thing Login
+    name: Text
+    since: Int
+
+to login_in request: Request with key: SiteKey returns Login or nothing
     kept = cookies of request
     value = copy of kept[cookie_name] otherwise return nothing
     pieces = parts of value by "."
@@ -80,16 +128,82 @@ public to signed_in_name of request: Request with key: SiteKey returns Text or n
     if not (is_same_secret pieces[2] with (proof of pieces[0] with until by key))
         return nothing
     bytes = from_hex pieces[0] otherwise return nothing
-    return text_from bytes otherwise nothing
+    name = text_from bytes otherwise return nothing
+    return Login(name: give name, since: until - days_signed_in * 86400)
 
-# Parts
+# Tries
 
-constant cookie_name = "signed_in"
-constant days_signed_in = 30
-constant longest_password = 4096
+# Somebody who wants to sign in: for all their tries, for those with this name, and when.
+thing Attempt
+    place: Text
+    name: Text
+    second: Int
 
-# 19 MiB and two passes, which is what OWASP asks for at least.
-constant usual_work = Work(memory: 19456, passes: 2)
+to new_attempt name: Text from visitor: Text returns Attempt
+    return Attempt(place: house_of visitor, name: short_name name, second: seconds_since_1970)
+
+# A name can be long, and is the same in capital letters.
+to short_name name: Text returns Text
+    return fingerprint of (text_bytes of (lowercase of (trimmed of name)))
+
+# One house has as many addresses of the new kind as it wants, but the first half of them is
+# the same.
+to house_of address: Text returns Text
+    if ":" is not in address, return copy of address
+    halves = parts of address by "::"
+    groups = parts of halves[0] by ":"
+    while count of groups < 4
+        add "0" to changing groups
+    return joined from (items of groups from 0 to 3) with ":"
+
+to count_attempt changing tries: Map of Text to List of Int with attempt: Attempt returns Bool
+    if count of tries > most_tries
+        forget_old changing tries from attempt.second
+    both = "{attempt.place} {attempt.name}"
+    for_name = late_ones (tries[both] otherwise []) from attempt.second
+    for_all = late_ones (tries[attempt.place] otherwise []) from attempt.second
+    if count of for_name >= tries_for_name or count of for_all >= tries_for_all
+        return false
+    add attempt.second to changing for_name
+    add attempt.second to changing for_all
+    tries[both] = give for_name
+    tries[attempt.place] = give for_all
+    return true
+
+# Those that still count.
+to late_ones seconds: List of Int from now: Int returns List of Int
+    late: List of Int = []
+    for second in seconds
+        if second > now - seconds_of_try and second <= now
+            add second to changing late
+    return late
+
+to forget_old changing tries: Map of Text to List of Int from now: Int
+    late: Map of Text to List of Int = []
+    for place, seconds in tries
+        some = late_ones seconds from now
+        if count of some > 0, late[place] = give some
+    # If nearly all of them are new, the first half goes anyway.
+    too_many = count of late - most_tries // 2
+    tries = []
+    for place, seconds in late
+        too_many = too_many - 1
+        if too_many < 0, tries[place] = copy of seconds
+
+# After it was the right password.
+to forget_tries changing tries: Map of Text to List of Int with name: Text
+    done: List of Text = []
+    for place, seconds in tries
+        if ends place with " {name}", add copy of place to changing done
+    for both in done
+        gone = count of (tries[both] otherwise [])
+        tries[both] = nothing
+        place = copy of (parts of both by " ")[0]
+        all = copy of tries[place] otherwise continue
+        while count of all > 0 and gone > 0
+            ignored = remove at (count of all - 1) from changing all
+            gone = gone - 1
+        tries[place] = give all
 
 to proof of who: Text with until: Int by key: SiteKey returns Text
     return signature of (text_bytes of "signed in {who} {until}") with key.secret

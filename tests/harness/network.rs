@@ -3,6 +3,7 @@
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::thread::JoinHandle;
@@ -31,6 +32,10 @@ fn free_port() -> u16 {
     listener.local_addr().unwrap().port()
 }
 
+unsafe extern "C" {
+    fn signal(signal: i32, action: usize) -> usize;
+}
+
 /// A server that runs until the end of its test.
 struct Site {
     child: Child,
@@ -54,10 +59,30 @@ impl Site {
     }
 
     fn start_at(program: &Path, port: u16) -> Site {
-        let mut child = Command::new(program)
+        Site::start_all(program, port, &[])
+    }
+
+    /// With more words after its address.
+    fn start_with(program: &Path, words: &[&str]) -> Site {
+        Site::start_all(program, free_port(), words)
+    }
+
+    fn start_all(program: &Path, port: u16, words: &[&str]) -> Site {
+        let mut command = Command::new(program);
+        command
             .arg(format!("127.0.0.1:{port}"))
+            .args(words)
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
+            .stderr(Stdio::piped());
+        // A shell that starts the tests in the background has them ignore Ctrl+C, and so would
+        // the program.
+        let hears_everything = || {
+            // SAFETY: this only says that the usual thing happens after SIGINT, which is 2.
+            unsafe { signal(2, 0) };
+            Ok(())
+        };
+        // SAFETY: what is above can be done between starting a program and running it.
+        let mut child = unsafe { command.pre_exec(hears_everything) }
             .spawn()
             .unwrap();
         let start = Instant::now();
@@ -514,20 +539,34 @@ fn answers_can_share_tables_with_checked_threads() {
 }
 
 /// The one in the spec always has the same address, so its text gets another.
-#[test]
-fn the_example_in_the_spec_works() {
-    let source = std::fs::read_to_string(root().join("tests/network/hello_site.flowt")).unwrap();
+/// A site as the spec has it, but at another port.
+fn from_spec(test: &str, program: &str) -> Site {
+    let source = std::fs::read_to_string(root().join("tests/network").join(program)).unwrap();
     let port = free_port();
     let source = source.replace("localhost:8080", &format!("localhost:{port}"));
-    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("network-hello");
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("network-{test}"));
     std::fs::create_dir_all(&folder).unwrap();
-    let path = folder.join("hello.flowt");
+    let path = folder.join(program);
     std::fs::write(&path, source).unwrap();
-    let site = Site::start_at(&build("hello", path.to_str().unwrap(), None), port);
+    Site::start_at(&build(test, path.to_str().unwrap(), None), port)
+}
+
+#[test]
+fn the_example_in_the_spec_works() {
+    let site = from_spec("hello", "hello_site.flowt");
     assert_eq!(body(&site.get("/")), "<h1>Hello</h1>");
     let missing = site.get("/other");
     assert!(missing.starts_with("HTTP/1.1 404 "), "{missing}");
     assert_eq!(body(&missing), "There is no such page.");
+}
+
+#[test]
+fn the_counter_in_the_spec_works() {
+    let site = from_spec("counter", "shared_counter.flowt");
+    for (path, number) in [("/", 1), ("/", 2), ("/hens", 1), ("/", 3)] {
+        let page = format!("You are visitor number {number} of this page.");
+        assert_eq!(body(&site.get(path)), page);
+    }
 }
 
 #[test]
@@ -1035,8 +1074,14 @@ fn a_program_can_talk_to_another_with_checked_memory() {
 
 /// Everything after the head of an answer, which may not be text.
 fn bytes_at(site: &Site, path: &str) -> (String, Vec<u8>) {
+    bytes_with(site, "GET", path, "")
+}
+
+/// The headers are whole lines.
+fn bytes_with(site: &Site, method: &str, path: &str, headers: &str) -> (String, Vec<u8>) {
     let mut stream = site.connect();
-    let request = format!("GET {path} HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n");
+    let request =
+        format!("{method} {path} HTTP/1.1\r\nHost: a\r\n{headers}Connection: close\r\n\r\n");
     stream.write_all(request.as_bytes()).unwrap();
     let mut answer = Vec::new();
     stream.read_to_end(&mut answer).unwrap();
@@ -1079,6 +1124,92 @@ fn show_pictures(test: &str, sanitizer: Option<&str>) {
         "{head}"
     );
     assert_eq!(body, b"\x89PNG\x00\xff\n");
+    // Browsers ask for a film in parts, and iPhones play it only like that.
+    let film: Vec<u8> = (0..300_000_u32).map(|n| (n * n % 251) as u8).collect();
+    std::fs::write(pages.join("film.mp4"), &film).unwrap();
+    std::fs::write(pages.join("empty.txt"), "").unwrap();
+    // A file that just changed can do so again within the same second.
+    let (head, body) = bytes_at(&site, "/film.mp4");
+    assert!(!head.contains("ETag"), "{head}");
+    assert_eq!(body, film);
+    let old = std::time::SystemTime::now() - Duration::from_secs(60);
+    let file = std::fs::File::options()
+        .write(true)
+        .open(pages.join("film.mp4"));
+    file.unwrap().set_modified(old).unwrap();
+    let (head, body) = bytes_at(&site, "/film.mp4");
+    assert_eq!(body, film);
+    assert!(head.contains("\r\nAccept-Ranges: bytes\r\n"), "{head}");
+    let mark = head.lines().find_map(|line| line.strip_prefix("ETag: "));
+    let mark = mark.expect("the file has a mark").to_string();
+    for (asked, status, range, part) in [
+        ("0-99", 206, "0-99/300000", &film[..100]),
+        ("0-0", 206, "0-0/300000", &film[..1]),
+        ("299990-", 206, "299990-299999/300000", &film[299_990..]),
+        ("-10", 206, "299990-299999/300000", &film[299_990..]),
+        (
+            "100000-400000",
+            206,
+            "100000-299999/300000",
+            &film[100_000..],
+        ),
+        ("-400000", 206, "0-299999/300000", &film[..]),
+        ("300000-", 416, "*/300000", &[]),
+        ("-0", 416, "*/300000", &[]),
+        // What makes no sense, and several parts at once, get all of it.
+        ("5-2", 200, "", &film[..]),
+        ("0-1,5-6", 200, "", &film[..]),
+        ("hen", 200, "", &film[..]),
+        ("99999999999999999999-", 200, "", &film[..]),
+    ] {
+        let extra = format!("Range: bytes={asked}\r\n");
+        let (head, body) = bytes_with(&site, "GET", "/film.mp4", &extra);
+        assert!(
+            head.starts_with(&format!("HTTP/1.1 {status} ")),
+            "{asked}: {head}"
+        );
+        let said = head
+            .lines()
+            .find_map(|line| line.strip_prefix("Content-Range: bytes "));
+        assert_eq!(said.unwrap_or(""), range, "{asked}");
+        assert!(body == part, "{asked}: {} bytes", body.len());
+    }
+    for (method, extra, status, length) in [
+        ("GET", format!("If-None-Match: {mark}"), 304, 0),
+        ("HEAD", format!("If-None-Match: W/\"1\", {mark}"), 304, 0),
+        ("GET", "If-None-Match: \"1-2\"".to_string(), 200, film.len()),
+        (
+            "GET",
+            format!("If-Range: {mark}\r\nRange: bytes=1-3"),
+            206,
+            3,
+        ),
+        // The parts of two files would make no film.
+        (
+            "GET",
+            "If-Range: \"1-2\"\r\nRange: bytes=1-3".to_string(),
+            200,
+            film.len(),
+        ),
+        ("HEAD", "Accept: */*".to_string(), 200, 0),
+    ] {
+        let (head, body) = bytes_with(&site, method, "/film.mp4", &format!("{extra}\r\n"));
+        assert!(
+            head.starts_with(&format!("HTTP/1.1 {status} ")),
+            "{extra}: {head}"
+        );
+        assert_eq!(body.len(), length, "{method} {extra}");
+    }
+    let (head, body) = bytes_with(&site, "GET", "/empty.txt", "Range: bytes=0-5\r\n");
+    assert!(head.starts_with("HTTP/1.1 200 "), "{head}");
+    assert!(body.is_empty());
+    // The page of a folder.
+    std::fs::create_dir_all(pages.join("a barn")).unwrap();
+    std::fs::write(pages.join("a barn/index.html"), "<p>barn</p>").unwrap();
+    assert_eq!(bytes_at(&site, "/a%20barn/").1, b"<p>barn</p>");
+    let (head, _) = bytes_at(&site, "/a%20barn");
+    assert!(head.starts_with("HTTP/1.1 303 "), "{head}");
+    assert!(head.contains("\r\nLocation: ./a%20barn/\r\n"), "{head}");
     let (head, body) = bytes_at(&site, "/deep/style.css");
     assert!(
         head.contains("Content-Type: text/css; charset=utf-8\r\n"),
@@ -1359,6 +1490,17 @@ fn the_login_in_the_spec_works() {
     std::fs::write(&path, source).unwrap();
     let site = Site::start_at(&build("login", path.to_str().unwrap(), None), port);
     assert!(site.get("/").contains("<form method='post'"));
+    // After ten tries even the right one has to wait, but not for somebody else.
+    for path in ["203.0.113.7", "2001:db8::7", "2001:db8:0:0:9::1"] {
+        let from = format!("X-Forwarded-For: {path}\r\n");
+        let tries = if path.ends_with("::1") { 0 } else { 10 };
+        for _ in 0..tries {
+            let wrong = post(&site, "/login", &from, b"password=corn");
+            assert!(wrong.starts_with("HTTP/1.1 403 "), "{path}: {wrong}");
+        }
+        let late = post(&site, "/login", &from, b"password=corn+and+oats");
+        assert!(late.starts_with("HTTP/1.1 429 "), "{path}: {late}");
+    }
     let wrong = post(&site, "/login", "", b"password=corn");
     assert!(wrong.starts_with("HTTP/1.1 403 "), "{wrong}");
     let right = post(&site, "/login", "", b"password=corn+and+oats");
@@ -1368,4 +1510,241 @@ fn the_login_in_the_spec_works() {
     let request = format!("GET / HTTP/1.1\r\nCookie: {cookie}\r\nConnection: close\r\n\r\n");
     let page = site.send(request.as_bytes());
     assert_eq!(body(&page), "<h1>Hello Alex</h1>");
+}
+
+/// Tells a program to end, as Docker and the system do.
+fn tell_to_end(site: &Site, signal: &str) {
+    let done = Command::new("kill")
+        .args([signal, &site.child.id().to_string()])
+        .status();
+    assert!(done.unwrap().success());
+}
+
+fn end_well(test: &str, sanitizer: Option<&str>) {
+    let program = build(test, "tests/network/ending_site.flowt", sanitizer);
+    for (way, signal) in [("many", "-TERM"), ("many", "-INT"), ("one", "-TERM")] {
+        let mut site = Site::start_with(&program, &[way]);
+        assert_eq!(body(&site.get("/")), "hello");
+        // Somebody who only sits there, one who has started to ask, and one who waits.
+        let idle = site.connect();
+        let mut slow = site.connect();
+        slow.write_all(b"GET /late HTTP/1.1\r\nHost: a\r\n")
+            .unwrap();
+        let mut waits = site.connect();
+        waits
+            .write_all(b"GET /takes_a_second HTTP/1.1\r\nHost: a\r\n\r\n")
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(400));
+        tell_to_end(&site, signal);
+        let start = Instant::now();
+        std::thread::sleep(Duration::from_millis(200));
+        slow.write_all(b"\r\n").unwrap();
+        let mut answer = String::new();
+        waits.read_to_string(&mut answer).unwrap();
+        assert!(
+            answer.ends_with("\r\nConnection: close\r\n\r\nready"),
+            "{answer}"
+        );
+        let mut answer = String::new();
+        slow.read_to_string(&mut answer).unwrap();
+        assert!(answer.ends_with("\r\n\r\nlate"), "{answer}");
+        assert_eq!((&idle).read(&mut [0; 8]).unwrap(), 0);
+        let status = site.child.wait().unwrap();
+        assert!(
+            start.elapsed() < Duration::from_secs(7),
+            "{way}: it takes too long"
+        );
+        assert!(TcpStream::connect(("127.0.0.1", site.port)).is_err());
+        assert_eq!(status.code(), Some(0), "{way} {signal}");
+        let [output, errors] = (site.written.each_mut()).map(|part| part.take().unwrap());
+        let output = output.join().unwrap();
+        assert!(output.ends_with("The farm is closed.\n"), "{output}");
+        assert_eq!(errors.join().unwrap(), "");
+    }
+}
+
+#[test]
+fn a_site_that_should_end_answers_first() {
+    end_well("ending", None);
+}
+
+#[test]
+fn a_site_that_ends_with_checked_memory() {
+    end_well("ending-memory", Some("1"));
+}
+
+#[test]
+fn a_site_that_ends_with_checked_threads() {
+    end_well("ending-threads", Some("threads"));
+}
+
+/// An answer without an end can't hold up a program that should end, and a second signal
+/// ends it right away.
+#[test]
+fn a_site_that_should_end_waits_only_so_long() {
+    let program = build("ending-late", "tests/network/ending_site.flowt", None);
+    for signals in [1, 2] {
+        let mut site = Site::start_with(&program, &["many"]);
+        let mut waits = site.connect();
+        waits
+            .write_all(b"GET /forever HTTP/1.1\r\nHost: a\r\n\r\n")
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+        let start = Instant::now();
+        for _ in 0..signals {
+            tell_to_end(&site, "-TERM");
+            std::thread::sleep(Duration::from_millis(300));
+        }
+        let status = site.child.wait().unwrap();
+        let took = start.elapsed().as_secs();
+        let errors = site.written[1].take().unwrap().join().unwrap();
+        if signals == 1 {
+            assert_eq!(status.code(), Some(143));
+            assert!((7..10).contains(&took), "{took}");
+            assert_eq!(
+                errors,
+                "The program was told to end, and some answers took longer than 8 seconds. \
+                 Those visitors got none.\n"
+            );
+        } else {
+            assert_eq!(status.code(), None, "the second one is the end");
+            assert!(took < 2, "{took}");
+        }
+    }
+}
+
+/// Nobody can keep the others out by taking all the places.
+fn sit_there(test: &str, sanitizer: Option<&str>) {
+    let site = Site::start(&build(test, "tests/network/ending_site.flowt", sanitizer));
+    let mut busy = site.connect();
+    busy.write_all(b"GET /takes_a_second HTTP/1.1\r\nHost: a\r\n\r\n")
+        .unwrap();
+    let mut sitting = Vec::new();
+    for at in 0..700 {
+        let mut stream = site.connect();
+        if at % 2 == 0 {
+            // It has started, and never goes on.
+            let _ = stream.write_all(b"GET / HT");
+        }
+        sitting.push(stream);
+    }
+    for _ in 0..20 {
+        assert_eq!(body(&site.get("/")), "hello");
+    }
+    // Whoever is being answered keeps the place.
+    let answer = read_answer(&mut BufReader::new(busy)).1;
+    assert_eq!(answer, "ready");
+    // The ones who came first had to go.
+    assert!(sitting[0].read(&mut [0; 8]).unwrap_or(0) == 0);
+    drop(sitting);
+    let (_, errors) = site.stop();
+    assert_eq!(errors, "");
+}
+
+#[test]
+fn many_who_only_sit_there_keep_nobody_out() {
+    sit_there("sitting", None);
+}
+
+#[test]
+fn many_who_only_sit_there_with_checked_memory() {
+    sit_there("sitting-memory", Some("1"));
+}
+
+#[test]
+fn many_who_only_sit_there_with_checked_threads() {
+    sit_there("sitting-threads", Some("threads"));
+}
+
+#[test]
+fn a_request_says_who_asks() {
+    let site = Site::start(&build("visitor", "tests/network/ending_site.flowt", None));
+    let asked = |headers: &str| {
+        let (_, body) = bytes_with(&site, "GET", "/visitor", headers);
+        String::from_utf8(body).unwrap()
+    };
+    assert_eq!(asked(""), "127.0.0.1");
+    // A program in front of the site says it, and what comes before that can be made up.
+    assert_eq!(asked("X-Forwarded-For: 203.0.113.7\r\n"), "203.0.113.7");
+    assert_eq!(
+        asked("X-Forwarded-For: 1.1.1.1, 2001:db8::7\r\n"),
+        "2001:db8::7"
+    );
+    assert_eq!(
+        asked("X-Forwarded-For: 1.1.1.1\r\nX-Forwarded-For: 203.0.113.7\r\n"),
+        "203.0.113.7"
+    );
+    assert_eq!(asked("X-Forwarded-For: <b>hen</b>\r\n"), "127.0.0.1");
+    assert_eq!(asked("X-Forwarded-For: \r\n"), "127.0.0.1");
+}
+
+/// Answers that change the same thing, and some of them stop while they do or after it.
+fn change_together(test: &str, sanitizer: Option<&str>) {
+    let site = Site::start(&build(test, "tests/network/changing_site.flowt", sanitizer));
+    let see = || body(&site.get("/see")).to_string();
+    assert_eq!(body(&site.get("/add-hen")), "hen 1");
+    let one = "Room(notes: [\"first\", \"note hen\"], count: [\"hen\": 1]) 0";
+    assert_eq!(see(), one);
+    // Nothing is left of a change that stops in the middle, or that wants to begin again.
+    for path in ["/inside-cow", "/inside-hen", "/again"] {
+        assert_eq!(body(&site.get(path)), WENT_WRONG, "{path}");
+        assert_eq!(see(), one, "{path}");
+    }
+    // What was changed before an answer stops stays, and its memory too.
+    for n in 1..=20 {
+        assert_eq!(body(&site.get("/after-cow")), WENT_WRONG);
+        assert_eq!(body(&site.get("/bothinside")), WENT_WRONG);
+        let page = see();
+        assert!(page.contains(&format!("\"cow\": {n}]) {n}")), "{page}");
+        assert_eq!(page.matches("note cow").count(), n);
+        assert!(!page.contains("note both"), "{page}");
+    }
+    assert_eq!(body(&site.get("/both")), "done");
+    assert!(see().ends_with("\"both\": 1]) 21"), "{}", see());
+    std::thread::scope(|scope| {
+        for at in 0..12 {
+            let site = &site;
+            scope.spawn(move || {
+                for _ in 0..25 {
+                    let path = ["/add-pig", "/inside-pig", "/add-pig", "/bothinside"][at % 4];
+                    site.get(path);
+                }
+            });
+        }
+    });
+    let page = see();
+    assert!(page.ends_with("\"pig\": 150]) 96"), "{page}");
+    assert_eq!(page.matches("note pig").count(), 150);
+    if sanitizer.is_none()
+        && let Some(start) = memory_of(&site.child)
+    {
+        for _ in 0..1000 {
+            site.get("/inside-hen");
+            site.get("/see");
+        }
+        let end = memory_of(&site.child).unwrap();
+        assert!(end < start + (20 << 10), "from {start} to {end} kB");
+    }
+    // With a normal end the checker also looks for memory that nobody freed.
+    tell_to_end(&site, "-TERM");
+    let mut site = site;
+    assert_eq!(site.child.wait().unwrap().code(), Some(0));
+    let [_, errors] = (site.written.each_mut()).map(|part| part.take().unwrap());
+    let errors = errors.join().unwrap();
+    assert!(!errors.contains("Sanitizer"), "{errors}");
+}
+
+#[test]
+fn answers_can_change_something_together() {
+    change_together("changing", None);
+}
+
+#[test]
+fn answers_change_together_with_checked_memory() {
+    change_together("changing-memory", Some("1"));
+}
+
+#[test]
+fn answers_change_together_with_checked_threads() {
+    change_together("changing-threads", Some("threads"));
 }

@@ -1,0 +1,7 @@
+# Two names that Flowt's library has too, for own_names_win.flowt.
+
+public to words of line: Text returns Text
+    return "own words of {line}"
+
+public to reversed of word: Text returns Text
+    return "own reversed of {word}"

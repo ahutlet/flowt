@@ -1,0 +1,15 @@
+# Section 34.
+use network
+use shared
+
+to add_visit changing visits: Map of Text to Int with path: Text returns Int
+    seen = (visits[path] otherwise 0) + 1
+    visits[path] = seen
+    return seen
+
+to respond to request: Request with visits: Shared of Map of Text to Int returns Response
+    seen = changed visits with request.path by add_visit
+    return web_page of "You are visitor number {seen} of this page."
+
+none: Map of Text to Int = []
+serve_sharing (shared_of none) at "localhost:8080" by respond otherwise fail

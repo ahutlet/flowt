@@ -41,6 +41,26 @@ serve_with changing farm at "localhost:8080" by respond otherwise fail
 `serve_with` gives the answers one after the other, so nothing gets mixed up. For large
 tables that never change, `serve_sharing` is faster.
 
+If one slow answer shouldn't hold up the others, put what changes into a shared value. Then
+only the change itself is done one after the other:
+
+```flowt
+use network
+use shared
+
+to add_visit changing visits: Int with more: Int returns Int
+    visits = visits + more
+    return visits
+
+to respond to request: Request with visits: Shared of Int returns Response
+    seen = changed visits with 1 by add_visit
+    return web_page of "You are visitor number {seen}."
+
+serve_sharing (shared_of 0) at "localhost:8080" by respond otherwise fail
+```
+
+It is gone when the program ends. What has to stay belongs in a [database](/learn/database).
+
 This small page has a fault: a name with `<` in it becomes part of the page. Everything
 that people type has to go through `escaped of` first. The
 [farm site](https://github.com/ahutlet/flowt/blob/main/examples/web/farm_site.flowt) in
@@ -55,10 +75,16 @@ line, and the site goes on. With `serve_with`, the data is then as it was before
 reach it. Flowt serves `http://`, so a public site needs a program such as Caddy in front
 of it that does `https://`.
 
+## When it should end
+
+After Ctrl+C or `docker stop`, nobody new gets in, and those who are waiting still get their
+answer. Then the program goes on with the line after `serve`, which is the place for a last
+word or for saving something.
+
 ## Pictures and other files
 
 `file_page` sends a file from a folder. The path comes from the visitor, so it never
-leaves that folder:
+leaves that folder. Films work too, because browsers get the part that they ask for:
 
 ```flowt
 use files

@@ -6,13 +6,16 @@
  * takes it. So a slow visitor never holds up the others, and the program never
  * shares anything with these threads but the queue. */
 
+#include <arpa/inet.h>
 #include <dlfcn.h>
 #include <netdb.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <poll.h>
 #include <pthread.h>
+#include <signal.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/time.h>
 
 enum {
@@ -22,6 +25,9 @@ enum {
     MOST_CONNECTIONS = 512,
     MOST_ADDRESSES = 8,
     SECONDS_TO_WAIT = 30,
+    /* For the answers that are on their way when the program should end. Docker waits for
+     * ten seconds before it ends one the hard way. */
+    SECONDS_TO_END = 8,
     /* Bytes of a body in each second. */
     SLOWEST_BODY = 16 << 10,
     CONNECTION_STACK = 256 << 10,
@@ -36,6 +42,18 @@ typedef struct {
 /* A visitor. Its thread waits for `answered` after each request. */
 typedef struct Connection {
     int socket;
+    /* Their address, and the part of it that all computers in one house share. */
+    char visitor[INET6_ADDRSTRLEN];
+    uint64_t house;
+    /* Since when this waits for a request, in microseconds, or 0 while there is one to
+     * answer. Only the lock of the server can make it 0. */
+    int64_t waits_since;
+    /* Whether some of the next request is here. */
+    bool has_started;
+    /* Whether it had to make room for somebody else. */
+    bool leaves;
+    struct Connection *older;
+    struct Connection *newer;
     Bytes input;
     /* The request: how much of the input its two parts take. */
     size_t head;
@@ -46,6 +64,10 @@ typedef struct Connection {
      * line. */
     Bytes output;
     size_t answer_head;
+    /* A file that comes after that, or -1, and which part of it. */
+    int file;
+    int64_t file_start;
+    int64_t file_length;
     bool answered;
     pthread_cond_t wake;
     struct Connection *next;
@@ -58,7 +80,13 @@ typedef struct {
     pthread_cond_t has_request;
     Connection *first;
     Connection *last;
+    /* All visitors, the newest one first. Those who leave don't count any more. */
+    Connection *newest;
     int connections;
+    /* Whether the program was told to end. */
+    bool ends;
+    pthread_cond_t has_left;
+    pthread_t welcomes;
 } Server;
 
 /* These don't stop the program when there is no memory. One visitor who asks
@@ -206,6 +234,7 @@ static bool read_request(Connection *connection) {
         if (!receive(socket, input)) {
             return false;
         }
+        __atomic_store_n(&connection->has_started, true, __ATOMIC_RELAXED);
         start = start == 0 ? now_in_seconds() : start;
     }
     List first = first_bytes(input, head);
@@ -250,6 +279,61 @@ typedef struct {
     Connection *connection;
 } Visit;
 
+/* Sends a part of a file, bit by bit. Fails if the file got shorter. */
+static bool send_file(int socket, int file, int64_t start, int64_t length) {
+    char piece[32 << 10];
+    while (length > 0) {
+        size_t most = length < (int64_t)sizeof piece ? (size_t)length : sizeof piece;
+        ssize_t got = pread(file, piece, most, (off_t)start);
+        if (got < 0 && errno == EINTR) {
+            continue;
+        }
+        if (got <= 0 || !send_all(socket, piece, (size_t)got)) {
+            return false;
+        }
+        start += got;
+        length -= got;
+    }
+    return true;
+}
+
+/* From now on this waits for the visitor. Either this sees that the program should end, or
+ * end_visits sees that this waits. */
+static bool goes_on(Server *server, Connection *connection) {
+    __atomic_store_n(&connection->has_started, connection->input.length > 0, __ATOMIC_SEQ_CST);
+    __atomic_store_n(&connection->waits_since, (int64_t)(now_in_seconds() * 1e6),
+                     __ATOMIC_SEQ_CST);
+    return !__atomic_load_n(&server->ends, __ATOMIC_SEQ_CST);
+}
+
+static void leave(Server *server, Connection *connection) {
+    /* From now on nobody else touches its socket. */
+    pthread_mutex_lock(&server->lock);
+    server->connections -= !connection->leaves;
+    connection->leaves = true;
+    pthread_mutex_unlock(&server->lock);
+    close(connection->socket);
+    pthread_mutex_lock(&server->lock);
+    if (connection->older != NULL) {
+        connection->older->newer = connection->newer;
+    }
+    if (connection->newer != NULL) {
+        connection->newer->older = connection->older;
+    } else {
+        server->newest = connection->older;
+    }
+    pthread_cond_broadcast(&server->has_left);
+    if (server->ends) {
+        pthread_cond_broadcast(&server->has_request);
+    }
+    /* After the last visitor, the server can go as soon as this lets go of it. */
+    pthread_mutex_unlock(&server->lock);
+    free(connection->input.letters);
+    free(connection->output.letters);
+    pthread_cond_destroy(&connection->wake);
+    free(connection);
+}
+
 static void *serve_connection(void *given) {
     Visit visit = *(Visit *)given;
     free(given);
@@ -258,9 +342,9 @@ static void *serve_connection(void *given) {
     Bytes *input = &connection->input;
     Bytes *output_bytes = &connection->output;
     bool stays = true;
-    while (stays && read_request(connection)) {
-        stays = connection->stays;
+    while (stays && goes_on(server, connection) && read_request(connection)) {
         pthread_mutex_lock(&server->lock);
+        __atomic_store_n(&connection->waits_since, 0, __ATOMIC_RELAXED);
         connection->answered = false;
         connection->next = NULL;
         if (server->last == NULL) {
@@ -273,6 +357,7 @@ static void *serve_connection(void *given) {
         while (!connection->answered) {
             pthread_cond_wait(&connection->wake, &server->lock);
         }
+        stays = connection->stays && !server->ends;
         pthread_mutex_unlock(&server->lock);
         const char *last = stays ? "\r\n" : "Connection: close\r\n\r\n";
         size_t head = connection->answer_head;
@@ -280,37 +365,100 @@ static void *serve_connection(void *given) {
                 send_all(connection->socket, last, strlen(last)) &&
                 send_all(connection->socket, output_bytes->letters + head,
                          output_bytes->length - head) &&
+                (connection->file < 0 || send_file(connection->socket, connection->file,
+                                                   connection->file_start,
+                                                   connection->file_length)) &&
                 stays;
+        if (connection->file >= 0) {
+            close(connection->file);
+            connection->file = -1;
+        }
         output_bytes->length = 0;
         /* The next request may have started already. */
         size_t end = connection->head + connection->body;
         memmove(input->letters, input->letters + end, input->length - end);
         input->length -= end;
     }
-    close(connection->socket);
-    free(input->letters);
-    free(output_bytes->letters);
-    pthread_cond_destroy(&connection->wake);
-    free(connection);
-    pthread_mutex_lock(&server->lock);
-    server->connections--;
-    pthread_mutex_unlock(&server->lock);
+    leave(server, connection);
     return NULL;
 }
 
-/* Gives a new visitor a thread, or sends them away if there are too many. */
-static void welcome(Server *server, int socket) {
+/* Who the visitor is. One of them can have as many addresses of the new kind as they want,
+ * but the first half of those is always the same. */
+static void remember_visitor(Connection *connection, const struct sockaddr_storage *from) {
+    const char *shown = NULL;
+    if (from->ss_family == AF_INET) {
+        const struct sockaddr_in *old = (const struct sockaddr_in *)from;
+        shown = inet_ntop(AF_INET, &old->sin_addr, connection->visitor, INET6_ADDRSTRLEN);
+        connection->house = old->sin_addr.s_addr;
+    } else if (from->ss_family == AF_INET6) {
+        const struct sockaddr_in6 *new = (const struct sockaddr_in6 *)from;
+        shown = inet_ntop(AF_INET6, &new->sin6_addr, connection->visitor, INET6_ADDRSTRLEN);
+        memcpy(&connection->house, &new->sin6_addr, sizeof connection->house);
+    }
+    if (shown == NULL) {
+        connection->visitor[0] = '\0';
+    }
+}
+
+/* Makes room when all places are taken: from the house that has the most of them, whoever
+ * waits longest without a request. So nobody can keep the others out by only sitting there.
+ * This needs the lock. */
+static bool make_room(Server *server) {
+    Connection *found = NULL;
+    int most = 0;
+    int64_t longest = 0;
+    for (Connection *at = server->newest; at != NULL; at = at->older) {
+        int64_t since = __atomic_load_n(&at->waits_since, __ATOMIC_RELAXED);
+        if (at->leaves || since == 0) {
+            continue;
+        }
+        int same = 0;
+        for (Connection *other = server->newest; other != NULL; other = other->older) {
+            same += !other->leaves && other->house == at->house;
+        }
+        if (same > most || (same == most && since < longest)) {
+            found = at;
+            most = same;
+            longest = since;
+        }
+    }
+    if (found == NULL) {
+        return false;
+    }
+    found->leaves = true;
+    server->connections--;
+    shutdown(found->socket, SHUT_RDWR);
+    return true;
+}
+
+/* Gives a new visitor a thread, or sends them away if all places are busy. */
+static void welcome(Server *server, int socket, const struct sockaddr_storage *from) {
     prepare(socket);
-    pthread_mutex_lock(&server->lock);
-    bool has_room = server->connections < MOST_CONNECTIONS;
-    server->connections += has_room;
-    pthread_mutex_unlock(&server->lock);
-    Connection *connection = has_room ? calloc(1, sizeof *connection) : NULL;
+    Connection *connection = calloc(1, sizeof *connection);
     Visit *visit = connection == NULL ? NULL : malloc(sizeof *visit);
+    bool has_room = false;
     if (visit != NULL) {
         connection->socket = socket;
+        connection->file = -1;
+        connection->waits_since = (int64_t)(now_in_seconds() * 1e6);
+        remember_visitor(connection, from);
         pthread_cond_init(&connection->wake, NULL);
         *visit = (Visit){server, connection};
+        pthread_mutex_lock(&server->lock);
+        has_room = server->connections < MOST_CONNECTIONS || make_room(server);
+        if (has_room) {
+            server->connections++;
+            connection->older = server->newest;
+            if (server->newest != NULL) {
+                server->newest->newer = connection;
+            }
+            server->newest = connection;
+        }
+        pthread_mutex_unlock(&server->lock);
+    }
+    const char *busy = "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+    if (has_room) {
         pthread_attr_t settings;
         pthread_attr_init(&settings);
         pthread_attr_setstacksize(&settings, CONNECTION_STACK);
@@ -321,37 +469,111 @@ static void welcome(Server *server, int socket) {
         if (error == 0) {
             return;
         }
+        free(visit);
+        send_all(socket, busy, strlen(busy));
+        leave(server, connection);
+        return;
+    }
+    if (visit != NULL) {
         pthread_cond_destroy(&connection->wake);
     }
     free(visit);
     free(connection);
-    if (has_room) {
-        pthread_mutex_lock(&server->lock);
-        server->connections--;
-        pthread_mutex_unlock(&server->lock);
-    }
-    const char *busy = "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
     send_all(socket, busy, strlen(busy));
     close(socket);
 }
 
+/* The system tells a program to end with a signal, such as after Ctrl+C or "docker stop".
+ * All servers of the program look at this pipe, and nobody ever reads from it. */
+static int end_pipe[2] = {-1, -1};
+static volatile sig_atomic_t end_signal;
+
+static void hear_the_end(int signal) {
+    int before = errno;
+    end_signal = signal;
+    ssize_t ignored = write(end_pipe[1], "", 1);
+    (void)ignored;
+    errno = before;
+}
+
+static void listen_for_the_end(void) {
+    if (pipe(end_pipe) != 0) {
+        end_pipe[0] = -1;
+        return;
+    }
+    for (int at = 0; at < 2; at++) {
+        fcntl(end_pipe[at], F_SETFD, FD_CLOEXEC);
+        fcntl(end_pipe[at], F_SETFL, O_NONBLOCK);
+    }
+    static const int signals[] = {SIGTERM, SIGINT};
+    for (int at = 0; at < 2; at++) {
+        struct sigaction before;
+        /* A second one ends the program right away. */
+        struct sigaction now = {.sa_flags = (int)SA_RESETHAND | SA_RESTART};
+        now.sa_handler = hear_the_end;
+        sigemptyset(&now.sa_mask);
+        if (sigaction(signals[at], NULL, &before) == 0 && !(before.sa_flags & SA_SIGINFO) &&
+            before.sa_handler == SIG_DFL) {
+            sigaction(signals[at], &now, NULL);
+        }
+    }
+}
+
+/* Nobody new comes in, those who only sit there leave, and the others get their answers. */
+static void end_visits(Server *server) {
+    for (int at = 0; at < server->count; at++) {
+        close(server->sockets[at]);
+    }
+    pthread_mutex_lock(&server->lock);
+    __atomic_store_n(&server->ends, true, __ATOMIC_SEQ_CST);
+    for (Connection *at = server->newest; at != NULL; at = at->older) {
+        if (!at->leaves && __atomic_load_n(&at->waits_since, __ATOMIC_SEQ_CST) != 0 &&
+            !__atomic_load_n(&at->has_started, __ATOMIC_SEQ_CST)) {
+            shutdown(at->socket, SHUT_RD);
+        }
+    }
+    pthread_cond_broadcast(&server->has_request);
+    struct timespec limit;
+    clock_gettime(CLOCK_REALTIME, &limit);
+    limit.tv_sec += SECONDS_TO_END;
+    int waited = 0;
+    while (server->newest != NULL && waited != ETIMEDOUT) {
+        waited = pthread_cond_timedwait(&server->has_left, &server->lock, &limit);
+    }
+    bool is_over = server->newest == NULL;
+    pthread_mutex_unlock(&server->lock);
+    if (!is_over) {
+        fflush(stdout);
+        fprintf(stderr, "The program was told to end, and some answers took longer than %d "
+                        "seconds. Those visitors got none.\n", SECONDS_TO_END);
+        _exit(128 + (int)end_signal);
+    }
+}
+
 static void *accept_visitors(void *given) {
     Server *server = given;
-    struct pollfd polled[MOST_ADDRESSES];
+    struct pollfd polled[MOST_ADDRESSES + 1];
     for (int at = 0; at < server->count; at++) {
         polled[at] = (struct pollfd){.fd = server->sockets[at], .events = POLLIN};
     }
+    polled[server->count] = (struct pollfd){.fd = end_pipe[0], .events = POLLIN};
     for (;;) {
-        if (poll(polled, (nfds_t)server->count, -1) < 0) {
+        if (poll(polled, (nfds_t)server->count + 1, -1) < 0) {
             continue;
+        }
+        if (polled[server->count].revents != 0) {
+            end_visits(server);
+            return NULL;
         }
         for (int at = 0; at < server->count; at++) {
             if (polled[at].revents == 0) {
                 continue;
             }
-            int socket = accept(server->sockets[at], NULL, NULL);
+            struct sockaddr_storage from = {0};
+            socklen_t size = sizeof from;
+            int socket = accept(server->sockets[at], (struct sockaddr *)&from, &size);
             if (socket >= 0) {
-                welcome(server, socket);
+                welcome(server, socket, &from);
             } else if (errno == EMFILE || errno == ENFILE || errno == ENOMEM) {
                 /* Some others have to leave first. */
                 struct timespec moment = {.tv_nsec = 50 * 1000 * 1000};
@@ -410,6 +632,9 @@ bool flowt_net_listen(int64_t *result, Text *reason, const Text *address) {
     *server = (Server){.count = 0};
     pthread_mutex_init(&server->lock, NULL);
     pthread_cond_init(&server->has_request, NULL);
+    pthread_cond_init(&server->has_left, NULL);
+    static pthread_once_t once = PTHREAD_ONCE_INIT;
+    pthread_once(&once, listen_for_the_end);
     int error = 0;
     for (struct addrinfo *at = found; at != NULL && server->count < MOST_ADDRESSES;
          at = at->ai_next) {
@@ -434,11 +659,9 @@ bool flowt_net_listen(int64_t *result, Text *reason, const Text *address) {
         server->sockets[server->count++] = new;
     }
     freeaddrinfo(found);
-    pthread_t thread;
     if (server->count > 0 && error != EADDRINUSE) {
-        error = pthread_create(&thread, NULL, accept_visitors, server);
+        error = pthread_create(&server->welcomes, NULL, accept_visitors, server);
         if (error == 0) {
-            pthread_detach(thread);
             *result = (int64_t)(intptr_t)server;
             return false;
         }
@@ -464,18 +687,27 @@ typedef struct {
     int64_t connection;
     Text head;
     List body;
+    Text visitor;
 } Incoming;
 
-/* Waits for the next request. */
+/* Waits for the next request. The connection is 0 if there won't be one any more, because the
+ * program was told to end. */
 void flowt_net_next(Incoming *result, int64_t server_number) {
     Server *server = (Server *)(intptr_t)server_number;
     /* Whoever looks at the output should see what happened so far. */
     fflush(stdout);
     pthread_mutex_lock(&server->lock);
-    while (server->first == NULL) {
+    while (server->first == NULL && !(server->ends && server->newest == NULL)) {
         pthread_cond_wait(&server->has_request, &server->lock);
     }
     Connection *connection = server->first;
+    if (connection == NULL) {
+        pthread_mutex_unlock(&server->lock);
+        *result = (Incoming){0};
+        flowt_text_start(&result->head);
+        flowt_text_start(&result->visitor);
+        return;
+    }
     server->first = connection->next;
     if (server->first == NULL) {
         server->last = NULL;
@@ -484,9 +716,20 @@ void flowt_net_next(Incoming *result, int64_t server_number) {
     copy_letters(&result->head, connection->input.letters, (int64_t)connection->head);
     list_of_bytes(&result->body, connection->input.letters + connection->head,
                   (int64_t)connection->body);
+    copy_letters(&result->visitor, connection->visitor, (int64_t)strlen(connection->visitor));
     Visit *visit = (Visit *)resize(NULL, sizeof *visit);
     *visit = (Visit){server, connection};
     result->connection = (int64_t)(intptr_t)visit;
+}
+
+/* After the last request. */
+void flowt_net_end(int64_t server_number) {
+    Server *server = (Server *)(intptr_t)server_number;
+    pthread_join(server->welcomes, NULL);
+    pthread_cond_destroy(&server->has_left);
+    pthread_cond_destroy(&server->has_request);
+    pthread_mutex_destroy(&server->lock);
+    release(server);
 }
 
 #ifdef FLOWT_GUARDED
@@ -528,6 +771,7 @@ static __attribute__((noinline)) bool guarded(void *result, Text *reason, Step *
         finish_answer();
         return false;
     }
+    leave_all_shared();
     way_out = NULL;
     clear(&taken, false);
     finish_answer();
@@ -562,6 +806,7 @@ static const char *status_words(int64_t status) {
     case 200: return "OK";
     case 201: return "Created";
     case 204: return "No Content";
+    case 206: return "Partial Content";
     case 301: return "Moved Permanently";
     case 302: return "Found";
     case 303: return "See Other";
@@ -572,6 +817,9 @@ static const char *status_words(int64_t status) {
     case 404: return "Not Found";
     case 405: return "Method Not Allowed";
     case 409: return "Conflict";
+    case 413: return "Content Too Large";
+    case 416: return "Range Not Satisfiable";
+    case 422: return "Unprocessable Content";
     case 429: return "Too Many Requests";
     case 500: return "Internal Server Error";
     case 503: return "Service Unavailable";
@@ -594,9 +842,10 @@ static void take_headers(Bytes *into, const Text *headers) {
     flowt_text_free(&lines);
 }
 
-/* Hands the answer to the thread of the connection. */
+/* Hands the answer to the thread of the connection. Instead of a body it can have a part of a
+ * file, which that thread closes. */
 static void reply(int64_t visit_number, int64_t status, const Text *headers, const char *body,
-                  int64_t length) {
+                  int64_t length, int file, int64_t start) {
     Visit *visit = (Visit *)(intptr_t)visit_number;
     Server *server = visit->server;
     Connection *connection = visit->connection;
@@ -615,7 +864,11 @@ static void reply(int64_t visit_number, int64_t status, const Text *headers, con
     }
     connection->answer_head = answer->length;
     bool only_head = connection->head >= 5 && memcmp(connection->input.letters, "HEAD ", 5) == 0;
-    if (has_body && !only_head && length > 0) {
+    if (file >= 0) {
+        connection->file = file;
+        connection->file_start = start;
+        connection->file_length = has_body && !only_head ? length : 0;
+    } else if (has_body && !only_head && length > 0) {
         works = works && add_bytes(answer, body, (size_t)length);
     }
     if (!works) {
@@ -628,12 +881,33 @@ static void reply(int64_t visit_number, int64_t status, const Text *headers, con
 }
 
 void flowt_net_reply(int64_t visit_number, int64_t status, const Text *headers, const Text *body) {
-    reply(visit_number, status, headers, body->letters, body->length);
+    reply(visit_number, status, headers, body->letters, body->length, -1, 0);
 }
 
 void flowt_net_reply_bytes(int64_t visit_number, int64_t status, const Text *headers,
                            const List *body) {
-    reply(visit_number, status, headers, (const char *)body->items, body->count);
+    reply(visit_number, status, headers, (const char *)body->items, body->count, -1, 0);
+}
+
+/* Sends a part of a file. Does nothing and returns false if the file can't be read, or isn't
+ * that long any more. */
+bool flowt_net_reply_file(int64_t visit_number, int64_t status, const Text *headers,
+                          const Text *path, int64_t start, int64_t length) {
+    char name[PATH_MAX + 1];
+    if (system_path(name, path) != 0) {
+        return false;
+    }
+    int file = open(name, O_RDONLY | O_CLOEXEC | O_NONBLOCK);
+    if (file < 0) {
+        return false;
+    }
+    struct stat about;
+    if (fstat(file, &about) != 0 || !S_ISREG(about.st_mode) || about.st_size < start + length) {
+        close(file);
+        return false;
+    }
+    reply(visit_number, status, headers, NULL, length, file, start);
+    return true;
 }
 
 /* From now on the lines of this thread are shown right away. Its loop never

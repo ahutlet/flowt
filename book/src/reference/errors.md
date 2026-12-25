@@ -711,14 +711,6 @@ Fix: add a parameter for it, and pass total in when calling bump.
 
 Two functions with one name.
 
-```text
-E0220 use_name_taken.flowt line 6
-    to lines of page
-       ^^^^^
-"use text" already has a function called lines.
-Fix: give this one another name.
-```
-
 ### E0221
 
 Two parameters with one name.

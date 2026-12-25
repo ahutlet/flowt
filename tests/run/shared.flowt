@@ -1,0 +1,77 @@
+# Something that several can change, with the library part "shared".
+use shared
+
+thing Counts
+    visits: Map of Text to Int = []
+    last: Text = ""
+
+to add_visit changing counts: Counts with path: Text
+    counts.visits[path] = (counts.visits[path] otherwise 0) + 1
+    counts.last = copy of path
+
+to count_visit changing counts: Counts with path: Text returns Int
+    add_visit changing counts with path
+    return counts.visits[path] otherwise 0
+
+to last_one changing counts: Counts with extra: Text returns Text
+    return "{counts.last}{extra}"
+
+to add_up changing number: Int with more: Int
+    number = number + more
+
+thing Site
+    name: Text
+    counts: Shared of Counts
+
+to visit site: Site at path: Text returns Int
+    return changed site.counts with path by count_visit
+
+counts = shared_of Counts()
+change counts with "/" by add_visit
+change counts with "/hens" by add_visit
+print changed counts with "/hens" by count_visit
+
+# A copy is the same one, also inside of something else.
+site = Site(name: "farm", counts: copy of counts)
+print visit site at "/hens"
+others = [copy of site, copy of site]
+print visit others[1] at "/"
+print now_in counts
+print changed counts with "!" by last_one
+
+# What it gives is a copy, which changes nothing.
+mine = now_in counts
+mine.visits["/"] = 100
+print (now_in counts).visits["/"] otherwise 0
+
+# Something else that it was made from isn't changed either.
+start = [1, 2]
+
+to add_item changing list: List of Int with item: Int
+    add item to changing list
+
+numbers = shared_of start
+change numbers with 3 by add_item
+print now_in numbers
+print start
+
+# All rounds of a loop count together.
+sum = shared_of 0
+parallel for n in 1 to 10000
+    change sum with n by add_up
+print now_in sum
+
+thing Two
+    sum: Shared of Int
+    names: Shared of List of Text
+
+# One can be changed while another one is.
+to add_name changing names: List of Text with two: Two
+    change two.sum with 1 by add_up
+    add "{count of names}" to changing names
+
+two = Two(sum: copy of sum, names: shared_of ["a"])
+parallel for n in 1 to 500
+    change two.names with two by add_name
+print now_in sum
+print count of (now_in two.names)

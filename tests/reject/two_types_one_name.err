@@ -1,0 +1,9 @@
+E0223 tests/reject/two_types_one_name.flowt line 12
+    print hour_of now
+                  ^^^
+hour_of needs a Time from tests/reject/two_types_one_name.flowt for time, but this is a Time from "use time".
+E0203 tests/reject/two_types_one_name.flowt line 13
+    moment: Time = now
+                   ^^^
+moment is written as a Time from tests/reject/two_types_one_name.flowt, but this value is a Time from "use time".
+Fix: write "moment: Time", or store another kind of value.

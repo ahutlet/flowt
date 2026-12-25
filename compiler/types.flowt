@@ -82,6 +82,8 @@ public thing TypeEntry
     name: Text
     # The name without what it is for: "Stack", and not "Stack of Int".
     base: Text or nothing = nothing
+    # Where a thing or a choice is written, for when there are two with one name.
+    origin: Text = ""
     made: MadeFrom or nothing = nothing
     fields: List of TypeField = []
     shapes: List of TypeShape = []
@@ -154,12 +156,12 @@ to add_entry take entry: TypeEntry to changing types: Types returns Int
     return count of types.entries - 1
 
 # Adds a thing whose fields aren't known yet.
-public to add_thing_type name: Text to changing types: Types returns Int
-    return add_entry TypeEntry(kind: ThingKind, name: copy of name) to changing types
+public to add_thing_type name: Text from origin: Text to changing types: Types returns Int
+    return add_entry TypeEntry(kind: ThingKind, name: copy of name, origin: copy of origin) to changing types
 
 # Adds a choice whose fields aren't known yet.
-public to add_choice_type name: Text with take shapes: List of TypeShape to changing types: Types returns Int
-    return add_entry TypeEntry(kind: ChoiceKind, name: copy of name, shapes: give shapes) to changing types
+public to add_choice_type name: Text from origin: Text with take shapes: List of TypeShape to changing types: Types returns Int
+    return add_entry TypeEntry(kind: ChoiceKind, name: copy of name, origin: copy of origin, shapes: give shapes) to changing types
 
 # A type, and whether it is new. Then it has no fields yet.
 public thing NewType
@@ -389,6 +391,11 @@ public to kind_words type: Int in types: Types returns Text
 # The name with a few words for someone who doesn't know it.
 public to described type: Int in types: Types returns Text
     name = with_article type in types
+    if types.entries[type].origin is not ""
+        for other in types.entries
+            is_twin = other.name is types.entries[type].name and other.origin is not types.entries[type].origin
+            if is_twin and other.origin is not ""
+                return "{name} from {types.entries[type].origin}"
     if type is int_type, return "{name} (a whole number)"
     if type is float_type, return "{name} (a decimal number)"
     match types.entries[type].kind

@@ -1,0 +1,13 @@
+# error: E0223 line 12
+# error: E0203 line 13
+use time
+
+# Not the one from the library.
+thing Time
+    hour: Int
+
+to hour_of time: Time returns Int
+    return time.hour
+
+print hour_of now
+moment: Time = now

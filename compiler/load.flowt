@@ -51,7 +51,7 @@ public constant web_parts = ["web_rules"]
 # No program can use these itself.
 constant hidden_parts = ["argon2", "decimals", "decimal_reading", "fingerprints", "powers_of_ten", "json_texts", "json_reading", "json_scan", "letters", "web_rules"]
 
-constant part_names = ["bits", "codes", "database", "files", "input", "json", "lists", "logins", "memory", "network", "programs", "random", "tables", "text", "time"]
+constant part_names = ["bits", "codes", "database", "files", "input", "json", "lists", "logins", "memory", "network", "programs", "random", "shared", "tables", "text", "time"]
 
 # The library of Flowt, from the folder that it is in.
 public to new_loader from folder: Text returns Loader or fails
@@ -182,15 +182,16 @@ to load_file file: Int at path: Text in changing loader: Loader
 to find_file line: UseLine from file: Int in changing loader: Loader returns Int or nothing
     path = joined_path (folder_of loader.reader.sources.files[file].path) with line.name
     if not line.is_file
-        if (part_number of line.name in loader.reader.sources) is not nothing
-            part = load_part line.name in changing loader
-            return part
+        # One that is there already stays, also when Flowt gets a part with its name later.
         own = joined_path loader.libraries with "{line.name}.flowt"
         in_folder = joined_path loader.libraries with "{line.name}/{line.name}.flowt"
         path = copy of own
         if is_file at in_folder
             path = give in_folder
         else if not (is_file at own)
+            if (part_number of line.name in loader.reader.sources) is not nothing
+                part = load_part line.name in changing loader
+                return part
             report = no_such_library line.name at line.span with own in loader.reader.sources
             add give report to changing loader.mistakes
             return nothing

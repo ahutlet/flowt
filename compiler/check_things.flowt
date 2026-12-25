@@ -46,11 +46,14 @@ public to read_things with world: World in changing checker: Checker
     checker.reading_things = true
     for i, definition in world.headers.things
         if count of definition.any > 0, continue
+        file = definition.name.span.file
+        origin = path_of file in world.sources
+        if world.sources.files[file].is_library, origin = "\"use {origin}\""
         if count of definition.shapes is 0
-            type = add_thing_type definition.name.text to changing checker.types
+            type = add_thing_type definition.name.text from origin to changing checker.types
             checker.plain_things[i] = type
         else
-            type = add_choice_type definition.name.text with (shapes_of definition) to changing checker.types
+            type = add_choice_type definition.name.text from origin with (shapes_of definition) to changing checker.types
             checker.plain_things[i] = type
     for i, definition in world.headers.things
         type = checker.plain_things[i]

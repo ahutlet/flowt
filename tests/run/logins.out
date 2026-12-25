@@ -36,5 +36,20 @@ nobody
 nobody
 nobody
 true
+true
+true
 Cookie(name: "signed_in", value: "", days: 0, scripts_can_read: false)
 A key for a site needs at least 32 letters that nobody can guess.
+10
+0
+10
+0
+2
+2
+2
+9
+10
+10
+100
+10
+6000

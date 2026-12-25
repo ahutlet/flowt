@@ -637,3 +637,19 @@ fn a_library_cannot_get_out_of_its_folder() {
         ]
     );
 }
+
+/// Flowt can get a part of its own with the name of a library that people use already.
+#[test]
+fn a_library_beside_the_program_stays_the_one_that_is_meant() {
+    let place = Place::new("same-name");
+    fs::create_dir_all(place.farm("libraries")).unwrap();
+    let library = "public to tables_here returns Text\n    return \"mine\"\n";
+    fs::write(place.farm("libraries/tables.flowt"), library).unwrap();
+    fs::write(
+        place.farm("farm.flowt"),
+        "use tables\n\nprint tables_here\n",
+    )
+    .unwrap();
+    let said = place.flowt(&["run", "farm.flowt"]);
+    assert_eq!((said.output.as_str(), said.errors.as_str()), ("mine\n", ""));
+}
